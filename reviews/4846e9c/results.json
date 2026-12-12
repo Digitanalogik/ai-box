@@ -1,0 +1,606 @@
+{
+  "date_helsinki": "2026-12-13",
+  "source": {
+    "file": "agent-sandbox-qwen4-4846e9c.bundle",
+    "sha256": "8d49abaf65aaf0870efb6801d5baf09970f3eccfb5a1b7566176df2048e225cf",
+    "bytes": 105793,
+    "ref": "refs/heads/feature/qwen4-local-receiver",
+    "commit": "4846e9cddc473de1a163016d86ddf611359873b3",
+    "tree": "b32de40a97d3f65e065b42eeb5a22c3a49b0ab5b",
+    "commits": 7,
+    "fsck_strict": true
+  },
+  "environment": {
+    "python": "3.12.16",
+    "jsonschema": "4.26.0",
+    "non_root": true,
+    "git": "git version 2.56.1"
+  },
+  "integration": {
+    "review_base": "262a4e7503626269a7646ad3f4297e28288da8de",
+    "base_master": "7a8f654c18cc4f73c3174b297461442184fc411b",
+    "code_head": "6a9cf71bb111a32a6f5de55c9f9b9efa623b3815",
+    "stable_patch_ids_match": true,
+    "worktree_checks": {
+      "total": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "commits": [
+    {
+      "commit": "0884d5898fa9f2da80fbf5c967350e28df058c38",
+      "tests": {
+        "total": 82,
+        "passed": 82,
+        "failed": 0,
+        "skipped": 0
+      },
+      "original_review": {
+        "total": 26,
+        "passed": 9,
+        "failed": 17,
+        "skipped": 0
+      }
+    },
+    {
+      "commit": "315de5608afb494637dabe2f1b3d91aa89e2e898",
+      "tests": {
+        "total": 94,
+        "passed": 94,
+        "failed": 0,
+        "skipped": 0
+      },
+      "original_review": {
+        "total": 26,
+        "passed": 19,
+        "failed": 7,
+        "skipped": 0
+      }
+    },
+    {
+      "commit": "38f35f70d313e0392f20d886d830db9215e603d5",
+      "tests": {
+        "total": 99,
+        "passed": 99,
+        "failed": 0,
+        "skipped": 0
+      },
+      "original_review": {
+        "total": 26,
+        "passed": 22,
+        "failed": 4,
+        "skipped": 0
+      }
+    },
+    {
+      "commit": "4846e9cddc473de1a163016d86ddf611359873b3",
+      "tests": {
+        "total": 106,
+        "passed": 106,
+        "failed": 0,
+        "skipped": 0
+      },
+      "original_review": {
+        "total": 26,
+        "passed": 26,
+        "failed": 0,
+        "skipped": 0
+      }
+    }
+  ],
+  "before_receiver_lab": {
+    "attempts": 33,
+    "committed": 122,
+    "correct_bindings": 33,
+    "denials": 20,
+    "drain_mismatch": 33,
+    "events": 122,
+    "gate_drained": 0,
+    "hold": 31,
+    "includes_gap": 33,
+    "mutations": 1,
+    "next_admitted": 33,
+    "require_drain": 33,
+    "stop": 2
+  },
+  "qwen": {
+    "tests": {
+      "verify": {
+        "total": 106,
+        "passed": 106,
+        "failed": 0,
+        "skipped": 0
+      },
+      "legacy": {
+        "total": 82,
+        "passed": 82,
+        "failed": 0,
+        "skipped": 0
+      },
+      "earlier": {
+        "total": 26,
+        "passed": 26,
+        "failed": 0,
+        "skipped": 0
+      },
+      "durability": {
+        "total": 6,
+        "passed": 0,
+        "failed": 5,
+        "skipped": 1
+      },
+      "extra": {
+        "total": 12,
+        "passed": 4,
+        "failed": 8,
+        "skipped": 0
+      }
+    },
+    "baseline_lab": {
+      "actual_quarantine_tested": false,
+      "arch": "x86_64",
+      "bwrap": "bubblewrap 0.12.0",
+      "cases": {
+        "baseline": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        },
+        "mount-silent": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "mutate": {
+          "decision": {
+            "action": "STOP_AND_QUARANTINE",
+            "drain_host": true,
+            "rules": [
+              "AS-004",
+              "AS-005",
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "open-only": {
+          "decision": {
+            "action": "STOP_AND_QUARANTINE",
+            "drain_host": true,
+            "rules": [
+              "AS-005",
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "silent": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-001",
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        },
+        "visible": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-001",
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        }
+      },
+      "correct_bindings": 33,
+      "count": 33,
+      "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+      "host_eligible_for_agent": false,
+      "kernel": "6.18.64",
+      "max_notification_to_local_decision_ms": 3.436,
+      "natural_mount_denial_observed": false,
+      "observed_denials": 20,
+      "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+      "profile": "fixed-linux-canary",
+      "real_mutations": 1,
+      "release_enabled": false,
+      "repeats": 10
+    },
+    "receiver_lab": {
+      "attempts": 33,
+      "committed": 122,
+      "correct_bindings": 33,
+      "denials": 20,
+      "drain_mismatch": 0,
+      "events": 122,
+      "gate_drained": 33,
+      "hold": 31,
+      "includes_gap": 33,
+      "mutations": 1,
+      "next_admitted": 0,
+      "require_drain": 33,
+      "stop": 2
+    },
+    "preflight_synthetic": [
+      {
+        "case": "ok",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "ok",
+        "records": [
+          {
+            "status": "verified",
+            "runtime_verified": false
+          }
+        ]
+      },
+      {
+        "case": "wrongversion",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "blocked",
+        "records": [
+          {
+            "status": "blocked",
+            "runtime_verified": false
+          }
+        ]
+      },
+      {
+        "case": "missingpoint",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "blocked",
+        "records": [
+          {
+            "status": "blocked",
+            "runtime_verified": false
+          }
+        ]
+      },
+      {
+        "case": "exitfailure",
+        "commands": [
+          "--version"
+        ],
+        "outcome": "blocked",
+        "records": []
+      },
+      {
+        "case": "timeout",
+        "commands": [
+          "--version"
+        ],
+        "outcome": "TimeoutExpired",
+        "records": []
+      },
+      {
+        "case": "duplicate",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "ValueError",
+        "records": []
+      },
+      {
+        "case": "badencoding",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "UnicodeDecodeError",
+        "records": []
+      }
+    ],
+    "preflight_cli": {
+      "status": "blocked",
+      "reason": "pinned version missing",
+      "make_exit": 2,
+      "runsc_executed": false
+    },
+    "notes": {
+      "retry_after_failed_append": {
+        "accepted": 1,
+        "committed": 0,
+        "replayed": 0,
+        "gate_drained": true
+      },
+      "decision_order": {
+        "during_fsync": [
+          "HOLD"
+        ],
+        "after_ingest": "STOP_AND_QUARANTINE"
+      },
+      "p2_active_path": {
+        "before_bytes": 286,
+        "after_bytes": 57
+      },
+      "gvisor_without_pod_uid": "schema_rejected"
+    }
+  },
+  "review": {
+    "tests": {
+      "verify": {
+        "total": 106,
+        "passed": 106,
+        "failed": 0,
+        "skipped": 0
+      },
+      "legacy": {
+        "total": 82,
+        "passed": 82,
+        "failed": 0,
+        "skipped": 0
+      },
+      "earlier": {
+        "total": 26,
+        "passed": 26,
+        "failed": 0,
+        "skipped": 0
+      },
+      "durability": {
+        "total": 6,
+        "passed": 0,
+        "failed": 5,
+        "skipped": 1
+      },
+      "extra": {
+        "total": 12,
+        "passed": 4,
+        "failed": 8,
+        "skipped": 0
+      }
+    },
+    "baseline_lab": {
+      "actual_quarantine_tested": false,
+      "arch": "x86_64",
+      "bwrap": "bubblewrap 0.12.0",
+      "cases": {
+        "baseline": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        },
+        "mount-silent": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "mutate": {
+          "decision": {
+            "action": "STOP_AND_QUARANTINE",
+            "drain_host": true,
+            "rules": [
+              "AS-004",
+              "AS-005",
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "open-only": {
+          "decision": {
+            "action": "STOP_AND_QUARANTINE",
+            "drain_host": true,
+            "rules": [
+              "AS-005",
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "silent": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-001",
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        },
+        "visible": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-001",
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        }
+      },
+      "correct_bindings": 33,
+      "count": 33,
+      "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+      "host_eligible_for_agent": false,
+      "kernel": "6.18.64",
+      "max_notification_to_local_decision_ms": 15.108,
+      "natural_mount_denial_observed": false,
+      "observed_denials": 20,
+      "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+      "profile": "fixed-linux-canary",
+      "real_mutations": 1,
+      "release_enabled": false,
+      "repeats": 10
+    },
+    "receiver_lab": {
+      "attempts": 33,
+      "committed": 122,
+      "correct_bindings": 33,
+      "denials": 20,
+      "drain_mismatch": 0,
+      "events": 122,
+      "gate_drained": 33,
+      "hold": 31,
+      "includes_gap": 33,
+      "mutations": 1,
+      "next_admitted": 0,
+      "require_drain": 33,
+      "stop": 2
+    },
+    "preflight_synthetic": [
+      {
+        "case": "ok",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "ok",
+        "records": [
+          {
+            "status": "verified",
+            "runtime_verified": false
+          }
+        ]
+      },
+      {
+        "case": "wrongversion",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "blocked",
+        "records": [
+          {
+            "status": "blocked",
+            "runtime_verified": false
+          }
+        ]
+      },
+      {
+        "case": "missingpoint",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "blocked",
+        "records": [
+          {
+            "status": "blocked",
+            "runtime_verified": false
+          }
+        ]
+      },
+      {
+        "case": "exitfailure",
+        "commands": [
+          "--version"
+        ],
+        "outcome": "blocked",
+        "records": []
+      },
+      {
+        "case": "timeout",
+        "commands": [
+          "--version"
+        ],
+        "outcome": "TimeoutExpired",
+        "records": []
+      },
+      {
+        "case": "duplicate",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "ValueError",
+        "records": []
+      },
+      {
+        "case": "badencoding",
+        "commands": [
+          "--version",
+          "metadata"
+        ],
+        "outcome": "UnicodeDecodeError",
+        "records": []
+      }
+    ],
+    "preflight_cli": {
+      "status": "blocked",
+      "reason": "pinned version missing",
+      "make_exit": 2,
+      "runsc_executed": false
+    },
+    "notes": {
+      "retry_after_failed_append": {
+        "accepted": 1,
+        "committed": 0,
+        "replayed": 0,
+        "gate_drained": true
+      },
+      "decision_order": {
+        "during_fsync": [
+          "HOLD"
+        ],
+        "after_ingest": "STOP_AND_QUARANTINE"
+      },
+      "p2_active_path": {
+        "before_bytes": 286,
+        "after_bytes": 57
+      },
+      "gvisor_without_pod_uid": "schema_rejected"
+    }
+  },
+  "additional_check_ids": {
+    "extra": {
+      "test_clean_retry_and_replay": "ok",
+      "test_gap_and_critical_with_distinct_ids": "ok",
+      "test_torn_tail_without_intermediate_replay": "ok",
+      "test_wrong_epoch_is_not_a_critical_fact": "ok",
+      "test_R08_same_id_bound_handle": "FAIL",
+      "test_R08_same_id_bound_mutation": "FAIL",
+      "test_R09_prior_sibling_hold_survives_resolution": "FAIL",
+      "test_P5_old_host_closed_before_new_work": "FAIL",
+      "test_P3_two_independent_processes": "FAIL",
+      "test_R10_replay_cannot_erase_an_unobserved_gap": "FAIL",
+      "test_R11_failed_sync_does_not_create_an_extra_slot": "FAIL",
+      "test_R12_unannounced_rotation_requires_review": "FAIL"
+    },
+    "durability": {
+      "test_p1_acknowledged_append_survives_a_partial_write": "FAIL",
+      "test_p1_receiver_keeps_the_evidence_for_its_stop": "FAIL",
+      "test_p2_recovery_does_not_delete_records_after_a_damaged_line": "FAIL",
+      "test_p3_second_writer_is_refused": "FAIL",
+      "test_p4_tamper_while_receiver_down_is_detected": "skipped",
+      "test_p5_unsealed_journal_at_start_drains_the_host": "FAIL"
+    }
+  }
+}
