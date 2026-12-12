@@ -10,9 +10,15 @@ complete only when terminated by a newline: an unterminated tail is reported,
 never committed and never padded with a NUL byte. The committed bytes are
 folded into an order-aware SHA-256 digest that is re-checked from disk at
 seal, so a same-length rewrite or a reorder of the journal is detected
-(review fix 3 / R06). This is an in-process single-writer guard; independent
-external attestation stays open work.
+(review fix 3 / R06). A nonblocking exclusive lock enforces the single
+writer across processes (P3); independent external attestation stays open.
+
+A failed append - a short write followed by ENOSPC, or a full write whose
+fsync is uncertain - is rolled back to a verifiable safe boundary, so it
+never consumes a slot, never leaves durable-looking bytes behind and never
+becomes a false acknowledgement (P1, R11).
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -57,16 +63,34 @@ class DurableQueue:
         self._disk_digest = hashlib.sha256().digest()
 
     def open(self):
-        if self._fd is None:
-            existed = os.path.exists(self.path)
-            self._fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        if self._fd is not None:
+            return self.recover()
+        existed = os.path.exists(self.path)
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            # P3: one writer per journal. Acquire a nonblocking exclusive lock
+            # before any recovery or mutation; a second independent writer is
+            # refused rather than assumed away.
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            # Release the descriptor (and any lock) on every failed open.
+            os.close(fd)
+            raise
+        self._fd = fd
+        try:
             if not existed:
                 # Power-cut durability: the directory entry of a NEW queue
-                # file must reach the disk before the first record (R07).
+                # file must reach the disk before the first record (R07). A
+                # failure here fails closed like any other open error.
                 self._sync_directory()
             self._chain = hashlib.sha256()
             return self.recover(seed=self._chain)
-        return self.recover()
+        except BaseException:
+            # A failed directory sync or recovery must not leak the descriptor
+            # or keep holding the writer lock; closing releases both.
+            self._fd = None
+            os.close(fd)
+            raise
 
     def _sync_directory(self):
         directory = os.path.dirname(self.path) or "."
@@ -156,28 +180,58 @@ class DurableQueue:
         if (self._count + 1 > self.max_entries or
                 self._bytes + len(line) > self.max_bytes):
             raise QueueFull("queue bounds reached")
+        # P1 / R11: the physical write, the slot reservation and the confirmed
+        # durability are tracked separately. A short write followed by ENOSPC,
+        # or a full write whose fsync is uncertain, is rolled back to a
+        # verifiable safe boundary so it neither consumes a slot nor leaves
+        # durable-looking bytes. Acknowledged rows are never touched and a
+        # failed write never becomes a false acknowledgement.
+        start = self._bytes
+        reserved = self._count
+        saved_chain = self._chain.copy()
         view = memoryview(line)
-        while view:
-            try:
-                written = os.write(self._fd, view)
-            except OSError as exc:
-                raise SaveFailure(f"durable append failed: {exc}") from exc
-            if written <= 0:
-                # A zero-length write makes no progress; fail closed instead
-                # of spinning forever (review fix 3 / R07).
-                raise SaveFailure("durable append made no progress")
-            view = view[written:]
-        # The bytes are on disk from here, so fold them into the order-aware
-        # ingest digest before the sync: a sync failure must not desynchronise
-        # the digest from the committed material (R06).
-        self._chain.update(line)
         try:
-            os.fsync(self._fd)
-        except OSError as exc:
-            raise SaveFailure(f"fsync failed: {exc}") from exc
-        self._count += 1
-        self._bytes += len(line)
+            while view:
+                try:
+                    written = os.write(self._fd, view)
+                except OSError as exc:
+                    raise SaveFailure(f"durable append failed: {exc}") from exc
+                if written <= 0:
+                    # A zero-length write makes no progress; fail closed
+                    # instead of spinning forever (review fix 3 / R07).
+                    raise SaveFailure("durable append made no progress")
+                view = view[written:]
+            # The bytes are on disk from here, so fold them into the order-
+            # aware ingest digest before the sync (R06).
+            self._chain.update(line)
+            try:
+                os.fsync(self._fd)
+            except OSError as exc:
+                raise SaveFailure(f"fsync failed: {exc}") from exc
+        except (SaveFailure, OSError):
+            self._rollback(start, reserved, saved_chain)
+            raise
+        self._count = reserved + 1
+        self._bytes = start + len(line)
         return self._count
+
+    def _rollback(self, start, reserved, chain):
+        """Restore a verifiable safe append boundary after a failed write.
+
+        Drops the partial or uncertain bytes, frees the reservation and
+        restores the digest chain, so a later append reuses the slot and
+        previously acknowledged rows survive (P1, R11). The sync is
+        best-effort: a failing device must not mask the original error.
+        """
+        self._count = reserved
+        self._bytes = start
+        self._chain = chain
+        try:
+            os.ftruncate(self._fd, start)
+            os.lseek(self._fd, start, os.SEEK_SET)
+            os.fsync(self._fd)
+        except OSError:
+            pass
 
     def replay(self):
         """Committed records in order. Recovers the tail first."""

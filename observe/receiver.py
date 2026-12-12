@@ -227,10 +227,13 @@ class TrustedReceiver:
             self._note(channel, "heartbeat", record)
         try:
             self.queue.append(record)
+            stored = True
         except QueueFull:
             self._note(channel, "queue_full", record)
+            stored = False
         except SaveFailure:
             self._note(channel, "save_failure", record)
+            stored = False
         # The single rule engine sees every peer-bound record, even when
         # the durable write could not be acknowledged (R01, D47): a
         # verified critical fact keeps its STOP priority. Only the queue
@@ -238,7 +241,12 @@ class TrustedReceiver:
         self.accepted += 1
         self.watchdog.beat(channel, now)
         self.session.ingest(channel, record, now)
-        self._seen[record["event_id"]] = body
+        if stored:
+            # R11: only a durable append is an acknowledged identity. A write
+            # that failed is not marked seen, so a transient failure is
+            # stored once after repair instead of being swallowed as an
+            # acknowledged duplicate. A past gap still stays a gap.
+            self._seen[record["event_id"]] = body
         if self.session.drained and not self.gate.drained:
             # Session.ingest marks a real gap (coverage_gap, sequence
             # jump, dropped, late or conflicting event) by returning
