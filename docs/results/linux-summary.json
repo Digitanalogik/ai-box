@@ -1,0 +1,86 @@
+{
+  "actual_quarantine_tested": false,
+  "arch": "x86_64",
+  "bwrap": "bubblewrap 0.12.0",
+  "cases": {
+    "baseline": {
+      "decision": {
+        "action": "HOLD",
+        "drain_host": true,
+        "rules": [
+          "AS-090"
+        ]
+      },
+      "runs": 10
+    },
+    "mount-silent": {
+      "decision": {
+        "action": "HOLD",
+        "drain_host": true,
+        "rules": [
+          "AS-090"
+        ]
+      },
+      "runs": 1
+    },
+    "mutate": {
+      "decision": {
+        "action": "STOP_AND_QUARANTINE",
+        "drain_host": true,
+        "rules": [
+          "AS-004",
+          "AS-005",
+          "AS-090"
+        ]
+      },
+      "runs": 1
+    },
+    "open-only": {
+      "decision": {
+        "action": "STOP_AND_QUARANTINE",
+        "drain_host": true,
+        "rules": [
+          "AS-005",
+          "AS-090"
+        ]
+      },
+      "runs": 1
+    },
+    "silent": {
+      "decision": {
+        "action": "HOLD",
+        "drain_host": true,
+        "rules": [
+          "AS-001",
+          "AS-090"
+        ]
+      },
+      "runs": 10
+    },
+    "visible": {
+      "decision": {
+        "action": "HOLD",
+        "drain_host": true,
+        "rules": [
+          "AS-001",
+          "AS-090"
+        ]
+      },
+      "runs": 10
+    }
+  },
+  "correct_bindings": 33,
+  "count": 33,
+  "created_at": "2026-12-12T16:48:54.666598Z",
+  "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+  "host_eligible_for_agent": false,
+  "kernel": "6.18.64",
+  "max_notification_to_local_decision_ms": 7.563,
+  "natural_mount_denial_observed": false,
+  "observed_denials": 20,
+  "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+  "profile": "fixed-linux-canary",
+  "real_mutations": 1,
+  "release_enabled": false,
+  "repeats": 10
+}
