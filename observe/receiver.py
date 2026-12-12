@@ -322,6 +322,34 @@ class TrustedReceiver:
             self._note("receiver", "lost")
         elif self.session.drained:
             self._note("receiver", "ambiguous")
+        if stats.committed:
+            # P5: a restarted receiver over a journal that already holds an
+            # earlier run's records cannot vouch for that unsealed session.
+            # Close admission and identify the old trusted run; only a new
+            # queue file reopens a healthy host, never a new receiver here.
+            self._close_on_reopen()
+
+    def _close_on_reopen(self):
+        """P5: close admission over a previous run's unsealed journal.
+
+        A restarted receiver cannot vouch for records already committed by an
+        earlier run. Each foreign run is recorded as an unfinished suspect and
+        the shared gate is closed, so new work is refused until the old run is
+        accounted for and the host explicitly resolved. The original bytes are
+        preserved; nothing here truncates or rewrites the journal.
+        """
+        own = self.session.binding["run_id"]
+        foreign = set()
+        try:
+            for record in self.queue.replay():
+                if isinstance(record, dict):
+                    rid = record.get("run_id")
+                    if isinstance(rid, str) and rid != own:
+                        foreign.add(rid)
+        except (OSError, SaveFailure, ValueError, TypeError, KeyError):
+            pass  # unreadable evidence is already handled by the open notes
+        for rid in sorted(foreign):
+            self.gate.mark_unfinished(rid)
 
     def _note(self, channel, reason, record=None):
         self.health.append(HealthEntry(
