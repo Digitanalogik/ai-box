@@ -70,11 +70,17 @@ class HostGate:
     """Host admission control (D14). New work is refused while a gap is
     unresolved. Runs open at drain time become suspects whose results lock;
     reopening needs an operator evidence digest after every suspect is
-    accounted for. Export approval stays a separate one-time right."""
+    accounted for. Export approval stays a separate one-time right.
+
+    A drain also marks every run it caught open as affected (R09). That
+    uncertain-interval lock is remembered per run and survives account() and
+    resolve(), so reopening admission for new work never clears a past gap
+    (D14: a healthy new beat does not repair an old gap)."""
 
     def __init__(self):
         self._open = set()
         self._suspects = set()
+        self._affected = set()
         self._drained = False
         self.resolutions = []
 
@@ -94,9 +100,20 @@ class HostGate:
     def drain(self):
         self._drained = True
         self._suspects |= self._open
+        # R09: every run a drain catches open is affected, and that stays
+        # remembered even after account() and resolve() reopen admission.
+        self._affected |= self._open
 
     def suspects(self):
         return tuple(sorted(self._suspects))
+
+    def was_affected(self, run_id):
+        """R09: True when this run was admitted during a past host drain.
+
+        The lock is per run and persistent across account()/resolve(); a
+        resolved old incident keeps the run held without re-closing a host
+        that is healthy again."""
+        return run_id in self._affected
 
     @property
     def drained(self):
@@ -192,6 +209,15 @@ class TrustedReceiver:
         if seen == body:
             return
         if seen is not None:
+            # R08: this event_id is already bound to a different body, so the
+            # record is a conflict, not a retry. It is peer-bound and
+            # schema-valid (checked above), so a foreign or malformed record
+            # can never reach here and can never STOP this run (D55). Retain
+            # the original (no overwrite, no new row, no acknowledgement),
+            # distinguish the conflict as a coverage gap, and forward the
+            # verified fact to the single rule engine so a critical conflict
+            # keeps the same STOP priority as Session.ingest (D47).
+            self.session.ingest(channel, record, now)
             self._note(channel, "ambiguous", record)
             return
         # The deadline of the previous message is checked before a new
@@ -250,23 +276,30 @@ class TrustedReceiver:
         return self._bind_to_gate(result)
 
     def _bind_to_gate(self, result):
-        """Tie the outcome to the shared gate (D14, R03, fix 1.4).
+        """Tie the outcome to the shared gate (D14, R03, R09, fix 1.4).
 
         A suspect or drained host never yields READY even when this run's
         own records are healthy; a critical fact keeps STOP priority on a
-        closed host. The gate is re-checked here, at the binding decision,
-        never earlier.
+        closed host. A run affected by a past drain stays held on re-seal
+        even after resolution reopened admission (R09), but a resolved old
+        incident never re-closes a newly healthy host. The gate is re-checked
+        here, at the binding decision, never earlier.
         """
         run_id = self.session.binding["run_id"]
-        if self.gate.drained or run_id in self.gate.suspects():
+        locked = self.gate.drained or run_id in self.gate.suspects()
+        if locked or self.gate.was_affected(run_id):
             if result.action == STOP:
                 result = Result(STOP, result.rules, True)
             elif result.action == HOLD:
                 result = Result(HOLD, result.rules, True)
-            else:  # READY on a suspect host becomes a held coverage gap
+            else:  # READY on a suspect or affected host becomes a held gap
                 result = Result(HOLD, tuple(sorted(
-                    set(result.rules) | {RULES["coverage_gap"][0]})), True)
-            self.gate.drain()
+                    set(result.rules) | {RULES["coverage_gap"][0]})), locked)
+            if locked:
+                # Drain only while the host is actually locked; an affected
+                # run on a resolved, healthy host is held without re-closing
+                # admission for new work (R09).
+                self.gate.drain()
         elif result.drain_host:
             self.gate.drain()
         return result
