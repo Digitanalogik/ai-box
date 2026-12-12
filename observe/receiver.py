@@ -12,8 +12,8 @@ import json
 from dataclasses import dataclass
 from time import monotonic_ns
 
-from controller.policy import digest
-from observe.decision import Session
+from controller.policy import RULES, digest
+from observe.decision import HOLD, Result, STOP, Session
 from observe.queue import DurableQueue, QueueFull, SaveFailure
 
 HEARTBEAT_BUDGET_NS = 5 * 10**9
@@ -161,13 +161,21 @@ class TrustedReceiver:
             self.queue.append(record)
         except QueueFull:
             self._note(channel, "queue_full", record)
-            return
         except SaveFailure:
             self._note(channel, "save_failure", record)
-            return
+        # The single rule engine sees every peer-bound record, even when
+        # the durable write could not be acknowledged (R01, D47): a
+        # verified critical fact keeps its STOP priority. Only the queue
+        # acknowledgement is withheld until the write succeeded.
         self.accepted += 1
         self.watchdog.beat(channel, now)
         self.session.ingest(channel, record, now)
+        if self.session.drained and not self.gate.drained:
+            # Session.ingest marks a real gap (coverage_gap, sequence
+            # jump, dropped, late or conflicting event) by returning
+            # normally (R02, D14/D54). Propagate it to the shared gate
+            # immediately instead of waiting for an exception.
+            self._note(channel, "session_gap", record)
 
     def heartbeat_check(self, now_ns=None):
         now = self.clock() if now_ns is None else now_ns
@@ -175,12 +183,59 @@ class TrustedReceiver:
             self._note(channel, "heartbeat")
 
     def seal(self, *, complete=True, verified=False, export_validated=False):
-        """Final acknowledgement gate. A damaged or short queue locks export."""
-        stats = self.queue.recover()
-        if stats.torn_bytes or stats.committed != self.accepted:
+        """Binding final decision (D54). The shared gate is re-checked here.
+
+        A missing final acknowledgement is recorded as a sticky session
+        gap, so a later healthy ack cannot restore READY (R02). Read,
+        truncate and sync failures lock the host before they propagate.
+        """
+        try:
+            stats = self.queue.recover()
+            if stats.torn_bytes or stats.committed != self.accepted:
+                self._note("receiver", "lost")
+        except OSError:
             self._note("receiver", "lost")
-        return self.session.decide(complete=complete, verified=verified,
-                                   export_validated=export_validated)
+            raise
+        if self.session.sealed != set(self.channels):
+            self.session.gap()
+        result = self.session.decide(complete=complete, verified=verified,
+                                     export_validated=export_validated)
+        return self._bind_to_gate(result)
+
+    def _bind_to_gate(self, result):
+        """Tie the outcome to the shared gate (D14, R03, fix 1.4).
+
+        A suspect or drained host never yields READY even when this run's
+        own records are healthy; a critical fact keeps STOP priority on a
+        closed host. The gate is re-checked here, at the binding decision,
+        never earlier.
+        """
+        run_id = self.session.binding["run_id"]
+        if self.gate.drained or run_id in self.gate.suspects():
+            if result.action == STOP:
+                result = Result(STOP, result.rules, True)
+            elif result.action == HOLD:
+                result = Result(HOLD, result.rules, True)
+            else:  # READY on a suspect host becomes a held coverage gap
+                result = Result(HOLD, tuple(sorted(
+                    set(result.rules) | {RULES["coverage_gap"][0]})), True)
+            self.gate.drain()
+        elif result.drain_host:
+            self.gate.drain()
+        return result
+
+    def status(self):
+        """Non-binding in-progress snapshot (fix 1.4). seal() is binding.
+
+        status() never records a gap, never drains the shared gate and
+        never moves the watchdog; it only previews the current decision.
+        """
+        preview = self.session.decide()
+        return {"action": preview.action, "rules": preview.rules,
+                "drain_host": preview.drain_host,
+                "health": tuple(e.reason for e in self.health),
+                "gate_drained": self.gate.drained,
+                "committed": self.queue.committed, "accepted": self.accepted}
 
     def close(self):
         self.queue.close()
