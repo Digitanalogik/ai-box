@@ -1,0 +1,992 @@
+{
+  "D57": "proposed only",
+  "case_details_shared_by_both_bases": {
+    "after": {
+      "additional_probes": {
+        "amd64_named_subset": {
+          "metadata_verified": false,
+          "missing": {
+            "syscall/ftruncate/enter": [
+              "point_missing"
+            ],
+            "syscall/ftruncate/exit": [
+              "point_missing"
+            ]
+          },
+          "reasons": [
+            "METADATA_MISSING"
+          ],
+          "record_bytes_min": 531,
+          "runtime_verified": false
+        },
+        "incorrect_section_counts": {
+          "metadata_verified": true,
+          "missing": {},
+          "reasons": [],
+          "record_bytes_min": 426,
+          "runtime_verified": false
+        },
+        "label_only_no_release_ref": {
+          "metadata_verified": true,
+          "missing": {},
+          "reasons": [],
+          "record_bytes_min": 426,
+          "runtime_verified": false
+        },
+        "long_manifest_label": {
+          "metadata_verified": false,
+          "missing": {},
+          "reasons": [
+            "VERSION_MISMATCH"
+          ],
+          "record_bytes_min": 9427,
+          "runtime_verified": false
+        },
+        "optional_fields_missing": {
+          "metadata_verified": true,
+          "missing": {},
+          "reasons": [],
+          "record_bytes_min": 426,
+          "runtime_verified": false
+        },
+        "pin_full_two_line_output": {
+          "metadata_verified": false,
+          "missing": {},
+          "reasons": [
+            "VERSION_MISMATCH"
+          ],
+          "record_bytes_min": 472,
+          "runtime_verified": false
+        },
+        "unknown_line": {
+          "metadata_verified": true,
+          "missing": {},
+          "reasons": [],
+          "record_bytes_min": 426,
+          "runtime_verified": false
+        },
+        "unreadable_launch": "PermissionError",
+        "unreadable_requirements": "PermissionError"
+      },
+      "available": 24,
+      "cases": {
+        "binary_absent": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 0
+        },
+        "binary_not_regular": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 0
+        },
+        "binary_unreadable_mode": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 0
+        },
+        "binary_unreadable_socket": {
+          "environment_errno": 1,
+          "passed": null
+        },
+        "changed_in_place_after_run": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "cli_digest_conflict": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 0
+        },
+        "command_failure": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "digest_mismatch": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 0
+        },
+        "duplicate_point": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "empty_metadata_output": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "empty_version_output": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 1
+        },
+        "invalid_encoding": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "missing_context_field": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "missing_point": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "missing_sink": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "oversized_version": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "path_swapped_before_run": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "pin_duplicate_field": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 0
+        },
+        "pin_empty": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 0
+        },
+        "pin_empty_file": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 0
+        },
+        "record_write_failure": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "success": {
+          "error_type": null,
+          "exit_code": 0,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        },
+        "timeout": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 1
+        },
+        "version_format_unknown": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 1
+        },
+        "version_mismatch": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": true,
+          "simulated_commands": 2
+        }
+      },
+      "contracts": {
+        "absent_binary_returns_no_record": true,
+        "duplicate_pin_field_fails_closed": true,
+        "explicit_empty_fixture_fails_closed": true,
+        "trusted_success_keeps_runtime_unverified": true
+      },
+      "identity_examples_matching": 13,
+      "mode": "simulated commands and synthetic records only",
+      "passed": 24,
+      "separate_enxio_fixture": {
+        "reasons": [
+          "BINARY_UNREADABLE"
+        ],
+        "saved": false
+      },
+      "unhandled_in_preflight": 0,
+      "v1_valid": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "v2_extra_shape_valid": {
+        "bwrap_with_kubernetes": true,
+        "gvisor_correctly_shaped_unregistered": true,
+        "kubernetes_zero_pod": true,
+        "vm_different_container_id": true
+      }
+    },
+    "before": {
+      "additional_probes": {
+        "amd64_named_subset": {
+          "metadata_verified": null,
+          "missing": {
+            "syscall/ftruncate/enter": [
+              "point_missing"
+            ],
+            "syscall/ftruncate/exit": [
+              "point_missing"
+            ]
+          },
+          "reasons": [
+            "version does not match the pin",
+            "point, field, sink or format mismatch"
+          ],
+          "record_bytes_min": 395,
+          "runtime_verified": false
+        },
+        "incorrect_section_counts": {
+          "metadata_verified": null,
+          "missing": {},
+          "reasons": [
+            "version does not match the pin"
+          ],
+          "record_bytes_min": 309,
+          "runtime_verified": false
+        },
+        "label_only_no_release_ref": {
+          "metadata_verified": null,
+          "missing": {},
+          "reasons": [
+            "version does not match the pin"
+          ],
+          "record_bytes_min": 309,
+          "runtime_verified": false
+        },
+        "long_manifest_label": {
+          "metadata_verified": null,
+          "missing": {},
+          "reasons": [
+            "version does not match the pin"
+          ],
+          "record_bytes_min": 9291,
+          "runtime_verified": false
+        },
+        "optional_fields_missing": {
+          "metadata_verified": null,
+          "missing": {},
+          "reasons": [
+            "version does not match the pin"
+          ],
+          "record_bytes_min": 309,
+          "runtime_verified": false
+        },
+        "pin_full_two_line_output": {
+          "metadata_verified": null,
+          "missing": {},
+          "reasons": [],
+          "record_bytes_min": 336,
+          "runtime_verified": false
+        },
+        "unknown_line": {
+          "metadata_verified": null,
+          "missing": {},
+          "reasons": [
+            "version does not match the pin"
+          ],
+          "record_bytes_min": 309,
+          "runtime_verified": false
+        },
+        "unreadable_launch": "PermissionError",
+        "unreadable_requirements": "PermissionError"
+      },
+      "available": 24,
+      "cases": {
+        "binary_absent": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 0
+        },
+        "binary_not_regular": {
+          "error_type": "IsADirectoryError",
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 0
+        },
+        "binary_unreadable_mode": {
+          "error_type": "PermissionError",
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 0
+        },
+        "binary_unreadable_socket": {
+          "environment_errno": 1,
+          "passed": null
+        },
+        "changed_in_place_after_run": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "cli_digest_conflict": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 0
+        },
+        "command_failure": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "digest_mismatch": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 0
+        },
+        "duplicate_point": {
+          "error_type": "ValueError",
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "empty_metadata_output": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "empty_version_output": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "invalid_encoding": {
+          "error_type": "UnicodeDecodeError",
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "missing_context_field": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "missing_point": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "missing_sink": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "oversized_version": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "path_swapped_before_run": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 2,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "pin_duplicate_field": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "pin_empty": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 0
+        },
+        "pin_empty_file": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 0
+        },
+        "record_write_failure": {
+          "error_type": "FileExistsError",
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "success": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "timeout": {
+          "error_type": "TimeoutExpired",
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 1
+        },
+        "version_format_unknown": {
+          "error_type": null,
+          "exit_code": 0,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        },
+        "version_mismatch": {
+          "error_type": null,
+          "exit_code": 1,
+          "mismatched_digest": 0,
+          "passed": false,
+          "simulated_commands": 2
+        }
+      },
+      "contracts": {
+        "absent_binary_returns_no_record": true,
+        "duplicate_pin_field_fails_closed": false,
+        "explicit_empty_fixture_fails_closed": true,
+        "trusted_success_keeps_runtime_unverified": false
+      },
+      "identity_examples_matching": 13,
+      "mode": "simulated commands and synthetic records only",
+      "passed": 0,
+      "separate_enxio_fixture": {
+        "unhandled_errno": 6
+      },
+      "unhandled_in_preflight": 6,
+      "v1_valid": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "v2_extra_shape_valid": {
+        "bwrap_with_kubernetes": true,
+        "gvisor_correctly_shaped_unregistered": true,
+        "kubernetes_zero_pod": true,
+        "vm_different_container_id": true
+      }
+    }
+  },
+  "checks": {
+    "4846e9c-after": {
+      "environment_blocked_case": "binary_unreadable_socket",
+      "exit": {
+        "blocked": 2,
+        "c1": 1,
+        "diagnostic": 0,
+        "observed": 1,
+        "units": 0
+      },
+      "legacy_diagnostic": {
+        "badencoding": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "duplicate": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "exitfailure": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "missingpoint": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "ok": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "timeout": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "wrongversion": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        }
+      },
+      "mismatched_cases_vs_supplied_on_status_exit_calls_digest_and_error_type": [],
+      "units_ok": 111,
+      "verbatim_final_line": "FAILED (errors=1)"
+    },
+    "4846e9c-before": {
+      "environment_blocked_case": "binary_unreadable_socket",
+      "exit": {
+        "blocked": 2,
+        "c1": 1,
+        "diagnostic": 0,
+        "observed": 1,
+        "units": 0
+      },
+      "legacy_diagnostic": {
+        "badencoding": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "UnicodeDecodeError"
+        },
+        "duplicate": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "ValueError"
+        },
+        "exitfailure": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "missingpoint": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "blocked"
+        },
+        "ok": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "ok"
+        },
+        "timeout": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "TimeoutExpired"
+        },
+        "wrongversion": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "blocked"
+        }
+      },
+      "mismatched_cases_vs_supplied_on_status_exit_calls_digest_and_error_type": [],
+      "units_ok": 106,
+      "verbatim_final_line": "FAILED (failures=25, errors=1)"
+    },
+    "d44ef6a-after": {
+      "environment_blocked_case": "binary_unreadable_socket",
+      "exit": {
+        "blocked": 2,
+        "c1": 1,
+        "diagnostic": 0,
+        "observed": 1,
+        "regression": 1,
+        "units": 0
+      },
+      "frozen_106_failed": [
+        "test_metadata_gap_is_reported",
+        "test_pass_records_full_result",
+        "test_version_must_match_exactly"
+      ],
+      "frozen_126_failed": [
+        "test_metadata_gap_is_reported",
+        "test_pass_records_full_result",
+        "test_version_must_match_exactly"
+      ],
+      "legacy_diagnostic": {
+        "badencoding": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "duplicate": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "exitfailure": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "missingpoint": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "ok": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "timeout": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "wrongversion": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        }
+      },
+      "mismatched_cases_vs_supplied_on_status_exit_calls_digest_and_error_type": [],
+      "preexisting_followup_failures": [
+        "test_R13_storage_retry_does_not_refresh_liveness",
+        "test_R14_failed_replay_does_not_overwrite_prior_ack",
+        "test_R15_failed_rollback_does_not_free_a_slot",
+        "test_R16_damaged_complete_row_closes_admission_at_open",
+        "test_R16_failed_append_preserves_damaged_journal_and_suffix",
+        "test_R17_limit_failure_on_open_drains",
+        "test_R17_limit_failure_on_seal_drains",
+        "test_R17_oversize_incomplete_tail_is_reported_at_replay",
+        "test_R17_prevent_acknowledging_an_unreadable_row"
+      ],
+      "prior_gate_summary": "Stage q1 | labs requested | failing groups [('frozen-106', 1)]",
+      "receiver": {
+        "attempts": 33,
+        "committed": 122,
+        "correct_bindings": 33,
+        "denials": 20,
+        "drain_mismatch": 0,
+        "events": 122,
+        "gate_drained": 33,
+        "hold": 31,
+        "includes_gap": 33,
+        "mutations": 1,
+        "next_admitted": 0,
+        "require_drain": 33,
+        "stop": 2
+      },
+      "regression_summary": "Q2 requested: False Labs requested: True Failures: {'frozen-126': 1, 'previous-gate': 1, 'followup': 1}",
+      "session": {
+        "actual_quarantine_tested": false,
+        "arch": "x86_64",
+        "bwrap": "bubblewrap 0.12.0",
+        "correct_bindings": 33,
+        "count": 33,
+        "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+        "host_eligible_for_agent": false,
+        "kernel": "6.18.64",
+        "max_notification_to_local_decision_ms": 5.198,
+        "natural_mount_denial_observed": false,
+        "observed_denials": 20,
+        "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+        "profile": "fixed-linux-canary",
+        "real_mutations": 1,
+        "release_enabled": false,
+        "repeats": 10
+      },
+      "units_ok": 131,
+      "verbatim_final_line": "FAILED (errors=1)"
+    },
+    "d44ef6a-before": {
+      "environment_blocked_case": "binary_unreadable_socket",
+      "exit": {
+        "blocked": 2,
+        "c1": 1,
+        "diagnostic": 0,
+        "observed": 1,
+        "regression": 1,
+        "units": 0
+      },
+      "frozen_106_failed": [],
+      "frozen_126_failed": [],
+      "legacy_diagnostic": {
+        "badencoding": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "UnicodeDecodeError"
+        },
+        "duplicate": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "ValueError"
+        },
+        "exitfailure": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "blocked"
+        },
+        "missingpoint": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "blocked"
+        },
+        "ok": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "ok"
+        },
+        "timeout": {
+          "commands": [
+            "--version"
+          ],
+          "outcome": "TimeoutExpired"
+        },
+        "wrongversion": {
+          "commands": [
+            "--version",
+            "metadata"
+          ],
+          "outcome": "blocked"
+        }
+      },
+      "mismatched_cases_vs_supplied_on_status_exit_calls_digest_and_error_type": [],
+      "preexisting_followup_failures": [
+        "test_R13_storage_retry_does_not_refresh_liveness",
+        "test_R14_failed_replay_does_not_overwrite_prior_ack",
+        "test_R15_failed_rollback_does_not_free_a_slot",
+        "test_R16_damaged_complete_row_closes_admission_at_open",
+        "test_R16_failed_append_preserves_damaged_journal_and_suffix",
+        "test_R17_limit_failure_on_open_drains",
+        "test_R17_limit_failure_on_seal_drains",
+        "test_R17_oversize_incomplete_tail_is_reported_at_replay",
+        "test_R17_prevent_acknowledging_an_unreadable_row"
+      ],
+      "prior_gate_summary": "Stage q1 | labs requested | failing groups []",
+      "receiver": {
+        "attempts": 33,
+        "committed": 122,
+        "correct_bindings": 33,
+        "denials": 20,
+        "drain_mismatch": 0,
+        "events": 122,
+        "gate_drained": 33,
+        "hold": 31,
+        "includes_gap": 33,
+        "mutations": 1,
+        "next_admitted": 0,
+        "require_drain": 33,
+        "stop": 2
+      },
+      "regression_summary": "Q2 requested: False Labs requested: True Failures: {'followup': 1}",
+      "session": {
+        "actual_quarantine_tested": false,
+        "arch": "x86_64",
+        "bwrap": "bubblewrap 0.12.0",
+        "correct_bindings": 33,
+        "count": 33,
+        "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+        "host_eligible_for_agent": false,
+        "kernel": "6.18.64",
+        "max_notification_to_local_decision_ms": 4.789,
+        "natural_mount_denial_observed": false,
+        "observed_denials": 20,
+        "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+        "profile": "fixed-linux-canary",
+        "real_mutations": 1,
+        "release_enabled": false,
+        "repeats": 10
+      },
+      "units_ok": 126,
+      "verbatim_final_line": "FAILED (failures=25, errors=1)"
+    }
+  },
+  "date_fi": "2026-12-13",
+  "environment": {
+    "arch": "x86_64",
+    "jsonschema": "4.26.0",
+    "kernel": "6.18.64",
+    "nonroot": true,
+    "python": "3.12.16"
+  },
+  "gate_1_open": false,
+  "input": {
+    "members": {
+      "SHA256SUMS": "aff32ea5198b5c1fcf443547ee0660a286deda21c009f5f3d63a0e8ba17d4999",
+      "findings.md": "1fb9a04bc95514a6eb58b4b098e906136f2ab9c1fa40d442b16113dd255d0d06",
+      "preflight.patch": "60f067f316aa102f684be1c636bb7a34243a208e48b511bf9d249ace4cf894c1",
+      "preflight_review.py": "6c28a3590b35733974238ade597ccd06f9b608fc29b1928de21e6a5e5e594ff4",
+      "results.json": "a2cd0b0c8a3844b0cda6c993b83eeecc87b9c8f37a811e7bc7c4066488b41bf8",
+      "vm-card.md": "6c73e3823524c7ad8f9541259fab324b3c3d6d305d7ee0620f2b6f3b15225d3b"
+    },
+    "q1_sha256": "41e036428e46ded31b2f187c54c34bdf424ab2d34d63f7c7574cad6f18461f97",
+    "qwen_commits": {
+      "4846e9c": "4846e9cddc473de1a163016d86ddf611359873b3",
+      "d44ef6a": "d44ef6a404ed44af93de258591891dd17e89a6f3"
+    },
+    "review_candidate": "25114ef52630d63b6738999a2ba5ef349741feab",
+    "zip_sha256": "90ad06dd1294c05e42ad6b5c797d6cf485f95926760f4bdaddf561e0c7a864bf"
+  },
+  "model": {
+    "mode": "synthetic, no permission issued",
+    "results": {
+      "complete_observed_pair": "OBSERVED_PREFIX_ONLY_HOLD",
+      "epoch_changed": "GAP_HOLD",
+      "equal_lengths_wrong_receipt": "GAP_HOLD",
+      "hypothetical_pre_send_loss": "OBSERVED_PREFIX_ONLY_HOLD",
+      "loss_after_read": "GAP_HOLD",
+      "missing_start": "GAP_HOLD",
+      "missing_status": "GAP_HOLD",
+      "point_not_active_in_existing_session": "OBSERVED_PREFIX_ONLY_HOLD",
+      "previous_gap_then_clean": "GAP_HOLD",
+      "prior_drop_equal_counters": "GAP_HOLD",
+      "quiet_control": "OBSERVED_PREFIX_ONLY_HOLD",
+      "stop_priority": "STOP_AND_QUARANTINE",
+      "tail_loss": "GAP_HOLD"
+    }
+  },
+  "runtime_tested": false,
+  "source": {
+    "amd64_named": {
+      "close": 3,
+      "ftruncate": null,
+      "openat": 257,
+      "write": 1
+    },
+    "commit": "45c1d7d9be43d6c6f93656c5abe3b507d6073f59",
+    "proposal_context_missing": [],
+    "proposal_optional_missing": {},
+    "proposal_points_missing": [],
+    "runtime_verified": false,
+    "shipped_context_missing": [],
+    "shipped_points_missing": [
+      "syscall/ftruncate/enter",
+      "syscall/ftruncate/exit"
+    ],
+    "source_sha256": {
+      "pkg/sentry/kernel/task_syscall.go": "8e74613d020d9607553ad6d88c8c8edc2ac3ffd2a626fd11a8dc27d1cbee1c50",
+      "pkg/sentry/seccheck/config.go": "91bc44267e9b1206cc6d4736b5b81de044b943c8ec06e8f24a97b960e960856e",
+      "pkg/sentry/seccheck/metadata.go": "cf9aac3d9f5231c803f74968538459b161e075ac8c1fd7715f904346fbd255ca",
+      "pkg/sentry/seccheck/metadata_amd64.go": "a75cf2929c5a87db53722faced3feacbe1233f315472862d9c3c306b6aac76a3",
+      "pkg/sentry/seccheck/sinks/remote/remote.go": "45578a2082a46a5ef50f0c0b8b6fe2999bcc11a2ee312060d776aef29e295a26",
+      "pkg/sentry/seccheck/sinks/remote/wire/wire.go": "40316ccfe9b99d5889de6195af8c4ea54d912b9a02a717b053260f63f7551f45",
+      "pkg/sentry/syscalls/linux/linux64.go": "e38a8d178f523734f961c73ac1cd34ac10a6fe5f2f0be0e1e0a52e58a686c4f1",
+      "runsc/boot/loader.go": "ff8c963b6908d1cb638462eba39d40874a82fad193350490a3f5fdb15d6cbea7",
+      "runsc/cmd/trace/list.go": "c23bc25d5e0d1a8861b6ba80f25fdbe2014b3d13ce336fa7811e9343f909962e",
+      "runsc/sandbox/sandbox.go": "354887759235bd7719de2f5eee2a8ec958c91487df8c17eac9bbee85977b7271"
+    },
+    "syscall_table_ftruncate_numbers": [
+      77,
+      46
+    ],
+    "tag": "release-20261207.4",
+    "text_checks": {
+      "errno_exit": true,
+      "header_counter_uint32": true,
+      "header_reads_counter": true,
+      "initialization_warning": true,
+      "list_uses_status": true,
+      "prewarmer": true,
+      "raw_enter_exit": true,
+      "return_before_counter_on_marshal_error": true,
+      "session_state": true,
+      "single_counter_increment_after_send": true,
+      "status_cast_from_same_counter": true
+    }
+  }
+}

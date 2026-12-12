@@ -1,0 +1,18 @@
+{
+  "scope": "Offline comparison only. Not a runsc configuration, trust pin or approved profile.",
+  "arch": "amd64",
+  "commit": "45c1d7d9be43d6c6f93656c5abe3b507d6073f59",
+  "sink": "remote",
+  "context": ["time", "container_id", "thread_id", "task_start_time", "cwd"],
+  "points": {
+    "container/start": [],
+    "syscall/openat/enter": ["fd_path"],
+    "syscall/openat/exit": ["fd_path"],
+    "syscall/write/enter": ["fd_path"],
+    "syscall/write/exit": ["fd_path"],
+    "syscall/close/enter": ["fd_path"],
+    "syscall/close/exit": ["fd_path"],
+    "syscall/sysno/77/enter": [],
+    "syscall/sysno/77/exit": []
+  }
+}
