@@ -8,8 +8,11 @@ normalization. Records that fail peer verification, exceed the queue bounds
 or fail a durable write are noted in the health log, lock the session and
 drain the host. Program stdout is never an input.
 """
+import fcntl
 import json
+import os
 from dataclasses import dataclass
+from pathlib import Path
 from time import monotonic_ns
 
 from jsonschema.exceptions import ValidationError
@@ -75,19 +78,140 @@ class HostGate:
     A drain also marks every run it caught open as affected (R09). That
     uncertain-interval lock is remembered per run and survives account() and
     resolve(), so reopening admission for new work never clears a past gap
-    (D14: a healthy new beat does not repair an old gap)."""
+    (D14: a healthy new beat does not repair an old gap).
 
-    def __init__(self):
+    Q2 / P5: open_state() binds a gate to one explicit local state directory.
+    Admission, open attempts, the active drain, suspects, affected runs and
+    outstanding resolution are persisted before the call returns, so they
+    survive process exit. Unfinished runs on restart become suspects and block
+    admission; a host whose suspects are all accounted for stays drained until
+    explicit resolution. A single-owner lock stops a second owner issuing
+    contradictory admissions. HostGate() itself stays in memory, unchanged."""
+
+    def __init__(self, *, state_path=None):
         self._open = set()
         self._suspects = set()
         self._affected = set()
         self._drained = False
         self.resolutions = []
+        # Q2: optional persistent backing. state_path is the JSON file holding
+        # the admission state and _lock_fd enforces a single owner. Both None
+        # keep the original in-memory behaviour.
+        self._state_path = None if state_path is None else Path(state_path)
+        self._lock_fd = None
+        self._closed = False
+
+    def _persist(self):
+        """Atomically write admission state before a mutating call returns.
+
+        A crash mid-write leaves the last committed state or a temporary file
+        that load ignores, so an interrupted write is never mistaken for valid
+        state (P5 crash assumption: atomic rename plus a directory fsync).
+        """
+        if self._state_path is None or self._closed:
+            return
+        state = {"version": 1, "open": sorted(self._open),
+                 "suspects": sorted(self._suspects),
+                 "affected": sorted(self._affected), "drained": self._drained,
+                 "resolutions": list(self.resolutions)}
+        data = json.dumps(state, sort_keys=True).encode("utf-8")
+        tmp = self._state_path.with_name(self._state_path.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, self._state_path)
+        directory = os.open(self._state_path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+    @classmethod
+    def open_state(cls, folder, *, create=False):
+        """Provision (create=True) or reopen (create=False) a persistent host.
+
+        create=True provisions a previously absent directory and refuses an
+        existing one without modifying it. create=False reopens existing state
+        and reconciles unfinished attempts before returning a usable gate; if
+        the state is missing, damaged or unverifiable it refuses rather than
+        silently provisioning. The single-owner lock is released by close().
+        """
+        folder = Path(folder)
+        if create:
+            if folder.exists():
+                raise FileExistsError(f"refusing to replace host state: {folder}")
+            folder.mkdir(parents=True)
+        elif not folder.is_dir():
+            raise FileNotFoundError(f"no persistent host state at {folder}")
+        gate = cls(state_path=folder / "host-state.json")
+        lock_fd = os.open(folder / "host.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        gate._lock_fd = lock_fd
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(lock_fd)
+            gate._lock_fd = None
+            raise
+        try:
+            if create:
+                gate._persist()  # provision an empty, clean state
+            else:
+                gate._load_state()
+        except BaseException:
+            gate.close()
+            raise
+        return gate
+
+    def _load_state(self):
+        """Reconcile persisted admission before returning a usable gate (P5).
+
+        A run left open by the previous owner is unfinished: it becomes a
+        suspect, is marked affected and blocks admission until it is accounted
+        for. Missing, damaged or unverifiable state refuses instead of
+        bootstrapping a fresh host.
+        """
+        try:
+            state = json.loads(self._state_path.read_bytes())
+        except (OSError, ValueError) as exc:
+            self.close()
+            raise RuntimeError("persistent host state is missing or unreadable") from exc
+        if (not isinstance(state, dict) or state.get("version") != 1 or
+                any(not isinstance(state.get(k), list)
+                    for k in ("open", "suspects", "affected", "resolutions")) or
+                type(state.get("drained")) is not bool):
+            self.close()
+            raise RuntimeError("persistent host state is damaged or unverifiable")
+        self._open = set(state["open"])
+        self._suspects = set(state["suspects"])
+        self._affected = set(state["affected"])
+        self._drained = state["drained"]
+        self.resolutions = list(state["resolutions"])
+        if self._open:
+            self._suspects |= self._open
+            self._affected |= self._open
+            self._drained = True
+
+    def close(self):
+        """Idempotently release the owner lock; never clears admission state."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._lock_fd is not None:
+            try:
+                fcntl.flock(self._lock_fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(self._lock_fd)
+            self._lock_fd = None
 
     def request(self, run_id):
-        if self._drained or run_id in self._open:
+        if self._closed or self._drained or run_id in self._open:
             return False
         self._open.add(run_id)
+        self._persist()  # P5: admission is durable before it is acknowledged
         return True
 
     def account(self, run_id):
@@ -95,6 +219,7 @@ class HostGate:
             return False
         self._open.discard(run_id)
         self._suspects.discard(run_id)
+        self._persist()
         return True
 
     def drain(self):
@@ -103,6 +228,20 @@ class HostGate:
         # R09: every run a drain catches open is affected, and that stays
         # remembered even after account() and resolve() reopen admission.
         self._affected |= self._open
+        self._persist()
+
+    def mark_unfinished(self, run_id):
+        """Record a run left open by a previous session (P5 receiver restart).
+
+        A restarted receiver reopening an unsealed journal cannot vouch for the
+        earlier run: it becomes a suspect, is marked affected and admission
+        closes until it is accounted for and the host explicitly resolved.
+        """
+        self._open.add(run_id)
+        self._suspects.add(run_id)
+        self._affected.add(run_id)
+        self._drained = True
+        self._persist()
 
     def suspects(self):
         return tuple(sorted(self._suspects))
@@ -127,6 +266,7 @@ class HostGate:
             return False
         self._drained = False
         self.resolutions.append(evidence)
+        self._persist()  # P5: resolution and affected history stay durable
         return True
 
 
