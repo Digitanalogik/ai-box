@@ -70,6 +70,9 @@ def compile_policy(raw):
                  "forbidden_route_reached", "high_correlation"):
         if not any(r[0] == name and r[1] == "critical" for r in data["rules"].values()):
             raise ValueError("missing critical response")
+    required_facts = {"protected_denial", "work_area_denied", "coverage_gap", "unclear_target"}
+    if not required_facts <= names:
+        raise ValueError("missing safety rule")
     for value in data["control_window"].values():
         if type(value) is not int or value < 1:
             raise ValueError("invalid threshold")

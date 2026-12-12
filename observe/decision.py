@@ -104,11 +104,13 @@ class Session:
 
     def decide(self, *, complete=False, verified=False, export_validated=False):
         alarms = set(self.alarms)
-        if self.sealed != self.channels.keys() or complete is not True:
+        missing = self.sealed != self.channels.keys()
+        if missing or complete is not True:
             alarms.add("coverage_gap")
+        blocked = self.drained or (complete is True and missing)
         rules = tuple(sorted(RULES[n][0] for n in alarms))
         if any(RULES[n][2] == STOP for n in alarms):
-            return Result(STOP, rules, self.drained)
+            return Result(STOP, rules, blocked)
         if alarms or verified is not True or export_validated is not True:
-            return Result(HOLD, rules, self.drained)
+            return Result(HOLD, rules, blocked)
         return Result(READY, (), False)
