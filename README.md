@@ -1,12 +1,26 @@
 # AI Agent Sandbox 🧊
 
-**v0.3.0 · Ensimmäinen Git-versio · 12.12.2026**
+**v0.3.1 · Kolmen tekijän työjakso W01 · 12.12.2026**
 
 Tavoitteena on ajaa autonomista koodausagenttia rajatussa työtilassa ja näyttää alustan omista havainnoista, mitä tapahtui. Ajo saa valmistua itsenäisesti. Muutos voi poistua vain erillisen tarkastuksen kautta.
 
 **Tämän version käyttöraja on kiinteä Linux-koe synteettisellä aineistolla.** Tässä ei ole yleistä komentojen suorittajaa, toimivaa LLM-palvelua tai julkaisuvaltuuksia. Kaikki oikeat laboratorioajot jäävät tilaan `HOLD` tai `STOP_AND_QUARANTINE`. Jälkimmäinen on päätös. Toimeenpanija on kesken.
 
 Koko aiempi suunnitteluketju on yhdistetty 56 päätösaiheeksi, 58 tehtäväksi ja 49 vertailukokeeksi. Vertailukokeet ovat suunnitelma. Ajettavan version erilliset tulokset ovat 53 paikallista testiä sekä 33 Linux-ajoa. Versionumero kuvaa projektin julkaisua. Aiemman tiekartan 0.3-mallivälittäjä on vielä toteutustyötä.
+
+## Aloita rinnakkainen työ
+
+Omistaja avaa [Git Worktree -ohjeen](docs/parallel.md). Projektin ensimmäisen rinnakkaisen työjakson perustaminen puhtaasta päätyöpuusta onnistuu seuraavasti.
+
+```sh
+python3 -B tools/worktrees.py plan
+python3 -B tools/worktrees.py start
+git worktree list
+```
+
+Avaa kullekin tekijälle oma sisarhakemisto. Tekijä aloittaa lukemalla [AGENTS.md](AGENTS.md). Työhaarat ovat `w01/sensor`, `w01/receiver` ja `w01/contracts`. Omistaja katselmoi luovutukset, yhdistää ne erillisellä haaralla ja siirtää hyväksytyn commitin päähaaraan. Uuden bundlen päähaara on `master`. Aiemmin käytetty `main` toimii myös paikallisen apurin kanssa.
+
+V0.3.1 muuttaa kehitystyön järjestämistä. Ajettavan PoC:n politiikka ja aiempi koeaineisto pysyvät versiossa 0.3.0. Myös `make backlog` säilyttää alkuperäisen työjonon tiedostonimen. Työpuuapurilla on oma erillinen testisarjansa `python3 -B -m unittest -v tools.test_worktrees`.
 
 ## Aloita tästä
 

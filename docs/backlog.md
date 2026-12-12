@@ -1,8 +1,10 @@
 # Toteutusjono ja hyväksymisportit
 
-**Tilanne v0.3.0.** Työjonossa on 58 tehtävää. Alkuperäiset 48 tunnistetta säilyvät. Koko keskustelusta täsmennetyt 10 lisätehtävää on merkitty tähdellä ★. Vaiheita on seitsemän, koska numerointi alkaa nollasta. Koekoodia saa kehittää rinnakkain. Vaiheportti rajaa oikeiden työkuormien pääsyä seuraavaan ympäristöön.
+**Tilanne v0.3.1.** Työjonossa on 58 tehtävää. Alkuperäiset 48 tunnistetta säilyvät. Koko keskustelusta täsmennetyt 10 lisätehtävää on merkitty tähdellä ★. Vaiheita on seitsemän, koska numerointi alkaa nollasta. Koekoodia saa kehittää rinnakkain. Vaiheportti rajaa oikeiden työkuormien pääsyä seuraavaan ympäristöön.
 
-**Seuraava työjakso** etenee järjestyksessä 0.6 → 1.6 → 1.2 → 1.8. Ensimmäinen ratkaistava kohta on hiljaisen EROFS-paluuarvon vastaanottaminen valitulta runsc-versiolta. Jos se ei onnistu, päätös D1 käynnistää vierasydinvertailun ennen agentin tuontia.
+**Rinnakkainen työjakso W01.** [Työohje ja yhdistäminen](parallel.md). Kolme tekijää aloittaa samasta commitista. [Anturi](parallel/sensor.md) tekee töiden 0.6 ja 1.3 esikokeet, [vastaanotto](parallel/receiver.md) työn 1.6 tallennuskokeen ja [sopimukset](parallel/contracts.md) työn 0.7. Jokainen kirjaa näytön omaan muistioonsa. Omistaja päivittää tämän taulukon hyväksyttyjen muutosten perusteella. Työnjako ei muuta tehtävien tilaa.
+
+**Kohderuntimen hyväksymiskoe** etenee järjestyksessä 0.6 → 1.6 → 1.2 → 1.8. Ensimmäinen ratkaistava kohta on hiljaisen EROFS-paluuarvon vastaanottaminen valitulta runsc-versiolta. Jos se ei onnistu, päätös D1 käynnistää vierasydinvertailun ennen agentin tuontia.
 
 Merkinnät *valmis* tarkoittavat tässä repossa todennettua rajattua tehtävää. *Osittain* tarkoittaa rajattua kokeilua. *Estynyt* vaatii mainitun ulkoisen kyvykkyyden. *Muutettu* kertoo korvaavasta työstä. *Myöhemmin* jää ensimmäisen profiilin ulkopuolelle. *Avoin* on toteuttamatta.
 
