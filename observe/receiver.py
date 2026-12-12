@@ -12,8 +12,11 @@ import json
 from dataclasses import dataclass
 from time import monotonic_ns
 
+from jsonschema.exceptions import ValidationError
+
 from controller.policy import RULES, digest
 from observe.decision import HOLD, Result, STOP, Session
+from observe.events import validate
 from observe.queue import DurableQueue, QueueFull, SaveFailure
 
 HEARTBEAT_BUDGET_NS = 5 * 10**9
@@ -130,6 +133,13 @@ class TrustedReceiver:
         self.gate = gate if gate is not None else HostGate()
         self.health = []
         self.accepted = 0
+        # Explicit separation (fix 2, D54): sequence continuity lives in
+        # Session (by_seq/last), event identity in _seen (event_id -> body
+        # digest), and save success in the queue (committed count). An
+        # exact redelivery is dropped at this layer: the original record
+        # keeps its received_at, position and acknowledgement, and
+        # nothing is restamped or reordered.
+        self._seen = {}
         if stats.torn_bytes:
             self._note("receiver", "lost")
         elif self.session.drained:
@@ -157,6 +167,31 @@ class TrustedReceiver:
         if not self.verify_peer(channel, record):
             self._note(channel, "ambiguous", record)
             return
+        # Validate before the record is used for anything, including a
+        # stop decision (fix 1.1). An invalid record is neither stored,
+        # accepted, nor a heartbeat (R04, D55).
+        try:
+            validate(record)
+        except (ValidationError, TypeError, KeyError, ValueError,
+                RecursionError):
+            self._note(channel, "ambiguous", record)
+            return
+        body = digest(json.dumps(record, sort_keys=True,
+                                 separators=(",", ":")).encode("utf-8"))
+        # Ordering and duplicates are resolved before any queue capacity
+        # is used (R05): an exact retry is free, a conflicting record
+        # never replaces the original.
+        seen = self._seen.get(record["event_id"])
+        if seen == body:
+            return
+        if seen is not None:
+            self._note(channel, "ambiguous", record)
+            return
+        # The deadline of the previous message is checked before a new
+        # beat is accepted; a late valid packet does not erase silence
+        # (R04). A valid late critical fact is still accounted below.
+        if now - self.watchdog.beats.get(channel, now) > self.watchdog.budget_ns:
+            self._note(channel, "heartbeat", record)
         try:
             self.queue.append(record)
         except QueueFull:
@@ -170,6 +205,7 @@ class TrustedReceiver:
         self.accepted += 1
         self.watchdog.beat(channel, now)
         self.session.ingest(channel, record, now)
+        self._seen[record["event_id"]] = body
         if self.session.drained and not self.gate.drained:
             # Session.ingest marks a real gap (coverage_gap, sequence
             # jump, dropped, late or conflicting event) by returning

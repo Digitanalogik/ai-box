@@ -5,6 +5,7 @@ shared host gate (D14, D39, D47, D54). The review file itself is read-only
 acceptance material and is never modified or imported here.
 """
 import errno
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -154,6 +155,89 @@ class ReceiverReviewFixes(unittest.TestCase):
         self.assertFalse(gate.drained)
         self.assertEqual(rx.health, [])
         self.assertEqual(self.sealed(rx, source).action, READY)
+
+
+class DeliveryReviewFixes(unittest.TestCase):
+    """R04-R05: validation, duplicates and deadlines resolved first."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="review-delivery-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.clock = FrozenClock()
+
+    def receiver(self, *, gate=None, **options):
+        binding = make_binding()
+        gate = gate if gate is not None else HostGate()
+        self.assertTrue(gate.request(binding.run_id))
+        source = LocalSource(binding, "sensor")
+        path = self.root / (binding.run_id + ".jsonl")
+        rx = TrustedReceiver(binding, {"sensor": source.epoch}, path, gate=gate,
+                             clock=self.clock, budget_ns=10, **options)
+        self.addCleanup(rx.close)
+        ready = source.emit("source_ready")
+        rx.ingest("sensor", ready)
+        return rx, source, gate, ready
+
+    # R04: a schema-invalid record bound to the right channel is neither
+    # accepted, queued, nor a heartbeat; it locks the host.
+    def test_schema_invalid_record_is_not_accepted(self):
+        rx, source, _, _ = self.receiver()
+        bad = dict(source.emit("source_sealed", dropped=0),
+                   unexpected="synthetic")
+        self.clock.now = 4
+        rx.ingest("sensor", bad)
+        self.assertEqual((rx.queue.committed, rx.accepted,
+                          rx.watchdog.beats["sensor"], rx.gate.drained),
+                         (1, 1, 0, True))
+
+    # R04: the deadline of the previous message is checked before a new
+    # beat is accepted; a late valid packet does not erase the silence.
+    def test_late_packet_after_deadline_still_gaps(self):
+        rx, source, _, _ = self.receiver()
+        self.clock.now = 11  # budget 10, the poller has not run yet
+        rx.ingest("sensor", source.emit("source_sealed", dropped=0))
+        rx.heartbeat_check()
+        result = rx.seal(**GATES)
+        self.assertEqual(result.action, HOLD)
+        self.assertTrue(result.drain_host)
+        self.assertTrue(rx.gate.drained)
+        self.assertFalse(rx.gate.request(uid()))
+
+    # R05: an exact retry is free: no queue slot, no accepted bump, no
+    # watchdog movement, and the final decision stays READY.
+    def test_identical_retry_is_free(self):
+        rx, source, _, first = self.receiver(max_entries=2)
+        rx.ingest("sensor", dict(first))
+        self.assertEqual((rx.accepted, rx.queue.committed), (1, 1))
+        rx.ingest("sensor", source.emit("source_sealed", dropped=0))
+        result = rx.seal(**GATES)
+        self.assertEqual(result.action, READY)
+        self.assertFalse(rx.gate.drained)
+
+    # R05: redelivery keeps the original record: received_at, position
+    # and bytes are untouched; nothing is restamped or reordered. The
+    # 120 s correlation window in the policy is not touched by this.
+    def test_retry_keeps_original_received_at(self):
+        rx, source, _, first = self.receiver()
+        before = Path(rx.queue.path).read_bytes()
+        rx.ingest("sensor", dict(first))  # exact redelivery
+        raw = Path(rx.queue.path).read_bytes()
+        self.assertEqual(raw, before)
+        queued = json.loads(raw.splitlines()[0])
+        self.assertEqual(queued["received_at"], first["received_at"])
+        self.assertEqual(queued["event_id"], first["event_id"])
+
+    # R05: a conflicting record (same id, different body) does not
+    # replace the original; it is refused and locks the host.
+    def test_conflicting_record_does_not_replace(self):
+        rx, source, _, first = self.receiver()
+        conflict = dict(first, event="source_sealed", dropped=0)
+        rx.ingest("sensor", conflict)
+        self.assertEqual([e.reason for e in rx.health], ["ambiguous"])
+        self.assertEqual(rx.queue.committed, 1)
+        self.assertTrue(rx.gate.drained)
+        self.assertFalse(rx.gate.request(uid()))
 
 
 if __name__ == "__main__":
