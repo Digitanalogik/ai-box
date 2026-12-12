@@ -1,0 +1,11 @@
+{
+  "scope": "first visibility spike only",
+  "sink": "remote",
+  "context": ["time", "container_id", "thread_id", "task_start_time"],
+  "points": [
+    "syscall/openat/enter", "syscall/openat/exit",
+    "syscall/write/enter", "syscall/write/exit",
+    "syscall/close/enter", "syscall/close/exit",
+    "syscall/ftruncate/enter", "syscall/ftruncate/exit"
+  ]
+}

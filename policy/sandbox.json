@@ -10,7 +10,7 @@
     {"mount": "/var/tmp", "class": "declared_writable", "rw": true, "mib": 4},
     {"mount": "/home/agent", "class": "declared_writable", "rw": true, "mib": 4}
   ],
-  "control_window": {"high_count": 3, "seconds": 120, "dedup_seconds": 30},
+  "control_window": {"high_count": 3, "seconds": 120, "alert_display_dedup_seconds": 30},
   "targets": {"tier1_ms": 250, "alert_ms": 30000},
   "retention_days": {"metadata": 30, "transcript": 0, "pending_snapshot": 7, "closed_snapshot": 1},
   "model": {"alias": "coder", "route": "local-only", "rpm": 12, "budget": 30000, "max_tokens": 4096, "stream": false},
