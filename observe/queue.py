@@ -61,6 +61,15 @@ class DurableQueue:
         self._fd = None
         self._count = 0
         self._bytes = 0
+        # R15: a rollback whose truncation or sync also failed leaves the
+        # physical boundary uncertain. The writer stays unavailable until a
+        # verified recovery re-establishes boundary and durability; the
+        # recovery error is kept separate from the original append error.
+        self._blocked = False
+        self._rollback_error = None
+        # R16: a damaged complete row is retained but its segment is closed
+        # to writes, so no append can roll it back to the shorter prefix.
+        self._damaged = False
         # Order-aware ingest digest (R06): seeded from the committed material
         # at open() and extended by every durable append, then re-checked
         # from disk at seal.
@@ -195,6 +204,12 @@ class DurableQueue:
         self._count = good
         self._bytes = used
         self._disk_digest = disk.digest()
+        # R16: a damaged complete row is a persistent, write-closed state.
+        self._damaged = damaged
+        # R15: a successful verified recovery re-establishes boundary and
+        # durability, releasing a writer blocked by an earlier uncertain
+        # rollback. A recovery that raises above leaves the block in place.
+        self._blocked = False
         return QueueStats(committed=good, bytes_used=used, torn_bytes=torn,
                           damaged=damaged)
 
@@ -202,11 +217,25 @@ class DurableQueue:
         """Durably store one record. Raises QueueFull or SaveFailure."""
         if self._fd is None:
             raise RuntimeError("queue not open")
+        # R15: an uncertain rollback keeps the writer unavailable until a
+        # verified recovery re-establishes the boundary. Refuse before any
+        # write so two rows can never share one slot.
+        if self._blocked:
+            raise SaveFailure("writer unavailable after an uncertain rollback")
+        # R16: a damaged segment is closed to writes before any operation
+        # that could roll it back to the shorter valid prefix, so the
+        # retained evidence is never truncated.
+        if self._damaged:
+            raise SaveFailure("refusing to write to a damaged segment")
         if self._fail_appends > 0:
             self._fail_appends -= 1
             raise SaveFailure("injected disk failure")
         line = json.dumps(record, sort_keys=True,
                           separators=(",", ":")).encode("utf-8") + b"\n"
+        # R17: the same single-row bound (serialized row excluding the
+        # newline) is applied here at append and in recover() and replay().
+        if len(line) - 1 > self.max_row_bytes:
+            raise SaveFailure("row exceeds the configured byte limit")
         if (self._count + 1 > self.max_entries or
                 self._bytes + len(line) > self.max_bytes):
             raise QueueFull("queue bounds reached")
@@ -255,18 +284,37 @@ class DurableQueue:
 
         Drops the partial or uncertain bytes, frees the reservation and
         restores the digest chain, so a later append reuses the slot and
-        previously acknowledged rows survive (P1, R11). The sync is
-        best-effort: a failing device must not mask the original error.
+        previously acknowledged rows survive (P1, R11).
+
+        R15: when the truncation or sync that establishes the boundary also
+        fails, the physical state is uncertain. The writer is then kept
+        unavailable - never silently restored and continued - until a
+        verified recovery re-establishes boundary and durability. The
+        recovery error is preserved separately from the original append
+        error, and a failed truncation may leave a complete but
+        unacknowledged row that a later append must never share a slot with.
         """
         self._count = reserved
         self._bytes = start
         self._chain = chain
         try:
             os.ftruncate(self._fd, start)
+        except OSError as exc:
+            # R15: the physical boundary cannot be restored to the safe
+            # prefix. The writer stays unavailable until a verified recovery
+            # re-establishes boundary and durability; keep this error
+            # distinct from the original append failure.
+            self._blocked = True
+            self._rollback_error = exc
+            return
+        try:
             os.lseek(self._fd, start, os.SEEK_SET)
             os.fsync(self._fd)
-        except OSError:
-            pass
+        except OSError as exc:
+            # The boundary is restored but its sync is uncertain. Never mask
+            # the original error; a later verified append re-syncs durability,
+            # so a transient fsync error does not wedge a one-slot queue.
+            self._rollback_error = exc
 
     def replay(self):
         """Committed records in order. Observational: never mutates.
@@ -304,6 +352,11 @@ class DurableQueue:
                 records.append(json.loads(line))
                 cut = idx + 1
             pending = buf[cut:]
+            # R17: an overlong unterminated tail is reported as a limit error
+            # without changing any byte; a short tail keeps ordinary torn-tail
+            # semantics (excluded here, owned by recovery).
+            if len(pending) > self.max_row_bytes:
+                raise SaveFailure("row exceeds the configured byte limit")
         return records
 
     def matches_path(self):

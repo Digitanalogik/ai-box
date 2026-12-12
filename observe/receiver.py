@@ -163,12 +163,22 @@ class TrustedReceiver:
         self.queue = DurableQueue(queue_path, **queue_options)
         try:
             stats = self.queue.open()
-        except OSError:
+        except (OSError, SaveFailure, QueueFull):
+            # R17: an open that fails on bounds, a row limit or I/O is
+            # converted to a sticky gap and a closed gate before it
+            # propagates, so a failed initial directory sync or recovery
+            # never leaves admission open. The writer lock is released by
+            # DurableQueue.open() on every failed open.
             self._note("receiver", "queue_open")
             raise
         self.watchdog = Watchdog(budget_ns, clock)
         self.watchdog.register(self.channels, clock())
-        if stats.torn_bytes:
+        if stats.damaged:
+            # R16: a damaged complete row closes the shared gate at open and
+            # preserves every original byte; the segment is write-closed so a
+            # later failed append can never truncate the retained evidence.
+            self._note("receiver", "damaged")
+        elif stats.torn_bytes:
             self._note("receiver", "lost")
         elif self.session.drained:
             self._note("receiver", "ambiguous")
@@ -316,10 +326,16 @@ class TrustedReceiver:
             # be the file an independent reader opens at the registered name.
             # A damaged row, an unsupported rotation, a missing file or an
             # inconsistent identity blocks review and closes admission while
-            # preserving the evidence.
-            if stats.damaged or not self.queue.matches_path():
+            # preserving the evidence. R17: damage is labelled separately
+            # from an unannounced path rotation.
+            if stats.damaged:
+                self._note("receiver", "damaged")
+            if not self.queue.matches_path():
                 self._note("receiver", "rotated")
-        except OSError:
+        except (OSError, SaveFailure, QueueFull):
+            # R17: a row-limit or I/O failure during recovery is converted to
+            # a sticky gap and a closed gate before it propagates, so critical
+            # STOP priority is preserved and the evidence is never deleted.
             self._note("receiver", "lost")
             raise
         if self.session.sealed != set(self.channels):
