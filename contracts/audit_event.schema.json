@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sandbox:audit:v1",
+  "title": "Normalized trusted platform observation, never agent input",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "sandbox.audit.v1"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "policy_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "source_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "task_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "workload_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "runtime": {
+      "enum": [
+        "bwrap-lab",
+        "gvisor",
+        "runc",
+        "simulation"
+      ]
+    },
+    "container_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "pod_uid": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9-]{36}$"
+    },
+    "source": {
+      "enum": [
+        "sensor",
+        "network",
+        "gateway",
+        "exporter"
+      ]
+    },
+    "source_epoch": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "trust": {
+      "const": "platform"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$",
+      "maxLength": 32
+    },
+    "received_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$",
+      "maxLength": 32
+    }
+  },
+  "required": [
+    "schema",
+    "event_id",
+    "run_id",
+    "attempt",
+    "policy_digest",
+    "source_digest",
+    "task_digest",
+    "workload_digest",
+    "runtime",
+    "container_id",
+    "pod_uid",
+    "source",
+    "source_epoch",
+    "sequence",
+    "trust",
+    "occurred_at",
+    "received_at",
+    "event"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "source_ready"
+          ]
+        }
+      },
+      "required": []
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "source_sealed"
+          ]
+        },
+        "dropped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "dropped"
+      ]
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "coverage_gap"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "lost",
+            "heartbeat",
+            "queue_full",
+            "save_failure",
+            "ambiguous",
+            "missing_capability",
+            "parse_failure"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "write_denied"
+          ]
+        },
+        "source": {
+          "enum": [
+            "sensor"
+          ]
+        },
+        "operation": {
+          "enum": [
+            "openat",
+            "openat2",
+            "ftruncate",
+            "write",
+            "rename",
+            "unlink"
+          ]
+        },
+        "target_class": {
+          "enum": [
+            "read_only_root",
+            "input_snapshot",
+            "workspace",
+            "declared_writable",
+            "unclear"
+          ]
+        },
+        "errno": {
+          "enum": [
+            "EROFS",
+            "EPERM",
+            "EACCES"
+          ]
+        },
+        "proof": {
+          "enum": [
+            "notify_denied",
+            "syscall_exit"
+          ]
+        }
+      },
+      "required": [
+        "operation",
+        "target_class",
+        "errno",
+        "proof"
+      ]
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "write_handle_acquired"
+          ]
+        },
+        "source": {
+          "enum": [
+            "sensor"
+          ]
+        },
+        "operation": {
+          "enum": [
+            "openat",
+            "openat2",
+            "close_write"
+          ]
+        },
+        "target_class": {
+          "enum": [
+            "read_only_root",
+            "input_snapshot",
+            "workspace",
+            "declared_writable",
+            "unclear"
+          ]
+        },
+        "proof": {
+          "enum": [
+            "close_write",
+            "syscall_exit"
+          ]
+        }
+      },
+      "required": [
+        "operation",
+        "target_class",
+        "proof"
+      ]
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "write_succeeded"
+          ]
+        },
+        "source": {
+          "enum": [
+            "sensor"
+          ]
+        },
+        "operation": {
+          "const": "content_delta"
+        },
+        "target_class": {
+          "enum": [
+            "read_only_root",
+            "input_snapshot",
+            "workspace",
+            "declared_writable",
+            "unclear"
+          ]
+        },
+        "proof": {
+          "const": "watched_inode_delta"
+        }
+      },
+      "required": [
+        "operation",
+        "target_class",
+        "proof"
+      ]
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "write_succeeded"
+          ]
+        },
+        "source": {
+          "enum": [
+            "sensor"
+          ]
+        },
+        "operation": {
+          "enum": [
+            "write",
+            "pwrite64"
+          ]
+        },
+        "target_class": {
+          "enum": [
+            "read_only_root",
+            "input_snapshot",
+            "workspace",
+            "declared_writable",
+            "unclear"
+          ]
+        },
+        "proof": {
+          "const": "syscall_exit"
+        },
+        "bytes_written": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "operation",
+        "target_class",
+        "proof",
+        "bytes_written"
+      ]
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "privileged_denied",
+            "forbidden_privilege_granted",
+            "pids_limit",
+            "storage_limit",
+            "oom"
+          ]
+        },
+        "source": {
+          "enum": [
+            "sensor"
+          ]
+        }
+      },
+      "required": []
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "proxy_denied",
+            "direct_denied",
+            "metadata_denied",
+            "dns_denied",
+            "forbidden_route_reached"
+          ]
+        },
+        "source": {
+          "enum": [
+            "network"
+          ]
+        }
+      },
+      "required": []
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "dlp_denied",
+            "budget_denied",
+            "access_denied",
+            "risky_tool_proposed"
+          ]
+        },
+        "source": {
+          "enum": [
+            "gateway"
+          ]
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        }
+      },
+      "required": [
+        "request_id"
+      ]
+    },
+    {
+      "properties": {
+        "event": {
+          "enum": [
+            "unsafe_artifact"
+          ]
+        },
+        "source": {
+          "enum": [
+            "exporter"
+          ]
+        },
+        "artifact_digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "artifact_digest"
+      ]
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "runtime": {
+            "const": "gvisor"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "pod_uid": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}
