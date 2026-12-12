@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from observe.decision import HOLD, READY, STOP
 from observe.events import Binding, LocalSource, uid
+from observe.queue import DurableQueue, SaveFailure
 from observe.receiver import HostGate, TrustedReceiver
 
 MUTATION = dict(operation="content_delta", proof="watched_inode_delta",
@@ -238,6 +239,133 @@ class DeliveryReviewFixes(unittest.TestCase):
         self.assertEqual(rx.queue.committed, 1)
         self.assertTrue(rx.gate.drained)
         self.assertFalse(rx.gate.request(uid()))
+
+
+class StorageReviewFixes(unittest.TestCase):
+    """R06-R07: tamper-evident queue and uniform failure handling."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="review-storage-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.clock = FrozenClock()
+
+    def receiver(self, **options):
+        binding = make_binding()
+        gate = HostGate()
+        self.assertTrue(gate.request(binding.run_id))
+        source = LocalSource(binding, "sensor")
+        path = self.root / (binding.run_id + ".jsonl")
+        rx = TrustedReceiver(binding, {"sensor": source.epoch}, path, gate=gate,
+                             clock=self.clock, budget_ns=10, **options)
+        self.addCleanup(rx.close)
+        ready = source.emit("source_ready")
+        rx.ingest("sensor", ready)
+        return rx, source, gate, ready
+
+    # R06: seal compares the ordered material read back from disk with
+    # what was received; a same-length, schema-valid change is caught.
+    # The digest is an in-process single-writer guard; independent
+    # external attestation stays open (review fix 3).
+    def test_tampered_record_detected_at_seal(self):
+        rx, source, _, _ = self.receiver()
+        rx.ingest("sensor", source.emit("source_sealed", dropped=0))
+        path = Path(rx.queue.path)
+        rows = path.read_bytes().splitlines(keepends=True)
+        record = json.loads(rows[0])
+        old_id = record["event_id"]
+        new_id = ("a" if old_id[0] != "a" else "b") + old_id[1:]
+        rows[0] = rows[0].replace(old_id.encode(), new_id.encode(), 1)
+        path.write_bytes(b"".join(rows))  # temporary journal only
+        result = rx.seal(**GATES)
+        self.assertEqual(result.action, HOLD)
+        self.assertIn("AS-090", result.rules)
+        self.assertTrue(result.drain_host)
+        self.assertTrue(rx.gate.drained)
+        self.assertFalse(rx.gate.request(uid()))
+
+    # R06: reordered valid rows are caught by the order-aware digest.
+    def test_reordered_rows_detected_at_seal(self):
+        rx, source, _, _ = self.receiver()
+        rx.ingest("sensor", source.emit("source_sealed", dropped=0))
+        path = Path(rx.queue.path)
+        rows = path.read_bytes().splitlines(keepends=True)
+        path.write_bytes(b"".join(reversed(rows)))
+        result = rx.seal(**GATES)
+        self.assertEqual(result.action, HOLD)
+        self.assertTrue(rx.gate.drained)
+        self.assertFalse(rx.gate.request(uid()))
+
+    # R07: a complete JSON record without a trailing newline is reported
+    # as an uncertain tail: never a negative torn count, never a NUL
+    # byte, and repeated opens stay stable without mutating data again.
+    def test_complete_json_without_newline(self):
+        path = self.root / "no-newline.jsonl"
+        path.write_bytes(b'{"n":1}\n{"n":2}')
+        q = DurableQueue(path)
+        self.addCleanup(q.close)
+        stats = q.open()
+        content = path.read_bytes()
+        self.assertGreaterEqual(stats.torn_bytes, 0)
+        self.assertNotIn(b"\x00", content)
+        self.assertTrue(stats.torn_bytes > 0 or stats.committed == 2)
+        self.assertEqual(q.replay(), q.replay())
+        again = q.open()
+        self.assertEqual(again.committed, stats.committed)
+        self.assertEqual(path.read_bytes(), content)
+
+    # R07: a recovery read failure locks the shared host even though the
+    # error propagates.
+    def test_recovery_read_failure_locks_host(self):
+        rx, source, _, _ = self.receiver()
+        rx.ingest("sensor", source.emit("source_sealed", dropped=0))
+        with patch("observe.queue.os.read",
+                   side_effect=OSError(errno.EIO, "synthetic")):
+            with self.assertRaises(OSError):
+                rx.seal(**GATES)
+        self.assertTrue(rx.gate.drained)
+        self.assertFalse(rx.gate.request(uid()))
+
+    # R07: the shared gate is live before the first queue operation, so
+    # an open failure cannot leave admission open.
+    def test_open_failure_locks_host(self):
+        gate = HostGate()
+        binding = make_binding()
+        self.assertTrue(gate.request(binding.run_id))
+        try:
+            rx = TrustedReceiver(binding, {"sensor": uid()}, self.root, gate=gate)
+        except OSError:
+            pass  # self.root is a directory, not a queue file
+        else:
+            rx.close()
+        self.assertTrue(gate.drained)
+        self.assertFalse(gate.request(uid()))
+
+    # R07: a write that makes no progress fails closed instead of
+    # spinning forever.
+    def test_non_progressing_write_fails_closed(self):
+        q = DurableQueue(self.root / "q.jsonl")
+        q.open()
+        self.addCleanup(q.close)
+        with patch("observe.queue.os.write", return_value=0):
+            with self.assertRaises(SaveFailure):
+                q.append({"n": 1})
+
+    # R07: the directory entry of a NEW queue file is synced at creation;
+    # a repeated open of an existing clean file syncs nothing again.
+    def test_new_queue_file_directory_entry_synced(self):
+        path = self.root / "fresh.jsonl"
+        with patch("observe.queue.os.fsync") as fsync:
+            q = DurableQueue(path)
+            self.assertEqual(q.open().committed, 0)
+            self.assertGreaterEqual(fsync.call_count, 1)
+            q.append({"n": 1})
+            q.close()
+        with patch("observe.queue.os.fsync") as again:
+            q2 = DurableQueue(path)
+            self.assertEqual(q2.open().committed, 1)
+            q2.close()
+        self.assertEqual(again.call_count, 0)
 
 
 if __name__ == "__main__":

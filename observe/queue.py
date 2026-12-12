@@ -4,7 +4,16 @@ One JSON record per line, fsync after every append. A torn or corrupt tail
 left by a crash is truncated during recovery. Queue bounds and write errors
 are experiment inputs: the receiver turns them into coverage gaps (D39).
 This is a local model, not a WORM store or a SIEM target.
+
+Recovery streams in fixed chunks so its memory stays bounded, and a line is
+complete only when terminated by a newline: an unterminated tail is reported,
+never committed and never padded with a NUL byte. The committed bytes are
+folded into an order-aware SHA-256 digest that is re-checked from disk at
+seal, so a same-length rewrite or a reorder of the journal is detected
+(review fix 3 / R06). This is an in-process single-writer guard; independent
+external attestation stays open work.
 """
+import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -41,11 +50,31 @@ class DurableQueue:
         self._fd = None
         self._count = 0
         self._bytes = 0
+        # Order-aware ingest digest (R06): seeded from the committed material
+        # at open() and extended by every durable append, then re-checked
+        # from disk at seal.
+        self._chain = hashlib.sha256()
+        self._disk_digest = hashlib.sha256().digest()
 
     def open(self):
         if self._fd is None:
+            existed = os.path.exists(self.path)
             self._fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+            if not existed:
+                # Power-cut durability: the directory entry of a NEW queue
+                # file must reach the disk before the first record (R07).
+                self._sync_directory()
+            self._chain = hashlib.sha256()
+            return self.recover(seed=self._chain)
         return self.recover()
+
+    def _sync_directory(self):
+        directory = os.path.dirname(self.path) or "."
+        fd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
     def close(self):
         if self._fd is not None:
@@ -60,34 +89,60 @@ class DurableQueue:
         self.close()
         return False
 
-    def recover(self):
-        """Sync counters to disk and truncate any torn or corrupt tail."""
+    def recover(self, seed=None):
+        """Sync counters to disk and truncate any torn or corrupt tail.
+
+        The scan streams in fixed chunks, so recovery memory stays bounded
+        (review fix 3). A line counts as complete only when terminated by a
+        newline; an unterminated final segment is an uncertain tail that is
+        reported through ``torn_bytes``, never committed and never padded
+        with a NUL byte. When ``seed`` (a hashlib object) is given, the
+        committed bytes are folded into it to (re)establish the order-aware
+        ingest digest chain (R06).
+        """
         if self._fd is None:
             raise RuntimeError("queue not open")
         os.lseek(self._fd, 0, os.SEEK_SET)
-        raw = b""
-        while True:
+        good = used = 0
+        disk = hashlib.sha256()
+        pending = b""
+        broken = False
+        while not broken:
             chunk = os.read(self._fd, 65536)
             if not chunk:
                 break
-            raw += chunk
-        lines = raw.split(b"\n")
-        if raw.endswith(b"\n"):
-            lines.pop()  # final split artifact, not a record
-        good = used = 0
-        for line in lines:
-            try:
-                json.loads(line)
-            except ValueError:
+            buf = pending + chunk
+            cut = 0
+            while True:
+                idx = buf.find(b"\n", cut)
+                if idx == -1:
+                    break
+                line = buf[cut:idx]
+                try:
+                    json.loads(line)
+                except ValueError:
+                    broken = True
+                    break
+                good += 1
+                segment = buf[cut:idx + 1]
+                used += len(segment)
+                disk.update(segment)
+                if seed is not None:
+                    seed.update(segment)
+                cut = idx + 1
+            if broken:
                 break
-            good += 1
-            used += len(line) + 1
-        if used != len(raw):
+            pending = buf[cut:]
+        size = os.fstat(self._fd).st_size
+        torn = size - used if size > used else 0
+        if used != size:
             os.ftruncate(self._fd, used)
             os.fsync(self._fd)
+        os.lseek(self._fd, used, os.SEEK_SET)
         self._count = good
         self._bytes = used
-        return QueueStats(committed=good, bytes_used=used, torn_bytes=len(raw) - used)
+        self._disk_digest = disk.digest()
+        return QueueStats(committed=good, bytes_used=used, torn_bytes=torn)
 
     def append(self, record):
         """Durably store one record. Raises QueueFull or SaveFailure."""
@@ -107,7 +162,15 @@ class DurableQueue:
                 written = os.write(self._fd, view)
             except OSError as exc:
                 raise SaveFailure(f"durable append failed: {exc}") from exc
+            if written <= 0:
+                # A zero-length write makes no progress; fail closed instead
+                # of spinning forever (review fix 3 / R07).
+                raise SaveFailure("durable append made no progress")
             view = view[written:]
+        # The bytes are on disk from here, so fold them into the order-aware
+        # ingest digest before the sync: a sync failure must not desynchronise
+        # the digest from the committed material (R06).
+        self._chain.update(line)
         try:
             os.fsync(self._fd)
         except OSError as exc:
@@ -127,6 +190,13 @@ class DurableQueue:
                 break
             raw += chunk
         return [json.loads(line) for line in raw.split(b"\n") if line]
+
+    def intact(self):
+        """True when the on-disk ordered material still matches the ingest
+        digest chain (R06). Reflects the most recent recover(); call it right
+        after recovery. An in-process single-writer guard, not external
+        attestation."""
+        return self._disk_digest == self._chain.digest()
 
     @property
     def committed(self):

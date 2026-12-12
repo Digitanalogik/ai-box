@@ -126,10 +126,9 @@ class TrustedReceiver:
         self.session = Session(binding, channels)
         self.channels = dict(channels)
         self.clock = clock
-        self.queue = DurableQueue(queue_path, **queue_options)
-        stats = self.queue.open()
-        self.watchdog = Watchdog(budget_ns, clock)
-        self.watchdog.register(self.channels, clock())
+        # The shared gate is live before the first queue operation, so an
+        # open error locks the host instead of escaping with admission still
+        # open (review fix 3 / R07).
         self.gate = gate if gate is not None else HostGate()
         self.health = []
         self.accepted = 0
@@ -140,6 +139,14 @@ class TrustedReceiver:
         # keeps its received_at, position and acknowledgement, and
         # nothing is restamped or reordered.
         self._seen = {}
+        self.queue = DurableQueue(queue_path, **queue_options)
+        try:
+            stats = self.queue.open()
+        except OSError:
+            self._note("receiver", "queue_open")
+            raise
+        self.watchdog = Watchdog(budget_ns, clock)
+        self.watchdog.register(self.channels, clock())
         if stats.torn_bytes:
             self._note("receiver", "lost")
         elif self.session.drained:
@@ -223,12 +230,16 @@ class TrustedReceiver:
 
         A missing final acknowledgement is recorded as a sticky session
         gap, so a later healthy ack cannot restore READY (R02). Read,
-        truncate and sync failures lock the host before they propagate.
+        truncate and sync failures lock the host before they propagate. The
+        on-disk ordered material is re-checked against the ingest digest, so
+        a same-length rewrite or reorder of the journal is caught (R06).
         """
         try:
             stats = self.queue.recover()
             if stats.torn_bytes or stats.committed != self.accepted:
                 self._note("receiver", "lost")
+            if not self.queue.intact():
+                self._note("receiver", "tampered")
         except OSError:
             self._note("receiver", "lost")
             raise
