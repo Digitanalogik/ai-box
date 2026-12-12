@@ -10,12 +10,19 @@ from lab.gvisor import Blocked
 from tools.runsc_preflight import NEED, load_manifest, run_preflight
 
 
-def metadata_bytes():
-    lines = ["Name: " + NEED["sink"]]
+def metadata_bytes(points=None):
+    """Upstream `runsc trace metadata` layout (gVisor release-20261207.4)."""
+    points = NEED["points"] if points is None else points
     fields = "|".join(NEED["context"])
-    lines += [f"Name: {p}, optional fields: [], context fields: [{fields}]"
-              for p in NEED["points"]]
+    lines = [f"POINTS ({len(points)})"]
+    lines += [f"Name: {p}, optional fields: [], context fields: [{fields}]" for p in points]
+    lines += ["", "SINKS (1)", "Name: " + NEED["sink"]]
     return "\n".join(lines).encode()
+
+
+def version_bytes(label):
+    """Upstream `runsc --version` layout: exactly two lines."""
+    return f"runsc version {label}\nspec: 1.2.0\n".encode()
 
 
 class Pin(unittest.TestCase):
@@ -28,7 +35,8 @@ class Pin(unittest.TestCase):
         self.manifest = {"version": "release-fixture",
                          "runsc_sha256": hashlib.sha256(self.bin.read_bytes()).hexdigest()}
 
-    def runner(self, version=b"release-fixture\n", meta=None):
+    def runner(self, version=None, meta=None):
+        version = version_bytes("release-fixture") if version is None else version
         meta = metadata_bytes() if meta is None else meta
         return lambda cmd: version if cmd[-1] == "--version" else meta
 
@@ -36,13 +44,17 @@ class Pin(unittest.TestCase):
         record, failures = run_preflight(str(self.bin), self.manifest, self.runner())
         self.assertEqual(failures, ())
         self.assertEqual(record["missing"], {})
+        self.assertTrue(record["metadata_verified"])
         self.assertFalse(record["runtime_verified"])
         self.assertEqual(record["pinned_version"], "release-fixture")
 
     def test_version_must_match_exactly(self):
-        _, failures = run_preflight(str(self.bin), self.manifest,
-                                    self.runner(version=b"release-other\n"))
-        self.assertIn("version does not match the pin", failures)
+        for version, reason in ((version_bytes("release-other"), "VERSION_MISMATCH"),
+                                (b"release-fixture\n", "VERSION_FORMAT_UNKNOWN")):
+            record, failures = run_preflight(str(self.bin), self.manifest,
+                                             self.runner(version=version))
+            self.assertIn(reason, failures)
+            self.assertFalse(record["metadata_verified"])
 
     def test_untrusted_binary_returns_no_record(self):
         for exe, pin in ((str(self.bin), {**self.manifest, "runsc_sha256": "0" * 64}),
@@ -52,14 +64,16 @@ class Pin(unittest.TestCase):
             self.assertTrue(failures)
 
     def test_cli_digest_conflict_is_blocked(self):
-        record, _ = run_preflight(str(self.bin), self.manifest, self.runner(),
-                                  expected_sha="f" * 64)
+        record, failures = run_preflight(str(self.bin), self.manifest, self.runner(),
+                                         expected_sha="f" * 64)
         self.assertIsNone(record)
+        self.assertEqual(failures, ("CLI_DIGEST_CONFLICT",))
 
     def test_metadata_gap_is_reported(self):
-        record, failures = run_preflight(str(self.bin), self.manifest, self.runner(meta=b""))
+        record, failures = run_preflight(str(self.bin), self.manifest,
+                                         self.runner(meta=metadata_bytes(NEED["points"][1:])))
         self.assertTrue(record["missing"])
-        self.assertIn("point, field, sink or format mismatch", failures)
+        self.assertIn("METADATA_MISSING", failures)
 
     def test_manifest_fails_closed(self):
         path = self.dir / "pinned.json"
@@ -68,14 +82,24 @@ class Pin(unittest.TestCase):
             path.write_text(json.dumps(bad), encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_manifest(path)
+        # Ambiguous: a decoy digest first, the real one last (last-wins JSON).
+        path.write_text('{"version": "release-fixture", "runsc_sha256": "%s", '
+                        '"runsc_sha256": "%s"}' % ("0" * 64, self.manifest["runsc_sha256"]),
+                        encoding="utf-8")
+        with self.assertRaises(ValueError):
+            load_manifest(path)
         path.write_text(json.dumps(self.manifest), encoding="utf-8")
         self.assertEqual(load_manifest(path)["version"], "release-fixture")
 
-    def test_shipped_pin_is_empty(self):
-        # The repository ships no trusted binary pin; task 0.6 fills it from
-        # an approved release publication.
-        with self.assertRaises(ValueError):
-            load_manifest()
+    def test_empty_pin_fixture_fails_closed(self):
+        # The placeholder shape as an explicit fixture, so the first approved
+        # pin in sensor/gvisor/pinned.json does not break this test.
+        path = self.dir / "pinned.json"
+        for text in ("", json.dumps({"scope": "fixture", "version": "", "runsc_sha256": "",
+                                     "release_ref": "", "notes": ""})):
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_manifest(path)
 
 
 class LabScaffold(unittest.TestCase):
