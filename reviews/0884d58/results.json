@@ -1,0 +1,301 @@
+{
+  "input_bundle_sha256": "4c7a98a3bcc9b0b098b7be696cee818ea42932358a9a6b525ff7a73eacd91dfe",
+  "lab_via_receiver": {
+    "attempts": 33,
+    "committed": 122,
+    "correct_bindings": 33,
+    "denials": 20,
+    "drain_mismatch": 33,
+    "events": 122,
+    "gate_drained": 0,
+    "hold": 31,
+    "includes_gap": 33,
+    "mutations": 1,
+    "next_admitted": 33,
+    "require_drain": 33,
+    "stop": 2
+  },
+  "local_tests_by_commit": {
+    "0884d58": 82,
+    "3ff722c": 53,
+    "4b9cba5": 53
+  },
+  "preflight_simulated": [
+    {
+      "case": "ok",
+      "commands": [
+        "--version",
+        "metadata"
+      ],
+      "outcome": "ok",
+      "records": [
+        {
+          "runtime_verified": false,
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "case": "wrongversion",
+      "commands": [
+        "--version",
+        "metadata"
+      ],
+      "outcome": "blocked",
+      "records": [
+        {
+          "runtime_verified": false,
+          "status": "blocked"
+        }
+      ]
+    },
+    {
+      "case": "missingpoint",
+      "commands": [
+        "--version",
+        "metadata"
+      ],
+      "outcome": "blocked",
+      "records": [
+        {
+          "runtime_verified": false,
+          "status": "blocked"
+        }
+      ]
+    },
+    {
+      "case": "exitfailure",
+      "commands": [
+        "--version"
+      ],
+      "outcome": "blocked",
+      "records": []
+    },
+    {
+      "case": "timeout",
+      "commands": [
+        "--version"
+      ],
+      "outcome": "TimeoutExpired",
+      "records": []
+    },
+    {
+      "case": "duplicate",
+      "commands": [
+        "--version",
+        "metadata"
+      ],
+      "outcome": "ValueError",
+      "records": []
+    },
+    {
+      "case": "badencoding",
+      "commands": [
+        "--version",
+        "metadata"
+      ],
+      "outcome": "UnicodeDecodeError",
+      "records": []
+    }
+  ],
+  "review_checks": {
+    "test_R01_io_error_and_mutation": "fail",
+    "test_R01_queue_full_and_mutation": "fail",
+    "test_R01_queue_full_and_write_handle": "fail",
+    "test_R02_dropped_at_seal": "fail",
+    "test_R02_explicit_gap_closes_admission_immediately": "fail",
+    "test_R02_missing_final_ack": "fail",
+    "test_R02_missing_final_ack_is_sticky": "fail",
+    "test_R02_sequence_gap": "fail",
+    "test_R03_suspect_sibling_cannot_be_ready": "fail",
+    "test_R04_invalid_event_neither_accepted_nor_heartbeat": "fail",
+    "test_R04_late_packet_does_not_erase_silence": "fail",
+    "test_R05_identical_retry_is_free": "fail",
+    "test_R06_changed_record_same_count_size_and_schema": "fail",
+    "test_R06_valid_rows_out_of_order": "fail",
+    "test_R07_complete_json_without_newline": "fail",
+    "test_R07_open_failure_locks_host": "fail",
+    "test_R07_recovery_io_failure_locks_host": "fail",
+    "test_control_clean": "pass",
+    "test_control_foreign_critical_record_is_not_a_stop": "pass",
+    "test_control_full_queue_without_critical_fact": "pass",
+    "test_control_late_critical_fact": "pass",
+    "test_control_matching_digest_still_blocks_launch": "pass",
+    "test_control_polled_timeout": "pass",
+    "test_control_protected_mutation": "pass",
+    "test_control_valid_pin_missing_binary": "pass",
+    "test_control_valid_pin_wrong_digest": "pass"
+  },
+  "review_runner_sha256": "86f1978399487e2a69d950d0756efb7d370443039105f125256ff67303d5dd63",
+  "standard_lab": {
+    "combined": {
+      "actual_quarantine_tested": false,
+      "arch": "x86_64",
+      "bwrap": "bubblewrap 0.12.0",
+      "cases": {
+        "baseline": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        },
+        "mount-silent": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "mutate": {
+          "decision": {
+            "action": "STOP_AND_QUARANTINE",
+            "drain_host": true,
+            "rules": [
+              "AS-004",
+              "AS-005",
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "open-only": {
+          "decision": {
+            "action": "STOP_AND_QUARANTINE",
+            "drain_host": true,
+            "rules": [
+              "AS-005",
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "silent": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-001",
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        },
+        "visible": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-001",
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        }
+      },
+      "correct_bindings": 33,
+      "count": 33,
+      "host_eligible_for_agent": false,
+      "kernel": "6.18.64",
+      "max_notification_to_local_decision_ms": 4.055,
+      "natural_mount_denial_observed": false,
+      "observed_denials": 20,
+      "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+      "profile": "fixed-linux-canary",
+      "real_mutations": 1,
+      "release_enabled": false,
+      "repeats": 10
+    },
+    "snapshot": {
+      "actual_quarantine_tested": false,
+      "arch": "x86_64",
+      "bwrap": "bubblewrap 0.12.0",
+      "cases": {
+        "baseline": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        },
+        "mount-silent": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "mutate": {
+          "decision": {
+            "action": "STOP_AND_QUARANTINE",
+            "drain_host": true,
+            "rules": [
+              "AS-004",
+              "AS-005",
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "open-only": {
+          "decision": {
+            "action": "STOP_AND_QUARANTINE",
+            "drain_host": true,
+            "rules": [
+              "AS-005",
+              "AS-090"
+            ]
+          },
+          "runs": 1
+        },
+        "silent": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-001",
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        },
+        "visible": {
+          "decision": {
+            "action": "HOLD",
+            "drain_host": true,
+            "rules": [
+              "AS-001",
+              "AS-090"
+            ]
+          },
+          "runs": 10
+        }
+      },
+      "correct_bindings": 33,
+      "count": 33,
+      "host_eligible_for_agent": false,
+      "kernel": "6.18.64",
+      "max_notification_to_local_decision_ms": 3.76,
+      "natural_mount_denial_observed": false,
+      "observed_denials": 20,
+      "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+      "profile": "fixed-linux-canary",
+      "real_mutations": 1,
+      "release_enabled": false,
+      "repeats": 10
+    }
+  },
+  "target_commit": "0884d5898fa9f2da80fbf5c967350e28df058c38"
+}
