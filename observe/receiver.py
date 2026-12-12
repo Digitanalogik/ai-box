@@ -274,6 +274,13 @@ class TrustedReceiver:
                 self._note("receiver", "lost")
             if not self.queue.intact():
                 self._note("receiver", "tampered")
+            # R12 / P2: at this binding decision the active journal must still
+            # be the file an independent reader opens at the registered name.
+            # A damaged row, an unsupported rotation, a missing file or an
+            # inconsistent identity blocks review and closes admission while
+            # preserving the evidence.
+            if stats.damaged or not self.queue.matches_path():
+                self._note("receiver", "rotated")
         except OSError:
             self._note("receiver", "lost")
             raise

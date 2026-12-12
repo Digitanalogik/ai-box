@@ -38,20 +38,25 @@ class QueueStats:
     committed: int
     bytes_used: int
     torn_bytes: int
+    damaged: bool = False
 
 
 class DurableQueue:
     """Append-only line queue. Bounds are enforced before the first write."""
 
     def __init__(self, path, *, max_entries=4096, max_bytes=8 * 1024 * 1024,
-                 fail_appends=0):
+                 max_row_bytes=1024 * 1024, fail_appends=0):
         if (type(max_entries) is not int or max_entries < 1 or
                 type(max_bytes) is not int or max_bytes < 1 or
+                type(max_row_bytes) is not int or max_row_bytes < 1 or
                 type(fail_appends) is not int or fail_appends < 0):
             raise ValueError("invalid queue bounds")
         self.path = str(path)
         self.max_entries = max_entries
         self.max_bytes = max_bytes
+        # A single row is bounded as well as the read chunk size, so an
+        # overlong line cannot drive unbounded parsing memory.
+        self.max_row_bytes = max_row_bytes
         self._fail_appends = fail_appends
         self._fd = None
         self._count = 0
@@ -114,15 +119,24 @@ class DurableQueue:
         return False
 
     def recover(self, seed=None):
-        """Sync counters to disk and truncate any torn or corrupt tail.
+        """Sync counters to disk, truncating only an uncertain torn tail.
 
         The scan streams in fixed chunks, so recovery memory stays bounded
         (review fix 3). A line counts as complete only when terminated by a
-        newline; an unterminated final segment is an uncertain tail that is
-        reported through ``torn_bytes``, never committed and never padded
-        with a NUL byte. When ``seed`` (a hashlib object) is given, the
-        committed bytes are folded into it to (re)establish the order-aware
-        ingest digest chain (R06).
+        newline; an unterminated final segment is an uncertain tail reported
+        through ``torn_bytes``, truncated, never committed and never padded
+        with a NUL byte.
+
+        P2: a damaged COMPLETE row (newline-terminated but not valid JSON) is
+        not a torn tail. Its original bytes and every later byte are retained,
+        later rows are not treated as verified, and ``damaged`` flags a
+        persistent issue for the running receiver until seal. Nothing is
+        deleted on this path.
+
+        A single row is bounded by ``max_row_bytes`` as well as the read chunk
+        size; an overlong row is a limit error raised without deleting
+        evidence. When ``seed`` is given, committed bytes are folded into it
+        to (re)establish the order-aware ingest digest chain (R06).
         """
         if self._fd is None:
             raise RuntimeError("queue not open")
@@ -130,8 +144,9 @@ class DurableQueue:
         good = used = 0
         disk = hashlib.sha256()
         pending = b""
-        broken = False
-        while not broken:
+        damaged = False
+        limit = False
+        while not (damaged or limit):
             chunk = os.read(self._fd, 65536)
             if not chunk:
                 break
@@ -142,10 +157,13 @@ class DurableQueue:
                 if idx == -1:
                     break
                 line = buf[cut:idx]
+                if len(line) > self.max_row_bytes:
+                    limit = True  # overlong row: never delete the evidence
+                    break
                 try:
                     json.loads(line)
                 except ValueError:
-                    broken = True
+                    damaged = True  # retain bytes; later rows stay unverified
                     break
                 good += 1
                 segment = buf[cut:idx + 1]
@@ -154,19 +172,31 @@ class DurableQueue:
                 if seed is not None:
                     seed.update(segment)
                 cut = idx + 1
-            if broken:
+            if damaged or limit:
                 break
             pending = buf[cut:]
+            if len(pending) > self.max_row_bytes:
+                limit = True
+        if limit:
+            # A limit error is raised, never a deletion: evidence is kept.
+            raise SaveFailure("row exceeds the configured byte limit")
         size = os.fstat(self._fd).st_size
-        torn = size - used if size > used else 0
-        if used != size:
-            os.ftruncate(self._fd, used)
-            os.fsync(self._fd)
-        os.lseek(self._fd, used, os.SEEK_SET)
+        if damaged:
+            # Retain every byte after a damaged complete row; only an
+            # unterminated tail is ever truncated.
+            torn = 0
+            os.lseek(self._fd, size, os.SEEK_SET)
+        else:
+            torn = size - used if size > used else 0
+            if used != size:
+                os.ftruncate(self._fd, used)
+                os.fsync(self._fd)
+            os.lseek(self._fd, used, os.SEEK_SET)
         self._count = good
         self._bytes = used
         self._disk_digest = disk.digest()
-        return QueueStats(committed=good, bytes_used=used, torn_bytes=torn)
+        return QueueStats(committed=good, bytes_used=used, torn_bytes=torn,
+                          damaged=damaged)
 
     def append(self, record):
         """Durably store one record. Raises QueueFull or SaveFailure."""
@@ -234,8 +264,17 @@ class DurableQueue:
             pass
 
     def replay(self):
-        """Committed records in order. Recovers the tail first."""
-        self.recover()
+        """Committed records in order. Observational: never mutates.
+
+        Reading is separate from recovery (R10). This never truncates, syncs
+        or otherwise changes the journal, so it cannot consume the only
+        indication of a loss. An unterminated tail is not committed and is
+        left untouched on disk for recovery to report. A single row is still
+        bounded by ``max_row_bytes``; an overlong row is a limit error raised
+        without changing any byte.
+        """
+        if self._fd is None:
+            raise RuntimeError("queue not open")
         os.lseek(self._fd, 0, os.SEEK_SET)
         raw = b""
         while True:
@@ -243,7 +282,38 @@ class DurableQueue:
             if not chunk:
                 break
             raw += chunk
-        return [json.loads(line) for line in raw.split(b"\n") if line]
+        if not raw:
+            return []
+        # Only newline-terminated material is committed; an unterminated tail
+        # is excluded here but never deleted (recovery owns it).
+        body = raw if raw.endswith(b"\n") else raw[:raw.rfind(b"\n") + 1]
+        records = []
+        for line in body.split(b"\n"):
+            if not line:
+                continue
+            if len(line) > self.max_row_bytes:
+                raise SaveFailure("row exceeds the configured byte limit")
+            records.append(json.loads(line))
+        return records
+
+    def matches_path(self):
+        """R12: True when the open journal is still the file an independent
+        reader would open at the registered name.
+
+        In this single-file profile the binding decision requires the active
+        descriptor and the registered path to identify the same file. An
+        unsupported rotation, a missing file or an inconsistent identity is
+        reported as False so the receiver can block review and close
+        admission; the evidence is preserved, never moved or deleted here.
+        """
+        if self._fd is None:
+            return False
+        try:
+            opened = os.fstat(self._fd)
+            named = os.stat(self.path)
+        except OSError:
+            return False
+        return (opened.st_ino, opened.st_dev) == (named.st_ino, named.st_dev)
 
     def intact(self):
         """True when the on-disk ordered material still matches the ingest
