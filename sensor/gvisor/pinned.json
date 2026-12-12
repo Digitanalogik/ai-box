@@ -1,0 +1,7 @@
+{
+  "scope": "pinned target runtime for backlog tasks 0.6, 1.2 and 1.8",
+  "version": "",
+  "runsc_sha256": "",
+  "release_ref": "",
+  "notes": "Fill version and runsc_sha256 only from an approved release publication, then run make preflight. Empty values fail closed."
+}
