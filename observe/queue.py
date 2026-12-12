@@ -219,6 +219,11 @@ class DurableQueue:
         start = self._bytes
         reserved = self._count
         saved_chain = self._chain.copy()
+        # R14: re-establish the verified end position before writing. An
+        # observational read is positional (pread), but a reader on another
+        # primitive, or a failed recovery scan, must never leave the write
+        # cursor inside the acknowledged prefix.
+        os.lseek(self._fd, self._bytes, os.SEEK_SET)
         view = memoryview(line)
         try:
             while view:
@@ -266,34 +271,39 @@ class DurableQueue:
     def replay(self):
         """Committed records in order. Observational: never mutates.
 
-        Reading is separate from recovery (R10). This never truncates, syncs
-        or otherwise changes the journal, so it cannot consume the only
-        indication of a loss. An unterminated tail is not committed and is
-        left untouched on disk for recovery to report. A single row is still
-        bounded by ``max_row_bytes``; an overlong row is a limit error raised
-        without changing any byte.
+        Reading is separate from recovery (R10) and positional (R14): every
+        byte is read with pread() at an explicit offset, so an observational
+        read never moves the shared write cursor and a read fault cannot
+        leave the writer about to overwrite an acknowledged prefix (append()
+        re-verifies the end position before writing). The scan is bounded to
+        fixed chunks and a single row stays bounded by ``max_row_bytes``; an
+        overlong row is a limit error raised without changing any byte. An
+        unterminated tail is not committed and is left untouched on disk for
+        recovery to report.
         """
         if self._fd is None:
             raise RuntimeError("queue not open")
-        os.lseek(self._fd, 0, os.SEEK_SET)
-        raw = b""
-        while True:
-            chunk = os.read(self._fd, 65536)
+        size = os.fstat(self._fd).st_size
+        records = []
+        offset = 0
+        pending = b""
+        while offset < size:
+            chunk = os.pread(self._fd, min(65536, size - offset), offset)
             if not chunk:
                 break
-            raw += chunk
-        if not raw:
-            return []
-        # Only newline-terminated material is committed; an unterminated tail
-        # is excluded here but never deleted (recovery owns it).
-        body = raw if raw.endswith(b"\n") else raw[:raw.rfind(b"\n") + 1]
-        records = []
-        for line in body.split(b"\n"):
-            if not line:
-                continue
-            if len(line) > self.max_row_bytes:
-                raise SaveFailure("row exceeds the configured byte limit")
-            records.append(json.loads(line))
+            offset += len(chunk)
+            buf = pending + chunk
+            cut = 0
+            while True:
+                idx = buf.find(b"\n", cut)
+                if idx == -1:
+                    break
+                line = buf[cut:idx]
+                if len(line) > self.max_row_bytes:
+                    raise SaveFailure("row exceeds the configured byte limit")
+                records.append(json.loads(line))
+                cut = idx + 1
+            pending = buf[cut:]
         return records
 
     def matches_path(self):

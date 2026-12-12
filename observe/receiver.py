@@ -150,12 +150,16 @@ class TrustedReceiver:
         self.health = []
         self.accepted = 0
         # Explicit separation (fix 2, D54): sequence continuity lives in
-        # Session (by_seq/last), event identity in _seen (event_id -> body
-        # digest), and save success in the queue (committed count). An
-        # exact redelivery is dropped at this layer: the original record
-        # keeps its received_at, position and acknowledgement, and
-        # nothing is restamped or reordered.
-        self._seen = {}
+        # Session (by_seq/last), event identity in _identified (event_id ->
+        # body digest, recorded once at evaluation), durable acknowledgement
+        # in _stored (event ids whose write succeeded), and save success in
+        # the queue (committed count). R13: an exact redelivery is either
+        # free (already stored) or a storage retry only (identified but not
+        # stored); neither moves the watchdog, repeats policy evaluation,
+        # restamps a timestamp or adds a new unique event, so the original
+        # keeps its received_at, position and acknowledgement.
+        self._identified = {}
+        self._stored = set()
         self.queue = DurableQueue(queue_path, **queue_options)
         try:
             stats = self.queue.open()
@@ -202,13 +206,22 @@ class TrustedReceiver:
             return
         body = digest(json.dumps(record, sort_keys=True,
                                  separators=(",", ":")).encode("utf-8"))
-        # Ordering and duplicates are resolved before any queue capacity
-        # is used (R05): an exact retry is free, a conflicting record
-        # never replaces the original.
-        seen = self._seen.get(record["event_id"])
-        if seen == body:
+        event_id = record["event_id"]
+        # Ordering and duplicates are resolved before any queue capacity is
+        # used (R05). R13 separates an identified-and-evaluated event from
+        # its storage acknowledgement: _identified records the single
+        # evaluation, _stored the durable acknowledgement.
+        identified = self._identified.get(event_id)
+        if identified == body:
+            if event_id in self._stored:
+                return  # an exact durable redelivery is free (R05)
+            # A failed write can be retried once storage recovers. This is a
+            # storage retry only: it never moves the watchdog, repeats policy
+            # evaluation, changes the original timestamps or adds a new
+            # unique event, and the historical gap stays closed to release.
+            self._store_retry(channel, record)
             return
-        if seen is not None:
+        if identified is not None:
             # R08: this event_id is already bound to a different body, so the
             # record is a conflict, not a retry. It is peer-bound and
             # schema-valid (checked above), so a foreign or malformed record
@@ -220,11 +233,30 @@ class TrustedReceiver:
             self.session.ingest(channel, record, now)
             self._note(channel, "ambiguous", record)
             return
-        # The deadline of the previous message is checked before a new
-        # beat is accepted; a late valid packet does not erase silence
-        # (R04). A valid late critical fact is still accounted below.
+        # A fresh event is identified once, then evaluated and acknowledged.
+        self._identified[event_id] = body
+        # The deadline of the previous message is checked before a new beat
+        # is accepted; a late valid packet does not erase silence (R04). A
+        # valid late critical fact is still accounted below.
         if now - self.watchdog.beats.get(channel, now) > self.watchdog.budget_ns:
             self._note(channel, "heartbeat", record)
+        self._acknowledge(channel, record, now)
+        if self.session.drained and not self.gate.drained:
+            # Session.ingest marks a real gap (coverage_gap, sequence
+            # jump, dropped, late or conflicting event) by returning
+            # normally (R02, D14/D54). Propagate it to the shared gate
+            # immediately instead of waiting for an exception.
+            self._note(channel, "session_gap", record)
+
+    def _acknowledge(self, channel, record, now):
+        """Evaluate, acknowledge and durably store one fresh event (R01, R11).
+
+        The single rule engine sees every peer-bound record even when the
+        durable write could not be acknowledged: a verified critical fact
+        keeps its STOP priority. Only the queue acknowledgement is withheld
+        until the write succeeded, so a failed write is never a false
+        acknowledgement and a past gap stays a gap.
+        """
         try:
             self.queue.append(record)
             stored = True
@@ -234,25 +266,31 @@ class TrustedReceiver:
         except SaveFailure:
             self._note(channel, "save_failure", record)
             stored = False
-        # The single rule engine sees every peer-bound record, even when
-        # the durable write could not be acknowledged (R01, D47): a
-        # verified critical fact keeps its STOP priority. Only the queue
-        # acknowledgement is withheld until the write succeeded.
         self.accepted += 1
         self.watchdog.beat(channel, now)
         self.session.ingest(channel, record, now)
         if stored:
             # R11: only a durable append is an acknowledged identity. A write
-            # that failed is not marked seen, so a transient failure is
+            # that failed is not marked stored, so a transient failure is
             # stored once after repair instead of being swallowed as an
-            # acknowledged duplicate. A past gap still stays a gap.
-            self._seen[record["event_id"]] = body
-        if self.session.drained and not self.gate.drained:
-            # Session.ingest marks a real gap (coverage_gap, sequence
-            # jump, dropped, late or conflicting event) by returning
-            # normally (R02, D14/D54). Propagate it to the shared gate
-            # immediately instead of waiting for an exception.
-            self._note(channel, "session_gap", record)
+            # acknowledged duplicate.
+            self._stored.add(record["event_id"])
+
+    def _store_retry(self, channel, record):
+        """R13: retry only the durable write of an already-evaluated event.
+
+        No watchdog beat, no repeated policy evaluation, no accepted bump, no
+        restamped timestamp and no new unique event. A renewed failure is
+        noted as a gap; the historical gap stays closed to release.
+        """
+        try:
+            self.queue.append(record)
+        except QueueFull:
+            self._note(channel, "queue_full", record)
+        except SaveFailure:
+            self._note(channel, "save_failure", record)
+        else:
+            self._stored.add(record["event_id"])
 
     def heartbeat_check(self, now_ns=None):
         now = self.clock() if now_ns is None else now_ns
