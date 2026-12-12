@@ -64,8 +64,9 @@ Valitun, jo varmennetun runsc-binäärin metadata voidaan tarkistaa komennolla `
 - `controller/policy.py` lukee yhden politiikkatiedoston. Testin kirjoitettavat liitokset ja tavallisten kirjoitusten kohteet tuotetaan samasta listasta. Tunnisteisiin sidotaan tiedoston tarkka SHA-256.
 - `lab/probe.c` ja `sensor/linux.py` erottavat välitetyn kiellon, kirjoitettavan tiedoston sulkemisen sekä havaittavan sisältömuutoksen. Koe ei luota työohjelman tulosteeseen.
 - `observe/` validoi normalisoidut tapahtumat ja erottaa havainnon päätöksestä. `controller/review.py` mallintaa hyväksymisen, hylkäyksen ja kertakäytön yhden prosessin sisällä.
+- `observe/queue.py` ja `observe/receiver.py` mallintavat todennetun vastaanottimen paikallisen osan: sidoksen ennen normalisointia, kestävä jono, hiljaisuus- ja levyvirhekokeet sekä työnjaon sulkeminen. Klusteritoimitus ja tuotannon vertaisvarmennus ovat avoimia (1.6).
 - `gateway/contract.py` tarkistaa ensimmäisen synteettisen chat-pyynnön vain paikallisesti.
-- `tools/runsc_preflight.py` tarkistaa ensimmäisen gVisor-kokeen vähimmäistarpeet. Kohdeversion tarkistus on auki.
+- `tools/runsc_preflight.py` vertaa runsc-binääriä kiinnitettyyn versioon ja tiivisteeseen (`sensor/gvisor/pinned.json`) ja tallentaa metadatatuloksen. Kiinnitys on tyhjä, joten polku sulkeutuu ennen luotettua runsc-binääriä (0.6). `lab/gvisor.py` valmistelee tavoiteruntimakoetta (1.2, 1.8) ja estää käynnistyksen, ennen kuin kytkentä on olemassa.
 
 ## Seuraava muutos
 
