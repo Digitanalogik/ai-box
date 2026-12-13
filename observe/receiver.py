@@ -521,9 +521,8 @@ class TrustedReceiver:
         # The deadline of the previous message is checked before a new beat
         # is accepted; a late valid packet does not erase silence (R04). A
         # valid late critical fact is still accounted below.
-        if now - self.watchdog.beats.get(channel, now) > self.watchdog.budget_ns:
-            self._note(channel, "heartbeat", record)
-        self._acknowledge(channel, record, now)
+        late = now - self.watchdog.beats.get(channel, now) > self.watchdog.budget_ns
+        self._acknowledge(channel, record, now, late=late)
         if self.session.drained and not self.gate.drained:
             # Session.ingest marks a real gap (coverage_gap, sequence
             # jump, dropped, late or conflicting event) by returning
@@ -531,7 +530,7 @@ class TrustedReceiver:
             # immediately instead of waiting for an exception.
             self._note(channel, "session_gap", record)
 
-    def _acknowledge(self, channel, record, now):
+    def _acknowledge(self, channel, record, now, *, late):
         """Evaluate, acknowledge and durably store one fresh event (R01, R11).
 
         The single rule engine sees every peer-bound record even when the
@@ -545,6 +544,8 @@ class TrustedReceiver:
         self.accepted += 1
         self.watchdog.beat(channel, now)
         self.session.ingest(channel, record, now)
+        if late:
+            self._note(channel, "heartbeat", record)
         try:
             self.queue.append(record)
         except QueueFull:
@@ -603,10 +604,12 @@ class TrustedReceiver:
             if not self.queue.matches_path():
                 self._note("receiver", "rotated")
         except (OSError, SaveFailure, QueueFull):
-            # R17: a row-limit or I/O failure during recovery is converted to
-            # a sticky gap and a closed gate before it propagates, so critical
-            # STOP priority is preserved and the evidence is never deleted.
+            # Preserve R07 for noncritical failures. A previously verified
+            # STOP must still reach the caller even on failed recovery.
             self._note("receiver", "lost")
+            critical = self.session.decide()
+            if critical.action == STOP:
+                return self._bind_to_gate(critical)
             raise
         if self.session.sealed != set(self.channels):
             self.session.gap()

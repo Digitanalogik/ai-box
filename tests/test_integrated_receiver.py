@@ -126,3 +126,70 @@ class JointReceiver(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 method(*args)
         self.assertFalse(self.gate.request("x"))
+
+    def test_end_read_fault_cannot_hide_a_verified_stop(self):
+        self.setup_rx()
+        self.rx.ingest("sensor", self.critical())
+        with patch("observe.queue.os.read", side_effect=OSError(errno.EIO, "read")):
+            result = self.rx.seal(complete=True, verified=True, export_validated=True)
+        self.assertEqual(result.action, STOP)
+        self.assertTrue(result.drain_host)
+        self.assertTrue({"AS-004", "AS-090"} <= set(result.rules))
+        self.assertIn("lost", self.rx.status()["health"])
+        self.assertFalse(self.gate.request(uid()))
+
+    def test_position_error_is_a_gap_without_ack(self):
+        self.setup_rx()
+        event = self.critical()
+        with patch("observe.queue.os.lseek", side_effect=OSError(errno.EIO, "position")):
+            self.rx.ingest("sensor", event)
+            self.assertTrue(self.gate.drained)
+            self.assertEqual(self.rx.status()["action"], STOP)
+            self.assertEqual(self.rx.queue.committed, 1)
+        self.rx.ingest("sensor", event)
+        self.assertEqual(self.rx.queue.committed, 2)
+        self.assertEqual(self.rx.seal().action, STOP)
+
+    def test_slow_gate_on_late_packet_only_after_policy(self):
+        self.setup_rx()
+        event = self.critical()
+        seen = []
+        persist = self.gate._persist
+        def snapshot():
+            seen.append(self.rx.status()["action"])
+            persist()
+        now = self.rx.watchdog.beats["sensor"] + self.rx.watchdog.budget_ns + 1
+        with patch.object(self.gate, "_persist", side_effect=snapshot):
+            self.rx.ingest("sensor", event, now_ns=now)
+        self.assertTrue(seen)
+        self.assertEqual(set(seen), {STOP})
+        self.assertTrue(self.gate.drained)
+        self.assertIn("heartbeat", self.rx.status()["health"])
+
+    def test_recovery_and_replay_enforce_segment_bounds(self):
+        from observe.queue import DurableQueue, SaveFailure
+        payload = b'{"a":1}\n' * 3
+        for opts in (dict(max_entries=2), dict(max_bytes=18)):
+            p = self.root / "overflow"
+            p.write_bytes(b'')
+            with DurableQueue(p, **opts) as q:
+                p.write_bytes(payload)
+                for read in (q.replay, q.recover):
+                    with self.assertRaises(SaveFailure):
+                        read()
+                self.assertEqual(payload, p.read_bytes())
+            with self.assertRaises(SaveFailure):
+                DurableQueue(p, **opts).open()
+            self.assertEqual(payload, p.read_bytes())
+
+    def test_ambiguous_complete_row_is_preserved_and_locked(self):
+        from observe.queue import DurableQueue, SaveFailure
+        p = self.root / "bad"
+        for row in (b'{"a":1,"a":2}', b'{"x":NaN}', b'['*2000+b']'*2000):
+            payload = row + b'\n'
+            p.write_bytes(payload)
+            with DurableQueue(p) as q:
+                self.assertTrue(q.recover().damaged)
+                with self.assertRaises(SaveFailure):
+                    q.append({"n":1})
+                self.assertEqual(p.read_bytes(), payload)

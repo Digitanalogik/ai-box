@@ -1,7 +1,7 @@
 """Bounded, durable local event queue for the trusted receiver.
 
-One JSON record per line, fsync after every append. A torn or corrupt tail
-left by a crash is truncated during recovery. Queue bounds and write errors
+One JSON record per line, fsync after every append. An unterminated tail is
+reported and truncated. Damaged complete rows are preserved. Queue bounds and write errors
 are experiment inputs: the receiver turns them into coverage gaps (D39).
 This is a local model, not a WORM store or a SIEM target.
 
@@ -22,7 +22,17 @@ import fcntl
 import hashlib
 import json
 import os
+
+from controller.policy import parse
 from dataclasses import dataclass
+
+
+def _row(line):
+    """The journal contains one unambiguous JSON object per line."""
+    row = parse(line)
+    if type(row) is not dict:
+        raise ValueError("expected an event object")
+    return row
 
 
 class QueueFull(Exception):
@@ -149,6 +159,9 @@ class DurableQueue:
         """
         if self._fd is None:
             raise RuntimeError("queue not open")
+        if os.fstat(self._fd).st_size > self.max_bytes:
+            self._blocked = True
+            raise SaveFailure("journal exceeds byte bound")
         os.lseek(self._fd, 0, os.SEEK_SET)
         good = used = 0
         disk = hashlib.sha256()
@@ -170,10 +183,13 @@ class DurableQueue:
                     limit = True  # overlong row: never delete the evidence
                     break
                 try:
-                    json.loads(line)
-                except ValueError:
+                    _row(line)
+                except (ValueError, RecursionError):
                     damaged = True  # retain bytes; later rows stay unverified
                     break
+                if good >= self.max_entries:
+                    self._blocked = True
+                    raise SaveFailure("journal exceeds entry bound")
                 good += 1
                 segment = buf[cut:idx + 1]
                 used += len(segment)
@@ -187,6 +203,7 @@ class DurableQueue:
             if len(pending) > self.max_row_bytes:
                 limit = True
         if limit:
+            self._blocked = True
             # A limit error is raised, never a deletion: evidence is kept.
             raise SaveFailure("row exceeds the configured byte limit")
         size = os.fstat(self._fd).st_size
@@ -230,8 +247,13 @@ class DurableQueue:
         if self._fail_appends > 0:
             self._fail_appends -= 1
             raise SaveFailure("injected disk failure")
-        line = json.dumps(record, sort_keys=True,
-                          separators=(",", ":")).encode("utf-8") + b"\n"
+        try:
+            if type(record) is not dict:
+                raise ValueError("expected an event object")
+            line = json.dumps(record, allow_nan=False, sort_keys=True,
+                              separators=(",", ":")).encode("utf-8") + b"\n"
+        except (ValueError, TypeError, RecursionError) as exc:
+            raise SaveFailure("invalid journal event") from exc
         # R17: the same single-row bound (serialized row excluding the
         # newline) is applied here at append and in recover() and replay().
         if len(line) - 1 > self.max_row_bytes:
@@ -252,7 +274,10 @@ class DurableQueue:
         # observational read is positional (pread), but a reader on another
         # primitive, or a failed recovery scan, must never leave the write
         # cursor inside the acknowledged prefix.
-        os.lseek(self._fd, self._bytes, os.SEEK_SET)
+        try:
+            os.lseek(self._fd, self._bytes, os.SEEK_SET)
+        except OSError as exc:
+            raise SaveFailure("cannot position journal") from exc
         view = memoryview(line)
         try:
             while view:
@@ -332,13 +357,15 @@ class DurableQueue:
         if self._fd is None:
             raise RuntimeError("queue not open")
         size = os.fstat(self._fd).st_size
+        if size > self.max_bytes:
+            raise SaveFailure("journal exceeds byte bound")
         records = []
         offset = 0
         pending = b""
         while offset < size:
             chunk = os.pread(self._fd, min(65536, size - offset), offset)
             if not chunk:
-                break
+                raise SaveFailure("incomplete replay")
             offset += len(chunk)
             buf = pending + chunk
             cut = 0
@@ -349,7 +376,12 @@ class DurableQueue:
                 line = buf[cut:idx]
                 if len(line) > self.max_row_bytes:
                     raise SaveFailure("row exceeds the configured byte limit")
-                records.append(json.loads(line))
+                if len(records) >= self.max_entries:
+                    raise SaveFailure("journal exceeds entry bound")
+                try:
+                    records.append(_row(line))
+                except (ValueError, RecursionError) as exc:
+                    raise SaveFailure("unreadable complete row") from exc
                 cut = idx + 1
             pending = buf[cut:]
             # R17: an overlong unterminated tail is reported as a limit error
