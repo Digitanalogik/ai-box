@@ -1,0 +1,18 @@
+{
+  "observation": "local_source_only",
+  "expected_commit": "45c1d7d9be43d6c6f93656c5abe3b507d6073f59",
+  "source_sha256": {
+    "pkg/sentry/seccheck/metadata_amd64.go": "a75cf2929c5a87db53722faced3feacbe1233f315472862d9c3c306b6aac76a3",
+    "pkg/sentry/seccheck/metadata.go": "cf9aac3d9f5231c803f74968538459b161e075ac8c1fd7715f904346fbd255ca",
+    "runsc/cmd/trace/trace.go": "ec6032490f5acb0410426d40b1271db1abba8fc4ce8bc25d67b30120d8d20c10",
+    "runsc/cmd/trace/metadata.go": "9da8bc078a034d147158f3b1c302dbf5ef284efc9a48814e3893f13d1edcbd54",
+    "runsc/sandbox/sandbox.go": "354887759235bd7719de2f5eee2a8ec958c91487df8c17eac9bbee85977b7271",
+    "runsc/boot/sentryapi/seccheck.go": "593446657cf18501337b905200b9f23df0580bcaf8057a7fdf3bee6085048a88",
+    "pkg/sentry/seccheck/config.go": "91bc44267e9b1206cc6d4736b5b81de044b943c8ec06e8f24a97b960e960856e",
+    "pkg/sentry/seccheck/sinks/remote/remote.go": "45578a2082a46a5ef50f0c0b8b6fe2999bcc11a2ee312060d776aef29e295a26"
+  },
+  "raw_lines": 944,
+  "raw_line_bytes": 202268,
+  "projected_fixture_bytes": 203094,
+  "runtime_verified": false
+}

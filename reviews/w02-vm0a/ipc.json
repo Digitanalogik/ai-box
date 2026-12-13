@@ -1,0 +1,19 @@
+{
+  "experiment": "unnamed_socketpair_inherited_by_child",
+  "kernel": "6.18.64",
+  "guest_observed": false,
+  "listener": false,
+  "runtime_verified": false,
+  "observations": {
+    "SOCK_STREAM": {
+      "peercred_is_creator": true,
+      "message_sender_is_child": true,
+      "different_processes": true
+    },
+    "SOCK_SEQPACKET": {
+      "peercred_is_creator": true,
+      "message_sender_is_child": true,
+      "different_processes": true
+    }
+  }
+}

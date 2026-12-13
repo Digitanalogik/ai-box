@@ -2,6 +2,8 @@
 
 **Status 13.12.2026: offline model only. No launcher exists and none is approved.** This card says what a separately reviewed launcher would have to do to collect one fixed `idle` and `erofs` pair on Linux x86-64. It also lists what blocks the run and which measurements separate a broken setup from a repeatable runtime limitation. Every model result keeps `runtime_verified`, `release_enabled` and `advance` false and `completeness` UNPROVEN.
 
+**Review hold.** The current single-peer fixture and combined PREFLIGHT and RUN_CASE verbs are synthetic only. A future adapter must interlock each operation before dispatch and preserve on uncertainty. The controller must bind a reservation separately from the received evidence. See [the W02 review](../../reviews/w02-vm0a/README.md).
+
 ## Before anything starts
 
 1. A reviewed launcher that sends only `lifecycle.VERBS`: LOOKUP_ABSENT, CREATE, INVENTORY, CHECK_MANAGEMENT, CUT_AND_VERIFY_ISOLATION, PREFLIGHT, RUN_CASE, COLLECT and PRESERVE. It has no delete, stop, purge or cleanup verb. After CREATE every request carries the immutable ID. On any failure allow local PRESERVE only. Keep the existing private evidence without contacting the guest again. Treat any later collection record as an unsafe transition.
@@ -21,7 +23,7 @@
 | management | CHECK_MANAGEMENT(id) | SSH rc 0, pinned key, guest VM ID equals UUID | any mismatch |
 | isolation | CUT_AND_VERIFY_ISOLATION(id) | literal v4 and v6 probes connect, hypervisor link down, no forwarding for either family, healthy management afterwards, ENETUNREACH or EHOSTUNREACH | exit 255, missing tool, DNS, TLS, timeout, any connection |
 | preflight | PREFLIGHT(id) | manifest equals approval; only then `--version` and `trace metadata` | any mismatch means no runsc invocation, cleanup included |
-| case ×2 | RUN_CASE(id, idle / erofs) | env `PATH` only, required flags, exact session with both ignore settings off, state created, one connection from the approved sentry, handshake 1, one `Default` session with one remote sink, zero counters; then start, markers, pause-drain-list-drain-resume, read-only mount, unchanged canary hash | any startup fact, unclean cut, wrong pattern |
+| case ×2 | RUN_CASE(id, idle / erofs) | env `PATH` only, required flags, exact session with both ignore settings off, state created, one expected connector, handshake 1, verified process handoff, one `Default` session with one remote sink, zero counters, then start, markers, pause-drain-list-drain-resume, read-only mount, unchanged canary hash | any startup fact, unclean cut, wrong pattern |
 | collection | COLLECT(id) | only once after a successful pair, guest manifest hash equals host copy hash, no extraction | transport error, mismatch |
 | preservation | PRESERVE | digests of every observation, VM and disks kept | always the last step |
 
@@ -33,7 +35,7 @@
 
 ## Measure in the first real run
 
-The peer executable of the sink connection (expected: the approved sentry hash, unreadable means INCONCLUSIVE). The raw `exit.result` of the denied open (0 or −1) with errno 30. Any startup frames besides CONTAINER_START, which go to a reviewed profile update and are never filtered silently. Cut timings, as observations only.
+Measure the connector at setup and the event producer separately. Pod-init connects before the sandbox process exists and transfers the descriptor. Record the approved binaries, process lifetimes, handoff and event origin independently. An unknown identity blocks the trial. A connector match alone cannot establish the sender. Sender observations available only after start cannot retroactively authorize that start. Record the raw `exit.result` of the denied open (0 or −1) with errno 30. Keep any additional startup frames for profile review. Record cut timings as observations only.
 
 ## Not covered here
 

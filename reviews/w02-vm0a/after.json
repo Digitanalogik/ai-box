@@ -1,0 +1,66 @@
+{
+  "controls": {
+    "combined_fault": {
+      "collect": 0,
+      "end": "BLOCKED",
+      "preserve": 1
+    },
+    "first_failure_actions": [
+      "PRESERVE"
+    ],
+    "late_rejected": true,
+    "matrix": 26,
+    "metadata_bytes": 203094,
+    "metadata_status": "MATCH",
+    "profile_errors": 0
+  },
+  "offline_only": true,
+  "requires_external_plan": {
+    "approval": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    },
+    "attempt": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    },
+    "collection": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    },
+    "endpoint": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    },
+    "epoch": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    },
+    "guest": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    },
+    "runtime": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    },
+    "target": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    },
+    "window": {
+      "pair": "MATCHED",
+      "release_enabled": false,
+      "status": "COMPLETE_PENDING_REVIEW"
+    }
+  },
+  "substitutions_accepted_locally": 9
+}

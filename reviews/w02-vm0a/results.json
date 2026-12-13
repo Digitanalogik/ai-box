@@ -1,0 +1,273 @@
+{
+  "date": "2026-12-13",
+  "environment": [
+    "Debian 13, Linux 6.18.64 x86_64",
+    "non-root",
+    "3.12.16 jsonschema 4.26.0",
+    "3.13.5 jsonschema 4.19.2"
+  ],
+  "base": "7f46ec0f0d99bcfc0182f73fbe691be938840302",
+  "base_review": [
+    177,
+    6,
+    26,
+    12,
+    6,
+    11,
+    6,
+    13,
+    8
+  ],
+  "claude_zip_sha256": "8ec9b39eea6996c0fceb72af8ff40c8c0793216719e510bdddcf8c5a05f5ac51",
+  "as_delivered": {
+    "source": "7ca534da631bc6b1b6df1f56e67d5f701f2ae336",
+    "test_3.12": 265,
+    "test_3.13": 265,
+    "review": [
+      265,
+      6,
+      26,
+      12,
+      6,
+      11,
+      6,
+      13,
+      8
+    ],
+    "review_skips": [
+      "P4",
+      "N4"
+    ],
+    "vm0_only": 94,
+    "historical_suites": [
+      {
+        "commit": "6a9cf71bb111a32a6f5de55c9f9b9efa623b3815",
+        "basis": 106,
+        "historical_exit": 1,
+        "failures": [
+          "test_gvisor.Pin.test_metadata_gap_is_reported",
+          "test_gvisor.Pin.test_pass_records_full_result",
+          "test_gvisor.Pin.test_version_must_match_exactly"
+        ],
+        "expected_difference": true
+      },
+      {
+        "commit": "02afde7db9f56096463412a0f4b1ff4e844eacdd",
+        "basis": 126,
+        "historical_exit": 1,
+        "failures": [
+          "test_gvisor.Pin.test_metadata_gap_is_reported",
+          "test_gvisor.Pin.test_pass_records_full_result",
+          "test_gvisor.Pin.test_version_must_match_exactly"
+        ],
+        "expected_difference": true
+      },
+      {
+        "commit": "113e4f62b50755c85efbcdd32061006eeb62f0bb",
+        "basis": 147,
+        "historical_exit": 1,
+        "failures": [
+          "test_gvisor.Pin.test_metadata_gap_is_reported",
+          "test_gvisor.Pin.test_pass_records_full_result",
+          "test_gvisor.Pin.test_version_must_match_exactly"
+        ],
+        "expected_difference": true
+      }
+    ],
+    "linux": {
+      "kernel": "6.18.64",
+      "arch": "x86_64",
+      "bwrap": "bubblewrap 0.12.0",
+      "profile": "fixed-linux-canary",
+      "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+      "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+      "count": 33,
+      "repeats": 10,
+      "observed_denials": 20,
+      "correct_bindings": 33,
+      "real_mutations": 1,
+      "max_notification_to_local_decision_ms": 6.51,
+      "natural_mount_denial_observed": false,
+      "actual_quarantine_tested": false,
+      "host_eligible_for_agent": false,
+      "release_enabled": false
+    },
+    "receiver": {
+      "attempts": 33,
+      "committed": 122,
+      "correct_bindings": 33,
+      "denials": 20,
+      "drain_mismatch": 0,
+      "events": 122,
+      "gate_drained": 33,
+      "hold": 31,
+      "includes_gap": 33,
+      "mutations": 1,
+      "next_admitted": 0,
+      "require_drain": 33,
+      "stop": 2
+    },
+    "mutations": {
+      "count": 3524,
+      "tests": {
+        "test_value_mutations_fail_closed": {
+          "BLOCKED PRESERVE": 768
+        },
+        "test_nested_mutations_fail_closed": {
+          "BLOCKED PRESERVE": 96
+        },
+        "test_deep_mutations_never_raise": {
+          "BLOCKED PRESERVE": 2614,
+          "INCOMPLETE PRESERVE": 46
+        }
+      }
+    },
+    "command_exits": {
+      "test": 0,
+      "review": 0,
+      "compare": 0,
+      "verify": 0,
+      "receiver": 0,
+      "matrix": 0,
+      "py313": 0,
+      "only": 0,
+      "preflight": 2
+    }
+  },
+  "review_changes": {
+    "source": "828d75ba4898f0f8e0f808164c925587652bccd0",
+    "test_3.12": 282,
+    "test_3.13": 282,
+    "review": [
+      282,
+      6,
+      26,
+      12,
+      6,
+      11,
+      6,
+      13,
+      8
+    ],
+    "review_skips": [
+      "P4",
+      "N4"
+    ],
+    "vm0_only": 111,
+    "historical_suites": [
+      {
+        "commit": "6a9cf71bb111a32a6f5de55c9f9b9efa623b3815",
+        "basis": 106,
+        "historical_exit": 1,
+        "failures": [
+          "test_gvisor.Pin.test_metadata_gap_is_reported",
+          "test_gvisor.Pin.test_pass_records_full_result",
+          "test_gvisor.Pin.test_version_must_match_exactly"
+        ],
+        "expected_difference": true
+      },
+      {
+        "commit": "02afde7db9f56096463412a0f4b1ff4e844eacdd",
+        "basis": 126,
+        "historical_exit": 1,
+        "failures": [
+          "test_gvisor.Pin.test_metadata_gap_is_reported",
+          "test_gvisor.Pin.test_pass_records_full_result",
+          "test_gvisor.Pin.test_version_must_match_exactly"
+        ],
+        "expected_difference": true
+      },
+      {
+        "commit": "113e4f62b50755c85efbcdd32061006eeb62f0bb",
+        "basis": 147,
+        "historical_exit": 1,
+        "failures": [
+          "test_gvisor.Pin.test_metadata_gap_is_reported",
+          "test_gvisor.Pin.test_pass_records_full_result",
+          "test_gvisor.Pin.test_version_must_match_exactly"
+        ],
+        "expected_difference": true
+      }
+    ],
+    "linux": {
+      "kernel": "6.18.64",
+      "arch": "x86_64",
+      "bwrap": "bubblewrap 0.12.0",
+      "profile": "fixed-linux-canary",
+      "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+      "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+      "count": 33,
+      "repeats": 10,
+      "observed_denials": 20,
+      "correct_bindings": 33,
+      "real_mutations": 1,
+      "max_notification_to_local_decision_ms": 6.257,
+      "natural_mount_denial_observed": false,
+      "actual_quarantine_tested": false,
+      "host_eligible_for_agent": false,
+      "release_enabled": false
+    },
+    "receiver": {
+      "attempts": 33,
+      "committed": 122,
+      "correct_bindings": 33,
+      "denials": 20,
+      "drain_mismatch": 0,
+      "events": 122,
+      "gate_drained": 33,
+      "hold": 31,
+      "includes_gap": 33,
+      "mutations": 1,
+      "next_admitted": 0,
+      "require_drain": 33,
+      "stop": 2
+    },
+    "mutations": {
+      "count": 3524,
+      "tests": {
+        "test_value_mutations_fail_closed": {
+          "BLOCKED PRESERVE": 768
+        },
+        "test_nested_mutations_fail_closed": {
+          "BLOCKED PRESERVE": 96
+        },
+        "test_deep_mutations_never_raise": {
+          "BLOCKED PRESERVE": 2640,
+          "INCOMPLETE PRESERVE": 20
+        }
+      }
+    },
+    "command_exits": {
+      "test": 0,
+      "review": 0,
+      "compare": 0,
+      "verify": 0,
+      "receiver": 0,
+      "matrix": 0,
+      "py313": 0,
+      "only": 0,
+      "preflight": 2
+    }
+  },
+  "review_regressions": {
+    "test_methods": 17,
+    "v1_exit": 1,
+    "v1_failed_assertions_including_subtests": 29,
+    "v1_errors": 1,
+    "revised_exit": 0
+  },
+  "prior_synthetic_matrix_both": {
+    "rows": 26,
+    "passed": 26
+  },
+  "preflight_reason": "PIN_EMPTY",
+  "new_v2_gate": {
+    "expected_exit_before_v2": 2,
+    "reason": "V2_NOT_IMPLEMENTED",
+    "minimum_cases": 19
+  },
+  "guest_executed": false,
+  "runtime_verified": false,
+  "release_enabled": false,
+  "advance": false
+}
