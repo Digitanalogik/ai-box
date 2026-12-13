@@ -1,8 +1,8 @@
 # Toteutusjono ja hyväksymisportit
 
-**Tilanne v0.3.1.** Työjonossa on 58 tehtävää. Alkuperäiset 48 tunnistetta säilyvät. Koko keskustelusta täsmennetyt 10 lisätehtävää on merkitty tähdellä ★. Vaiheita on seitsemän, koska numerointi alkaa nollasta. Koekoodia saa kehittää rinnakkain. Vaiheportti rajaa oikeiden työkuormien pääsyä seuraavaan ympäristöön.
+**Yhdistetty kehitysversio · 13.12.2026.** Työjonossa on 58 tehtävää. Alkuperäiset 48 tunnistetta säilyvät. Koko keskustelusta täsmennetyt 10 lisätehtävää on merkitty tähdellä ★. Vaiheita on seitsemän, koska numerointi alkaa nollasta. Koekoodia saa kehittää rinnakkain. Vaiheportti rajaa oikeiden työkuormien pääsyä seuraavaan ympäristöön.
 
-**Rinnakkainen työjakso W01.** [Työohje ja yhdistäminen](parallel.md). Kolme tekijää aloittaa samasta commitista. [Anturi](parallel/sensor.md) tekee töiden 0.6 ja 1.3 esikokeet, [vastaanotto](parallel/receiver.md) työn 1.6 tallennuskokeen ja [sopimukset](parallel/contracts.md) työn 0.7. Jokainen kirjaa näytön omaan muistioonsa. Omistaja päivittää tämän taulukon hyväksyttyjen muutosten perusteella. Työnjako ei muuta tehtävien tilaa.
+**Työjakso W02.** [Työnjaossa](next.md) Qwen todentaa vertaisprosessia ja ulkoista valvontaa työssä 1.6. Claude tutkii töiden 0.6, 1.3 ja 1.8 edellytyksiä ilman VM-käynnistystä. [Katselmus](integration.md) sisältää kokeiden rajat ja päätöksen siirtää VM-ajoa. Vaiheportit pysyvät ennallaan.
 
 **Kohderuntimen hyväksymiskoe** etenee järjestyksessä 0.6 → 1.6 → 1.2 → 1.8. Ensimmäinen ratkaistava kohta on hiljaisen EROFS-paluuarvon vastaanottaminen valitulta runsc-versiolta. Jos se ei onnistu, päätös D1 käynnistää vierasydinvertailun ennen agentin tuontia.
 
@@ -21,7 +21,7 @@ Tunnisteet viittaavat [päätösrekisteriin](decisions.md). Kontrollikohtaiset v
 | 0.3 | Valmis | Sama politiikka labran liitoksille, luokille ja kirjoituksille | Jokaiselle sallitulle alueelle syntyy oma testikirjoitus. Virheelliset alueet torjutaan. | P0 | D50 |
 | 0.4 | Osittain | Sääntörekisteri ja sovittimet | 16 alkuperäistä ja kuusi uutta sääntöä. Tarvitaan myös lähdekohtainen todellinen näyttö kaikille vaadituille säännöille. | P0 | D37 |
 | 0.5 | Osittain | Tavalliset kirjoittajat | Synteettiset kirjoitukset toimivat. Lisää compileall, Git, venv, pytest ja npm ilman oletusverkkoyhteyttä. | P0 | D51 |
-| 0.6 | Estynyt | Kiinnitetyn runsc-version metatiedot | `make preflight` tarkistaa nimet ja kentät. Kohdebinääri puuttuu. Tallenna versio, digest ja hyväksytty metadatatulos. | P0 | D1, D4 |
+| 0.6 | Estynyt | Kiinnitetyn runsc-version metatiedot | C1 tarkistaa rakenteen, kentät ja tiedostotiivisteen. Luotettu jakelulukitus ja runsc puuttuvat. Nimetty ftruncate puuttuu tutkitusta julkaisusta. Katselmoi koko jakelu ja arkkitehtuurikohtainen profiili ennen oikeaa koetta. | P0 | D1, D4 |
 | 0.7 | Avoin | ★ Päätöksen ja toimeenpanokuitin tietosopimukset | Eri tunnisteet, perusteena tapahtumaviitteet ja politiikan tiiviste. Erota pyydetty, osittainen ja todennettu vaikutus. Raakatapahtuma ei voi käskeä toimeenpanijaa. | P0 | D56 |
 | 0.8 | Valmis | ★ Päätösten, tehtävien ja kokeiden ristiintarkistus | Paikallinen testi tarkistaa kaikki 56 tunnistetta, kaksisuuntaiset tehtäväviitteet ja vertailukokeiden kattavuuden. | P0 | D22 |
 
@@ -32,15 +32,15 @@ Tunnisteet viittaavat [päätösrekisteriin](decisions.md). Kontrollikohtaiset v
 | ID | Tila | Työ | Hyväksymisehto tai näyttö | Prioriteetti | Päätökset |
 |---|---|---|---|---|---|
 | 1.1 | Valmis | Kiinteä Linux-koematriisi | Näkyvä, hiljainen ja vertailutapaus sekä kolme erityiskontrollia. `make lab`. | P0 | D10, D27, D28 |
-| 1.2 | Osittain | Havaitse kielletty onnistuminen | Oikea testitiedoston muutos tuottaa AS-004:n ja pelkkä kirjoituskahva AS-005:n. Todenna sama kohderuntimella ja mittaa pysäytyskuitti. | P0 | D16, D47 |
+| 1.2 | Osittain | Havaitse kielletty onnistuminen | AS-004 syntyy testitiedoston muutoksesta ja AS-005 kirjoituskahvasta. Yhteinen tallennusvirhe ei hävitä päätöstä. Kohderuntimen havainnot ja pysäytyskuitti puuttuvat. | P0 | D16, D47 |
 | 1.3 | Avoin | Kattavuusmatriisi | Erottele avaus, kirjoitus, tiedostokahvan muutos, katkaisu, poisto, uudelleennimeäminen, muistikuvaus ja verkon molemmat osoiteperheet. Puuttuva kyky estää profiilin. | P0 | D4, D16, D37, D49 |
 | 1.4 | Avoin | Etuoikeuksien tulkinta | Kartoita A:n 17 kutsua. Erota sallittu runtime-valmistelu, kielletty yritys ja todella myönnetty kielletty oikeus. | P0 | D27, D48 |
 | 1.5 | Osittain | Todellisen kohteen luokitus | Testattu valmiiksi ratkaistu polku. Lisää liitos-, kahva-, linkki- ja prosessikohtainen kohdistus. Epäselvä jää avoimeksi. | P0 | D16, D35 |
-| 1.6 | Osittain | Todennettu vastaanotin ja säilö | Paikalliset lähdesidokset ja aukot on testattu. Lisää vertaisvarmennus, kestävä jono, ulkoinen vahti, katkos- ja levyvirhekoe sekä isännän työnjaon esto. | P0 | D5, D14, D23, D39, D43, D54, D55 |
-| 1.7 | Osittain | Päätös ja toimeenpano | Testattu HOLD, STOP ja READY sekä korrelaatio. Toteuta rajattu pysäytys, kuittaukset ja toisto. | P0 | D6, D25, D44, D47, D56 |
-| 1.8 | Osittain | Riippumaton havaintokoe | Välitetty kielto 20/20. Suora luonnollinen EROFS edelleen näkymätön. Toista tavoiteruntimella, myös vastaanottimen katkos. | P0 | D1, D4, D6, D13, D54 |
+| 1.6 | Osittain | Todennettu vastaanotin ja säilö | Q2 ja integraatio kattavat paikallisen jonon, uudelleenkäynnistyksen, tallennusvirheet ja epävarman isännän sulun. Q3 mittaa vertaisen ja ulkoisen vahdin. P4/N4 vaatii ulkoisen ankkurin. Todellinen kuljetus ja riippumaton säilö puuttuvat. | P0 | D5, D14, D23, D39, D43, D54, D55 |
+| 1.7 | Osittain | Päätös ja toimeenpano | Testattu päätöksen etusija myös lukuvirheessä. Mittaa erikseen havaitseminen, pysäytyspyynnön saapuminen, toimeenpano ja kuitti. Toteuta rajattu pysäytys ja toisto. | P0 | D6, D25, D44, D47, D56 |
+| 1.8 | Osittain | Riippumaton havaintokoe | Välitetty kielto 20/20. VM-0 tulkitsee synteettisiä kehysjoukkoja. Todenna luonnollinen EROFS, vertailuajo, loppuhävikki ja vastaanottimen katkos vasta hyväksytyllä kohderuntimella. | P0 | D1, D4, D6, D13, D54 |
 | 1.9 | Avoin | ★ Rajaa pysäytysoikeus ja kirjaa vastuut | Kokeile vanhentunutta yritystä, väärää kohdetta, osittaista sulkua ja ulkoista kuittausta. Hälytys ei anna SIEMille komentovaltaa. Testaa saman kuvaversion työnjaon lukitus. | P0 | D5, D6, D14, D44 |
-| 1.10 | Avoin | ★ Havainto- ja toimeenpanotilan vertailu | Synteettinen kaksoiskoe samoilla syötteillä ja eri malliviiveillä. Mittaa myös päätöksen jälkeen valmistuvat toimet. Molemmissa tiloissa vienti pysyy lukittuna. | P0 | D6, D45 |
+| 1.10 | Avoin | ★ Havainto- ja toimeenpanotilan vertailu | Vertaa ennalta rajatulla kaksoiskokeella viivettä ja vastausten pidätystä eri malliviiveillä. D57 on ehdotus. Mittaa päätöksen jälkeen valmistuvat toimet. Puuttuva loppunäyttö pitää vastauksen lukittuna. | P0 | D6, D45 |
 
 **Portti 1 on suljettu.** Vaadi 10 näkyvää ja 10 hiljaista luonnollista kieltoa oikeilla kohteilla ja yksilöllisillä havainnoilla. Kymmenen vertailua ja realistiset kirjoittajat ilman aiheettomia hälytyksiä. Varmista myönteinen kontrolli, anturikato, todellinen jonon täyttyminen, talletusvirhe ja uusien töiden esto. Tarkista erikseen paikallinen ja ulkoinen kuittaus. Toista kaikki ehdot myös hiljaisena. Varmista 1.9:n rajattu pysäytys ja 1.10:n vertailusarja.
 

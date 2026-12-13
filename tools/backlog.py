@@ -27,7 +27,7 @@ def build():
 
 
 if __name__ == "__main__":
-    target = ROOT / "out" / "AI-Agent-Sandbox-v0.3.0-backlog.html"
+    target = ROOT / "out" / "AI-Agent-Sandbox-W02-backlog.html"
     target.parent.mkdir(exist_ok=True)
     target.write_text(build(), encoding="utf-8")
     print(target)

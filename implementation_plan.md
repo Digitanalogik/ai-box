@@ -1,5 +1,7 @@
 # Implementation Plan
 
+> Historical Qwen note for the first receiver increment. Its original scope and counts describe the old checkout. The correct control count is 49. Use [W02](docs/next.md), [the integration review](docs/integration.md) and [the backlog](docs/backlog.md) for current work.
+
 ## Overview
 
 Implement the locally verifiable part of the documented next work cycle (backlog 0.6 → 1.6 → 1.2 → 1.8): a trusted receiver with durable queue, watchdog and host gate for task 1.6, runsc version pinning preparation for task 0.6, and fail-closed target-runtime lab scaffolding for tasks 1.2 and 1.8 — all without a runsc binary, which does not exist in this environment.

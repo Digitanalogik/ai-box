@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>AI Agent Sandbox · työjono 0.3.0</title>
+<title>AI Agent Sandbox · työjono W02</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#142e40;background:#f2f5f7;font:16px/1.53 system-ui,sans-serif}
 header{background:#102e43;color:#fff;padding:22px max(calc((100vw - 1180px)/2),5vw)}
@@ -24,11 +24,11 @@ article,section{background:white;border:1px solid #d5e0e5;border-radius:13px;ove
 footer{color:#536979;font-size:13px;margin:20px 0}#detail:empty{display:none}
 @media (max-width:760px){.grid{grid-template-columns:1fr;gap:12px}#list{max-height:26vh}nav button{font-size:14px;padding:8px 9px}.bar input{min-width:100%}select{max-width:60%}main{margin:16px auto}header{padding-top:18px}}
 </style></head>
-<body><header><small>AI AGENT SANDBOX　 /　 V0.3.0　 /　 12.12.2026</small>
+<body><header><small>AI AGENT SANDBOX　 /　 W02　 /　 13.12.2026</small>
 <h1>Arkkitehtuuri ja työjono</h1>
-<p>Ensimmäinen tavoite on erottaa hiljainen kirjoituskielto tekemättä jääneestä yrityksestä. Oikeiden agenttien käyttöönotto on vielä suljettu.</p>
+<p>Qwen kokeilee erillistä vastaanotinta ja valvontaa. Claude tarkistaa VM-0:n käynnistysehdot ja näytön ilman virtuaalikoneen käynnistystä. Agenttiajo ja vienti pysyvät suljettuina.</p>
 </header><main><noscript>Työjono löytyy myös lähdekoodipaketin docs/backlog.md-tiedostosta. Tämä näkymä tarvitsee paikallisen JavaScriptin.</noscript>
-<div class="flow">Seuraava työjakso <a href="#0.6">0.6 · runsc</a> → <a href="#1.6">1.6 · Vastaanotto</a> → <a href="#1.2">1.2 · Muutos</a> → <a href="#1.8">1.8 · Hiljainen koe</a></div>
+<div class="flow">Hyväksymisjärjestys <a href="#0.6">0.6 · runsc</a> → <a href="#1.6">1.6 · Vastaanotto</a> → <a href="#1.2">1.2 · Muutos</a> → <a href="#1.8">1.8 · Hiljainen koe</a></div>
 <nav id="tabs" aria-label="Aineisto"></nav>
 <div class="bar"><input type="search" id="query" aria-label="Haku" placeholder="Hae tunnuksella tai sanalla"><select id="state" aria-label="Tehtävän tila"></select><select id="phase" aria-label="Vaihe"></select><button id="clear" type="button">Tyhjennä</button></div>
 <div class="grid"><section><div id="count" role="status"></div><div id="list"></div></section><article id="detail" aria-live="polite"></article></div>

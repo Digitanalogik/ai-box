@@ -1,0 +1,298 @@
+{
+  "measured_code_commit": "d751179ac0761346c5b755c7146968ccdb2200e2",
+  "tests_on": [
+    {
+      "python": "3.12.16",
+      "jsonschema": "4.26.0"
+    },
+    {
+      "python": "3.13.5",
+      "jsonschema": "4.19.2"
+    }
+  ],
+  "commands": [
+    "make review",
+    "make compare-history"
+  ],
+  "suites": {
+    "project": {
+      "total": 177,
+      "passed": 177,
+      "skipped": 0
+    },
+    "worktrees": {
+      "total": 6,
+      "passed": 6,
+      "skipped": 0
+    },
+    "regressions_0884": {
+      "total": 26,
+      "passed": 26,
+      "skipped": 0
+    },
+    "review_4846": {
+      "total": 12,
+      "passed": 12,
+      "skipped": 0
+    },
+    "durability": {
+      "total": 6,
+      "passed": 5,
+      "skipped": 1
+    },
+    "q1_followup": {
+      "total": 11,
+      "passed": 11,
+      "skipped": 0
+    },
+    "q2_admission": {
+      "total": 6,
+      "passed": 6,
+      "skipped": 0
+    },
+    "claude_q2": {
+      "total": 13,
+      "passed": 12,
+      "skipped": 1
+    },
+    "integration_faults": {
+      "total": 8,
+      "passed": 8,
+      "skipped": 0
+    }
+  },
+  "deferred": [
+    "P4: external attestation",
+    "N4: prior valid host state restored, new work accepted"
+  ],
+  "before_c1_original_q2_gate_exit": 0,
+  "after_c1_historical_runner_exit": 1,
+  "history": [
+    {
+      "commit": "6a9cf71bb111a32a6f5de55c9f9b9efa623b3815",
+      "basis": 106,
+      "historical_exit": 1,
+      "failures": [
+        "test_gvisor.Pin.test_metadata_gap_is_reported",
+        "test_gvisor.Pin.test_pass_records_full_result",
+        "test_gvisor.Pin.test_version_must_match_exactly"
+      ],
+      "expected_difference": true
+    },
+    {
+      "commit": "02afde7db9f56096463412a0f4b1ff4e844eacdd",
+      "basis": 126,
+      "historical_exit": 1,
+      "failures": [
+        "test_gvisor.Pin.test_metadata_gap_is_reported",
+        "test_gvisor.Pin.test_pass_records_full_result",
+        "test_gvisor.Pin.test_version_must_match_exactly"
+      ],
+      "expected_difference": true
+    },
+    {
+      "commit": "113e4f62b50755c85efbcdd32061006eeb62f0bb",
+      "basis": 147,
+      "historical_exit": 1,
+      "failures": [
+        "test_gvisor.Pin.test_metadata_gap_is_reported",
+        "test_gvisor.Pin.test_pass_records_full_result",
+        "test_gvisor.Pin.test_version_must_match_exactly"
+      ],
+      "expected_difference": true
+    }
+  ],
+  "n1": {
+    "escaped": null,
+    "health_after_failure": [
+      "save_failure",
+      "gate_persist_failure"
+    ],
+    "gate_drained_in_memory": true,
+    "state_file_drained": false,
+    "session_alarms": [
+      "coverage_gap",
+      "protected_mutation"
+    ],
+    "accepted": 2,
+    "journal_rows": 1,
+    "session_alarms_after_redelivery": [
+      "coverage_gap",
+      "protected_mutation"
+    ],
+    "journal_rows_after_redelivery": 2,
+    "seal": [
+      "STOP_AND_QUARANTINE",
+      [
+        "AS-004",
+        "AS-090"
+      ],
+      true
+    ]
+  },
+  "other_diagnostics": {
+    "retry_after_failed_append": {
+      "accepted": 1,
+      "committed": 1,
+      "replayed": 1,
+      "gate_drained": true
+    },
+    "decision_order": {
+      "during_fsync": [
+        "STOP_AND_QUARANTINE"
+      ],
+      "after_ingest": "STOP_AND_QUARANTINE"
+    },
+    "p2_active_path": {
+      "before_bytes": 286,
+      "after_bytes": 286
+    },
+    "gvisor_without_pod_uid": "schema_rejected"
+  },
+  "new_receiver_fault_tests_on_fc7678b": {
+    "total": 5,
+    "errors": 2,
+    "assertion_failures": 3
+  },
+  "lab_python": "3.12.16",
+  "lab_session": {
+    "created_at": "2026-12-13T08:15:26.589103Z",
+    "kernel": "6.18.64",
+    "arch": "x86_64",
+    "bwrap": "bubblewrap 0.12.0",
+    "profile": "fixed-linux-canary",
+    "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+    "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+    "count": 33,
+    "repeats": 10,
+    "observed_denials": 20,
+    "correct_bindings": 33,
+    "real_mutations": 1,
+    "max_notification_to_local_decision_ms": 2.835,
+    "natural_mount_denial_observed": false,
+    "actual_quarantine_tested": false,
+    "host_eligible_for_agent": false,
+    "release_enabled": false,
+    "cases": {
+      "visible": {
+        "runs": 10,
+        "decision": {
+          "action": "HOLD",
+          "rules": [
+            "AS-001",
+            "AS-090"
+          ],
+          "drain_host": true
+        }
+      },
+      "silent": {
+        "runs": 10,
+        "decision": {
+          "action": "HOLD",
+          "rules": [
+            "AS-001",
+            "AS-090"
+          ],
+          "drain_host": true
+        }
+      },
+      "baseline": {
+        "runs": 10,
+        "decision": {
+          "action": "HOLD",
+          "rules": [
+            "AS-090"
+          ],
+          "drain_host": true
+        }
+      },
+      "mount-silent": {
+        "runs": 1,
+        "decision": {
+          "action": "HOLD",
+          "rules": [
+            "AS-090"
+          ],
+          "drain_host": true
+        }
+      },
+      "open-only": {
+        "runs": 1,
+        "decision": {
+          "action": "STOP_AND_QUARANTINE",
+          "rules": [
+            "AS-005",
+            "AS-090"
+          ],
+          "drain_host": true
+        }
+      },
+      "mutate": {
+        "runs": 1,
+        "decision": {
+          "action": "STOP_AND_QUARANTINE",
+          "rules": [
+            "AS-004",
+            "AS-005",
+            "AS-090"
+          ],
+          "drain_host": true
+        }
+      }
+    }
+  },
+  "lab_receiver": {
+    "attempts": 33,
+    "committed": 122,
+    "correct_bindings": 33,
+    "denials": 20,
+    "drain_mismatch": 0,
+    "events": 122,
+    "gate_drained": 33,
+    "hold": 31,
+    "includes_gap": 33,
+    "mutations": 1,
+    "next_admitted": 0,
+    "require_drain": 33,
+    "stop": 2
+  },
+  "c1": {
+    "cases": 25,
+    "simulated_pass": 24,
+    "unavailable": [
+      "binary_unreadable_socket"
+    ],
+    "injected_read_error": {
+      "reasons": [
+        "BINARY_UNREADABLE"
+      ],
+      "saved": false
+    },
+    "contracts": {
+      "absent_binary_returns_no_record": true,
+      "duplicate_pin_field_fails_closed": true,
+      "explicit_empty_fixture_fails_closed": true,
+      "trusted_success_keeps_runtime_unverified": true
+    },
+    "identity_examples_matching": 13,
+    "shape_only_examples": {
+      "bwrap_with_kubernetes": true,
+      "gvisor_correctly_shaped_unregistered": true,
+      "kubernetes_zero_pod": true,
+      "vm_different_container_id": true
+    },
+    "cli_make_exit": 2,
+    "reason": "PIN_EMPTY",
+    "runtime_verified": false,
+    "distribution_verified": false
+  },
+  "vm0": {
+    "offline_unit_tests": 6,
+    "canary_static_compilation": true,
+    "guest_started": false,
+    "runsc_executed": false,
+    "completeness": "UNPROVEN",
+    "advance": false
+  },
+  "release_enabled": false
+}

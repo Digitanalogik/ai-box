@@ -1,6 +1,12 @@
 # AI Agent Sandbox · työohje
 
-Ohje koskee ihmisiä ja koodausagentteja. W01 on ensimmäinen rinnakkainen työjakso. Tarkista työpuu ennen kirjoittamista.
+## W02 · nykyinen työjakso
+
+Aloita [työnjaosta](docs/next.md) ja [rajauksista](SECURITY.md). Noudata omaa korttia. Qwenin [Q3](docs/next/QWEN.md) ja Clauden [VM-0a](docs/next/CLAUDE.md) käyttävät eri tiedostoja samasta lähtöversiosta. Kumpikaan ei tarvitse toisen keskeneräistä työtä. Aloita puhtaassa kloonissa omalla haaralla tai Clauden tapauksessa erillisessä lähdekopiossa. Pidä yhteiset tiedostot ennallaan. Käytä alla olevia yhteisiä rajoja. W01:n haaroja, työpuuapuria, luovutuspolkuja ja w01/base-viitettä ei käytetä W02:ssa. Aiemmat tehtäväkortit reviews-hakemistossa ovat historiallista aineistoa. Ei alkuperäisen vm0-kit-20261213.zip-paketin käynnistystä.
+
+## W01 · aiempi työjakso
+
+Seuraava haara- ja työvuoro-ohje koskee W01:tä. Tarkista työpuu ennen kirjoittamista.
 
 ```sh
 git rev-parse --show-toplevel
@@ -17,7 +23,7 @@ git rev-parse HEAD
 
 Jos sait W01-tehtävän ja haara on väärä, älä vaihda haaraa tai tee muutoksia. Ilmoita odotettu ja havaittu haara. Omistaja hoitaa päätyöpuun ja yhdistämisen [yhteisohjeen](docs/parallel.md) mukaan. Jos kyse on muusta työstä, noudata kyseisen tehtävän rajausta.
 
-## Työvuoro
+## Työvuoro W01
 
 1. Lue oma kortti, [turvallisuusrajat](SECURITY.md), [työjono](docs/backlog.md) oman tehtäväsi osalta ja [luovutusohje](docs/parallel/handoff.md). Varmista, että `git merge-base --is-ancestor w01/base HEAD` onnistuu. Jos puussa on aiempaa työtä, tunnista sen tekijä ja sovittu jatkokohta ennen muokkauksia. Säilytä kaikki aiemmat muutokset.
 2. Aja `make test` ja kirjaa lähtötilanne. Rajaa kirjoitukset korttisi luetteloon. Käytä oman työpuun `out/`-hakemistoa väliaikaisille tuloksille. Kirjoita ensin rajatapausta tai virhetilaa kuvaava testi. Käytä vain synteettistä aineistoa.

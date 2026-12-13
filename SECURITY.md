@@ -25,3 +25,11 @@ Laboratoriossa luotetaan käyttöjärjestelmään, kääntäjään, tähän tark
 - Kahdessa positiivisessa kontrollissa vain synteettinen merkki liitetään tarkoituksella kirjoitettavaksi. Oikeaa isäntätiedostoa tai projektihakemistoa ei käytetä.
 - Havaintojen paikalliset tulostiedostot ovat ylläpitäjän muutettavissa. Älä vie oikeita lokitietoja versionhallintaan. Tuotantokäyttö edellyttää itsenäisiä käyttöoikeuksia ja hävikin todennusta.
 - Poikkeamahavainnot ilmoitetaan omistajalle yksityisesti. Liitä lähdeversio, vaaraton minimitapaus ja pelkistetty havainto. Jätä tunnukset, kehotteet ja asiakasaineistot pois.
+
+## Yhdistetty laboratorio ja pysyvä tila
+
+Käytä paikallisen vastaanottimen tallennukseen yksityistä, luotetun valvojan omistamaa uutta testihakemistoa. Sama valvoja hoitaa työnjaon, journaloinnin ja sulun sovitussa järjestyksessä. Tila ei tue epäluotettavan toimijan muokkaamia hakemistoja tai rinnakkaisia kirjoittajia. Prosessien ja tiedostojen omistajuus, ulkoinen eheysankkuri ja riippumaton kuittaus ovat erikseen todennettavia ehtoja.
+
+`HostGate.open_state` lukee vain yhteisen kehitysversion v2-tilaa. V1-hakemisto, lokit ja vanhat varmuuskopiot on säilytettävä erillään muuttumattomina. Jos vanhalla isännällä on avoimia ajoja, sen työnjako pysyy estettynä, kunnes ylläpitäjä on täsmäyttänyt ne. Älä korjaa tilaa vaihtamalla versionumeroa, poistamalla omistajamerkkiä tai valitsemalla tyhjää hakemistoa. V2 ei tunnista vanhaa, rakenteeltaan ehjää tilaa ulkoisen vertailutiedon puuttuessa.
+
+Aiempi VM-0-paketti voi pyytää vieraiden resurssien poistoa ja tulkita yhteysvirheen verkkokatkon onnistumiseksi. Älä käytä sen skriptejä isännällä tai vieraskoneessa. Tarkista [katselmus](docs/integration.md) ennen kokeen suunnittelua. Repon VM-0-osuus on offline-kokeilu.

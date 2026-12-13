@@ -1,28 +1,30 @@
 # AI Agent Sandbox 🧊
 
-**v0.3.1 · Kolmen tekijän työjakso W01 · 12.12.2026**
+**Yhteinen kehitysversio · W02 · 13.12.2026**
 
-Tavoitteena on ajaa autonomista koodausagenttia rajatussa työtilassa ja näyttää alustan omista havainnoista, mitä tapahtui. Ajo saa valmistua itsenäisesti. Muutos voi poistua vain erillisen tarkastuksen kautta.
+Tavoitteena on ajaa autonomista koodausagenttia rajatussa työtilassa ja osoittaa alustan omista havainnoista, mitä tapahtui. Ajo saa valmistua itsenäisesti. Tulos voi poistua vain erillisen tarkastuksen kautta.
 
-**Tämän version käyttöraja on kiinteä Linux-koe synteettisellä aineistolla.** Tässä ei ole yleistä komentojen suorittajaa, toimivaa LLM-palvelua tai julkaisuvaltuuksia. Kaikki oikeat laboratorioajot jäävät tilaan `HOLD` tai `STOP_AND_QUARANTINE`. Jälkimmäinen on päätös. Toimeenpanija on kesken.
+**Tämä versio on rajattu kiinteään Linux-kokeeseen ja synteettiseen aineistoon.** Kaikki 33 Linux-tapausta päättyvät päätökseen `HOLD` tai `STOP_AND_QUARANTINE`. Pysäytyksen toteutumista ei ole todennettu. Agentin, mallipalvelun ja viennin käynnistys on edelleen suljettu. Älä aja alkuperäisen VM-0-paketin isäntä- tai vieraskomentoja.
 
-Koko aiempi suunnitteluketju on yhdistetty 56 päätösaiheeksi, 58 tehtäväksi ja 49 vertailukokeeksi. Vertailukokeet ovat suunnitelma. Ajettavan version erilliset tulokset ovat 53 paikallista testiä sekä 33 Linux-ajoa. Versionumero kuvaa projektin julkaisua. Aiemman tiekartan 0.3-mallivälittäjä on vielä toteutustyötä.
+## Aloita tästä yhteisestä versiosta
 
-## Aloita rinnakkainen työ
+- [Katselmus ja integraatio](docs/integration.md) kattaa Qwenin Q1–Q2:n, Clauden korjaukset ja C1:n, VM-0:n rajauksen ja toistetut kokeet. [Mittaustiedot](docs/results/integration.json) erottavat yhteisen version [lähtömittauksista](reviews/2e5c258/results.json).
+- [Työnjako W02](docs/next.md) antaa Qwenille [prosessikokeen](docs/next/QWEN.md) ja Claudelle [VM-0a:n](docs/next/CLAUDE.md). Tee uudesta bundlesta oma tuore klooni. ZIPistä aloitettu Qwen-historia on jo sovitettu tähän alkuperäiseen Git-historiaan.
+- Projektissa on 56 päätösaihetta, 58 tehtävää ja 49 vertailukoetta. [Aiempi työpuuohje](docs/parallel.md) ja `tools/worktrees.py` koskevat W01:tä. Tätä kierrosta varten riittää erillinen klooni tai lähdekopio.
+- Käytä laboratoriota varten tuoretta yksityistä hakemistoa. Pysyvän isäntätilan muoto on v2. Älä korvaa vanhaa tilaa, jatka vanhoja ajoja tai kierrä selvittämätöntä lukitusta. [Turvallisuusrajat](SECURITY.md) kuvaavat käyttöehdot.
 
-Omistaja avaa [Git Worktree -ohjeen](docs/parallel.md). Projektin ensimmäisen rinnakkaisen työjakson perustaminen puhtaasta päätyöpuusta onnistuu seuraavasti.
+## Testikierros
 
 ```sh
-python3 -B tools/worktrees.py plan
-python3 -B tools/worktrees.py start
-git worktree list
+make review
+make compare-history
+make verify
+PYTHONPATH=. python3 -B reviews/4846e9c/receiver_review_0884d58.py --lab
 ```
 
-Avaa kullekin tekijälle oma sisarhakemisto. Tekijä aloittaa lukemalla [AGENTS.md](AGENTS.md). Työhaarat ovat `w01/sensor`, `w01/receiver` ja `w01/contracts`. Omistaja katselmoi luovutukset, yhdistää ne erillisellä haaralla ja siirtää hyväksytyn commitin päähaaraan. Uuden bundlen päähaara on `master`. Aiemmin käytetty `main` toimii myös paikallisen apurin kanssa.
+Ensimmäinen komento ajaa nykyiset projektitestit, työpuuapurin testit ja erilliset katselmointitestit. Kaksi ulkoista eheystarkistusta P4 ja N4 jäävät avoimiksi. Toinen komento tarvitsee täydellisen Git-kloonin ja erittelee vanhojen sarjojen kolme muuttunutta versiotestiä. Kaksi viimeistä vaativat alla kuvatun Linux-ympäristön. `make preflight` estyy tietoisesti koodiin `PIN_EMPTY`. Sen ajo ei kuulu läpäisevään testiketjuun.
 
-V0.3.1 muuttaa kehitystyön järjestämistä. Ajettavan PoC:n politiikka ja aiempi koeaineisto pysyvät versiossa 0.3.0. Myös `make backlog` säilyttää alkuperäisen työjonon tiedostonimen. Työpuuapurilla on oma erillinen testisarjansa `python3 -B -m unittest -v tools.test_worktrees`.
-
-## Aloita tästä
+## Projektin dokumentit
 
 | Tarve | Tiedosto |
 |---|---|
@@ -39,7 +41,7 @@ V0.3.1 muuttaa kehitystyön järjestämistä. Ajettavan PoC:n politiikka ja aiem
 
 ## Selattava työjono
 
-Aja `make backlog` ja avaa `out/AI-Agent-Sandbox-v0.3.0-backlog.html` paikallisesti. Näkymä toimii lataamatta ulkoisia resursseja. Työt, päätökset ja koeehdot linkittyvät toisiinsa. Muokkaa lähteenä olevia dokumentteja ja luo näkymä uudelleen. `make test` tarkistaa viitteet.
+Aja `make backlog` ja avaa `out/AI-Agent-Sandbox-W02-backlog.html` paikallisesti. Näkymä toimii lataamatta ulkoisia resursseja. Työt, päätökset ja koeehdot linkittyvät toisiinsa. Muokkaa lähteenä olevia dokumentteja ja luo näkymä uudelleen. `make test` tarkistaa viitteet.
 
 ## Käynnistys
 
@@ -57,14 +59,15 @@ make lab
 
 Tulos kirjoitetaan omaan `out/<sarja>/`-hakemistoon. Jokainen tapaus saa uuden juuripuun ja yhden tiedoston alustatason havainnoille. `summary.json` syntyy vain kokonaan onnistuneesta sarjasta. `make verify` ajaa molemmat vaiheet. CI määrittelee sopimustestit. Linux-koe edellyttää erikseen valittua laboratoriota.
 
-Valitun, jo varmennetun runsc-binäärin metadata voidaan tarkistaa komennolla `make preflight RUNSC_SHA256="$TRUSTED_RUNSC_SHA256"`. Vertailutiiviste pitää saada hyväksytystä julkaisutiedosta. Puuttuva binääri, väärä tiiviste, tuntematon muoto tai puuttuva kyvykkyys estää tarkistuksen läpäisyn. Onnistunut tulos sallii seuraavan integroidun kokeen. Se ei avaa vientiä.
+C1:n komentorivityökalu tarkistaa asetetun version, julkaisulähdeviitteen, tiedostotiivisteen ja pakolliset metatiedot. `RUNSC_SHA256` on mahdollinen lisävertailu. Se ei korvaa puuttuvaa kiinnitystä. `metadata_verified` kertoo rajatusta tarkistuksesta. Jakelun, ajon ja seurannan hyväksyntä pysyvät erillisinä. Ohje koskee vain omistajan hyväksymää laboratorioympäristöä.
 
 ## Mikä on jo ajettavissa?
 
 - `controller/policy.py` lukee yhden politiikkatiedoston. Testin kirjoitettavat liitokset ja tavallisten kirjoitusten kohteet tuotetaan samasta listasta. Tunnisteisiin sidotaan tiedoston tarkka SHA-256.
 - `lab/probe.c` ja `sensor/linux.py` erottavat välitetyn kiellon, kirjoitettavan tiedoston sulkemisen sekä havaittavan sisältömuutoksen. Koe ei luota työohjelman tulosteeseen.
 - `observe/` validoi normalisoidut tapahtumat ja erottaa havainnon päätöksestä. `controller/review.py` mallintaa hyväksymisen, hylkäyksen ja kertakäytön yhden prosessin sisällä.
-- `observe/queue.py` ja `observe/receiver.py` mallintavat todennetun vastaanottimen paikallisen osan: sidoksen ennen normalisointia, kestävä jono, hiljaisuus- ja levyvirhekokeet sekä työnjaon sulkeminen. Klusteritoimitus ja tuotannon vertaisvarmennus ovat avoimia (1.6).
+- `observe/queue.py` ja `observe/receiver.py` toteuttavat paikallisen jonon, sidoksen tarkistamisen ja työnjaon sulkemisen. `HostGate.open_state` säilyttää paikallisen tilan yritysten yli. Vertaisprosessin todentaminen ja riippumaton valvoja kuuluvat tehtävään 1.6.
+- [VM-0:n havaintokoe](lab/vm0/README.md) tulkitsee synteettisiä kehyksiä. Käynnistintä ei ole mukana.
 - `gateway/contract.py` tarkistaa ensimmäisen synteettisen chat-pyynnön vain paikallisesti.
 - `tools/runsc_preflight.py` vertaa runsc-binääriä kiinnitettyyn versioon ja tiivisteeseen (`sensor/gvisor/pinned.json`) ja tallentaa metadatatuloksen. Kiinnitys on tyhjä, joten polku sulkeutuu ennen luotettua runsc-binääriä (0.6). `lab/gvisor.py` valmistelee tavoiteruntimakoetta (1.2, 1.8) ja estää käynnistyksen, ennen kuin kytkentä on olemassa.
 
