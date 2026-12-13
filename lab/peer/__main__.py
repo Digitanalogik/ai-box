@@ -16,7 +16,7 @@ Synthetic data only: no privileges, no network, no real credentials.
 """
 import os
 import platform
-import shutil
+import tempfile
 import sys
 from pathlib import Path
 from time import monotonic_ns
@@ -52,10 +52,7 @@ def divergences(case, report):
         if key == "reasons":
             continue
         got = report.get(key)
-        if type(want) is bool:
-            held = got is want
-        else:
-            held = got == want
+        held = key in report and type(want) is type(got) and got == want
         if not held:
             found.append(f"{key}: want {want!r} got {got!r}")
     if "reasons" in case.expect:
@@ -84,17 +81,17 @@ def contract(rows):
     return [{"name": name, "held": bool(held)} for name, held in checks]
 
 
-def clear(run_dir, parent):
-    """Remove one case directory under its parent. Nothing else is touched.
-
-    The liveness stage provisions its version-2 state directory on the first
-    owner, so a directory left by an earlier run would be reused instead of
-    provisioned and the restart it is meant to measure would not happen.
-    """
-    path = Path(run_dir)
-    if path.parent != Path(parent) or not path.exists():
-        return
-    shutil.rmtree(path, ignore_errors=True)
+def new_output():
+    """Preserve previous runs, including incomplete ones. Refuse linked roots."""
+    parent = OUTPUT.parent
+    parent.mkdir(exist_ok=True, mode=0o700)
+    if parent.is_symlink() or not parent.is_dir():
+        raise ValueError("unusable evidence parent")
+    try:
+        OUTPUT.mkdir(mode=0o700)
+    except FileExistsError:
+        return Path(tempfile.mkdtemp(prefix="p-", dir=parent))
+    return OUTPUT
 
 
 def run_one(name, run_dir, parent):
@@ -103,8 +100,12 @@ def run_one(name, run_dir, parent):
     Returns ``(row, problem)``: the sanitized evidence and, when the case did
     not produce one, the reason it did not.
     """
-    clear(run_dir, parent)
     try:
+        if name not in scenarios.BY_NAME:
+            raise ValueError("not allowlisted")
+        if Path(run_dir).parent != Path(parent) or Path(parent).is_symlink():
+            raise ValueError("unexpected evidence parent")
+        Path(run_dir).mkdir(mode=0o700, exist_ok=False)
         report = supervisor.run_case(name, run_dir)
     except transport.BlockedCapability as exc:
         return None, {"case": name, "reason": f"{exc.feature}: {exc.reason}",
@@ -126,7 +127,12 @@ def main(argv=()):
               file=sys.stderr)
         return evidence.EXIT_REFUSED
     started = monotonic_ns()
-    output = transport.private_directory(OUTPUT)
+    try:
+        output = new_output()
+    except (OSError, ValueError):
+        print("blocked: cannot reserve fresh output", file=sys.stderr)
+        return evidence.EXIT_BLOCKED
+    print(f"output {output / EVIDENCE_NAME}")
     caps = transport.probe()
     try:
         chosen = transport.choose(caps)
@@ -172,7 +178,8 @@ def main(argv=()):
     summary["divergences"] = diverged
     summary["real_ipc"] = bool(summary["real_ipc"]
                                and all(row.get("real_ipc") is True for row in rep_rows))
-    payload = {"generated_ns": monotonic_ns(),
+    payload = {"schema": "lab.peer.summary/2", "generated_ns": monotonic_ns(),
+               "repetition_cases": rep_rows,
                "elapsed_ns": monotonic_ns() - started,
                "host": {"platform": platform.platform(),
                         "python": platform.python_version(),

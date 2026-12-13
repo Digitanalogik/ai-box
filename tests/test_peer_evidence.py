@@ -52,7 +52,9 @@ def report(**overrides):
                          {"received": protocol.NOTE, "sequence": 2,
                           "supervisor_ns": 2100}],
             "children": [{"label": "receiver", "pid": 4242, "stop_ns": 4000,
-                          "exit_ns": 5000}],
+                          "exit_ns": 5000, "hello_verified": True},
+                         {"label": "producer0", "pid": 4243, "stop_ns": None,
+                          "exit_ns": 5100, "hello_verified": True}],
             "not_stored": []}
     base.update(overrides)
     return base
@@ -75,7 +77,8 @@ class PeerEvidence(unittest.TestCase):
         self.assertEqual(row["missing"], [])
         self.assertEqual(sorted(row["stages_measured"]), sorted(evidence.STAGES))
         self.assertEqual(row["child_exits"],
-                         [{"label": "receiver", "stop_to_exit_ns": 1000}])
+                         [{"label": "receiver", "stop_to_exit_ns": 1000},
+                          {"label": "producer0", "stop_to_exit_ns": None}])
 
     def test_one_absent_stamp_breaks_exactly_one_interval(self):
         stamps = report()["stamps"]
@@ -309,11 +312,12 @@ class PeerEvidenceFile(unittest.TestCase):
         # broken payload can not leave a half-written claim behind.
         self.assertFalse(target.exists())
 
-    def test_an_overwrite_replaces_the_previous_claim(self):
+    def test_an_overwrite_cannot_replace_the_previous_claim(self):
         target = self.root / "evidence.json"
         evidence.write(target, {"case": "first"})
-        evidence.write(target, {"case": "second"})
-        self.assertEqual(json.loads(target.read_text()), {"case": "second"})
+        with self.assertRaises(FileExistsError):
+            evidence.write(target, {"case": "second"})
+        self.assertEqual(json.loads(target.read_text()), {"case": "first"})
 
 
 class PeerRunner(unittest.TestCase):
@@ -401,7 +405,7 @@ class PeerRunner(unittest.TestCase):
         broken = {"release": 0, "identity_verified": 1, "acks": 3.0,
                   "admission": "open"}
         self.assertEqual(runner.divergences(case, broken),
-                         ["identity_verified: want True got 1",
+                         ["acks: want 3 got 3.0", "identity_verified: want True got 1",
                           "release: want False got 0"])
 
     def test_the_contract_rejects_a_release_and_a_mock(self):
@@ -431,21 +435,20 @@ class PeerRunner(unittest.TestCase):
                                 "receiver_exited"})
         self.assertEqual(runner.observed_reasons({}), set())
 
-    def test_clear_never_removes_anything_outside_its_parent(self):
-        parent = self.root / "parent"
-        parent.mkdir()
-        inside = parent / "expected_child"
-        inside.mkdir()
-        (inside / "report.json").write_text("{}")
-        outside = self.root / "outside"
-        outside.mkdir()
-        (outside / "report.json").write_text("{}")
-        runner.clear(inside, parent)
-        self.assertFalse(inside.exists())
-        runner.clear(outside, parent)
-        self.assertTrue((outside / "report.json").exists())
-        runner.clear(parent / "absent", parent)
-        self.assertTrue(parent.exists())
+    def test_reruns_preserve_prior_work_and_refuse_outside_case_directories(self):
+        first = runner.new_output()
+        marker = first / "report.json"
+        marker.write_text("{}")
+        second = runner.new_output()
+        self.assertNotEqual(first, second)
+        self.assertTrue(second.is_dir())
+        other = self.root / "other"
+        other.mkdir()
+        (other / "report.json").write_text("outside")
+        _, error = runner.run_one("expected_child", other, second)
+        self.assertIsNotNone(error)
+        self.assertEqual((other / "report.json").read_text(), "outside")
+        self.assertEqual(marker.read_text(), "{}")
 
     def test_a_blocked_case_is_a_result_and_not_a_crash(self):
         def refuse(*args, **kwargs):

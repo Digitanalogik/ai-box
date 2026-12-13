@@ -26,7 +26,7 @@ from pathlib import Path
 from time import monotonic_ns
 
 from controller.policy import ROOT, digest
-from observe.decision import STOP
+from observe.decision import HOLD, STOP
 from observe.events import Binding, uid
 
 from lab.peer import identity, liveness, protocol, scenarios, transport
@@ -93,6 +93,8 @@ class Child:
     exit_ns: int = None
     terminated: bool = False
     refused: bool = False
+    disconnected_ns: int = None
+    acks_received: int = None
 
 
 @dataclass
@@ -117,7 +119,7 @@ class Supervisor:
     """Runs one allowlisted case to an explicit end and measures what happened."""
 
     def __init__(self, case, run_dir, *, transport_choice=None, clock=monotonic_ns):
-        if type(case) is not scenarios.Scenario or case.name not in scenarios.BY_NAME:
+        if type(case) is not scenarios.Scenario or scenarios.BY_NAME.get(case.name) is not case:
             raise SupervisorError("invalid_frame", "case is not allowlisted")
         self.case = case
         self.clock = clock
@@ -321,16 +323,26 @@ class Supervisor:
         channel = Channel(conn, self.transport, timeout=STARTUP_BUDGET_S)
         try:
             msg = channel.recv()
-        except ProtocolError as exc:
+        except (ProtocolError, OSError) as exc:
             channel.close()
-            raise SupervisorError(exc.reason, "a new peer sent no hello") from exc
+            raise SupervisorError(getattr(exc, "reason", "child_error"),
+                                  "a new peer sent no hello") from exc
         if msg["kind"] != protocol.HELLO:
             channel.close()
             raise SupervisorError("invalid_frame", f"unexpected {msg['kind']}")
         child = self._by_pid(msg["pid"])
-        if child is None or child.fd is not None:
+        try:
+            actual = channel.peer_credentials()
+        except (OSError, identity.IdentityError) as exc:
             channel.close()
-            raise SupervisorError("registration_rejected", "unknown or duplicate peer")
+            raise SupervisorError("registration_rejected", "no credentials") from exc
+        expected = identity.PeerCredentials(msg["pid"], os.getuid(), os.getgid())
+        if (child is None or child.hello is not None or child.fd is not None
+                or actual != expected or child.process.poll() is not None
+                or msg["transport"] != self.transport.kind
+                or msg["role"] != ("receiver" if child.label == RECEIVER_LABEL else "producer")):
+            channel.close()
+            raise SupervisorError("registration_rejected", "unbound control peer")
         child.channel = channel
         child.hello = msg
         child.fd = channel.fileno()
@@ -351,9 +363,10 @@ class Supervisor:
         """A channel ended. Record it, forget the descriptor, keep the handle."""
         self._forget(child)
         child.stopped = child.stopped or reason
-        if child.stop_ns is None:
-            child.stop_ns = self.clock()
-        if child.label == RECEIVER_LABEL and reason == "unexpected_eof":
+        child.disconnected_ns = self.clock()
+        if reason != "unexpected_eof":
+            self.violation = self.violation or reason
+        if child.label == RECEIVER_LABEL and self.receiver_exit is None:
             # The receiver died without a seal summary: that absence is a
             # measurement, so it is recorded as such and never as zero.
             self.stop_reason = self.stop_reason or "receiver_exited"
@@ -393,6 +406,9 @@ class Supervisor:
         self.deadline_ns = now + LIVENESS_DEADLINE_NS
         kind = msg["kind"]
         if kind == protocol.READY:
+            if (self.phase != "prepared" or msg.get("transport") != self.transport.kind
+                    or msg.get("socket") != str(self.run_dir / "peer.sock")):
+                raise SupervisorError("registration_rejected", "unexpected receiver")
             self.stamps["ready_ns"] = now
             self._send(child, protocol.make(
                 protocol.REGISTER, run_id=self.registration["run_id"],
@@ -403,14 +419,22 @@ class Supervisor:
                 injections=self.registration["injections"]))
             self.phase = "registered"
         elif kind == protocol.REGISTERED:
+            if (self.phase != "registered" or msg.get("epoch_matches") is not True
+                    or any(msg.get(key) != self.registration[key]
+                           for key in ("run_id", "attempt", "source", "source_epoch"))):
+                raise SupervisorError("registration_rejected", "incorrect registration")
             self.stamps["registered_ns"] = now
             self.phase = "producers"
             # Only now is new work released, and only to the children this
             # supervisor spawned and already holds.
             self._maybe_start()
         elif kind == protocol.PEER_VERIFIED:
+            if self.peer_verified is not None:
+                raise SupervisorError("registration_rejected", "duplicate peer")
             self.peer_verified = msg
-            if not msg["matches"]:
+            expected = self._expected_credentials()
+            if (not msg["matches"] or msg["expected_pid"] != expected["pid"]
+                    or any(msg[k] != expected[k] for k in ("pid", "uid", "gid"))):
                 self.violation = "peer_identity_mismatch"
         elif kind == protocol.NOTE and msg["reason"] == "stall_entered":
             self.stamps.setdefault("stall_entered_ns", now)
@@ -441,8 +465,7 @@ class Supervisor:
             self.stamps.setdefault("first_observation_ns", now)
         elif msg["kind"] == protocol.STOPPED:
             child.stopped = msg["reason"]
-            if child.stop_ns is None:
-                child.stop_ns = now
+            child.acks_received = msg.get("acks")
 
     def _expected_credentials(self):
         """The credentials of the one registered producer, from its handle."""
@@ -501,20 +524,20 @@ class Supervisor:
         self.supervisor_stopped = True
         self.supervisor_action = STOP
         self.admission = "closed"
-        self.stamps.setdefault("stop_sent_ns", now)
         self._request_stop(child, "stall")
+        if child.stop_ns is not None:
+            self.stamps.setdefault("stop_sent_ns", child.stop_ns)
         for other in self.children:
             if other is not child and other.fd is not None:
                 self._request_stop(other, "stall")
 
     def _request_stop(self, child, reason):
         child.stopped = child.stopped or reason
-        if child.stop_ns is None:
-            child.stop_ns = self.clock()
-        if child.channel is not None:
+        if child.channel is not None and child.stop_ns is None:
             try:
                 child.channel.send(protocol.make(protocol.STOP_REQUEST,
                                                  reason="closed_by_supervisor"))
+                child.stop_ns = self.clock()
             except (ProtocolError, OSError):
                 pass
 
@@ -535,8 +558,8 @@ class Supervisor:
                 continue
             if child.fd is not None:
                 continue  # still connected; its process descriptor reports exit
-            if (child.stop_ns is not None
-                    and now - child.stop_ns > CHILD_WAIT_S * 1e9):
+            since = child.disconnected_ns or child.stop_ns
+            if since is not None and now - since > CHILD_WAIT_S * 1e9:
                 self._terminate(child)
         receiver = self.by_label.get(RECEIVER_LABEL)
         if receiver is not None and receiver.exit_code is not None:
@@ -600,7 +623,11 @@ class Supervisor:
                 # That absence is recorded by the caller, never raised here:
                 # this runs inside the finally of the attempt.
                 return
-            self._handle(child, msg)
+            try:
+                self._handle(child, msg)
+            except (SupervisorError, ProtocolError, OSError):
+                self.violation = self.violation or "invalid_frame"
+                return
 
     def _shutdown(self):
         self._finish_producers()
@@ -912,7 +939,8 @@ class Supervisor:
                 and first_run in retry["affected"]
                 and verdict["admission_after_death"] == "closed")
             verdict["second_restart_residual"] = (
-                again["residual_rows"] == dead["ingested"]
+                again["drained"] is True and again["admitted"] is False
+                and again["residual_rows"] == dead["ingested"]
                 and first_run in again["residual_run_ids"])
         return verdict
 
@@ -926,6 +954,20 @@ class Supervisor:
                 return True
             seen.add(event_id)
         return False
+
+    def _owner_admission(self):
+        if self.case.stage != "liveness":
+            return None
+        required = {
+            "clean_close": ("reconciled", "affected_run_held", "fresh_control_admitted"),
+            "competing_owner": ("second_owner_refused", "one_owner"),
+        }.get(self.case.name)
+        if (not required or not self.owner or self.owner_error is not None
+                or len(self.owners) != 2 or any(o.exit_code != 0 or o.error or o.terminated
+                                                for o in self.owners)
+                or not all(self.owner.get(k) is True for k in required)):
+            return "closed"
+        return "open"
 
     def report(self):
         """The measured facts of one case. Sanitized: no record content."""
@@ -942,18 +984,39 @@ class Supervisor:
         stall_end = exit_msg.get("stall_end_ns")
         stop_processed = exit_msg.get("stop_processed_ns")
         committed = exit_msg.get("committed")
-        acks = len(self.stored)
-        # A gap is the absence of a clean seal, never an assumed success: a
-        # withheld or terminated receiver leaves no seal at all, and that
-        # absence is itself the measured gap.
-        sealed_cleanly = (action is not None and action != STOP
-                          and bool(exit_msg.get("sealed_complete")))
-        gap = ((not sealed_cleanly) or bool(exit_msg.get("gap_visible"))
-               or self.violation is not None)
-        clean = (sealed_cleanly and not gap and self.phase == "done"
-                 and not self.withheld and receiver is not None
-                 and receiver.exit_code == 0)
-        self.admission = "open" if clean else "closed"
+        stored = len(self.stored)
+        # Keep the legacy count of confirmed sends. An absent EXIT is
+        # separately visible as unknown, never sufficient for admission.
+        sent = exit_msg.get("acks")
+        acks = sent if sent is not None else 0
+        received = [c.acks_received for c in self.children if c.label != RECEIVER_LABEL]
+        peer_acks = received[0] if len(received) == 1 else None
+        counts_match = (stored > 0 and stored == len(set(stored_ids)) == committed
+                        == sent == peer_acks == exit_msg.get("accepted")
+                        == exit_msg.get("stored") == result.get("committed")
+                        == result.get("accepted") == result.get("acks"))
+        peer_clean = (action == HOLD and result.get("drain_host") is False
+                      and self.phase == "done" and self.blocked is None
+                      and self.supervisor_action is None and not self.withheld
+                      and not self.supervisor_stopped and self.stop_reason is None
+                      and self.violation is None and self.owner_error is None
+                      and observed.get("matches") is True
+                      and exit_msg.get("sealed_complete") is True
+                      and exit_msg.get("verified") is True
+                      and exit_msg.get("gap_visible") is False
+                      and exit_msg.get("gate_drained") is False
+                      and counts_match and not self.not_stored
+                      and not any(m["action"] == STOP for m in self.decisions)
+                      and receiver is not None and len(self.children) == 2
+                      and all(c.exit_code == 0 and not c.terminated for c in self.children))
+        owner = self._owner_admission()
+        gap = not peer_clean or owner == "closed"
+        self.admission = "closed" if gap else "open"
+        owner_reason = None
+        if owner == "closed":
+            owner_reason = ("owner_death" if self.owner and
+                            self.owner.get("admission_after_death") == "closed"
+                            else "registration_rejected")
         report = {
             "case": self.case.name, "family": self.case.family,
             "stage": self.case.stage, "expect": dict(self.case.expect),
@@ -969,7 +1032,9 @@ class Supervisor:
             "injections": dict(self.case.injections),
             "phase": self.phase, "stop_reason": self.stop_reason,
             "receiver_reason": exit_msg.get("reason"),
-            "terminal_reason": self.stop_reason or exit_msg.get("reason"),
+            "terminal_reason": self.stop_reason or owner_reason or exit_msg.get("reason"),
+            "owner_admission": owner, "admission_after_peer": "open" if peer_clean else "closed",
+            "receiver_ack_sends": sent, "producer_ack_receipts": peer_acks,
             "blocked": self.blocked, "violation": self.violation,
             "identity_verified": bool(observed.get("matches")),
             "observed_pid": observed.get("pid"),
@@ -980,17 +1045,14 @@ class Supervisor:
             "different_pid": (observed.get("pid") != observed.get("expected_pid")
                               if observed else None),
             "acks": acks,
-            "stored_rows": acks,
+            "stored_rows": stored,
             "unique_rows": len(set(stored_ids)),
             "accepted": exit_msg.get("accepted"),
             "committed": committed,
             "residual_rows": committed,
             "receiver_stored_rows": exit_msg.get("stored"),
-            # The receiver's own count and the supervisor's observed count are
-            # independent measurements of the same fact. A disagreement means
-            # an acknowledgement that no durable row backs.
-            "storage_ack_mismatch": (exit_msg.get("stored") is not None
-                                     and exit_msg.get("stored") != acks),
+            "storage_ack_mismatch": (exit_msg.get("stored") != stored or sent != stored
+                                     or peer_acks != sent),
             "action": action, "rules": list(result.get("rules", [])),
             "drain_host": result.get("drain_host"),
             "sealed_complete": exit_msg.get("sealed_complete"),
@@ -1004,6 +1066,7 @@ class Supervisor:
             "false_ack": (acks > committed) if committed is not None else None,
             "stop_visible": (action == STOP or self.supervisor_action == STOP
                              or any(msg["action"] == STOP for msg in self.decisions)),
+            "stop_processed_ns": stop_processed, "stall_end_ns": stall_end,
             "stop_before_storage_possible": (None if stall_end is None
                                              or stop_processed is None
                                              else stop_processed < stall_end),
@@ -1017,6 +1080,7 @@ class Supervisor:
                        for msg in self.decisions],
             "children": [{"label": child.label, "script": child.script,
                           "pid": child.process.pid, "stopped": child.stopped,
+                          "hello_verified": child.hello is not None,
                           "exit_code": child.exit_code,
                           "terminated": child.terminated, "refused": child.refused,
                           "started_ns": child.started_ns, "stop_ns": child.stop_ns,

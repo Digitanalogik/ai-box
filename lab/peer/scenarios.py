@@ -175,7 +175,8 @@ CASES = (
            "one_owner": True}, stage="liveness"),
     _case("owner_death_restart", "ownership", (("producer", "standard"),),
           {"action": "HOLD", "release": False, "acks": 3, "stored_rows": 3,
-           "admission": "open", "gap_visible": False, "residual_preserved": True,
+           "admission": "closed", "gap_visible": True, "residual_preserved": True,
+           "reasons": ("owner_death",),
            "admission_after_death": "closed", "fresh_run_id_required": True,
            "second_restart_residual": True}, stage="liveness"),
 )

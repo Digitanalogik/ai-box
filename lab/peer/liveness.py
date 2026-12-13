@@ -18,6 +18,7 @@ fixed verb from a small allowlist. There is no shell, no free text and no user
 input, and every outcome below is either a measurement or an explicit refusal.
 """
 import json
+import errno
 import os
 import re
 import sys
@@ -201,7 +202,9 @@ class Owner:
         """A second owner: refused by the kernel's lock, or a contradiction."""
         try:
             self.gate = HostGate.open_state(self.state_dir, create=False)
-        except OSError:
+        except BlockingIOError as exc:
+            if exc.errno != errno.EWOULDBLOCK:
+                raise
             # The first owner still holds the exclusive lock. Nothing else was
             # opened, read or written by this process.
             self.facts["refused"] = True

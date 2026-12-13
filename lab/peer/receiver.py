@@ -18,7 +18,7 @@ Ordering is the whole point of the experiment:
    never a success.
 
 Injections are bounded test faults (a failed append, a full queue, a delayed
-loop, a stalled fsync, an exit before the acknowledgement). They change no host
+loop, a pause before append, an exit before the acknowledgement). They change no host
 state and no shared file.
 """
 import json
@@ -343,9 +343,8 @@ class PeerReceiver:
         if stored:
             self.stored_ids.append(event_id)
             row = digest(canonical(record))
-            # The acknowledgement is counted only when the peer actually
-            # received it. A durable row whose acknowledgement could not be
-            # delivered stays durable and unacknowledged, never a false ack.
+            # Count successful sends here. Only the producer can report
+            # receiving and validating a reply.
             if self._send_peer(protocol.make(
                     protocol.DURABLE_ACK, event_id=event_id, sequence=sequence,
                     row_digest=row, committed=committed)):
