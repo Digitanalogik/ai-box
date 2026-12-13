@@ -42,6 +42,7 @@ class Session:
         self.sealed = set()
         self.seen = {}
         self.by_seq = {}
+        self.event_limit = None
         self.alarms = set()
         self.drained = False
         self.high = {}
@@ -74,6 +75,12 @@ class Session:
         event_id, seq, kind = record["event_id"], record["sequence"], record["event"]
         if event_id in self.seen and self.seen[event_id] == body:
             return
+        # Even conflicts can create unbounded sequence history. Once the
+        # receiver cap is reached, retain only the fixed set of policy facts.
+        if self.event_limit is not None and max(len(self.seen), len(self.by_seq)) >= self.event_limit:
+            self.gap()
+            self._apply_fact(record)
+            return
         # A conflicting or late valid critical event must still raise STOP.
         if (event_id in self.seen or (channel, seq) in self.by_seq or channel in self.sealed
                 or seq != self.last.get(channel, 0) + 1
@@ -88,6 +95,9 @@ class Session:
                 self.gap()
         if kind == "coverage_gap":
             self.gap()
+        self._apply_fact(record)
+
+    def _apply_fact(self, record):
         name = fact(record)
         if name is None:
             return
