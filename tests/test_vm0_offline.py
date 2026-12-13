@@ -120,3 +120,17 @@ class Offline(unittest.TestCase):
             self.assertTrue(compare_metadata(text.replace("fd_path", ""), arch))
         with self.assertRaises(ValueError):
             profile("other")
+
+    def test_denial_requires_consistent_exit_and_frame_order(self):
+        for result, verdict in [(0, "EROFS_OBSERVED"), (-1, "EROFS_OBSERVED"),
+                                (7, "INCONCLUSIVE"), (True, "INCONCLUSIVE")]:
+            f = fixture()
+            f[6][2]["exit"]["result"] = result
+            self.assertEqual(classify_pair(f, "amd64", CID), verdict)
+        for obj, key, value in [(0, "type", 34), (2, "exit", {"result": 5})]:
+            f = fixture()
+            f[5][obj][key] = value
+            self.assertEqual(classify_pair(f, "amd64", CID), "INCONCLUSIVE")
+        f = fixture()
+        f[0][2]["context_data"]["time_ns"] += 1
+        self.assertEqual(classify_pair(f, "amd64", CID), "INCONCLUSIVE")

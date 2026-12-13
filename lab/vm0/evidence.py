@@ -4,6 +4,7 @@ import re
 
 from controller.policy import parse
 from tools.runsc_preflight import check_profile
+from lab.vm0.wire import HEADER, TYPES
 
 POINTS = Path(__file__).with_name("session.template.json")
 # Linux openat, close, truncate and ftruncate in the pinned source tables.
@@ -74,16 +75,19 @@ def classify_pair(frames, arch, cid):
         if (type(frames) not in (list, tuple) or arch not in NUMBERS or type(cid) is not str or not re.fullmatch(r"[a-f0-9]{64}", cid)
                 or len(frames) not in (9, 11)):
             return "INCONCLUSIVE"
-        for h, _, _, err in frames:
-            if err is not None or not _zero(h["dropped"]):
+        for h, label, _, err in frames:
+            if (err is not None or not _zero(h["dropped"])
+                    or h["size"] != HEADER.size or not _positive(h["type"])
+                    or TYPES.get(h["type"]) != label):
                 return "INCONCLUSIVE"
         _, start, fields, _ = frames[0]
         if (start != "CONTAINER_START" or fields["id"] != cid
-                or fields["context_data"]["container_id"] != cid):
+                or fields["context_data"]["container_id"] != cid
+                or not _positive(fields["context_data"]["time_ns"])):
             return "INCONCLUSIVE"
         openat, close, _, _ = NUMBERS[arch]
         tid = None
-        timestamp = 0
+        timestamp = fields["context_data"]["time_ns"]
         for _, name, fields, _ in frames[1:]:
             ctx = fields["context_data"]
             key = (ctx["thread_id"], ctx["thread_start_time_ns"])
@@ -95,7 +99,8 @@ def classify_pair(frames, arch, cid):
         def operation(at, number, name, mode=None, fd=None):
             begin, end = frames[at:at+2]
             for (_, typ, f, _), phase in zip((begin, end), ("enter", "exit")):
-                if typ != name or f["phase"] != phase or f["sysno"] != number:
+                if (typ != name or f["phase"] != phase or f["sysno"] != number
+                        or ("exit" in f) != (phase == "exit")):
                     raise ValueError("operation")
                 if name == "SYSCALL_OPEN":
                     if (f["pathname"] != "/ro/canary" or f.get("flags", 0) != mode
@@ -114,7 +119,9 @@ def classify_pair(frames, arch, cid):
             return "INCONCLUSIVE"
         if len(frames) == 9:
             return "IDLE_PATTERN_ONLY"
-        if operation(5, openat, "SYSCALL_OPEN", 1)[0] == 30:
+        # openat's VFS error path returns raw rval=0 with errno, while the
+        # Open proto comment describes -1. Record this as observation only.
+        if operation(5, openat, "SYSCALL_OPEN", 1) in ((30, 0), (30, -1)):
             return "EROFS_OBSERVED"
     except (TypeError, KeyError, ValueError, IndexError):
         pass
