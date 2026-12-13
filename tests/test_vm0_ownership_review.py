@@ -97,6 +97,61 @@ class LedgerReview(unittest.TestCase):
                   "copy_receipt_sha256": digest(copy_receipt(request))}
         self.rejected(store, own._propose(store, own.verify(store), fields, {"request": request}))
 
+    def test_identity_change_at_consume(self):
+        w, outs = at(2)
+        for t in (trust(channel_epoch=8), trust(observer="obs-b"), trust(boot_id=OTHER_BOOT)):
+            with self.subTest(field=next(k for k in t if t[k] != trust()[k])):
+                self.blocked(own.step(w, happy()[2](w, outs), t)[1])
+                p, _ = own.consume(w["ledger"], w["controller"]["authorization"], t, stamp(4))
+                self.assertIsNone(p)
+
+    def test_identity_change_at_receipt(self):
+        w, outs = at(3)
+        for t in (trust(channel_epoch=8), trust(observer="obs-b"), trust(boot_id=OTHER_BOOT)):
+            with self.subTest(field=next(k for k in t if t[k] != trust()[k])):
+                self.blocked(own.step(w, happy()[3](w, outs), t)[1])
+
+    def test_context_is_bound_before_issue(self):
+        w, outs = at(0)
+        w["prepared"]["context"]["inet_mac"] = "52:54:00:00:00:03"
+        self.blocked(own.step(w, happy()[0](w, outs), trust())[1])
+
+    def test_prepared_state_with_a_contradictory_diagnostic_is_ineligible(self):
+        p = dict(prepared(), reasons=["bound.plan_mismatch"])
+        self.blocked(own.start(p, own.empty_ledger(), trust())[1])
+
+    def test_second_check_with_extra_network_family(self):
+        w, outs = at(1)
+        event = fresh(outs[-1]["challenge"])
+        event["recheck"]["after"]["host"]["paths"]["other"] = {"forwarding": True}
+        self.blocked(own.step(w, event, trust())[1])
+
+    def test_tied_receive_stamps_are_ambiguous(self):
+        w, outs = at(1)
+        self.blocked(own.step(w, fresh(outs[-1]["challenge"], ms=(2, 2, 3)), trust())[1])
+
+    def test_clock_has_room_for_the_entire_challenge(self):
+        w, outs = at(0)
+        event = happy()[0](w, outs)
+        event["stamp"]["t_ns"] = own.MAX_NS - own.DEADLINE_NS + 1
+        self.blocked(own.step(w, event, trust())[1])
+
+    def test_modifying_authorization_after_check_prevents_request(self):
+        for key in ("owner_read_sha256", "recheck_sha256", "authorized_ns"):
+            with self.subTest(field=key):
+                w, outs = at(2)
+                auth = w["controller"]["authorization"]
+                auth[key] = auth[key]+1 if key.endswith("_ns") else "a"*64
+                self.blocked(own.step(w, happy()[2](w, outs), trust())[1])
+
+    def test_bad_controller_fields_do_not_crash_or_authorize(self):
+        for edit in ({"authorization": None}, {"consumed_ns": []}, {"reasons": [{}]},
+                     {"reasons": ["private"]}, {"challenge": None}, {"request": None}):
+            with self.subTest(field=next(iter(edit))):
+                w, outs = at(3)
+                w["controller"].update(edit)
+                self.blocked(own.step(w, happy()[3](w, outs), trust())[1])
+
     def test_completed_restart_requires_same_basis(self):
         w, _ = at(4)
         other = prepared(canary_sha256=fx.sha("other-binary"))

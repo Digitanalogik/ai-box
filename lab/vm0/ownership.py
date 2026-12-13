@@ -28,10 +28,13 @@ Time model after T2, when both capture receipts are held:
   T5  appraise   bound.assess plus a recomputation of the prefix, the basis, the
                  authorization, the ledger chain and the copy receipt.
 
-Any failure leaves a local PRESERVE without a target. Nothing is retried,
-deleted, released or approved. A restart resumes nothing: the ledger takes one
-ISSUE, one CONSUME and one RECEIPT per attempt, so a lost response, an
-interrupted copy, a duplicate or a restart cannot lead to a second request.
+Use start and step with the latest controller-owned state. A single serialized
+owner must install each returned world before publishing any output. Calling
+a pure function on two copies of a previous world does not provide exclusion.
+issue, consume and commit are controller internals. A proposal is never a
+wire message. This model permits at most one simulated request per attempt
+under those assumptions. There is no guarantee of delivery. The five-second
+window includes the consume timestamp. A later receipt cannot renew it.
 
 Trust boundary. Trusted inputs are passed separately and never read from a
 payload: trust (observer, channel epoch, boot ID, controller instance), the
@@ -82,7 +85,7 @@ TRUST = ("observer", "channel_epoch", "boot_id", "instance")
 STAMP = ("boot_id", "t_ns")
 BASIS = ("schema", "attempt_id", "planned_name", "vm_id", "host_key_fp", "owner_nonce",
          "plan_sha256", "approval_sha256", "target_sha256", "canary_sha256", "pair",
-         "captures_sha256", "after_seq", "evidence_sha256")
+         "captures_sha256", "after_seq", "evidence_sha256", "context_sha256")
 PAIR = ("case", "seq", "case_attempt_id", "runtime_id", "source_epoch", "window_ref",
         "window_sha256")
 CONTEXT = ("inet_mac", "mgmt_mac", "before")
@@ -114,7 +117,7 @@ HELD = ("canary_sha256", "challenge", "owner_read", "owner_read_stamp", "recheck
 
 PHASES = ("READY", "CHALLENGED", "AUTHORIZED", "REQUESTED", "COPIED", "PRESERVE_ONLY")
 CONTROLLER = ("instance", "phase", "challenge", "authorization", "request", "consumed_ns",
-              "reasons")
+              "reasons", "trust_sha256", "evidence")
 WORLD = ("schema", "prepared", "ledger", "controller", "inflight")
 EVENTS = {"challenge": ("kind", "challenge_id", "stamp"),
           "authorize": ("kind", "owner_read", "owner_read_stamp", "recheck", "recheck_stamp",
@@ -196,7 +199,7 @@ def basis_ok(b):
     if not has_keys(b, BASIS) or b["schema"] != "vm0a-basis/1":
         return False
     digests = ("plan_sha256", "approval_sha256", "target_sha256", "canary_sha256",
-               "captures_sha256", "evidence_sha256")
+               "captures_sha256", "evidence_sha256", "context_sha256")
     if not (is_text(b["attempt_id"], TOKEN) and same(b["planned_name"], "vm0a-" + b["attempt_id"])
             and is_text(b["vm_id"], UUID, 36) and is_text(b["host_key_fp"], FINGERPRINT, 50)
             and _hex(b["owner_nonce"]) and all(_hex(b[k]) for k in digests)
@@ -220,7 +223,8 @@ def _context_ok(c):
 
 def _prepared_ok(p):
     return (has_keys(p, PREPARED) and p["status"] == "READY" and basis_ok(p["basis"])
-            and _context_ok(p["context"]))
+            and same(p["reasons"], []) and p["label"] == "SIMULATED"
+            and _context_ok(p["context"]) and same(_sha(p["context"]), p["basis"]["context_sha256"]))
 
 
 def authorization_ok(a):
@@ -233,6 +237,7 @@ def authorization_ok(a):
             and is_text(a["boot_id"], UUID, 36) and is_text(a["instance"], TOKEN)
             and all(_ns(a[k]) for k in times)
             and a["deadline_ns"] == a["issued_ns"] + DEADLINE_NS
+            and a["owner_read_ns"] != a["recheck_ns"]
             and a["issued_ns"] < min(a["owner_read_ns"], a["recheck_ns"])
             and max(a["owner_read_ns"], a["recheck_ns"]) < a["authorized_ns"] <= a["deadline_ns"])
 
@@ -285,7 +290,10 @@ def prepare(attempt, raw_windows, reservation, allocation, captures, canary_sha2
                      "runtime_id": o["runtime_id"], "source_epoch": o["source_epoch"],
                      "window_ref": window["ref"], "window_sha256": window["sha256"]})
     refs = [{"seq": o["seq"], "sha256": digest(o)} for o in obs]
-    basis = {"schema": "vm0a-basis/1", "attempt_id": reservation["attempt_id"],
+    context = {"inet_mac": inventory["nics"]["inet"], "mgmt_mac": inventory["nics"]["mgmt"],
+               "before": copy.deepcopy(first_cut["before"])}
+    basis = {"schema": "vm0a-basis/1", "context_sha256": digest(context),
+             "attempt_id": reservation["attempt_id"],
              "planned_name": reservation["planned_name"], "vm_id": allocation["vm_id"],
              "host_key_fp": allocation["host_key_fp"], "owner_nonce": reservation["owner_nonce"],
              "plan_sha256": digest(plan), "approval_sha256": digest(preflight["approval"]),
@@ -295,8 +303,6 @@ def prepare(attempt, raw_windows, reservation, allocation, captures, canary_sha2
     if not basis_ok(basis):
         f.add("bound.plan_mismatch")
         return _not_ready(f)
-    context = {"inet_mac": inventory["nics"]["inet"], "mgmt_mac": inventory["nics"]["mgmt"],
-               "before": copy.deepcopy(first_cut["before"])}
     return {"status": "READY", "basis": basis, "context": context, "reasons": [],
             "label": "SIMULATED"}
 
@@ -316,7 +322,7 @@ def _challenge_ok(ch, basis, trust, f):
         f.extend(("lifecycle.contradictory", "bound.plan_mismatch"))
         ok = False
     if not same(ch["observer"], trust["observer"]) or not same(ch["channel_epoch"], trust["channel_epoch"]):
-        f.add("lifecycle.untrusted_source")
+        f.extend(("lifecycle.untrusted_source", "ownership.observer_unbound"))
         ok = False
     if not same(ch["boot_id"], trust["boot_id"]) or not same(ch["instance"], trust["instance"]):
         f.extend(("lifecycle.contradictory", "lifecycle.out_of_order"))
@@ -334,13 +340,13 @@ def _response_ok(rec, keys, schema, ch, trust, stamp, f):
               else "lifecycle.missing_evidence")
         return False
     if not same(rec["observer"], trust["observer"]) or not same(rec["channel_epoch"], trust["channel_epoch"]):
-        f.add("lifecycle.untrusted_source")
+        f.extend(("lifecycle.untrusted_source", "ownership.observer_unbound"))
     if not same(rec["challenge_sha256"], _sha(ch)):
-        f.extend(("lifecycle.contradictory", "lifecycle.out_of_order"))   # stale or replayed
+        f.extend(("lifecycle.contradictory", "lifecycle.out_of_order", "ownership.challenge_stale"))
     if not _stamp_ok(stamp, ch["boot_id"]):
-        f.add("lifecycle.out_of_order")            # unknown time or another boot: no order
+        f.extend(("lifecycle.out_of_order", "ownership.clock_ambiguous"))
     elif not ch["issued_ns"] < stamp["t_ns"] <= ch["deadline_ns"]:
-        f.add("lifecycle.out_of_order")            # before the challenge or after the deadline
+        f.extend(("lifecycle.out_of_order", "ownership.challenge_stale"))
     return True
 
 
@@ -404,8 +410,10 @@ def authorize(prepared, challenge, owner_read, owner_read_stamp, recheck, rechec
     if f:
         return _denied(f)
     seen = max(owner_read_stamp["t_ns"], recheck_stamp["t_ns"])
-    if not _stamp_ok(stamp, challenge["boot_id"]) or not seen < stamp["t_ns"] <= challenge["deadline_ns"]:
-        f.add("lifecycle.out_of_order")
+    if (owner_read_stamp["t_ns"] == recheck_stamp["t_ns"]
+            or not _stamp_ok(stamp, challenge["boot_id"])
+            or not seen < stamp["t_ns"] <= challenge["deadline_ns"]):
+        f.extend(("lifecycle.out_of_order", "ownership.clock_ambiguous"))
         return _denied(f)
     auth = {"schema": "vm0a-ownership/2", "basis": copy.deepcopy(basis),
             "challenge_sha256": _sha(challenge), "owner_read_sha256": _sha(owner_read),
@@ -588,7 +596,7 @@ def issue(store, prepared, trust, stamp, challenge_id):
         return None, f
     basis = prepared["basis"]
     if _history(entries, basis["attempt_id"]):
-        f.extend(("lifecycle.duplicate_id", "bound.collection_unauthorized"))   # no second challenge
+        f.extend(("lifecycle.duplicate_id", "bound.collection_unauthorized", "ownership.replayed"))
     if any(e["op"] == "ISSUE" and same(e["challenge_id"], challenge_id) for e in entries):
         f.add("lifecycle.duplicate_id")
     if f:
@@ -623,19 +631,24 @@ def consume(store, authorization, trust, stamp):
     history = _history(entries, basis["attempt_id"])
     ops = [e["op"] for e in history]
     if ops != ["ISSUE"]:
+        if "CONSUME" in ops:
+            f.add("ownership.consumed")
         f.extend(("lifecycle.duplicate_id" if "CONSUME" in ops else "lifecycle.out_of_order",
                   "bound.collection_unauthorized"))
     elif not (same(history[0]["challenge_sha256"], a["challenge_sha256"])
+              and same(_sha(_issued_challenge(history[0], trust)), a["challenge_sha256"])
               and same(history[0]["basis_sha256"], _sha(basis))
               and same(history[0]["vm_id"], basis["vm_id"])
               and same(history[0]["instance"], a["instance"])
               and same(history[0]["boot_id"], a["boot_id"])
               and same(history[0]["t_ns"], a["issued_ns"])):
         f.extend(("lifecycle.contradictory", "bound.collection_unauthorized"))
+    if not same(a["observer"], trust["observer"]) or not same(a["channel_epoch"], trust["channel_epoch"]):
+        f.extend(("lifecycle.untrusted_source", "ownership.observer_unbound", "bound.collection_unauthorized"))
     if not same(a["instance"], trust["instance"]) or not same(a["boot_id"], trust["boot_id"]):
         f.extend(("lifecycle.out_of_order", "bound.collection_unauthorized"))   # nothing resumes
     if not _stamp_ok(stamp, a["boot_id"]) or not a["authorized_ns"] < stamp["t_ns"] <= a["deadline_ns"]:
-        f.extend(("lifecycle.out_of_order", "bound.collection_unauthorized"))
+        f.extend(("lifecycle.out_of_order", "bound.collection_unauthorized", "ownership.challenge_stale"))
     if f:
         return None, f
     auth_sha = _sha(a)
@@ -660,7 +673,7 @@ def check_copy(rec, request, basis, f):
         return
     if (not same(rec["authorization_sha256"], request["authorization_sha256"])
             or not same(rec["consumption_sha256"], request["consumption_sha256"])):
-        f.extend(("bound.receipt_mismatch", "bound.collection_unauthorized"))
+        f.extend(("bound.receipt_mismatch", "bound.collection_unauthorized", "ownership.copy_unbound"))
     g, h = rec["guest_manifest"], rec["host_copy"]
     if not is_int(rec["transport_rc"], 0, 255):
         f.extend(("lifecycle.missing_evidence", "bound.receipt_mismatch"))
@@ -685,9 +698,10 @@ def _out(phase, status, actions=(), reasons=(), released=None):
     return out
 
 
-def _controller(instance, phase, reasons=()):
+def _controller(instance, phase, reasons=(), trust_sha256=None):
     return {"instance": instance, "phase": phase, "challenge": None, "authorization": None,
-            "request": None, "consumed_ns": None, "reasons": list(reasons)}
+            "request": None, "consumed_ns": None, "reasons": list(reasons),
+            "trust_sha256": trust_sha256, "evidence": None}
 
 
 def _world_ok(w):
@@ -695,7 +709,8 @@ def _world_ok(w):
             and type(w["inflight"]) is bool and type(w["prepared"]) is dict
             and has_keys(w["controller"], CONTROLLER)
             and type(w["controller"]["phase"]) is str and w["controller"]["phase"] in PHASES
-            and is_list(w["controller"]["reasons"], len(REASONS)))
+            and is_list(w["controller"]["reasons"], len(REASONS))
+            and all(type(r) is str and r in REASONS for r in w["controller"]["reasons"]))
 
 
 def _recover(prepared, ledger, trust, previous):
@@ -713,7 +728,8 @@ def _recover(prepared, ledger, trust, previous):
     else:
         entries = verify(ledger)
         if entries is None:
-            f.extend(("lifecycle.missing_evidence", "bound.collection_unauthorized"))
+            f.extend(("lifecycle.missing_evidence", "bound.collection_unauthorized",
+                      "ownership.ledger_uncertain"))
         else:
             basis = prepared["basis"]
             history = _history(entries, basis["attempt_id"])
@@ -735,7 +751,8 @@ def _recover(prepared, ledger, trust, previous):
         phase = "PRESERVE_ONLY"
     world = {"schema": "vm0a-ownership-world/1",
              "prepared": copy.deepcopy(prepared) if type(prepared) is dict else {},
-             "ledger": copy.deepcopy(ledger), "controller": _controller(instance, phase, f.codes),
+             "ledger": copy.deepcopy(ledger),
+             "controller": _controller(instance, phase, f.codes, _sha(trust) if instance else None),
              "inflight": False}
     if fence:
         return _block(world, f.codes)
@@ -787,7 +804,8 @@ def _on_authorize(w, event, trust):
                   event["stamp"], trust)
     if r["status"] != "AUTHORIZED":
         return _block(w, r["reasons"])
-    w["controller"].update(phase="AUTHORIZED", authorization=r["authorization"])
+    w["controller"].update(phase="AUTHORIZED", authorization=r["authorization"],
+                           evidence=copy.deepcopy(event))
     return w, _out("AUTHORIZED", "HOLD")
 
 
@@ -808,6 +826,8 @@ def _on_response(w, event, trust):
     c, basis = w["controller"], w["prepared"]["basis"]
     f = Findings()
     check_copy(event["copy_receipt"], c["request"], basis, f)
+    if f:
+        f.add("ownership.copy_ambiguous")
     stamp = event["stamp"]
     if not _stamp_ok(stamp, c["authorization"]["boot_id"]) or not stamp["t_ns"] > c["consumed_ns"]:
         f.add("lifecycle.out_of_order")
@@ -851,9 +871,48 @@ def _restart(w, event, trust, inflight):
 
 HANDLERS = {("READY", "challenge"): _on_challenge, ("CHALLENGED", "authorize"): _on_authorize,
             ("AUTHORIZED", "consume"): _on_consume, ("REQUESTED", "response"): _on_response}
-UNEXPECTED = {"lost": ("lifecycle.collection_transport_error", "bound.receipt_mismatch"),
-              "interrupt": ("lifecycle.collection_transport_error",),
+UNEXPECTED = {"lost": ("lifecycle.collection_transport_error", "bound.receipt_mismatch",
+                       "ownership.copy_ambiguous"),
+              "interrupt": ("lifecycle.collection_transport_error", "ownership.copy_ambiguous"),
               "consume": ("lifecycle.out_of_order", "bound.collection_unauthorized")}
+
+
+def _active_matches(w, trust):
+    """Check all the links a pending operation will use, before it returns any action."""
+    p, c = w["prepared"], w["controller"]
+    if not _prepared_ok(p) or c["reasons"]:
+        return False
+    if c["phase"] == "READY":
+        return all(c[k] is None for k in ("challenge", "evidence", "authorization", "request", "consumed_ns"))
+    entries = verify(w["ledger"])
+    if entries is None:
+        return False
+    history = _history(entries, p["basis"]["attempt_id"])
+    requested = c["phase"] == "REQUESTED"
+    if [e["op"] for e in history] != (["ISSUE", "CONSUME"] if requested else ["ISSUE"]):
+        return False
+    ch = c["challenge"]
+    if (not _challenge_ok(ch, p["basis"], trust, Findings())
+            or not same(ch, _issued_challenge(history[0], trust))
+            or not same(_sha(ch), history[0]["challenge_sha256"])):
+        return False
+    if not requested and (c["request"] is not None or c["consumed_ns"] is not None):
+        return False
+    if c["phase"] == "CHALLENGED":
+        return c["authorization"] is None and c["evidence"] is None
+    ev = c["evidence"]
+    if not has_keys(ev, EVENTS["authorize"]) or ev["kind"] != "authorize":
+        return False
+    result = authorize(p, ch, ev["owner_read"], ev["owner_read_stamp"], ev["recheck"],
+                       ev["recheck_stamp"], ev["stamp"], trust)
+    if result["status"] != "AUTHORIZED" or not same(result["authorization"], c["authorization"]):
+        return False
+    if not requested:
+        return True
+    consumed = history[1]
+    return (same(c["request"], _request(consumed)) and same(c["consumed_ns"], consumed["t_ns"])
+            and same(consumed["authorization_sha256"], _sha(result["authorization"]))
+            and consumed["t_ns"] > result["authorization"]["authorized_ns"])
 
 
 def step(world, event, trust):
@@ -877,13 +936,19 @@ def step(world, event, trust):
     c = w["controller"]
     if c["phase"] == "PRESERVE_ONLY":
         return w, _out("PRESERVE_ONLY", "BLOCKED", (PRESERVE,), c["reasons"])
-    if not trust_ok(trust) or not same(trust["instance"], c["instance"]):
-        return _block(w, ("lifecycle.untrusted_source", "bound.collection_unauthorized"))
+    if (not trust_ok(trust) or not same(trust["instance"], c["instance"])
+            or not same(_sha(trust), c["trust_sha256"])):
+        return _block(w, ("lifecycle.untrusted_source", "bound.collection_unauthorized",
+                          "ownership.observer_unbound"))
     if kind is None or not has_keys(event, EVENTS[kind]):
         return _block(w, ("lifecycle.missing_evidence",))
     handler = HANDLERS.get((c["phase"], kind))
     if handler is None:
+        if kind == "consume" and c["phase"] in ("REQUESTED", "COPIED"):
+            return _block(w, (*UNEXPECTED["consume"], "ownership.consumed"))
         return _block(w, UNEXPECTED.get(kind, ("lifecycle.out_of_order",)))
+    if not _active_matches(w, trust):
+        return _block(w, ("lifecycle.contradictory", "bound.collection_unauthorized"))
     return handler(w, event, trust)
 
 
@@ -929,7 +994,7 @@ def _appraise(attempt, raw_windows, plan, receipt, held, trust, f, checks):
     auth, basis = a["authorization"], prepared["basis"]
     entries = verify(held["ledger"])
     if entries is None:
-        f.extend(("lifecycle.missing_evidence", "bound.collection_unauthorized"))
+        f.extend(("lifecycle.missing_evidence", "bound.collection_unauthorized", "ownership.ledger_uncertain"))
         return
     checks["ledger"] = True
     history = _history(entries, basis["attempt_id"])
@@ -964,7 +1029,7 @@ def _appraise(attempt, raw_windows, plan, receipt, held, trust, f, checks):
             or not same(copy_receipt["transport_rc"], o.get("transport_rc"))
             or not same(o.get("id"), basis["vm_id"])
             or not same(o.get("seq"), basis["after_seq"] + 1)):
-        f.extend(("lifecycle.collection_mismatch", "bound.receipt_mismatch"))
+        f.extend(("lifecycle.collection_mismatch", "bound.receipt_mismatch", "ownership.copy_unbound"))
         return
     checks["copy"] = True
 
