@@ -48,7 +48,7 @@ def check(obs, expect):
     if not is_text(inet, MAC, 17) or not is_text(mgmt, MAC, 17) or inet == mgmt:
         f.add("isolation.channel_not_separate")
 
-    before = _probes(obs["before"].get("probes") if type(obs["before"]) is dict else None, f)
+    before = _probes(obs["before"]["probes"] if has_keys(obs["before"], ("probes",)) else None, f)
     if before is not None:
         for family, p in before.items():
             if not (p["target"] == "literal" and p["transport_rc"] == 0
@@ -89,6 +89,8 @@ def check(obs, expect):
         else:
             link_down = True
         paths = host["paths"]
+        if not has_keys(paths, FAMILIES):
+            f.add("isolation.missing_evidence")
         for family in FAMILIES:
             path = paths.get(family) if type(paths) is dict else None
             if not has_keys(path, ("forwarding",)) or type(path["forwarding"]) is not bool:

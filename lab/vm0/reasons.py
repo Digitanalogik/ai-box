@@ -17,6 +17,15 @@ REASONS = {
     "roles.transfer_unbound": "transfer between the two process lifetimes is not proven",
     "roles.sender_missing": "per-message sender evidence is absent or malformed",
     "roles.data_before_start": "data recorded before or at the controlled start",
+    # Ownership/2 codes supplement existing diagnostics. No live authority.
+    "ownership.observer_unbound": "the observer or channel differs from the reserved source",
+    "ownership.challenge_stale": "evidence is stale or belongs to a different challenge",
+    "ownership.clock_ambiguous": "the time domain or strict order cannot be established",
+    "ownership.replayed": "the attempt already has a challenge or terminal decision",
+    "ownership.ledger_uncertain": "the journal and independent anchor do not verify",
+    "ownership.consumed": "the read authorization has already been consumed",
+    "ownership.copy_ambiguous": "the copy outcome is missing or incomplete",
+    "ownership.copy_unbound": "the receipt or request does not match the authorized copy",
     # Attempt framing and lifecycle order
     "lifecycle.bad_header": "attempt header is missing, malformed or over its bounds",
     "lifecycle.dataset_unsupported": "only a synthetic dataset is accepted by this offline version",
