@@ -13,7 +13,7 @@ from lab.vm0.evidence import classify_pair
 from lab.vm0.reasons import Findings
 from lab.vm0.startup import check_startup
 from lab.vm0.strict import HEX64, TOKEN, has_keys, is_int, is_list, is_text, window_digest
-from lab.vm0.wire import decode_frame
+from lab.vm0.wire import MAX_FRAME, decode_frame
 
 CASES = {"idle": "IDLE_PATTERN_ONLY", "erofs": "EROFS_OBSERVED"}
 OPENAT, CLOSE = 257, 3                       # x86-64 openat and close
@@ -119,9 +119,10 @@ def check_case(obs, raw, expect):
         f.add("pair.startup_blocked")
 
     window = obs["window"]
-    if (not is_list(raw, MAX_FRAMES) or not all(type(x) is bytes for x in raw)
+    if (not is_list(raw, MAX_FRAMES) or not all(type(x) is bytes and len(x) <= MAX_FRAME for x in raw)
             or not has_keys(window, ("ref", "sha256", "frames", "bytes"))
             or not is_text(window["ref"], TOKEN) or not is_text(window["sha256"], HEX64, 64)
+            or not is_int(window["frames"]) or not is_int(window["bytes"])
             or window["frames"] != len(raw) or window["bytes"] != sum(map(len, raw))
             or window["sha256"] != window_digest(raw)):
         f.add("pair.raw_window_mismatch")
@@ -136,7 +137,8 @@ def check_case(obs, raw, expect):
     mount = obs["mount"]
     if (not has_keys(mount, ("source", "mountpoint", "options", "observed"))
             or mount["source"] != "controller" or mount["observed"] != "sandbox_mountinfo"
-            or mount["mountpoint"] != "/ro" or not is_list(mount["options"], 16)):
+            or mount["mountpoint"] != "/ro" or not is_list(mount["options"], 16)
+            or not all(is_text(opt) for opt in mount["options"])):
         f.add("pair.mount_unverified")
     elif "ro" not in mount["options"] or "rw" in mount["options"]:
         f.add("pair.mount_not_readonly")
@@ -182,6 +184,11 @@ def check_pair(cases, results):
     for key in ("case_attempt_id", "runtime_id", "source_epoch", "endpoint"):
         if a.get(key) == b.get(key):
             f.add("pair.duplicate_id")
+    hashes = [c.get("hashes") for c in (a, b)]
+    if not all(type(h) is dict and is_text(h.get("before"), HEX64, 64) for h in hashes):
+        f.add("pair.hash_missing")
+    elif hashes[0]["before"] != hashes[1]["before"]:
+        f.add("pair.different_target")
     wa, wb = a.get("window"), b.get("window")
     if type(wa) is not dict or type(wb) is not dict or wa.get("ref") == wb.get("ref") \
             or wa.get("sha256") == wb.get("sha256"):

@@ -31,6 +31,13 @@ def _count(value):
     return value if type(value) is int and 0 <= value <= MAX_COUNT else -1
 
 
+def _reasons(obj):
+    values = obj.get("reasons")
+    if type(values) is not list:
+        return []
+    return [c for c in values[:MAX_REASONS] if type(c) is str and c in REASONS]
+
+
 def summarize(result):
     """Bounded aggregate of a lifecycle.validate result."""
     r = result if type(result) is dict else {}
@@ -52,7 +59,7 @@ def summarize(result):
         "trust_origins": _count(pre.get("trust_origins", 0)),
         "pair": _pick(r.get("pair"), PAIR),
         "cases": {},
-        "reasons": [c for c in (r.get("reasons") or [])[:MAX_REASONS] if type(c) is str and c in REASONS],
+        "reasons": _reasons(r),
         "counts": {"observations": _count(r.get("observations")), "frames": 0},
         "next_actions": [_pick(v, VERBS) for v in verbs],
         "destructive_actions": sum(v not in VERBS for v in verbs),
@@ -75,8 +82,7 @@ def summarize(result):
             "startup": _pick(c.get("startup"), STARTUP),
             "cut": _pick(c.get("cut"), CUT),
             "attempt_absent": "NOT_INFERRED",
-            "reasons": [x for x in (c.get("reasons") or [])[:MAX_REASONS]
-                        if type(x) is str and x in REASONS],
+            "reasons": _reasons(c),
         }
     out["counts"]["frames"] = _count(frames)
     return out

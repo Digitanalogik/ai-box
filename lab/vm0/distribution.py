@@ -62,12 +62,12 @@ def _members(items, keys, findings):
             continue
         if item["type"] != "file":
             findings.add("distribution.irregular_member")
-        if "nlink" in item and item["nlink"] != 1:
+        if "nlink" in item and not is_int(item["nlink"], 1, 1):
             findings.add("distribution.linked_member")
         mode = item["mode"]
         if not is_text(mode, MODE, 4):
             findings.add("distribution.missing_evidence")
-        elif int(mode, 8) & 0o7022:
+        elif int(mode, 8) & 0o7022 or (path in ROLES.values() and (int(mode, 8) & 0o111) == 0):
             findings.add("distribution.unsafe_mode")
         if not is_int(item["size"], 1, MAX_SIZE) or not is_text(item["sha256"], HEX64, 64):
             findings.add("distribution.missing_evidence")
@@ -86,7 +86,8 @@ def compare(approval, manifest):
     if not has_keys(approval, APPROVAL, ("note",)) or not has_keys(manifest, MANIFEST):
         f.add("distribution.missing_evidence")
         return _result(f, None, 0)
-    if (approval["schema"] != "vm0a-approval/1" or manifest["schema"] != "vm0a-manifest/1"
+    if (approval["schema"] != "vm0a-approval/1" or not is_text(approval["approval_id"], TOKEN)
+            or manifest["schema"] != "vm0a-manifest/1"
             or manifest["measured_by"] != "controller"):
         f.add("distribution.missing_evidence")
     if (approval["release_ref"] != manifest["release_ref"]

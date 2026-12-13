@@ -23,7 +23,7 @@ from lab.vm0.reasons import Findings
 from lab.vm0.startup import VERSION
 from lab.vm0.strict import (FINGERPRINT, HEX64, MAC, TOKEN, UUID, digest, has_keys,
                             is_int, is_list, is_text)
-from tools.runsc_preflight import parse_metadata
+from tools.runsc_preflight import MAX_OUTPUT, parse_metadata
 
 STAGES = ("absent", "created", "inventory", "management", "isolation", "preflight",
           "case", "case", "collection")
@@ -66,6 +66,11 @@ def _absent(obs, ctx, f):
             or not all(is_text(x, UUID, 36) for x in listing["ids"])):
         f.add("lifecycle.missing_evidence")
         return
+    names, ids = listing["names"], listing["ids"]
+    if len(names) != len(ids):
+        f.add("lifecycle.contradictory")
+    if len(set(names)) != len(names) or len(set(ids)) != len(ids):
+        f.add("lifecycle.duplicate_id")
     listed = ctx["name"] in listing["names"]
     definitive = lookup["result"] == "not_found" and lookup["code"] == "no_such_resource"
     if lookup["result"] == "found" or listed:
@@ -191,7 +196,10 @@ def _preflight(obs, ctx, f):
         report["version"] = "MATCH"
     meta = obs["metadata_text"]
     try:
-        if type(meta) is not str or len(meta) > 65536 or compare_metadata(meta, "amd64"):
+        # The release prints the full point table, not just the requested subset.
+        # Bound both code points and encoded bytes before parsing the table.
+        if (type(meta) is not str or len(meta) > MAX_OUTPUT
+                or len(meta.encode("utf-8")) > MAX_OUTPUT or compare_metadata(meta, "amd64")):
             raise ValueError("profile")
         points, _ = parse_metadata(meta)
         report["metadata"] = "MATCH"
@@ -238,7 +246,8 @@ def _collection(obs, ctx, f):
     g, h = obs["guest_manifest"], obs["host_copy"]
     if (type(obs["transport_rc"]) is not int or not has_keys(g, ("files", "bytes", "sha256"))
             or not has_keys(h, ("bytes", "sha256")) or not is_text(g["sha256"], HEX64, 64)
-            or not is_int(g["files"], 1, 4096) or not is_int(g["bytes"], 1)):
+            or not is_int(g["files"], 1, 4096) or not is_int(g["bytes"], 1)
+            or not is_int(h["bytes"], 1) or not is_text(h["sha256"], HEX64, 64)):
         f.add("lifecycle.missing_evidence")
         return
     if obs["transport_rc"] != 0:

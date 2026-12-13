@@ -163,8 +163,14 @@ def check_series(cuts, expect, required):
     if len(cuts) != required:
         f.add("series.count")
     previous = 0
+    last_resume = None
     for cut in cuts:
         v = check_cut(cut, expect, previous)
+        if v["status"] == "CLEAN_LOCAL":
+            actions = cut["actions"]
+            if last_resume is not None and actions[0]["t_ns"] <= last_resume:
+                f.add("series.order")
+            last_resume = actions[-1]["t_ns"]
         counts[v["status"]] = counts.get(v["status"], 0) + 1
         if v["status"] != "CLEAN_LOCAL":
             f.add("series.not_clean")

@@ -20,7 +20,8 @@ TEMPLATE = Path(__file__).with_name("session.template.json")
 TRUNCATE, FTRUNCATE = 76, 77                      # x86-64 raw sysno points
 ENDPOINT = re.compile(r"/run/vm0a/[a-z0-9][a-z0-9-]{0,47}/sink")
 ENV_ALLOW = ("PATH",)
-REQUIRED_FLAGS = ("--network=none", "--sidecar-release-enforcement-policy=ALWAYS")
+# Symbolic profile tokens only. These values are not an executable argv.
+REQUIRED_FLAGS = ("--network=none", "--sidecar-release-enforcement-policy=ALWAYS", "--pod-init-config")
 VERSION = re.compile(r"runsc version (release-[0-9]{8}\.[0-9]+)\nspec: ([0-9][0-9A-Za-z.+-]*)\n")
 
 STARTUP = ("source", "invocation", "session", "create", "state", "version_text",
@@ -71,8 +72,8 @@ def check_startup(obs, expect):
         if not all(type(x) is str for x in inv["env"]) or sorted(inv["env"]) != sorted(ENV_ALLOW):
             f.add("startup.env_override")
         flags = inv["flags"]
-        if (not all(type(x) is str for x in flags) or not set(REQUIRED_FLAGS) <= set(flags)
-                or any(x.startswith("--ignore") or x.startswith("--debug") for x in flags)):
+        if (not all(is_text(x) for x in flags)
+                or sorted(flags) != sorted(REQUIRED_FLAGS)):
             f.add("startup.flag_missing")
     try:
         reviewed = expected_session(expect["endpoint"])
@@ -153,18 +154,29 @@ def check_negative_control(obs):
     if obs["control"] == "unknown_point" and create["rc"] == 0:
         # The source accepts the session with a warning. Only an observed
         # absent session that stopped the controller is the intended cause.
-        sessions = obs["trace_list"].get("sessions") if type(obs["trace_list"]) is dict else None
-        cause = "session_absent" if sessions == [] else "session_present"
+        trace = obs["trace_list"]
+        if (not has_keys(trace, ("parsed", "sessions")) or trace["parsed"] is not True
+                or not is_list(trace["sessions"], 8)):
+            f.add("control.missing_result")
+            cause = None
+        elif cause == "created":
+            cause = "session_absent" if trace["sessions"] == [] else "session_present"
+        else:
+            f.add("control.wrong_cause")
     if create["rc"] == 0 and obs["control"] == "missing_listener":
         f.add("control.wrong_cause")
-    elif cause not in intended:
+    elif cause not in intended and "control.missing_result" not in f:
         f.add("control.wrong_cause")
     started = (obs["start_issued"] is not False or obs["frames_total"] != 0
                or type(obs["frames_total"]) is not int)
     state = obs["state_after"]
     state_known = has_keys(state, ("exists", "status")) and type(state["exists"]) is bool
-    if state_known and state["exists"] and state["status"] != "created":
-        started = True                     # "stopped" also means it ran
+    if state_known:
+        if state["exists"] and state["status"] != "created":
+            started = True                 # "stopped" also means it ran
+        if state["exists"] is not (create["rc"] == 0) or (
+                not state["exists"] and state["status"] != "absent"):
+            f.add("control.no_workload_unproven")
     if not is_list(obs["warnings"], 16):
         f.add("control.missing_result")
     if started:
