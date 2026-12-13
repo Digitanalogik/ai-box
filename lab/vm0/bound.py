@@ -24,7 +24,7 @@ plan or a receipt from the observations it judges. Every result keeps the five
 offline invariants: runtime_verified, release_enabled, advance and
 recommend_vm1 false and completeness UNPROVEN.
 
-New reason labels would need review. Existing general labels are used:
+Specific bound.* diagnostics complement existing lifecycle reasons:
 lifecycle.missing_evidence for absent or malformed plans and receipts,
 lifecycle.contradictory where the plan and an observation disagree, and the
 specific lifecycle, pair and distribution labels where they already fit.
@@ -141,7 +141,7 @@ def measured(raw, ref):
 
 def _observations(attempt):
     obs = _get(attempt, "observations")
-    return [o for o in obs if type(o) is dict] if type(obs) is list else []
+    return [o for o in obs if type(o) is dict] if is_list(obs, lifecycle.MAX_OBSERVATIONS) else []
 
 
 def _by_stage(observations, stage):
@@ -191,7 +191,7 @@ def _bind_allocation(observations, alloc, nonce, b):
             b.fail("lifecycle.owner_mismatch", "created", "setup")
     for o in observations:
         stage = o.get("stage")
-        if "id" in o and stage in ORDER and not same(o["id"], alloc["vm_id"]):
+        if "id" in o and type(stage) is str and stage in ORDER and not same(o["id"], alloc["vm_id"]):
             b.fail("lifecycle.id_changed", stage, "setup" if stage != "collection" else "collection")
     for o in _by_stage(observations, "inventory"):
         if not same(o.get("owner_nonce"), nonce):
@@ -227,7 +227,11 @@ def _bind_case(o, reserved, target, b):
              ("source_epoch", _get(o, "startup", "listener", "epoch")))
     if not all(same(value, reserved[key]) for key, value in pairs):
         b.fail("lifecycle.contradictory", "case", "collection")
-    for action in _get(o, "cut", "actions") or []:
+    actions = _get(o, "cut", "actions")
+    if not is_list(actions):
+        b.fail("lifecycle.missing_evidence", "case", "collection", definite=False)
+        actions = []
+    for action in actions:
         if type(action) is dict and "id" in action and not same(action["id"], reserved["runtime_id"]):
             b.fail("lifecycle.contradictory", "case", "collection")
     if not (same(_get(o, "hashes", "before"), target) and same(_get(o, "hashes", "after"), target)):
@@ -286,8 +290,10 @@ def assess(attempt, raw_windows, plan, receipt):
     b = _Binding()
     good_plan, good_receipt = plan_ok(plan), receipt_ok(receipt)
     if not good_plan:
+        b.f.add("bound.plan_missing" if plan is None else "bound.plan_mismatch")
         b.fail("lifecycle.missing_evidence", "header", "setup", definite=False)
     if not good_receipt:
+        b.f.add("bound.receipt_mismatch")
         b.fail("lifecycle.missing_evidence", "case", "collection", definite=False)
     observations = _observations(attempt)
     if good_plan:
@@ -295,18 +301,26 @@ def assess(attempt, raw_windows, plan, receipt):
         _bind_allocation(observations, plan, plan["owner_nonce"], b)
         _bind_approval(observations, plan, b)
         cases = _bind_cases(observations, plan, b)
+        if b.definite:
+            b.f.add("bound.plan_mismatch")
         if good_receipt:
             try:
                 planned = same(receipt["plan_sha256"], digest(plan))
             except (TypeError, ValueError, RecursionError):
                 planned = False
             if not planned:
+                b.f.add("bound.receipt_mismatch")
                 b.fail("lifecycle.contradictory", "case", "collection")
             _bind_windows(cases, raw_windows, plan, receipt, b)
             _bind_collection(observations, receipt, b)
+    if "pair.raw_window_mismatch" in b.f:
+        b.f.add("bound.window_unbound")
+    if "lifecycle.collection_mismatch" in b.f:
+        b.f.add("bound.receipt_mismatch")
     contradicted = any(ORDER.get(s, 0) < ORDER["collection"] for s in b.definite)
     if contradicted and _by_stage(observations, "collection"):
         # The collection happened without a bound pair: no retroactive authorization.
+        b.f.add("bound.collection_unauthorized")
         b.fail("lifecycle.unsafe_transition", "collection", "collection")
     return _result(local, b)
 
@@ -333,7 +347,7 @@ def _result(local, b):
         if out["collection"] == "OK" or ("collection" in b.sides and out["collection"] != "NOT_STARTED"):
             out["collection"] = "BLOCKED"
         out["decision_hint"] = "FIX_SETUP" if out["setup"] != "OK" else "FIX_COLLECTION"
-    out.update(lifecycle.INVARIANTS, label="SIMULATED", terminal="PRESERVE_FOR_REVIEW")
+    out.update(lifecycle.INVARIANTS, live_collection_authorized=False, label="SIMULATED", terminal="PRESERVE_FOR_REVIEW")
     return out
 
 
@@ -343,7 +357,7 @@ def _gate(status, next_actions, purposes, f, gates):
     out = {"status": status, "next_actions": next_actions, "purposes": list(purposes),
            "reasons": list(f.codes), "gates": gates, "destructive_actions": 0,
            "label": "SIMULATED", "terminal": "PRESERVE_FOR_REVIEW"}
-    out.update(lifecycle.INVARIANTS)
+    out.update(lifecycle.INVARIANTS, live_collection_authorized=False)
     return out
 
 
@@ -371,6 +385,7 @@ def prefix_gate(attempt, raw_windows, reservation, allocation=None, *, captures=
     gates = {"reservation": "MISSING", "allocation": "NOT_NEEDED", "preflight": "NOT_RUN",
              "start": "NOT_RUN", "capture": "NOT_NEEDED", "ownership": "NOT_NEEDED"}
     if not plan_ok(reservation, allocated=False):
+        f.add("bound.plan_missing" if reservation is None else "bound.plan_mismatch")
         return _stop(f, gates, "lifecycle.missing_evidence")
     gates["reservation"] = "BOUND"
     local = lifecycle.validate(attempt, raw_windows)
@@ -381,6 +396,8 @@ def prefix_gate(attempt, raw_windows, reservation, allocation=None, *, captures=
     _bind_header(attempt, reservation, b)
     observations = _observations(attempt)
     created = bool(_by_stage(observations, "created"))
+    if not created and allocation is not None:
+        return _stop(f, gates, "lifecycle.out_of_order")
     if created:
         if allocation is None:
             gates["allocation"] = "MISSING"
@@ -393,10 +410,18 @@ def prefix_gate(attempt, raw_windows, reservation, allocation=None, *, captures=
     _bind_approval(observations, reservation, b)
     cases = _bind_cases(observations, reservation, b, complete=False)
     if b:
+        f.add("bound.plan_mismatch")
         f.extend(b.f.codes)
         return _stop(f, gates)
     if _by_stage(observations, "preflight"):
         gates["preflight"] = "BOUND"
+    # Raw buffers may contain a reserved, as yet unfinished window in old fixtures.
+    # No extra identifiers, future receipts or stale pending steps may cross this gate.
+    allowed_raw = {v["case_attempt_id"] for v in reservation["cases"].values()}
+    if ((captures is not None and (type(captures) is not dict or set(captures) - set(cases)))
+            or (raw_windows is not None and
+                (type(raw_windows) is not dict or set(raw_windows) - allowed_raw))):
+        return _stop(f, gates, "bound.window_unbound")
     # Every finished case needs its capture receipt before anything else happens.
     for name, o in cases.items():
         reserved = reservation["cases"][name]
@@ -410,10 +435,17 @@ def prefix_gate(attempt, raw_windows, reservation, allocation=None, *, captures=
         if actual is None or not _window_ok(receipt) or not same(receipt, actual) \
                 or not same(o.get("window"), actual):
             gates["capture"] = "MISMATCH"
+            f.add("bound.window_unbound")
             return _stop(f, gates, "pair.raw_window_mismatch")
         gates["capture"] = "BOUND"
     nxt = local["next_actions"][0] if local["next_actions"] else None
     verb = nxt["verb"] if nxt else None
+    if pending is not None and verb not in ("PREFLIGHT", "RUN_CASE"):
+        return _stop(f, gates, "lifecycle.out_of_order")
+    if ownership is not None and verb != "COLLECT":
+        return _stop(f, gates, "lifecycle.out_of_order")
+    if verb == "PRESERVE":
+        return _gate("ALLOW", [{"verb": "PRESERVE"}], (), f, gates)
     vm = allocation["vm_id"] if created else None
     if verb in ("LOOKUP_ABSENT", "CREATE", "INVENTORY", "CHECK_MANAGEMENT",
                 "CUT_AND_VERIFY_ISOLATION"):
@@ -467,7 +499,9 @@ def prefix_gate(attempt, raw_windows, reservation, allocation=None, *, captures=
                 or not same(ownership["owner_nonce"], reservation["owner_nonce"])
                 or not same(ownership["after_seq"], last_case)):
             gates["ownership"] = "STALE_OR_MISMATCH"
+            f.add("bound.collection_unauthorized")
             return _stop(f, gates, "lifecycle.owner_changed")
+        # Legacy fixture label. This checks ordering only. It cannot consume a nonce.
         gates["ownership"] = "FRESH"
         return _gate("ALLOW", [{"verb": "COLLECT", "id": vm}], (), f, gates)
     return _gate("ALLOW" if verb else "HOLD", [dict(nxt)] if nxt else [], (), f, gates)

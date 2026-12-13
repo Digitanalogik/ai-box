@@ -21,8 +21,9 @@ are kept apart:
                    follow the start.
 
 The sentry check is never replaced by a runsc check. Nothing here measures a
-real process. The legacy single-peer startup fixture stays test data. Results
-use existing general reason labels; role-specific labels are only proposed.
+real process. The legacy single-peer startup fixture stays test data.
+The sender timestamp is the frame receive observation. An earlier
+lookup is insufficient. Results use specific role diagnostics alongside general labels.
 """
 from lab.vm0.reasons import REASONS, Findings
 from lab.vm0.strict import HEX64, TOKEN, has_keys, is_int, is_text
@@ -100,13 +101,15 @@ def check_prestart(obs, expect):
     else:
         checks["handshake"] = True
     if box is None:
+        if checks["connector"]:
+            f.add("roles.connector_only")
         f.add("startup.missing_evidence")
     elif not _identity_ok(box) or not _matches(box, expect, "producer_sha256"):
         f.add("startup.peer_unbound")               # the sentry, not another runsc
     else:
         checks["producer_process"] = True
     if checks["connector"] and checks["producer_process"]:
-        if _same_lifetime(conn, box):
+        if conn["pid"] == box["pid"]:
             f.add("startup.peer_unbound")           # one process cannot hold both roles here
         elif checks["handshake"] and box["t_ns"] <= hs["t_ns"]:
             f.add("lifecycle.out_of_order")         # the source orders handshake before the sandbox
@@ -122,14 +125,18 @@ def check_prestart(obs, expect):
         f.add("startup.peer_unbound")               # a handoff to or from someone else
     elif checks["distinct"]:
         checks["transfer"] = True
+    if tr is not None and not checks["transfer"]:
+        f.add("roles.transfer_unbound")
     if obs["frames_before_start"] != 0 or type(obs["frames_before_start"]) is not int \
             or obs["workload_started"] is not False:
-        f.add("lifecycle.out_of_order")             # no event can precede the workload start
+        f.add("lifecycle.out_of_order")
+        if is_int(obs["frames_before_start"], 1):
+            f.add("roles.data_before_start")
     else:
         checks["quiet_before_start"] = True
     if all(checks.values()) and not f:
         return _result("BOUND", f, checks)
-    missing = {"startup.missing_evidence", "startup.no_connection"}
+    missing = {"startup.missing_evidence", "startup.no_connection", "roles.connector_only"}
     return _result("INCONCLUSIVE" if set(f.codes) <= missing else "BLOCKED", f, checks)
 
 
@@ -157,12 +164,17 @@ def check_poststart(obs, prestart_obs, expect):
     frame = obs["first_frame"]
     if frame is None or not has_keys(frame, ("t_ns", "sender")) or not _identity_ok(frame["sender"]) \
             or not is_int(obs["frames"], 1):
-        f.add("startup.missing_evidence")           # no per-message sender observation
-        return _result("INCONCLUSIVE" if f.codes == ["startup.missing_evidence"] else "BLOCKED",
+        status = "BLOCKED" if f else "INCONCLUSIVE"
+        f.add("startup.missing_evidence")
+        f.add("roles.sender_missing")
+        return _result(status,
                        f, checks)
     checks["sender_observed"] = True
     sender, conn, box = frame["sender"], prestart_obs["connector"], prestart_obs["sandbox"]
-    if not is_int(frame["t_ns"], 1) or frame["t_ns"] <= obs["start_t_ns"] \
+    if is_int(frame["t_ns"], 1) and frame["t_ns"] <= obs["start_t_ns"]:
+        f.add("roles.data_before_start")
+    if not is_int(frame["t_ns"], 1) or sender["t_ns"] != frame["t_ns"] \
+            or frame["t_ns"] <= obs["start_t_ns"] \
             or obs["start_t_ns"] <= prestart_obs["transfer"]["t_ns"]:
         f.add("lifecycle.out_of_order")             # data only after the workload start
     else:
@@ -172,11 +184,16 @@ def check_poststart(obs, prestart_obs, expect):
     else:
         checks["not_connector"] = True
     if not _same_lifetime(sender, box):
-        f.add("startup.peer_unbound")               # another process, or a reused PID
+        f.add("startup.peer_unbound")
+        if sender["pid"] == box["pid"]:
+            f.add("roles.pid_reused")
+        else:
+            f.add("roles.sender_mismatch")
     else:
         checks["same_lifetime"] = True
     if not _matches(sender, expect, "producer_sha256"):
-        f.add("startup.peer_unbound")               # same UID is not the same sender
+        f.add("roles.sender_mismatch")
+        f.add("startup.peer_unbound")
     else:
         checks["producer_binary"] = True
     if all(checks.values()) and not f:
@@ -191,6 +208,10 @@ def from_legacy_peer(peer):
     return _result("INCONCLUSIVE", f, {"roles_separable": False})
 
 
+SUMMARY_CHECKS = (
+    "source", "connector", "handshake", "producer_process", "distinct", "transfer",
+    "quiet_before_start", "prestart", "sender_observed", "after_start", "not_connector",
+    "same_lifetime", "producer_binary", "roles_separable")
 SUMMARY_STATUS = ("BOUND", "ATTRIBUTED", "BLOCKED", "INCONCLUSIVE")
 
 
@@ -199,8 +220,7 @@ def summarize(result):
     r = result if type(result) is dict else {}
     checks = r.get("checks") if type(r.get("checks")) is dict else {}
     return {"status": r.get("status") if r.get("status") in SUMMARY_STATUS else "REDACTED",
-            "checks": {k: v for k, v in checks.items() if type(k) is str and len(k) <= 32
-                       and type(v) is bool},
+            "checks": {k: checks[k] for k in SUMMARY_CHECKS if type(checks.get(k)) is bool},
             "reasons": [c for c in (r.get("reasons") if type(r.get("reasons")) is list else [])[:16]
                         if type(c) is str and c in REASONS],
             **INVARIANTS}

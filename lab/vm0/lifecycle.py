@@ -343,7 +343,12 @@ def validate(attempt, raw_windows=None, used_names=frozenset(), used_ids=frozens
             else:
                 if obs["vm_kept"] is not True or obs["disks_kept"] is not True or obs["deleted"] != []:
                     local.add("lifecycle.deletion_recorded")
-                if obs["refs"] != refs:
+                if (not is_list(obs["refs"], MAX_OBSERVATIONS)
+                        or not all(has_keys(item, ("seq", "sha256"))
+                                   and is_int(item["seq"], 1, 1 << 20)
+                                   and is_text(item["sha256"], HEX64, 64)
+                                   for item in obs["refs"])
+                        or obs["refs"] != refs):
                     local.add("lifecycle.preservation_incomplete")
             f.extend(local.codes)
             preserved = not local

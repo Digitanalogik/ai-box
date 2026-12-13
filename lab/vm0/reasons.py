@@ -5,6 +5,18 @@ without carrying paths, arguments, error messages or guest data.
 """
 
 REASONS = {
+    # Diagnostic details only. No raw fields or authority to act.
+    "bound.plan_missing": "no reservation was supplied",
+    "bound.plan_mismatch": "invalid reservation or evidence outside the reservation",
+    "bound.receipt_mismatch": "missing, malformed or inconsistent acquisition receipt",
+    "bound.window_unbound": "private window or window receipt is not uniquely bound",
+    "bound.collection_unauthorized": "collection lacks a valid prior gate",
+    "roles.connector_only": "only the connector was observed",
+    "roles.sender_mismatch": "the observed sender differs from the reserved producer",
+    "roles.pid_reused": "same PID with a different process lifetime",
+    "roles.transfer_unbound": "transfer between the two process lifetimes is not proven",
+    "roles.sender_missing": "per-message sender evidence is absent or malformed",
+    "roles.data_before_start": "data recorded before or at the controlled start",
     # Attempt framing and lifecycle order
     "lifecycle.bad_header": "attempt header is missing, malformed or over its bounds",
     "lifecycle.dataset_unsupported": "only a synthetic dataset is accepted by this offline version",
