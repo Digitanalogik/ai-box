@@ -257,6 +257,16 @@ class Channel:
         else:
             data, ancillary, flags = self._conn.recv(size), [], 0
         if ancillary:
+            # recvmsg already installed any SCM_RIGHTS descriptors. Rejecting
+            # the frame alone does not release those references.
+            for level, kind, raw in ancillary:
+                if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                    width = struct.calcsize("i")
+                    for (fd,) in struct.iter_unpack("i", raw[:len(raw) // width * width]):
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass  # do not retry close on a potentially recycled descriptor
             raise ProtocolError("unexpected_descriptor",
                                 f"{len(ancillary)} ancillary messages")
         return data, flags
@@ -271,8 +281,8 @@ class Channel:
             raise ProtocolError("oversized", f"raw length {len(raw) if raw else 0}")
         if self._transport.length_prefix:
             self._conn.sendall(protocol.length_prefix(len(raw)) + raw)
-        else:
-            self._conn.send(raw)
+        elif self._conn.send(raw) != len(raw):
+            raise ProtocolError("truncated", "incomplete packet send")
 
     def send_probe(self, body, declared=None):
         """One deliberate bound violation, still bounded by MAX_PROBE_BYTES.

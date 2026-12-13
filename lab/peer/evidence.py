@@ -23,10 +23,10 @@ Synthetic data only: no privileges, no network, no real credentials.
 import json
 import os
 
+from observe.decision import STOP
 from lab.peer import protocol
 
-# The four stages, in chain order. Each interval ends at its own event and
-# starts at the previous one, so a missing stamp breaks exactly one interval.
+# The first three intervals may overlap. The last measures the receiver only.
 STAGES = ("observation", "local_decision", "supervisor_receipt", "child_exit")
 INTERVALS = {"observation": "work_to_observation_ns",
              "local_decision": "observation_to_decision_ns",
@@ -52,16 +52,11 @@ EXIT_OK = 0
 EXIT_BLOCKED = 2
 EXIT_DIVERGENT = 3
 EXIT_REFUSED = 4
-# What this API cannot do, stated once and reported as measured: the receiver
-# acts on a stop request only after the durable write it is inside returns.
-STOP_DELIVERY_GAP = ("the receiver acts on a stop request only after the durable "
-                     "write it is inside returns, so STOP cannot be transmitted "
-                     "before an fsync stall through this API")
-# The narrow follow-up this experiment proposes, and does not implement: a
-# callback at the point the durable write is entered, before the fsync.
-FUTURE_CALLBACK = ("a receiver callback invoked when the durable write is entered, "
-                   "before the fsync, so a stop request can be delivered while "
-                   "the write is still in flight")
+# The injected delay ends before the real append. No fsync latency was measured.
+STOP_DELIVERY_GAP = ("receiver processed STOP after the injected pre-append delay, "
+                     "independent containment not measured")
+FUTURE_CALLBACK = ("test an independent supervisor and worker acknowledgement "
+                   "during a bounded pre-append delay")
 
 
 def _integer(value):
@@ -99,16 +94,10 @@ def _sent_ns(report):
 
 
 def producer_stamps_comparable(report):
-    """Whether every producer send stamp precedes the supervisor's receipt.
+    """Check time ordering on a single boot with a common clock domain.
 
-    Every cross-process interval in this module compares stamps taken by three
-    different processes, which is sound only because CLOCK_MONOTONIC is
-    system-wide. That is a claim about the kernel, so it is measured rather
-    than asserted: the producer stamps when it sent an observation and the
-    supervisor stamps the message it received for that same sequence, and the
-    receipt can not precede the send. None means no pair was measured and
-    nothing can be concluded; False means the clocks do not agree, and then
-    every interval built across processes is untrustworthy.
+    One contradiction fails. No pair gives None. Consistent observations
+    do not prove the processes actually shared a clock.
     """
     sent = _sent_ns(report)
     receipts = {}
@@ -119,7 +108,7 @@ def producer_stamps_comparable(report):
         sequence = entry.get("sequence")
         value = _integer(entry.get("supervisor_ns"))
         if sequence is not None and value is not None:
-            receipts[str(sequence)] = value
+            receipts.setdefault(str(sequence), value)
     pairs = [(value, receipts[str(key)]) for key, value in sent.items()
              if value is not None and str(key) in receipts]
     if not pairs:
@@ -127,7 +116,7 @@ def producer_stamps_comparable(report):
     return all(send <= receive for send, receive in pairs)
 
 
-def _decision(report):
+def _decision(report, *, stop_only=False):
     """The first decision the receiver measured, and when it reached us.
 
     Returns ``(sequence, receiver_ns, receipt_ns)``. The receiver stamps a
@@ -137,10 +126,23 @@ def _decision(report):
     """
     messages = _sequence_list(report.get("messages"))
     for frame in _sequence_list(report.get("frames")):
+        if stop_only and _mapping(frame).get("action") != STOP:
+            continue
         receiver_ns = _integer(_mapping(frame).get("receiver_ns"))
         if receiver_ns is None:
             continue
         sequence = _mapping(frame).get("sequence")
+        if type(sequence) is not int or sequence < 1:
+            return None, None, None
+        if stop_only:
+            # There is no delivery ordinal in the v1 protocol. Repeated
+            # sequences cannot be paired with a specific STOP receipt.
+            frames = _sequence_list(report.get("frames"))
+            if (sum(_mapping(f).get("sequence") == sequence for f in frames) != 1
+                    or sum(_mapping(m).get("sequence") == sequence
+                           and _mapping(m).get("received") == protocol.DECISION
+                           for m in messages) != 1):
+                return None, None, None
         receipt = None
         for message in messages:
             entry = _mapping(message)
@@ -152,23 +154,25 @@ def _decision(report):
     return None, None, None
 
 
-def _child_exit(report):
-    """The first child whose stop request and exit are both known.
+def _first_stop(report):
+    """First unambiguous STOP preview. Never a seal or an effect receipt."""
+    seq, preview, receipt = _decision(report, stop_only=True)
+    if seq is None:
+        return None
+    sent = _sent_ns(report).get(str(seq))
+    return {"sequence": seq, "send_to_preview_ns": _delta(sent, preview),
+            "preview_to_receipt_ns": _delta(preview, receipt),
+            "send_to_receipt_ns": _delta(sent, receipt)}
 
-    When no child has both, the first child with either stamp is returned, so
-    ``missing`` names the one measurement that was never taken instead of
-    blaming the pair.
-    """
-    fallback = None
-    for child in _sequence_list(report.get("children")):
-        entry = _mapping(child)
-        stop_ns = _integer(entry.get("stop_ns"))
-        exit_ns = _integer(entry.get("exit_ns"))
-        if stop_ns is not None and exit_ns is not None:
-            return entry.get("label"), stop_ns, exit_ns
-        if fallback is None and (stop_ns is not None or exit_ns is not None):
-            fallback = (entry.get("label"), stop_ns, exit_ns)
-    return fallback if fallback is not None else (None, None, None)
+
+def _child_exit(report):
+    """Only the receiver is the subject of this interval."""
+    matches = [_mapping(c) for c in _sequence_list(report.get("children"))
+               if _mapping(c).get("label") == "receiver"]
+    if len(matches) != 1:
+        return None, None, None
+    return ("receiver", _integer(matches[0].get("stop_ns")),
+            _integer(matches[0].get("exit_ns")))
 
 
 def child_exits(report):
@@ -183,33 +187,24 @@ def child_exits(report):
 
 
 def real_ipc(report):
-    """True only when the evidence came from real inter-process communication.
-
-    This lab has no simulated peer: every child is a process the supervisor
-    spawned and held by a retained handle, and the credentials are read from
-    the kernel socket instead of being declared in a frame. The boolean is
-    still a measurement rather than a claim, and it is about the transport and
-    the processes, not about the outcome of a case: a negative case that
-    correctly refuses an impostor still ran over a real socket between real
-    processes. It is False whenever the report does not show a real AF_UNIX
-    transport with kernel peer credentials, children the kernel spawned and
-    acknowledged, and an exit watch that is a real mechanism.
-
-    Whether a peer's credentials were actually read is reported separately by
-    ``kernel_credentials_observed``, because a case may legitimately never
-    reach that measurement and that absence is a gap, not a mock.
-    """
+    """Check consistency of the local supervisor report, not its authenticity."""
     transport = _mapping(report.get("transport"))
     caps = _mapping(report.get("capabilities"))
     children = _sequence_list(report.get("children"))
     if not transport or not caps or not children:
         return False
-    pids = all(_integer(_mapping(child).get("pid")) is not None for child in children)
-    exits = any(_integer(_mapping(child).get("exit_ns")) is not None for child in children)
+    pids = [_integer(_mapping(child).get("pid")) for child in children]
+    if (type(transport.get("kind")) is not str or type(report.get("child_watch")) is not str
+            or len(children) < 2 or not all(pids) or len(set(pids)) != len(children)
+            or report.get("blocked") is not None
+            or sum(_mapping(c).get("label") == "receiver" for c in children) != 1):
+        return False
+    exits = all(_integer(_mapping(c).get("exit_ns")) is not None for c in children)
+    authenticated = all(_mapping(c).get("hello_verified") is True for c in children)
     return bool(transport.get("kind") in REAL_TRANSPORTS
                 and transport.get("peercred") is True
                 and caps.get("linux") is True and caps.get("peercred") is True
-                and pids and exits
+                and authenticated and exits
                 and report.get("child_watch") in CHILD_WATCH)
 
 
@@ -234,7 +229,7 @@ def _stamps(report):
     observation from the producer over its own channel, which can be after the
     receiver already decided; a start stamp that postdates the decision would
     make the interval negative and therefore unmeasurable. ``stop_ns`` and
-    ``exit_ns`` are the first child whose both are known.
+    ``exit_ns`` are specific to the receiver.
     """
     stamps = _mapping(report.get("stamps"))
     sequence, receiver_ns, receipt_ns = _decision(report)
@@ -286,7 +281,7 @@ def stop_delivery(report):
     """What this API can and cannot do with a stop request during a stall.
 
     ``stop_before_storage_possible`` is the receiver's own measurement: True
-    would mean the stop was processed before the stalled write returned. The
+    would mean the stop was processed before the injected delay ended. The
     measured False is the delivery gap, reported as measured and never as a
     zero, and the gap statement and the proposed callback travel with it.
     """
@@ -296,9 +291,11 @@ def stop_delivery(report):
             "supervisor_action": report.get("supervisor_action"),
             "withheld": report.get("withheld"),
             "admission": report.get("admission"),
-            "stop_before_storage_possible": (possible if possible is None
-                                             else bool(possible)),
+            "stop_before_storage_possible": possible if type(possible) is bool else None,
             "stall_entered_ns": _integer(stamps.get("stall_entered_ns")),
+            "stop_sent_ns": _integer(stamps.get("stop_sent_ns")),
+            "stop_processed_ns": _integer(report.get("stop_processed_ns")),
+            "stall_end_ns": _integer(report.get("stall_end_ns")),
             "gap": STOP_DELIVERY_GAP if possible is False else None,
             "future_callback": FUTURE_CALLBACK if possible is False else None}
 
@@ -325,6 +322,15 @@ def collect(report):
             "blocked": report.get("blocked"),
             "release": report.get("release"),
             "admission": report.get("admission"),
+            "admission_after_peer": report.get("admission_after_peer"),
+            "owner_admission": report.get("owner_admission"),
+            "admission_after_death": report.get("admission_after_death"),
+            "receiver_ack_sends": report.get("receiver_ack_sends"),
+            "producer_ack_receipts": report.get("producer_ack_receipts"),
+            "exit_count": sum(_integer(_mapping(child).get("exit_ns")) is not None
+                              for child in _sequence_list(report.get("children"))),
+            "first_stop_preview": _first_stop(report),
+            "first_decision_sequence": _integer(_decision(report)[0]),
             "stop_delivery": stop_delivery(report)}
 
 
@@ -360,6 +366,8 @@ def aggregate(evidences, *, expected, skipped=()):
                      if row.get("producer_stamps_comparable") is True)
     disagreeing = sum(1 for row in rows
                       if row.get("producer_stamps_comparable") is False)
+    children = [c for row in rows for c in _sequence_list(row.get("child_exits"))]
+    delayed = any(_mapping(r.get("stop_delivery")).get("gap") for r in rows)
     return {"cases_expected": expected, "cases_run": ran,
             "skipped": [{"case": _mapping(item).get("case"),
                          "reason": _mapping(item).get("reason")}
@@ -368,14 +376,17 @@ def aggregate(evidences, *, expected, skipped=()):
                              "intervals_measured": dict(counts),
                              "producer_comparable_reports": comparable,
                              "producer_disagreeing_reports": disagreeing,
-                             "child_exits": sum(
-                                 len(_sequence_list(row.get("child_exits")))
-                                 for row in rows)},
+                             "child_exits": sum(_integer(r.get("exit_count")) or 0
+                                                for r in rows),
+                             "child_duration_rows": len(children),
+                             "child_durations_measured": sum(
+                                 _integer(_mapping(c).get("stop_to_exit_ns")) is not None
+                                 for c in children)},
             "max_intervals_ns": maxima,
             "missing_timings": dict(sorted(missed.items())),
             "blocked": blocked,
             "real_ipc": bool(ran and real == ran),
-            "stop_delivery_gap": STOP_DELIVERY_GAP,
+            "stop_delivery_gap": STOP_DELIVERY_GAP if delayed else None,
             "future_callback": FUTURE_CALLBACK}
 
 
@@ -395,14 +406,14 @@ def repetitions(rows, *, expected):
 
 
 def write(path, payload):
-    """One bounded, durable, private evidence file. A short write is an error.
+    """One private lab file. Keep any partial copy and never reuse a name.
 
     The payload is written as it is: nothing is stringified to make it fit, so
     a value that is not JSON would fail here instead of becoming a guess in
     the file.
     """
     data = memoryview(json.dumps(payload, sort_keys=True).encode("utf-8"))
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
         while data:
             written = os.write(fd, data)
@@ -412,4 +423,9 @@ def write(path, payload):
         os.fsync(fd)
     finally:
         os.close(fd)
+    folder = os.open(os.path.dirname(os.path.abspath(path)), os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
     return path

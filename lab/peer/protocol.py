@@ -139,7 +139,7 @@ def decode(raw):
     if type(version) is not int or version != PROTOCOL_VERSION:
         raise ProtocolError("unknown_version", repr(version))
     kind = obj.get("kind")
-    if kind not in KINDS:
+    if type(kind) is not str or kind not in KINDS:
         raise ProtocolError("invalid_frame", "unknown kind")
     missing = REQUIRED[kind] - obj.keys()
     if missing:
@@ -357,7 +357,7 @@ def validate(msg):
 
 def make(kind, **fields):
     """Build one framed message. The version is added here, never by a child."""
-    if kind not in KINDS:
+    if type(kind) is not str or kind not in KINDS:
         raise ProtocolError("invalid_frame", "unknown kind")
     msg = {"version": PROTOCOL_VERSION, "kind": kind, **fields}
     if len(msg) > MAX_CONTROL_FIELDS:

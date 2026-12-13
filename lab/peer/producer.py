@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 from time import monotonic_ns
 
+from controller.policy import digest
 from observe.events import Binding, LocalSource, uid, validate
 
 from lab.peer import protocol, scenarios, transport
@@ -111,7 +112,14 @@ class SyntheticProducer:
                    sequence=record["sequence"], sent_ns=sent_ns)
         while True:
             msg = self.peer.recv()
+            if msg["kind"] in (protocol.DURABLE_ACK, protocol.NOT_STORED):
+                if (msg["event_id"] != record["event_id"]
+                        or msg["sequence"] != record["sequence"]):
+                    raise ProducerError("invalid_frame", "unmatched response")
             if msg["kind"] == protocol.DURABLE_ACK:
+                if (msg["row_digest"] != digest(protocol.encode(record))
+                        or msg["committed"] != self.acks + 1):
+                    raise ProducerError("invalid_frame", "unmatched receipt")
                 self.acks += 1
                 return "acked"
             if msg["kind"] == protocol.NOT_STORED:
@@ -151,7 +159,7 @@ class SyntheticProducer:
             reason = "child_error"
         try:
             if self.control is not None:
-                self.control.send(protocol.make(protocol.STOPPED, reason=reason))
+                self.control.send(protocol.make(protocol.STOPPED, reason=reason, acks=self.acks))
         except (ProtocolError, OSError):
             pass
         self._close_peer()
