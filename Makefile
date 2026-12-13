@@ -11,3 +11,17 @@ preflight:
 
 backlog:
 	$(PYTHON) -B -m tools.backlog
+
+.PHONY: review compare-history
+review: test
+	$(PYTHON) -B -m unittest -v tools.test_worktrees
+	PYTHONPATH=. $(PYTHON) -B reviews/4846e9c/receiver_review_0884d58.py
+	PYTHONPATH=. $(PYTHON) -B reviews/4846e9c/receiver_review_4846e9c.py
+	PYTHONPATH=. $(PYTHON) -B reviews/4846e9c/durability_review.py
+	PYTHONPATH=. $(PYTHON) -B reviews/d44ef6a/q1_followup.py
+	PYTHONPATH=. $(PYTHON) -B reviews/d44ef6a/q2_admission.py
+	PYTHONPATH=. $(PYTHON) -B reviews/2e5c258/q2_review.py
+	PYTHONPATH=. $(PYTHON) -B reviews/2e5c258/receiver_extra.py
+
+compare-history:
+	$(PYTHON) -B -m tools.compare_history
