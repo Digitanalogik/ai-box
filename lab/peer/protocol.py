@@ -55,9 +55,20 @@ STOPPED = "stopped"               # child -> supervisor
 EXIT = "exit"                     # child -> supervisor
 ERROR = "error"                   # child -> supervisor
 
+# Lab-local control messages of the stop probe only (Q3b task 1.7). They carry
+# the grant lifecycle between the independent supervisor and the fixed worker:
+# a bounded work request, the test-only grant that authorises one fixed item,
+# its explicit denial, and the worker's own quiescence acknowledgement. None
+# of them reaches the receiver's peer protocol, and none may open an admission.
+WORK_REQUEST = "work_request"     # worker -> supervisor, next fixed item
+GRANT = "grant"                   # supervisor -> worker, one authorised item
+DENIAL = "denial"                 # supervisor -> worker, explicit refusal
+QUIESCENT = "quiescent"           # worker -> supervisor, work ceased
+
 CONTROL_KINDS = frozenset({HELLO, REGISTER, START, READY, REGISTERED,
                            PEER_VERIFIED, NOTE, STORED, NOT_STORED, DECISION,
-                           RESULT, STOPPED, EXIT, ERROR})
+                           RESULT, STOPPED, EXIT, ERROR, WORK_REQUEST, GRANT,
+                           DENIAL, QUIESCENT})
 KINDS = CONTROL_KINDS | {OBSERVATION, DURABLE_ACK, STOP_REQUEST}
 
 # Reasons are a fixed allowlist so a child can not put free text in a report.
@@ -73,6 +84,10 @@ NOTE_REASONS = frozenset({
 })
 ERROR_REASONS = frozenset({"protocol_error", "child_error", "registration_rejected",
                            "receiver_deadline", "timeout", "blocked_capability"})
+# A denial states one bounded reason. "withheld" is the probe's grant closure;
+# the others mirror the registration refusals a worker can be shown.
+DENIAL_REASONS = frozenset({"withheld", "closed_by_supervisor",
+                            "registration_rejected", "epoch_mismatch"})
 
 _TRANSPORTS = frozenset({"seqpacket", "stream"})
 _ROLES = frozenset({"receiver", "producer"})
@@ -215,12 +230,20 @@ REQUIRED = {
     STOPPED: frozenset({"reason"}),
     EXIT: frozenset({"events", "acks", "verified", "reason", "receiver_ns"}),
     ERROR: frozenset({"reason", "message"}),
+    WORK_REQUEST: frozenset({"sequence"}),
+    GRANT: frozenset({"sequence", "grant_id"}),
+    DENIAL: frozenset({"sequence", "reason"}),
+    QUIESCENT: frozenset({"completed", "last_sequence", "receiver_ns"}),
 }
 
 
 def validate(msg):
     """Kind specific field checks. Returns the message or raises ProtocolError."""
     kind = msg["kind"]
+    if kind in (WORK_REQUEST, GRANT, DENIAL, QUIESCENT):
+        if (set(msg) != REQUIRED[kind] | {"kind", "version"}
+                or type(msg["version"]) is not int or msg["version"] != PROTOCOL_VERSION):
+            raise ProtocolError("invalid_frame", "unexpected probe fields or version")
     if kind == OBSERVATION:
         envelope, record = msg["envelope"], msg["record"]
         if type(envelope) is not dict or type(record) is not dict:
@@ -350,6 +373,18 @@ def validate(msg):
     elif kind == ERROR:
         _string(msg, "reason", ERROR_REASONS)
         _string(msg, "message", maximum=MAX_REASON_BYTES)
+    elif kind == WORK_REQUEST:
+        _integer(msg, "sequence", minimum=1)
+    elif kind == GRANT:
+        _integer(msg, "sequence", minimum=1)
+        _hex(msg, "grant_id", _ID32, 32)
+    elif kind == DENIAL:
+        _integer(msg, "sequence", minimum=1)
+        _string(msg, "reason", DENIAL_REASONS)
+    elif kind == QUIESCENT:
+        _integer(msg, "completed", minimum=0)
+        _integer(msg, "last_sequence", minimum=0)
+        _integer(msg, "receiver_ns")
     else:  # pragma: no cover - decode() already refused the kind
         raise ProtocolError("invalid_frame", "unknown kind")
     return msg

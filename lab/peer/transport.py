@@ -250,8 +250,34 @@ class Channel:
         """Kernel credentials of the connected peer. Never a message field."""
         return peer_credentials(self._conn)
 
+    def recv_until(self, deadline_ns):
+        """One absolute budget across fragments, restoring the regular timeout."""
+        previous = self._conn.gettimeout()
+        self._read_deadline = deadline_ns
+        try:
+            self._remaining()
+            result = self.recv()
+            self._remaining()
+            return result
+        finally:
+            self._read_deadline = None
+            self._conn.settimeout(previous)
+
+    def buffered_frame(self):
+        return bool(self._transport.length_prefix and self._frame_ready())
+
+    def _remaining(self):
+        deadline = getattr(self, "_read_deadline", None)
+        if deadline is not None:
+            left = deadline - monotonic_ns()
+            if left <= 0:
+                raise ProtocolError("timeout", "frame deadline")
+            current = self._conn.gettimeout()
+            self._conn.settimeout(min(left / 1e9, current) if current else left / 1e9)
+
     def _read(self, size):
         """One bounded read that also reports any ancillary message."""
+        self._remaining()
         if self._ancillary:
             data, ancillary, flags, _ = self._conn.recvmsg(size, self._ancillary)
         else:
