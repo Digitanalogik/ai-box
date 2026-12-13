@@ -232,8 +232,8 @@ class Crashes(Common):
 
     def test_each_crash_boundary_with_each_storage_fault(self):
         # n: events applied before the crash. 1, 3 and 4 leave a ledger write in flight.
-        expected = {(0, "journal_behind"): "PRESERVE_ONLY", (1, "none"): "PRESERVE_ONLY",
-                    (1, "lost_write"): "READY", (4, "none"): "COPIED"}
+        # No return to READY after the already released ISSUE is lost.
+        expected = {(0, "journal_behind"): "PRESERVE_ONLY", (4, "none"): "COPIED"}
         for n in range(5):
             for fault in own.FAULTS:
                 with self.subTest(events=n, fault=fault):
@@ -295,10 +295,10 @@ class Crashes(Common):
         self.assertEqual(ops(world["ledger"]), ["BLOCK"])
         kept, out = own.step(world, restart(), trust(instance=OTHER))
         self.preserve_only(out)
-        # A crash that loses the BLOCK write is a crash before the failing event:
-        # nothing durable happened, so a new instance may start from READY.
+        # The independent anchor remembers the acknowledged BLOCK even if its row is lost.
         lost, out = own.step(world, restart("lost_write"), trust(instance=OTHER))
-        self.assertEqual(out["phase"], "READY")
+        self.preserve_only(out)
+        self.assertIsNone(own.verify(lost["ledger"]))
 
     def test_malformed_events_and_worlds(self):
         world, _ = at(2)

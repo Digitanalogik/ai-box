@@ -124,8 +124,9 @@ EVENTS = {"challenge": ("kind", "challenge_id", "stamp"),
           "lost": ("kind", "stamp"),
           "interrupt": ("kind",),
           "restart": ("kind", "fault")}
-# Storage state seen after a restart. Only the write in flight can be lost, torn
-# or left ahead of the anchor; journal_behind stands for a lost committed entry.
+# "inflight" marks the last append for fault injection AFTER commit. A lost
+# journal write cannot rewind the independently observed anchor. Losing both
+# together is outside this model. Before commit there is no released proposal.
 FAULTS = ("none", "lost_write", "journal_ahead", "torn", "journal_behind")
 READY_GATES = {"reservation": "BOUND", "allocation": "BOUND", "preflight": "BOUND",
                "start": "NOT_RUN", "capture": "BOUND", "ownership": "MISSING"}
@@ -438,7 +439,8 @@ def _entry_ok(e, index, prev):
                                            and is_text(e["boot_id"], UUID, 36) and _ns(e["t_ns"])):
         return False
     if op == "ISSUE":
-        return is_text(e["challenge_id"], TOKEN) and _hex(e["basis_sha256"])
+        return (is_text(e["challenge_id"], TOKEN) and _hex(e["basis_sha256"])
+                and _ns(e["t_ns"] + DEADLINE_NS))
     if op == "CONSUME":
         return _hex(e["authorization_sha256"])
     if op == "RECEIPT":
@@ -465,7 +467,8 @@ def _grammar_ok(entries):
         if len(chain) >= 2 and not (same(chain[1]["challenge_sha256"], chain[0]["challenge_sha256"])
                                     and same(chain[1]["vm_id"], chain[0]["vm_id"])
                                     and same(chain[1]["boot_id"], chain[0]["boot_id"])
-                                    and chain[0]["t_ns"] < chain[1]["t_ns"]):
+                                    and chain[0]["t_ns"] < chain[1]["t_ns"]
+                                    <= chain[0]["t_ns"] + DEADLINE_NS):
             return False
         if len(chain) == 3 and not same(chain[2]["consumption_sha256"], _sha(chain[1])):
             return False
@@ -511,6 +514,38 @@ def _propose(store, entries, fields, release):
             "entry_sha256": _sha(entry), "release": release}
 
 
+def _request(entry):
+    return {"verb": "COLLECT", "id": entry["vm_id"],
+            "authorization_sha256": entry["authorization_sha256"],
+            "consumption_sha256": _sha(entry)}
+
+
+def _issued_challenge(entry, trust):
+    return {"schema": "vm0a-challenge/1", "challenge_id": entry["challenge_id"],
+            "basis_sha256": entry["basis_sha256"], "attempt_id": entry["attempt_id"],
+            "vm_id": entry["vm_id"], "observer": trust["observer"],
+            "channel_epoch": trust["channel_epoch"], "boot_id": entry["boot_id"],
+            "instance": entry["instance"], "issued_ns": entry["t_ns"],
+            "deadline_ns": entry["t_ns"] + DEADLINE_NS}
+
+
+def _release_for(entry, offered):
+    """Derive the only valid result from the entry. No free-form actions."""
+    if entry["op"] == "ISSUE":
+        if not has_keys(offered, ("challenge",)):
+            return None
+        ch = offered["challenge"]
+        if not has_keys(ch, CHALLENGE) or not trust_ok({k: ch[k] for k in TRUST}):
+            return None
+        expected = _issued_challenge(entry, ch)
+        if not same(_sha(expected), entry["challenge_sha256"]):
+            return None
+        return {"challenge": expected}
+    if entry["op"] == "CONSUME":
+        return {"request": _request(entry)}
+    return {}  # BLOCK and RECEIPT never dispatch anything.
+
+
 def commit(current, proposal):
     """Compare-and-swap of the whole ledger value on its anchor.
 
@@ -524,9 +559,12 @@ def commit(current, proposal):
         return current, None
     new = verify(proposal["store"])
     if new is None or len(new) != len(entries) + 1 or not same(new[:-1], entries) \
-            or not same(_sha(new[-1]), proposal["entry_sha256"]) or type(proposal["release"]) is not dict:
+            or not same(_sha(new[-1]), proposal["entry_sha256"]):
         return current, None
-    return copy.deepcopy(proposal["store"]), copy.deepcopy(proposal["release"])
+    expected = _release_for(new[-1], proposal["release"])
+    if expected is None or not same(expected, proposal["release"]):
+        return current, None
+    return copy.deepcopy(proposal["store"]), expected
 
 
 def issue(store, prepared, trust, stamp, challenge_id):
@@ -542,8 +580,8 @@ def issue(store, prepared, trust, stamp, challenge_id):
         f.extend(("lifecycle.missing_evidence", "bound.collection_unauthorized"))
     if not trust_ok(trust):
         f.extend(("lifecycle.untrusted_source", "bound.collection_unauthorized"))
-    elif not _stamp_ok(stamp, trust["boot_id"]):
-        f.add("lifecycle.out_of_order")
+    elif not _stamp_ok(stamp, trust["boot_id"]) or not _ns(stamp["t_ns"] + DEADLINE_NS):
+        f.extend(("lifecycle.out_of_order", "ownership.clock_ambiguous"))
     if not is_text(challenge_id, TOKEN):
         f.add("lifecycle.missing_evidence")
     if f:
@@ -555,16 +593,11 @@ def issue(store, prepared, trust, stamp, challenge_id):
         f.add("lifecycle.duplicate_id")
     if f:
         return None, f
-    challenge = {"schema": "vm0a-challenge/1", "challenge_id": challenge_id,
-                 "basis_sha256": _sha(basis), "attempt_id": basis["attempt_id"],
-                 "vm_id": basis["vm_id"], "observer": trust["observer"],
-                 "channel_epoch": trust["channel_epoch"], "boot_id": trust["boot_id"],
-                 "instance": trust["instance"], "issued_ns": stamp["t_ns"],
-                 "deadline_ns": stamp["t_ns"] + DEADLINE_NS}
     fields = {"op": "ISSUE", "attempt_id": basis["attempt_id"], "instance": trust["instance"],
-              "challenge_id": challenge_id, "challenge_sha256": _sha(challenge),
-              "basis_sha256": challenge["basis_sha256"], "vm_id": basis["vm_id"],
+              "challenge_id": challenge_id, "basis_sha256": _sha(basis), "vm_id": basis["vm_id"],
               "boot_id": trust["boot_id"], "t_ns": stamp["t_ns"]}
+    challenge = _issued_challenge(fields, trust)
+    fields["challenge_sha256"] = _sha(challenge)
     return _propose(store, entries, fields, {"challenge": challenge}), f
 
 
@@ -610,9 +643,7 @@ def consume(store, authorization, trust, stamp):
               "vm_id": basis["vm_id"], "challenge_sha256": a["challenge_sha256"],
               "authorization_sha256": auth_sha, "boot_id": trust["boot_id"], "t_ns": stamp["t_ns"]}
     proposal = _propose(store, entries, fields, {})
-    proposal["release"] = {"request": {"verb": "COLLECT", "id": basis["vm_id"],
-                                       "authorization_sha256": auth_sha,
-                                       "consumption_sha256": proposal["entry_sha256"]}}
+    proposal["release"] = {"request": _request(proposal["store"]["journal"][-1])}
     return proposal, f
 
 
@@ -671,6 +702,7 @@ def _recover(prepared, ledger, trust, previous):
     """Controller state from durable records only. Nothing in flight resumes."""
     f = Findings()
     phase, instance = "READY", trust.get("instance") if trust_ok(trust) else None
+    fence = False
     if not _prepared_ok(prepared):
         f.extend(r for r in (prepared.get("reasons") if type(prepared) is dict
                              and is_list(prepared.get("reasons"), len(REASONS)) else [])
@@ -683,19 +715,30 @@ def _recover(prepared, ledger, trust, previous):
         if entries is None:
             f.extend(("lifecycle.missing_evidence", "bound.collection_unauthorized"))
         else:
-            ops = [e["op"] for e in _history(entries, prepared["basis"]["attempt_id"])]
+            basis = prepared["basis"]
+            history = _history(entries, basis["attempt_id"])
+            ops = [e["op"] for e in history]
             if ops == list(GRAMMAR):
-                phase = "COPIED"                    # received before; nothing left to request
+                if (same(history[0]["basis_sha256"], _sha(basis))
+                        and same(history[0]["vm_id"], basis["vm_id"])):
+                    phase = "COPIED"  # prior receipt only, not a fresh appraisal
+                else:
+                    f.extend(("bound.plan_mismatch", "ownership.copy_unbound"))
             elif ops:
-                f.add("bound.collection_unauthorized")
+                # A phase flag alone cannot invalidate another writer's pending CAS.
+                # Commit a terminal entry on recovery of interrupted work.
+                fence = ops[-1] != "BLOCK"
+                f.extend(("bound.collection_unauthorized", "ownership.replayed"))
                 if ops[-1] == "CONSUME":
-                    f.add("lifecycle.collection_transport_error")   # outcome of the copy unknown
+                    f.extend(("lifecycle.collection_transport_error", "ownership.copy_ambiguous"))
     if f:
         phase = "PRESERVE_ONLY"
     world = {"schema": "vm0a-ownership-world/1",
              "prepared": copy.deepcopy(prepared) if type(prepared) is dict else {},
              "ledger": copy.deepcopy(ledger), "controller": _controller(instance, phase, f.codes),
              "inflight": False}
+    if fence:
+        return _block(world, f.codes)
     status = {"READY": "HOLD", "COPIED": "ALLOW"}.get(phase, "BLOCKED")
     actions = () if phase == "READY" else (PRESERVE,)
     return world, _out(phase, status, actions, f.codes)
@@ -790,13 +833,15 @@ def _restart(w, event, trust, inflight):
     ledger = w["ledger"]
     if not has_keys(event, EVENTS["restart"]) or type(fault) is not str or fault not in FAULTS:
         fault = "journal_behind"                     # unknown storage state counts as uncertain
-    journal = ledger["journal"] if has_keys(ledger, ("journal", "anchor")) and \
-        type(ledger["journal"]) is list else []
-    if inflight and journal and type(journal[-1]) is dict and \
-            fault in ("lost_write", "journal_ahead", "torn"):
+    journal = verify(ledger)
+    if journal is None:
+        # Fault injection must never repair a previous uncertainty.
+        return _recover(w["prepared"], ledger, trust, w["controller"]["instance"])
+    if inflight and journal and fault == "lost_write":
+        ledger = {"journal": journal[:-1], "anchor": ledger["anchor"]}
+    elif inflight and journal and fault in ("journal_ahead", "torn"):
         before = journal[:-1]
-        last = {"lost_write": [], "journal_ahead": journal[-1:],
-                "torn": [dict(list(journal[-1].items())[:4])]}[fault]
+        last = journal[-1:] if fault == "journal_ahead" else [dict(list(journal[-1].items())[:4])]
         ledger = {"journal": before + last, "anchor": anchor_for(before)}
     elif fault == "journal_behind":
         ledger = {"journal": journal[:-1], "anchor": anchor_for(journal)} if journal else \
@@ -895,6 +940,8 @@ def _appraise(attempt, raw_windows, plan, receipt, held, trust, f, checks):
     if not (same(issued["challenge_id"], held["challenge"]["challenge_id"])
             and same(issued["challenge_sha256"], auth["challenge_sha256"])
             and same(issued["basis_sha256"], held["challenge"]["basis_sha256"])
+            and same(issued["vm_id"], basis["vm_id"])
+            and same(issued["boot_id"], auth["boot_id"])
             and same(issued["instance"], auth["instance"])
             and same(issued["t_ns"], auth["issued_ns"])
             and same(consumed["authorization_sha256"], _sha(auth))
