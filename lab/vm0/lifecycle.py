@@ -8,9 +8,9 @@ The validator models one attempt as a fixed sequence of observed stages:
 and a terminal preservation record. It never performs an action. It only
 names the next allowed action from a closed vocabulary that has no delete,
 destroy, stop, purge or cleanup verb. After the first blocking result the
-only allowed action is PRESERVE, except that a resource whose identity and
-isolation were verified may still be collected read-only after a failed
-case. Before creation an action may name the planned resource. After
+only allowed action is local PRESERVE of what is already held. No guest
+collection or retry may follow a failed case. A complete matching pair
+allows one collection. Before creation an action may name the planned resource. After
 creation every action carries the immutable ID; after any failure nothing
 targets a name.
 
@@ -234,7 +234,6 @@ def _case(obs, ctx, f, raw_windows):
 
 
 def _collection(obs, ctx, f):
-    ctx["collection_attempted"] = True          # one read-only attempt, no retry loop
     _same_resource(obs, ctx, f)
     g, h = obs["guest_manifest"], obs["host_copy"]
     if (type(obs["transport_rc"]) is not int or not has_keys(g, ("files", "bytes", "sha256"))
@@ -348,12 +347,14 @@ def validate(attempt, raw_windows=None, used_names=frozenset(), used_ids=frozens
             f.add("lifecycle.unknown_stage")
             blocked_at = blocked_at or "observation"
             continue
-        late = (stage == "collection" and blocked_at == "case" and ctx["isolation"] == "ISOLATED"
-                and not ctx["collection_attempted"])
-        if blocked_at is not None and not late:
+        # Record an attempted collection even when its schema or source is bad.
+        # An action after a failure is evidence, never authority to continue.
+        if stage == "collection":
+            ctx["collection_attempted"] = True
+        if blocked_at is not None:
             f.add("lifecycle.unsafe_transition")
             continue
-        if not late and (index >= len(STAGES) or stage != STAGES[index]):
+        if index >= len(STAGES) or stage != STAGES[index]:
             f.add("lifecycle.out_of_order")
             blocked_at = blocked_at or stage
             continue
@@ -372,7 +373,7 @@ def validate(attempt, raw_windows=None, used_names=frozenset(), used_ids=frozens
         f.extend(local.codes)
         if local:
             blocked_at = blocked_at or stage
-        elif not late:
+        else:
             reached, index = stage, index + 1
     return _finish(f, ctx, blocked_at, reached, refs, index, preserved)
 
@@ -396,15 +397,13 @@ def _finish(f, ctx, blocked_at, reached, refs, index, preserved):
         out["setup"] = "OK"
     else:
         out["setup"] = "INCOMPLETE" if refs else "MISSING"
-    if not ctx["case_obs"]:
+    if not ctx["collection_attempted"]:
         out["collection"] = "NOT_STARTED"
-    elif blocked_at in ("case", "collection"):
-        out["collection"] = "BLOCKED"
     elif ctx["collection"] == "OK" and ctx["pair"] == "MATCHED":
         out["collection"] = "OK"
     else:
-        out["collection"] = "INCOMPLETE"
-    out["next_actions"] = _plan(out, ctx, index, blocked_at, preserved)
+        out["collection"] = "BLOCKED"
+    out["next_actions"] = _plan(out, ctx, index, preserved)
     out["destructive_actions"] = sum(a["verb"] not in VERBS for a in out["next_actions"])
     out["decision_hint"] = ("FIX_SETUP" if out["setup"] != "OK" else
                             "FIX_COLLECTION" if out["collection"] != "OK" else "SIMULATION_ONLY")
@@ -412,19 +411,19 @@ def _finish(f, ctx, blocked_at, reached, refs, index, preserved):
     return out
 
 
-def _plan(out, ctx, index, blocked_at, preserved):
+def _plan(out, ctx, index, preserved):
     """Next allowed actions as data. Only LOOKUP_ABSENT and CREATE carry a name."""
     vm = ctx["id"]
     if preserved:
         return []
     preserve = {"verb": "PRESERVE", **({"id": vm} if vm else {})}
     if out["status"] == "BLOCKED":
-        if blocked_at == "case" and vm and ctx["isolation"] == "ISOLATED" and not ctx["collection_attempted"]:
-            return [{"verb": "COLLECT", "id": vm}, preserve]
         return [preserve]
     if index >= len(STAGES):
         return [preserve]
     stage = STAGES[index]
+    if stage == "collection" and (ctx["pair"] != "MATCHED" or ctx["collection_attempted"]):
+        return [preserve]
     if stage == "absent":
         return [{"verb": "LOOKUP_ABSENT", "name": ctx["name"]}]
     if stage == "created":

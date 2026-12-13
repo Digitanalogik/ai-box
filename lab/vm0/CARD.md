@@ -4,7 +4,7 @@
 
 ## Before anything starts
 
-1. A reviewed launcher that sends only `lifecycle.VERBS`: LOOKUP_ABSENT, CREATE, INVENTORY, CHECK_MANAGEMENT, CUT_AND_VERIFY_ISOLATION, PREFLIGHT, RUN_CASE, COLLECT and PRESERVE. It has no delete, stop, purge or cleanup verb. After CREATE every request carries the immutable ID. After any failure no request carries a name.
+1. A reviewed launcher that sends only `lifecycle.VERBS`: LOOKUP_ABSENT, CREATE, INVENTORY, CHECK_MANAGEMENT, CUT_AND_VERIFY_ISOLATION, PREFLIGHT, RUN_CASE, COLLECT and PRESERVE. It has no delete, stop, purge or cleanup verb. After CREATE every request carries the immutable ID. On any failure allow local PRESERVE only. Keep the existing private evidence without contacting the guest again. Treat any later collection record as an unsafe transition.
 2. An external approval record for release-20261207.4 x86-64. It lists the archive SHA-512 and every member with type, mode, size and SHA-256, including `runsc`, `gvisor-bin/gvisor_sentry` and `gvisor-bin/gvisor-sentry-prewarmer`. The bucket and its GitHub mirror are one origin.
 3. A fresh guest name never used before, a controller owner nonce, a pinned host key and separate internet and management interfaces. Both address families must have a positive control before the cut.
 4. A reviewed way to read the sandbox's real mount table for `/ro`. The OCI spec alone does not prove the mount.
@@ -22,7 +22,7 @@
 | isolation | CUT_AND_VERIFY_ISOLATION(id) | literal v4 and v6 probes connect, hypervisor link down, no forwarding for either family, healthy management afterwards, ENETUNREACH or EHOSTUNREACH | exit 255, missing tool, DNS, TLS, timeout, any connection |
 | preflight | PREFLIGHT(id) | manifest equals approval; only then `--version` and `trace metadata` | any mismatch means no runsc invocation, cleanup included |
 | case ×2 | RUN_CASE(id, idle / erofs) | env `PATH` only, required flags, exact session with both ignore settings off, state created, one connection from the approved sentry, handshake 1, one `Default` session with one remote sink, zero counters; then start, markers, pause-drain-list-drain-resume, read-only mount, unchanged canary hash | any startup fact, unclean cut, wrong pattern |
-| collection | COLLECT(id) | guest manifest hash equals host copy hash, no extraction | transport error, mismatch |
+| collection | COLLECT(id) | only once after a successful pair, guest manifest hash equals host copy hash, no extraction | transport error, mismatch |
 | preservation | PRESERVE | digests of every observation, VM and disks kept | always the last step |
 
 ## Setup failure or runtime limitation?

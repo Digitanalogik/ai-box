@@ -166,14 +166,14 @@ class HostFailures(Invariants):
 
 
 class EvidenceFailures(Invariants):
-    def test_failed_case_allows_one_read_only_collection(self):
+    def test_failed_case_only_preserves_existing_evidence(self):
         def changed(o):
             o["hashes"]["after"] = fixtures.sha("changed")
         r, host, _ = doubles.drive({("case", "idle"): changed})
         self.assert_blocked(r, "case", "lifecycle.case_failed")
         self.assertIn("pair.hash_changed", r["reasons"])
-        self.assertEqual([c["verb"] for c in host.calls][-3:], ["RUN_CASE", "COLLECT", "PRESERVE"])
-        self.assertEqual(r["collection"], "BLOCKED")
+        self.assertEqual([c["verb"] for c in host.calls][6:], ["RUN_CASE", "PRESERVE"])
+        self.assertEqual(r["collection"], "NOT_STARTED")
         self.assertTrue(r["preserved"])
 
     def test_collection_mismatch_transport_and_extraction(self):
