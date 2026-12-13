@@ -7,9 +7,11 @@ must never admit, and a child is only ever signalled through the handle this
 supervisor spawned.
 
 The repetitions are the card's minimum evidence: one run of every case plus ten
-successful separate-process repetitions of the expected child. The persistent
-owner of the liveness commit is not simulated here; the expectation keys that
-need it stay recorded as pending and are never counted as a pass.
+successful separate-process repetitions of the expected child. The liveness
+cases additionally drive the persistent HostGate owner: real owner processes
+that provision one version-2 state directory, reopen it, die without closing
+and are reconciled explicitly. Their expectation keys are compared here like
+any other, and an owner that reported nothing is a gap, never a zero.
 
 Synthetic data only: no privileges, no network, no real credentials.
 """
@@ -19,8 +21,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lab.peer import protocol, scenarios, supervisor
-from tests.test_peer_protocol import COMPARABLE_EXPECTATIONS, PENDING_OWNER_EXPECTATIONS
+from lab.peer import liveness, protocol, scenarios, supervisor
+from tests.test_peer_protocol import (COMPARABLE_EXPECTATIONS,
+                                      OWNER_STAGE_EXPECTATIONS,
+                                      PENDING_OWNER_EXPECTATIONS)
 
 # Chronological order of the stamps one run can carry. ``withheld_ns`` is not
 # part of the chain: it is set when a monotonic deadline passes, which can be
@@ -48,7 +52,7 @@ class PeerSupervisor(unittest.TestCase):
         "source_epoch", "stage", "stamps", "stop_before_storage_possible",
         "stop_reason", "stop_visible", "storage_ack_mismatch", "stored_rows",
         "supervisor_action", "terminal_reason", "transport", "unique_rows",
-        "violation", "withheld",
+        "violation", "withheld", "owner_error", "owner_runs", "owner_stage",
     })
 
     def setUp(self):
@@ -59,7 +63,6 @@ class PeerSupervisor(unittest.TestCase):
         if len(str(self.root)) + 40 > protocol.MAX_SOCKET_PATH_BYTES:
             self.skipTest(f"the temporary directory is too deep for a "
                           f"{protocol.MAX_SOCKET_PATH_BYTES}-byte sun_path")
-        self.pending = set()
 
     def run_case(self, name):
         """Resolve one allowlisted case by name and run it in a fresh directory."""
@@ -80,6 +83,8 @@ class PeerSupervisor(unittest.TestCase):
         self.assertEqual(report["family"], case.family)
         self.assertEqual(report["expect"], dict(case.expect))
         self.assertIs(report["release"], False, f"{name}: a release was approved")
+        self.assertFalse(set(case.expect) & PENDING_OWNER_EXPECTATIONS,
+                         f"{name}: an expectation is still unmeasured")
         self.assertFalse(report["extra_liveness_credit"], f"{name}: extra liveness credit")
         # Draining the host gate is the safe direction and is reported as
         # measured; approving a release is not, and no case does that here.
@@ -111,10 +116,6 @@ class PeerSupervisor(unittest.TestCase):
         else:
             for key, expected in sorted(case.expect.items()):
                 if key == "reasons":
-                    continue
-                if key in PENDING_OWNER_EXPECTATIONS:
-                    # Owned by the persistent HostGate owner of the next commit.
-                    self.pending.add((name, key))
                     continue
                 self.assertIn(key, COMPARABLE_EXPECTATIONS,
                               f"{name}.{key} is neither comparable nor pending")
@@ -176,10 +177,14 @@ class PeerSupervisor(unittest.TestCase):
         for name in scenarios.PEER_ONLY:
             with self.subTest(case=name):
                 case = scenarios.BY_NAME[name]
-                self.assertFalse(set(case.expect) & PENDING_OWNER_EXPECTATIONS,
-                                 f"{name} needs the owner stage of the next commit")
+                self.assertFalse(set(case.expect) & OWNER_STAGE_EXPECTATIONS,
+                                 f"{name} claims a measurement of the owner stage")
                 report, _ = self.run_case(name)
                 self.assertEqual(report["stage"], "peer")
+                self.assertFalse(report["owner_stage"],
+                                 f"{name}: a peer case ran an owner stage")
+                self.assertEqual(report["owner_runs"], [],
+                                 f"{name}: a peer case spawned an owner")
                 if case.expect.get("admission") == "closed":
                     # A refusal is visible as a gap, never a silent non-event.
                     self.assertTrue(report["gap_visible"],
@@ -192,16 +197,86 @@ class PeerSupervisor(unittest.TestCase):
                       [reason for _, reason in report["not_stored"]]
                       + [report["violation"], report["receiver_reason"]])
 
-    def test_the_owner_stage_expectations_stay_pending(self):
+    def test_every_liveness_case_is_measured_by_its_owner_stage(self):
         for name in scenarios.LIVENESS:
-            keys = set(scenarios.BY_NAME[name].expect) & PENDING_OWNER_EXPECTATIONS
-            self.assertTrue(keys, f"{name} would be judged without its owner stage")
-        report, _ = self.run_case("clean_close")
-        self.assertTrue(self.pending, "the pending expectations were not recorded")
-        for case_name, key in sorted(self.pending):
-            self.assertIn(case_name, scenarios.LIVENESS)
-            self.assertNotIn(key, report,
-                             f"{key} was claimed without the owner stage measuring it")
+            with self.subTest(case=name):
+                case = scenarios.BY_NAME[name]
+                keys = set(case.expect) & OWNER_STAGE_EXPECTATIONS
+                self.assertTrue(keys, f"{name} would be judged without its owner stage")
+                report, run_dir = self.run_case(name)
+                self.assertEqual(report["stage"], "liveness")
+                self.assertTrue(report["owner_stage"],
+                                f"{name}: the owner stage did not run")
+                self.assertIsNone(report["owner_error"],
+                                  f"{name}: {report['owner_error']}")
+                for key in sorted(keys):
+                    self.assertIn(key, report, f"{name}: {key} was never measured")
+                    self.assertIsNotNone(report[key], f"{name}: {key} was not measured")
+                # Every owner is a child this supervisor spawned, held by a
+                # retained handle and acknowledged. An exit code is never a guess.
+                self.assertTrue(report["owner_runs"], f"{name}: no owner was spawned")
+                for run in report["owner_runs"]:
+                    self.assertIn(run["verb"], liveness.VERBS, f"{name}: {run['verb']}")
+                    self.assertIsNotNone(run["exit_code"],
+                                         f"{name}: the owner exit was not acknowledged")
+                    self.assertIsNotNone(run["exit_ns"],
+                                         f"{name}: the owner exit was not measured")
+                    self.assertIsNotNone(run["facts"],
+                                         f"{name}: the owner reported no facts")
+                    self.assertFalse(run["terminated"],
+                                     f"{name}: an owner had to be terminated")
+                # One state directory, provisioned once and reopened afterwards.
+                states = list(run_dir.glob(liveness.STATE_DIRNAME + "*"))
+                self.assertTrue((run_dir / liveness.STATE_DIRNAME).is_dir(),
+                                f"{name}: the persistent host state is missing")
+                self.assertEqual(len(states), 1,
+                                 f"{name}: more than one host state directory exists")
+
+    def test_an_old_attempt_stays_held_after_the_owner_died(self):
+        report, run_dir = self.run_case("owner_death_restart")
+        dead, retry, again = report["owner_runs"]
+        self.assertEqual(dead["exit_code"], liveness.ABANDON_EXIT,
+                         "the owner ended by closing instead of dying")
+        held = dead["facts"]["run_id"]
+        state = json.loads((run_dir / liveness.STATE_DIRNAME / "host-state.json")
+                           .read_text(encoding="utf-8"))
+        self.assertEqual(state["version"], 2)
+        self.assertTrue(state["drained"], "a dead owner left the host admitted")
+        self.assertIn(held, state["open"],
+                      "the dead attempt was cleared instead of held")
+        self.assertIn(held, state["affected"])
+        self.assertIn(held, state["suspects"])
+        self.assertEqual(report["admission_after_death"], "closed")
+        # The residual rows are still where the durable queue put them, and
+        # still belong to the attempt that died.
+        rows = [json.loads(line) for line
+                in (run_dir / liveness.QUEUE_NAME).read_text(encoding="utf-8")
+                .splitlines() if line.strip()]
+        self.assertEqual(len(rows), dead["facts"]["ingested"])
+        self.assertEqual({row["run_id"] for row in rows}, {held},
+                         "the residual rows no longer belong to the dead attempt")
+        # The retry ran under a fresh ID and attempt, and the host stayed closed.
+        self.assertNotEqual(retry["facts"]["run_id"], held)
+        self.assertNotEqual(retry["facts"]["attempt"], dead["facts"]["attempt"])
+        self.assertFalse(retry["facts"]["admitted"])
+        self.assertTrue(again["facts"]["residual_rows"],
+                        "a restart cleared the residual")
+        self.assertFalse(report["release"])
+
+    def test_a_competing_owner_is_refused_and_changes_nothing(self):
+        report, run_dir = self.run_case("competing_owner")
+        holder, rival = report["owner_runs"]
+        self.assertTrue(report["second_owner_refused"])
+        self.assertTrue(report["one_owner"])
+        self.assertTrue(holder["ready"], "the holder never said it owned the lock")
+        self.assertEqual(holder["exit_code"], 0)
+        self.assertTrue(rival["facts"]["refused"])
+        self.assertEqual(rival["facts"]["error"], "owner_lock_held")
+        self.assertFalse(rival["facts"]["gate_opened"],
+                         "the competitor opened the host state")
+        self.assertNotEqual(rival["facts"]["run_id"], holder["facts"]["run_id"])
+        self.assertEqual(len(list(run_dir.glob(liveness.STATE_DIRNAME + "*"))), 1,
+                         "a competitor created a second host state")
 
     def test_a_retry_stores_the_identity_exactly_once(self):
         report, run_dir = self.run_case("exact_retry")
@@ -265,6 +340,23 @@ class PeerSupervisor(unittest.TestCase):
         self.assertEqual(sup.fds, {}, "a child descriptor leaked")
         self.assertEqual(sup.pidfds, {}, "a child pidfd leaked")
         self.assertIsNone(sup.listener, "the control listener leaked")
+        for child in sup.children:
+            self.assertIsNone(child.fd, "a child descriptor leaked")
+            self.assertIsNone(child.pidfd, "a child pidfd leaked")
+
+    def test_the_owner_stage_releases_every_descriptor_it_opened(self):
+        sup = supervisor.Supervisor(scenarios.BY_NAME["competing_owner"],
+                                    self.root / "owner-cleanup")
+        report = sup.run()
+        self.judge(report)
+        self.assertTrue(report["owner_stage"], "the owner stage did not run")
+        self.assertEqual(sup.fds, {}, "a peer descriptor leaked")
+        self.assertEqual(sup.pidfds, {}, "a peer pidfd leaked")
+        self.assertIsNone(sup.listener, "the control listener leaked")
+        for run in sup.owners:
+            self.assertIsNone(run.pidfd, "an owner pidfd leaked")
+            self.assertIsNone(run.release, "an owner hold socket leaked")
+            self.assertIsNotNone(run.exit_code, "an owner exit was never acknowledged")
         for child in sup.children:
             self.assertIsNone(child.fd, "a child descriptor leaked")
             self.assertIsNone(child.pidfd, "a child pidfd leaked")

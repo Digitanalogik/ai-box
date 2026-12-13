@@ -15,8 +15,10 @@ Rules this module keeps:
   never from a command line, an environment variable or a payload;
 * a missing measurement is reported as missing, never as zero.
 """
+import json
 import os
 import select
+import socket
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
@@ -27,7 +29,7 @@ from controller.policy import ROOT, digest
 from observe.decision import STOP
 from observe.events import Binding, uid
 
-from lab.peer import identity, protocol, scenarios, transport
+from lab.peer import identity, liveness, protocol, scenarios, transport
 from lab.peer.protocol import ProtocolError
 from lab.peer.transport import BlockedCapability, Channel, private_directory
 
@@ -42,6 +44,18 @@ CHILD_WAIT_S = 5.0
 # the loop can never sleep past its own deadline.
 CHILD_JOIN_S = 2.0
 MAX_CHILDREN = 4
+# Bounds of the owner stage of the liveness cases. An owner is a short-lived
+# child that does a few durable writes, so this bound is generous; a bound that
+# passes without an exit is reported, never answered with a guessed code.
+OWNER_WAIT_S = 5.0
+OWNER_RESULT_MAX_BYTES = 64 * 1024
+# The liveness expectations only the persistent owner stage can measure. Each
+# one is compared against the allowlisted expectation, and a key that no owner
+# reported stays None instead of silently becoming a zero.
+OWNER_KEYS = ("reconciled", "affected_run_held", "fresh_control_admitted",
+              "second_owner_refused", "one_owner", "residual_preserved",
+              "admission_after_death", "fresh_run_id_required",
+              "second_restart_residual")
 # This lab runs no container runtime, so it claims none. Both values are
 # vocabulary the core already defines (observe.events.SCHEMA, mirrored by
 # identity.SOURCES / identity.RUNTIMES); they are checked against it below
@@ -81,6 +95,24 @@ class Child:
     refused: bool = False
 
 
+@dataclass
+class OwnerRun:
+    """One retained handle to one owner process and what that owner measured."""
+    index: int
+    verb: str
+    process: subprocess.Popen
+    log: Path
+    started_ns: int
+    pidfd: int = None
+    release: object = None
+    ready: bool = False
+    terminated: bool = False
+    exit_code: int = None
+    exit_ns: int = None
+    error: str = None
+    facts: dict = None
+
+
 class Supervisor:
     """Runs one allowlisted case to an explicit end and measures what happened."""
 
@@ -118,6 +150,9 @@ class Supervisor:
         self.sent_ns = {}
         self.budget_ns = self.clock() + CASE_BUDGET_NS
         self.deadline_ns = None
+        self.owners = []
+        self.owner = None
+        self.owner_error = None
 
     # -- setup -------------------------------------------------------------
     def prepare(self):
@@ -220,6 +255,11 @@ class Supervisor:
             self.stop_reason = "child_error"
         finally:
             self._shutdown()
+            if self.case.stage == "liveness" and self.blocked is None:
+                # The owner stage runs only after the peer attempt is over, so
+                # the two measurements stay independent and neither inherits an
+                # assumption from the other.
+                self._owner_stage()
         return self.report()
 
     def _loop(self):
@@ -565,6 +605,308 @@ class Supervisor:
             self.listener.close()
             self.listener = None
 
+    # -- the persistent owner stage -----------------------------------------
+    def _owner_stage(self):
+        """Drive the persistent owner lifecycle of a liveness case.
+
+        Every owner is a child this supervisor spawned and holds by retained
+        handle. The stage never clears an incident: it reopens the same
+        directory, keeps admission closed while a suspect is unaccounted, and
+        only then allows a retry under a fresh run ID and attempt with the old
+        attempt still held. Every number below comes from an owner's own
+        measurement or is reported as missing.
+        """
+        if self.registration is None:
+            self.owner_error = "registration_rejected"
+            return
+        try:
+            plan = self._owner_plan()
+        except SupervisorError as exc:
+            self.owner_error = exc.reason
+            return
+        held = []
+        try:
+            for index, request in enumerate(plan):
+                try:
+                    run = self._run_owner(index, request)
+                except (SupervisorError, OSError) as exc:
+                    self.owner_error = getattr(exc, "reason", None) or "child_error"
+                    return
+                if run.release is None:
+                    continue  # a normal owner already ended and was measured
+                held.append(run)
+                if not self._owner_ready(run):
+                    run.error = "owner_never_held"
+        finally:
+            for run in held:
+                self._owner_finish(run)
+        self.owner = self._owner_verdict()
+
+    def _owner_plan(self):
+        """The fixed owner sequence of a liveness case, by name.
+
+        The first owner provisions the version-2 state directory; every later
+        one reopens that same directory and never a fresh one, so an incident
+        can not be cleared by starting over. A retry is only ever allowed
+        under a fresh run ID and a fresh attempt.
+        """
+        first = self.registration["binding"]
+        name = self.case.name
+        if name == "clean_close":
+            # The first owner leaves its run open on purpose; the second one
+            # accounts it, resolves the host and admits a healthy fresh control.
+            return (
+                self._owner_request("own", True, first,
+                                    records=liveness.MAX_RECORDS, admit=True),
+                self._owner_request("own", False, first, complete=True,
+                                    resolve=True, evidence=liveness.OWNER_EVIDENCE,
+                                    fresh_run_id=uid(), fresh_request=True),
+            )
+        if name == "competing_owner":
+            # The holder is still holding while the competitor is refused, and
+            # is only released once that refusal has been reaped.
+            return (
+                self._owner_request("own", True, first,
+                                    records=liveness.MAX_RECORDS, admit=True,
+                                    hold=True),
+                self._owner_request("compete", False, self._fresh_binding(2)),
+            )
+        if name == "owner_death_restart":
+            # The first owner ends without closing, the second reopens the same
+            # directory under a fresh ID and stays closed, and a third restart
+            # confirms the residual rows were preserved rather than cleared.
+            return (
+                self._owner_request("abandon", True, first,
+                                    records=liveness.MAX_RECORDS, admit=True),
+                self._owner_request("own", False, self._fresh_binding(2),
+                                    records=liveness.MAX_RECORDS, admit=True),
+                self._owner_request("own", False, self._fresh_binding(3), admit=True),
+            )
+        raise SupervisorError("registration_rejected", f"no owner plan for {name}")
+
+    def _owner_request(self, verb, provision, binding, *, records=0, admit=False,
+                       complete=False, resolve=False, evidence=None,
+                       fresh_run_id=None, fresh_request=False, hold=False):
+        """One owner request, with every field of the allowlist present.
+
+        ``binding`` is the binding of the run this owner serves: the mapping
+        that was sent to the receiver for the registered attempt, or a fresh
+        Binding for a retry. Either way it is checked against the core's own
+        field list before it is used.
+        """
+        declared = binding if type(binding) is dict else asdict(binding)
+        request = {"verb": verb, "provision": provision, "source": SOURCE,
+                   "binding": dict(declared)}
+        if verb == "compete":
+            # A competitor declares no action: it is refused by the lock.
+            return request
+        request.update({"records": records, "admit": admit, "complete": complete,
+                        "resolve": resolve, "evidence": evidence,
+                        "fresh_run_id": fresh_run_id,
+                        "fresh_request": fresh_request, "hold": hold})
+        return request
+
+    def _fresh_binding(self, attempt):
+        """A binding for a retry: a fresh run ID, never a reused attempt."""
+        name = self.case.name
+        run_id = uid()
+        return Binding(run_id, attempt,
+                       digest(f"task:{name}".encode("utf-8")),
+                       digest(f"source:{name}".encode("utf-8")),
+                       digest(f"workload:{name}".encode("utf-8")),
+                       RUNTIME,
+                       digest(f"container:{name}:{run_id}".encode("utf-8")))
+
+    def _run_owner(self, index, request):
+        """Spawn one owner child. A held owner is returned before it ends."""
+        if len(self.owners) >= liveness.MAX_OWNERS:
+            raise SupervisorError("registration_rejected", "too many owners")
+        self._write_json(self.run_dir / liveness.REQUEST_TEMPLATE.format(index=index),
+                         request)
+        log = self.run_dir / f"owner-{index}.log"
+        stdin, release, held = subprocess.DEVNULL, None, None
+        if request.get("hold"):
+            # fd 0 of a held owner is this socketpair: one byte says the owner
+            # holds the exclusive lock, the close says it may finish. The
+            # ordering of the competition is the kernel's, not a timer's.
+            release, held = socket.socketpair()
+            stdin = held.fileno()
+        with log.open("wb") as stream:
+            process = subprocess.Popen(
+                [sys.executable, "-B", "-m", "lab.peer.liveness",
+                 str(self.run_dir), str(index)],
+                cwd=str(ROOT), stdin=stdin, stdout=stream, stderr=stream,
+                close_fds=True)
+        if held is not None:
+            # The child holds its own duplicate; the parent's copy is closed so
+            # that a later close of the other end really is the release.
+            held.close()
+        run = OwnerRun(index=index, verb=request["verb"], process=process, log=log,
+                       started_ns=self.clock(), release=release)
+        if hasattr(os, "pidfd_open"):
+            try:
+                run.pidfd = os.pidfd_open(process.pid)
+            except OSError:
+                run.pidfd = None
+        self.owners.append(run)
+        if run.release is None:
+            self._owner_finish(run)
+        return run
+
+    def _owner_ready(self, run):
+        """Wait for a held owner to say it owns the lock. Bounded, event-driven."""
+        try:
+            readable, _, _ = select.select([run.release.fileno()], [], [], OWNER_WAIT_S)
+        except (OSError, ValueError):
+            return False
+        if not readable:
+            return False
+        try:
+            run.ready = os.read(run.release.fileno(), 1) == liveness.HOLD_READY
+        except OSError:
+            return False
+        return run.ready
+
+    def _owner_finish(self, run):
+        """Release a held owner, acknowledge its exit and read its facts."""
+        if run.release is not None:
+            # Closing ends the hold: the owner may finish and exit.
+            run.release.close()
+            run.release = None
+        self._owner_wait(run)
+        # No descriptor of a finished owner outlives the stage: the pidfd is
+        # closed even when the bound passed and the handle had to end it.
+        self._close_owner_pidfd(run)
+        self._read_owner_facts(run)
+
+    def _owner_wait(self, run):
+        """Block until one owner child exited, within a bound. Never guesses."""
+        remaining = min(OWNER_WAIT_S, max(0.0, (self.budget_ns - self.clock()) / 1e9))
+        if remaining <= 0:
+            self._terminate_owner(run)
+            return False
+        timeout = OWNER_WAIT_S
+        if run.pidfd is not None:
+            try:
+                readable, _, _ = select.select([run.pidfd], [], [], remaining)
+            except (OSError, ValueError):
+                readable = []
+            if readable:
+                # The kernel reported the exit of this retained child.
+                self._close_owner_pidfd(run)
+                timeout = 0.0
+        try:
+            run.exit_code = run.process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self._terminate_owner(run)
+            return False
+        run.exit_ns = self.clock()
+        return True
+
+    def _terminate_owner(self, run):
+        """SIGTERM, then SIGKILL, by retained handle. Never any other process."""
+        if run.process.poll() is not None:
+            run.exit_code = run.process.poll()
+            run.exit_ns = self.clock()
+            return
+        run.process.terminate()
+        run.terminated = True
+        for attempt in range(2):
+            if attempt:
+                run.process.kill()
+            try:
+                run.exit_code = run.process.wait(timeout=CHILD_WAIT_S)
+                run.exit_ns = self.clock()
+                return
+            except subprocess.TimeoutExpired:
+                continue
+        # The bound passed twice: this owner refused to end. That is reported,
+        # and no exit code is guessed for it.
+        run.error = "owner_refused_to_end"
+
+    def _close_owner_pidfd(self, run):
+        if run.pidfd is not None:
+            try:
+                os.close(run.pidfd)
+            except OSError:
+                pass
+            run.pidfd = None
+
+    def _write_json(self, path, value):
+        """One bounded, durable file. A short write is an error, not a retry."""
+        data = memoryview(json.dumps(value, sort_keys=True).encode("utf-8"))
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        try:
+            while data:
+                written = os.write(fd, data)
+                if written <= 0:
+                    raise OSError("the write made no progress")
+                data = data[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def _read_owner_facts(self, run):
+        """Read one owner's measured facts. A missing result is a gap."""
+        path = self.run_dir / liveness.RESULT_TEMPLATE.format(index=run.index)
+        try:
+            raw = path.read_bytes()
+            if len(raw) > OWNER_RESULT_MAX_BYTES:
+                raise OSError("the owner result is oversized")
+            facts = json.loads(raw)
+        except (OSError, ValueError):
+            run.facts = None
+            run.error = run.error or "owner_result_missing"
+            return None
+        run.facts = facts if type(facts) is dict else None
+        if run.facts is None:
+            run.error = run.error or "owner_result_shape"
+        return run.facts
+
+    def _owner_verdict(self):
+        """The liveness expectations, each from a measurement, never assumed.
+
+        A key stays None when its owner did not report it: a missing measurement
+        is a gap, and the judge compares it against the allowlisted expectation
+        instead of reading it as a zero.
+        """
+        verdict = {key: None for key in OWNER_KEYS}
+        facts = [run.facts for run in self.owners]
+        name = self.case.name
+        if name == "clean_close" and len(facts) == 2 and all(facts):
+            first, second = facts
+            verdict["reconciled"] = (second["accounted"] is True
+                                     and second["resolved"] is True)
+            verdict["affected_run_held"] = first["run_id"] in second["affected"]
+            verdict["fresh_control_admitted"] = second["fresh_admitted"] is True
+        elif name == "competing_owner" and len(facts) == 2 and all(facts):
+            holder, rival = facts
+            refused = rival["refused"] is True and rival["error"] == "owner_lock_held"
+            verdict["second_owner_refused"] = refused
+            verdict["one_owner"] = bool(refused and holder["admitted"] is True
+                                        and rival["run_id"] != holder["run_id"]
+                                        and self.owners[0].exit_code == 0)
+        elif name == "owner_death_restart" and len(facts) == 3 and all(facts):
+            dead, retry, again = facts
+            first_run = self.registration["run_id"]
+            verdict["residual_preserved"] = (
+                retry["residual_rows"] == dead["ingested"]
+                and first_run in retry["residual_run_ids"])
+            if retry["admitted"] is True:
+                verdict["admission_after_death"] = "open"
+            elif retry["admitted"] is False and retry["drained"] is True:
+                verdict["admission_after_death"] = "closed"
+            verdict["fresh_run_id_required"] = bool(
+                retry["run_id"] != first_run
+                and retry["attempt"] != self.registration["attempt"]
+                and first_run in retry["suspects"]
+                and first_run in retry["affected"]
+                and verdict["admission_after_death"] == "closed")
+            verdict["second_restart_residual"] = (
+                again["residual_rows"] == dead["ingested"]
+                and first_run in again["residual_run_ids"])
+        return verdict
+
     # -- measurement -------------------------------------------------------
     def _extra_liveness_credit(self):
         """True when a storage retry moved the watchdog beat. It must not."""
@@ -603,7 +945,7 @@ class Supervisor:
                  and not self.withheld and receiver is not None
                  and receiver.exit_code == 0)
         self.admission = "open" if clean else "closed"
-        return {
+        report = {
             "case": self.case.name, "family": self.case.family,
             "stage": self.case.stage, "expect": dict(self.case.expect),
             "run_id": registration.get("run_id"),
@@ -672,7 +1014,21 @@ class Supervisor:
             "child_watch": "pidfd" if self.pidfd_available else "bounded_join",
             "messages": list(self.messages), "stamps": dict(self.stamps),
             "sent_ns": dict(self.sent_ns),
+            "owner_stage": self.owner is not None,
+            "owner_error": self.owner_error,
+            "owner_runs": [{"index": run.index, "verb": run.verb,
+                            "pid": run.process.pid, "ready": run.ready,
+                            "exit_code": run.exit_code, "exit_ns": run.exit_ns,
+                            "terminated": run.terminated, "error": run.error,
+                            "started_ns": run.started_ns, "facts": run.facts}
+                           for run in self.owners],
         }
+        if self.owner is not None:
+            # Only the measured liveness expectations are merged flat. The
+            # owner's own facts stay under owner_runs, so an owner measurement
+            # can never overwrite a peer one.
+            report.update(self.owner)
+        return report
 
 
 def run_case(case_name, run_dir, *, transport_choice=None, clock=monotonic_ns):

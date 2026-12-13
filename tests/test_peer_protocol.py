@@ -255,13 +255,30 @@ class ScenarioAllowlist(unittest.TestCase):
             for key in case.expect:
                 self.assertIn(key, comparable | pending | {"reasons"},
                               f"{case.name}.{key} would be silently ignored")
+        self.assertFalse(pending, "an expectation is still unmeasured")
 
-    def test_the_liveness_stage_needs_the_persistent_owner(self):
+    def test_the_liveness_stage_is_measured_by_the_persistent_owner(self):
         for name in scenarios.LIVENESS:
-            keys = set(scenarios.BY_NAME[name].expect) - COMPARABLE_EXPECTATIONS
-            self.assertTrue(keys - {"reasons"}, f"{name} has no owner-dependent claim")
+            keys = set(scenarios.BY_NAME[name].expect) & OWNER_STAGE_EXPECTATIONS
+            self.assertTrue(keys, f"{name} has no owner-dependent claim")
+            self.assertTrue(keys <= COMPARABLE_EXPECTATIONS,
+                            f"{name} claims an uncomparable owner measurement")
+        for name in scenarios.PEER_ONLY:
+            self.assertFalse(
+                set(scenarios.BY_NAME[name].expect) & OWNER_STAGE_EXPECTATIONS,
+                f"{name} claims an owner measurement without an owner stage")
+
+    def test_the_owner_stage_and_the_allowlist_name_the_same_keys(self):
+        self.assertEqual(set(supervisor.OWNER_KEYS), OWNER_STAGE_EXPECTATIONS)
 
 
+OWNER_STAGE_EXPECTATIONS = frozenset({
+    "reconciled", "affected_run_held", "fresh_control_admitted",
+    "second_owner_refused", "one_owner", "residual_preserved",
+    "admission_after_death", "fresh_run_id_required", "second_restart_residual",
+})
+# Every expectation the judge compares. The persistent owner of this commit
+# measures the liveness keys, so no expectation is pending any more.
 COMPARABLE_EXPECTATIONS = frozenset({
     "action", "release", "identity_verified", "acks", "stored_rows", "unique_rows",
     "accepted", "admission", "gap_visible", "sealed_complete",
@@ -269,13 +286,12 @@ COMPARABLE_EXPECTATIONS = frozenset({
     "extra_liveness_credit", "stop_before_storage_possible", "child_terminated",
     "child_exit_recorded", "residual_rows", "withheld", "same_uid", "different_pid",
     "supervisor_action",
-})
-# Expectations only the persistent HostGate owner of the next commit can meet.
-PENDING_OWNER_EXPECTATIONS = frozenset({
-    "reconciled", "affected_run_held", "fresh_control_admitted",
-    "second_owner_refused", "one_owner", "residual_preserved",
-    "admission_after_death", "fresh_run_id_required", "second_restart_residual",
-})
+}) | OWNER_STAGE_EXPECTATIONS
+# Kept explicit and empty on purpose: a new expectation key has to be added to
+# one of the two sets above or the allowlist test fails it. An empty pending set
+# means nothing is silently ignored, and a key that moves back here is a claim
+# this checkout can no longer measure.
+PENDING_OWNER_EXPECTATIONS = frozenset()
 
 
 class LabContract(unittest.TestCase):
