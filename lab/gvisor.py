@@ -5,11 +5,9 @@ task 0.6 do not exist yet, and the seccheck receiver integration is not
 written. Nothing here launches a workload; a partial setup can never pass
 as verified (no silent fallback).
 """
-import hashlib
-from pathlib import Path
 import shutil
 
-from tools.runsc_preflight import PINNED, load_manifest
+from tools.runsc_preflight import PINNED, check_binary, load_manifest, PreflightError
 
 # Backlog 1.1 cases that must repeat on the target runtime (1.2, 1.8).
 TARGET_CASES = ("visible", "silent", "baseline", "mount-silent", "open-only", "mutate")
@@ -32,8 +30,11 @@ def requirements(manifest_path=PINNED, which=shutil.which):
     exe = which("runsc")
     if not exe:
         reasons.append("runsc binary missing")
-    elif hashlib.sha256(Path(exe).read_bytes()).hexdigest() != manifest["runsc_sha256"]:
-        reasons.append("runsc digest does not match the pin")
+    else:
+        try:
+            check_binary(exe, manifest["runsc_sha256"])
+        except (OSError, PreflightError) as exc:
+            reasons.append(f"binary check failed: {exc}")
     return (not reasons), tuple(reasons)
 
 

@@ -13,6 +13,8 @@ import json
 import os
 from pathlib import Path
 import re
+import resource
+import tempfile
 import shutil
 import stat
 import subprocess
@@ -34,11 +36,48 @@ def strict_json(data, reason="PIN_DUPLICATE_FIELD"):
         if len({key for key, _ in pairs}) != len(pairs):
             raise PreflightError(reason, "duplicate field in a JSON object")
         return dict(pairs)
-    return json.loads(data, object_pairs_hook=unique)
+    def invalid_number(_):
+        raise ValueError("invalid number")
+    return json.loads(data, object_pairs_hook=unique, parse_constant=invalid_number)
 
 
-NEED = strict_json((Path(__file__).resolve().parents[1] /
-                    "sensor/gvisor/required.json").read_bytes(), "REQUIRED_DUPLICATE_FIELD")
+REQUIRED = Path(__file__).resolve().parents[1] / "sensor/gvisor/required.json"
+MAX_OUTPUT = 2 * 1024 * 1024
+MAX_PIN = 16384
+
+
+def limited_file(path):
+    with Path(path).open("rb") as f:
+        data = f.read(MAX_PIN + 1)
+    if len(data) > MAX_PIN:
+        raise ValueError("configuration exceeds size limit")
+    return data
+
+
+def load_required(path):
+    try:
+        need = strict_json(limited_file(path), "REQUIRED_DUPLICATE_FIELD")
+        def names(seq):
+            return (type(seq) is list and 0 < len(seq) <= 64
+                    and all(type(x) is str and re.fullmatch(r"[a-z0-9_/]{1,96}", x) for x in seq)
+                    and len(set(seq)) == len(seq))
+        if (type(need) is not dict or need.get("sink") != "remote"
+                or not names(need.get("points")) or not names(need.get("context"))
+                or type(need.get("optional_fields")) is not dict
+                or any(k not in need["points"] or not names(v)
+                       for k, v in need["optional_fields"].items())):
+            raise ValueError("invalid point profile")
+        return need
+    except PreflightError:
+        raise
+    except (ValueError, RecursionError, OSError):
+        raise PreflightError("REQUIRED_INVALID", "invalid required profile") from None
+
+
+try:
+    NEED = load_required(REQUIRED)
+except PreflightError:
+    NEED = None  # Report a structured failure in the CLI before looking up runsc.
 TIMEOUT = 10
 LIMIT = 300  # characters kept from any output or error text in a record
 # runsc/cli/cli.go prints exactly these two lines for --version (gVisor
@@ -51,8 +90,64 @@ def bounded(text, limit=LIMIT):
     return text if len(text) <= limit else f"{text[:limit]}...[{len(text) - limit} more]"
 
 
+def _field_set(text):
+    if not text:
+        return set()
+    parts = text.split("|")
+    if len(parts) != len(set(parts)) or not all(re.fullmatch(r"[a-zA-Z0-9_]+", v) for v in parts):
+        raise ValueError("invalid or duplicate field")
+    return set(parts)
+
+
+def parse_metadata(text):
+    """Parse both entire sections in the pinned trace metadata format."""
+    lines = text.splitlines()
+    first = re.fullmatch(r"POINTS \(([0-9]{1,5})\)", lines[0]) if lines else None
+    if not first:
+        raise ValueError("missing POINTS count")
+    n = int(first[1])
+    if len(lines) < n+3 or lines[n+1] != "":
+        raise ValueError("wrong POINTS count")
+    sinks = re.fullmatch(r"SINKS \(([0-9]{1,5})\)", lines[n+2])
+    if not sinks or len(lines) != n+3+int(sinks[1]):
+        raise ValueError("wrong SINKS count")
+    info, seen = {}, set()
+    for line in lines[1:n+1]:
+        m = re.fullmatch(r"Name: (\S+), optional fields: \[([^]]*)\], context fields: \[([^]]*)\]", line)
+        if not m or m[1] in info:
+            raise ValueError("ambiguous point")
+        info[m[1]] = (_field_set(m[2]), _field_set(m[3]))
+    for line in lines[n+3:]:
+        m = re.fullmatch(r"Name: (\S+)", line)
+        if not m or m[1] in seen:
+            raise ValueError("ambiguous sink")
+        seen.add(m[1])
+    return info, seen
+
+
+def check_profile(text, profile):
+    """Per-point (optional fields, context fields) required by a local profile."""
+    points, sinks = parse_metadata(text)
+    missing = {}
+    if "remote" not in sinks:
+        missing["sink"] = ["remote"]
+    for key, (opt, ctx) in profile.items():
+        if key not in points:
+            missing[key] = ["point_missing"]
+        else:
+            need = (set(opt) - points[key][0]) | (set(ctx) - points[key][1])
+            if need:
+                missing[key] = sorted(need)
+    return missing
+
+
 def inspect(text):
-    """Recognize only the upstream documented textual format. Unknown -> closed."""
+    """Legacy diagnostic for headerless fragments. Never authorizes a run."""
+    if NEED is None:
+        raise ValueError("invalid point profile")
+    if text.startswith("POINTS"):
+        return check_profile(text, {k: (NEED["optional_fields"].get(k, []), NEED["context"])
+                                    for k in NEED["points"]})
     points = {}
     sinks = set()
     for line in text.splitlines():
@@ -84,21 +179,24 @@ PINNED = ROOT / "sensor/gvisor/pinned.json"
 
 def load_manifest(path=PINNED):
     """The pin must be complete and reviewed. Empty values fail closed."""
-    raw = Path(path).read_bytes()
+    try:
+        raw = limited_file(path)
+    except ValueError:
+        raise PreflightError("PIN_INVALID", "pin exceeds size limit") from None
     if not raw.strip():
         raise PreflightError("PIN_EMPTY", "manifest file is empty")
     try:
         data = strict_json(raw)
     except PreflightError:
         raise
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise PreflightError("PIN_INVALID", f"manifest is not JSON: {bounded(exc, 80)}") from None
     if type(data) is not dict:
         raise PreflightError("PIN_INVALID", "manifest must be an object")
     for key in ("version", "runsc_sha256"):
         if data.get(key) in (None, ""):
             raise PreflightError("PIN_EMPTY", f"pinned {key} is empty")
-    if type(data["version"]) is not str or not data["version"].strip():
+    if type(data["version"]) is not str or not re.fullmatch(r"[A-Za-z0-9._+-]{1,128}", data["version"]):
         raise PreflightError("PIN_INVALID", "pinned version missing")
     pin = data["runsc_sha256"]
     if type(pin) is not str or not re.fullmatch(r"[a-f0-9]{64}", pin):
@@ -117,11 +215,15 @@ def _digest(fd):
 def _open_pinned(exe, pin):
     """Open and hash the candidate once. Returns (fd, digest) only when trusted."""
     try:
-        fd = os.open(exe, os.O_RDONLY | os.O_CLOEXEC)
+        fd = os.open(exe, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW)
     except OSError as exc:
         raise PreflightError("BINARY_UNREADABLE", f"cannot open runsc: {exc.strerror}") from None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        try:
+            regular = stat.S_ISREG(os.fstat(fd).st_mode)
+        except OSError:
+            regular = False
+        if not regular:
             raise PreflightError("BINARY_UNREADABLE", "runsc is not a regular file")
         try:
             digest = _digest(fd)
@@ -135,6 +237,12 @@ def _open_pinned(exe, pin):
     return fd, digest
 
 
+def check_binary(exe, pin):
+    """Same regular-file and digest checks for the non-launching lab guard."""
+    fd, _ = _open_pinned(exe, pin)
+    os.close(fd)
+
+
 def _output(run, cmd, label):
     """Run one trusted command; any failure becomes a reason code."""
     try:
@@ -145,8 +253,10 @@ def _output(run, cmd, label):
         err = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else ""
         raise PreflightError("COMMAND_FAILED",
                              f"{label} exited with status {exc.returncode}: {bounded(err, 200)}") from None
-    except OSError as exc:
-        raise PreflightError("COMMAND_FAILED", f"{label} could not start: {exc.strerror}") from None
+    except (OSError, subprocess.SubprocessError):
+        raise PreflightError("COMMAND_FAILED", f"{label} could not start") from None
+    if type(out) is bytes and len(out) > MAX_OUTPUT:
+        raise PreflightError("OUTPUT_LIMIT", "command output exceeds limit")
     if type(out) is not bytes or not out.strip():
         raise PreflightError("OUTPUT_EMPTY", f"{label} printed nothing")
     try:
@@ -164,6 +274,13 @@ def run_preflight(exe, manifest, run, expected_sha=None):
     all match. No command runs and no record is returned until the digest is
     trusted. Commands use the hashed descriptor (/proc/self/fd/N).
     """
+    if NEED is None:
+        return None, ("REQUIRED_INVALID",)
+    if (type(manifest) is not dict or type(manifest.get("version")) is not str
+            or not re.fullmatch(r"[A-Za-z0-9._+-]{1,128}", manifest["version"])
+            or type(manifest.get("runsc_sha256")) is not str
+            or not re.fullmatch(r"[0-9a-f]{64}", manifest["runsc_sha256"])):
+        return None, ("PIN_INVALID",)
     if expected_sha is not None and expected_sha != manifest["runsc_sha256"]:
         return None, ("CLI_DIGEST_CONFLICT",)
     if exe is None:
@@ -187,11 +304,12 @@ def run_preflight(exe, manifest, run, expected_sha=None):
                 raise PreflightError("VERSION_FORMAT_UNKNOWN", "unrecognised --version output")
             record["observed_version"], record["spec_version"] = map(bounded, match.groups())
             if match.group(1) != manifest["version"]:
-                failures.append("VERSION_MISMATCH")
+                raise PreflightError("VERSION_MISMATCH", "version label differs from reviewed pin")
             raw, text = _output(run, [command, "trace", "metadata"], "runsc trace metadata")
             record["metadata_sha256"] = hashlib.sha256(raw).hexdigest()
             try:
-                record["missing"] = inspect(text)
+                record["missing"] = check_profile(text, {
+                    k: (NEED["optional_fields"].get(k, []), NEED["context"]) for k in NEED["points"]})
             except ValueError as exc:
                 raise PreflightError("METADATA_AMBIGUOUS", str(exc)) from None
             if record["missing"]:
@@ -230,7 +348,12 @@ def main(argv=None):
     parser.add_argument("--record-dir", type=Path, default=ROOT / "out")
     args = parser.parse_args(argv)
     try:
+        if NEED != load_required(REQUIRED):
+            raise PreflightError("REQUIRED_CHANGED", "point profile changed")
         manifest = load_manifest(args.manifest)
+        if (type(manifest.get("release_ref")) is not str
+                or not 1 <= len(manifest["release_ref"].strip()) <= 512):
+            raise PreflightError("PIN_SOURCE_MISSING", "missing release reference")
     except PreflightError as exc:
         _blocked([exc.reason], exc)
     except OSError as exc:
@@ -238,9 +361,19 @@ def main(argv=None):
 
     def run(cmd):
         fds = tuple(int(n) for n in re.findall(r"^/proc/self/fd/(\d+)$", cmd[0]))
-        return subprocess.run(cmd, capture_output=True, check=True, timeout=TIMEOUT,
-                              stdin=subprocess.DEVNULL, pass_fds=fds, cwd="/",
-                              env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}).stdout
+        # Single-threaded Linux CLI only. Limit stdout in the child and avoid
+        # buffering untrusted stderr. A truncated prefix must never be accepted.
+        def limit_output():
+            current, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+            cap = min([MAX_OUTPUT + 1] + [n for n in (current, hard) if n != resource.RLIM_INFINITY])
+            resource.setrlimit(resource.RLIMIT_FSIZE, (cap, cap))
+        with tempfile.TemporaryFile() as output:
+            result = subprocess.run(cmd, stdout=output, stderr=subprocess.DEVNULL,
+                                    check=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL,
+                                    pass_fds=fds, cwd="/", preexec_fn=limit_output,
+                                    env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
+            output.seek(0)
+            return result.stdout if result.stdout is not None else output.read(MAX_OUTPUT+1)
 
     record, failures = run_preflight(shutil.which("runsc"), manifest, run,
                                      args.expected_sha256 or None)
@@ -248,13 +381,21 @@ def main(argv=None):
         _blocked(failures)
     record["status"] = "blocked" if failures else "metadata_verified"
     record["recorded_at"] = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    record["distribution_verified"] = False
+    record["profile_sha256"] = hashlib.sha256(json.dumps(NEED, sort_keys=True).encode()).hexdigest()
+    if len(json.dumps(record, sort_keys=True, indent=2).encode()) >= 8192:
+        failures = (*failures, "RECORD_LIMIT")
+        record.update(status="blocked", reasons=sorted(set(failures)), metadata_verified=False,
+                      detail="oversize record", missing=None, version_output=None,
+                      observed_version=None, spec_version=None)
     partial = None
     try:
         args.record_dir.mkdir(parents=True, exist_ok=True)
         target = args.record_dir / (f"preflight-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
                                     f"-{uuid4().hex[:8]}.json")
         partial = target.with_suffix(".partial")
-        partial.write_text(json.dumps(record, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        with partial.open("x", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, sort_keys=True, indent=2) + "\n")
         partial.replace(target)
     except OSError as exc:
         try:

@@ -19,7 +19,7 @@ LABEL = "release-fixture"
 def metadata():
     fields = "|".join(pf.NEED["context"])
     lines = [f"POINTS ({len(pf.NEED['points'])})"]
-    lines += [f"Name: {p}, optional fields: [], context fields: [{fields}]"
+    lines += [f"Name: {p}, optional fields: [fd_path], context fields: [{fields}]"
               for p in pf.NEED["points"]]
     return ("\n".join(lines + ["", "SINKS (1)", "Name: " + pf.NEED["sink"]]) + "\n").encode()
 
@@ -33,7 +33,7 @@ class Cli(unittest.TestCase):
         self.exe.write_bytes(b"fixture binary")
         self.digest = hashlib.sha256(b"fixture binary").hexdigest()
         self.pin = self.dir / "pinned.json"
-        self.pin.write_text(json.dumps({"version": LABEL, "runsc_sha256": self.digest}),
+        self.pin.write_text(json.dumps({"version": LABEL, "release_ref": "fixture", "runsc_sha256": self.digest}),
                             encoding="utf-8")
         self.records = self.dir / "records"
         self.reset()

@@ -15,7 +15,7 @@ def metadata_bytes(points=None):
     points = NEED["points"] if points is None else points
     fields = "|".join(NEED["context"])
     lines = [f"POINTS ({len(points)})"]
-    lines += [f"Name: {p}, optional fields: [], context fields: [{fields}]" for p in points]
+    lines += [f"Name: {p}, optional fields: [fd_path], context fields: [{fields}]" for p in points]
     lines += ["", "SINKS (1)", "Name: " + NEED["sink"]]
     return "\n".join(lines).encode()
 
