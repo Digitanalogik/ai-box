@@ -240,6 +240,10 @@ REQUIRED = {
 def validate(msg):
     """Kind specific field checks. Returns the message or raises ProtocolError."""
     kind = msg["kind"]
+    if kind in (WORK_REQUEST, GRANT, DENIAL, QUIESCENT):
+        if (set(msg) != REQUIRED[kind] | {"kind", "version"}
+                or type(msg["version"]) is not int or msg["version"] != PROTOCOL_VERSION):
+            raise ProtocolError("invalid_frame", "unexpected probe fields or version")
     if kind == OBSERVATION:
         envelope, record = msg["envelope"], msg["record"]
         if type(envelope) is not dict or type(record) is not dict:

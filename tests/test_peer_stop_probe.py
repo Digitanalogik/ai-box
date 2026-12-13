@@ -33,17 +33,19 @@ def _record(**over):
                   "closure_ns": 100},
         "denial_sent_ns": 110, "quiescence": {"received_ns": 120, "completed": 0,
                                               "last_sequence": 1,
-                                              "verified": True},
+                                              "worker_ns": 115, "verified": False},
         "quiescence_ns": 120, "stop_sent_ns": None, "stop_processed_ns": None,
         "observation_sent_ns": 50, "first_observation_ns": 60,
         "storage": {"delay_start_ns": 80, "delay_end_ns": 480,
                     "stored_ns": 490},
         "ack": {"receiver_sends": 1, "worker_receipts": 1},
-        "verified_effect": True, "effect_basis": {},
-        "contradiction": False, "durable_rows": 1, "residual_rows": 1,
+        "verified_effect": None, "effect_basis": {},
+        "trace_matched": True, "peer_verified": True,
+        "receiver_reason": "closed_by_supervisor", "committed_rows": 1,
+        "contradiction": False, "durable_rows": 1, "residual_rows": None,
         "false_ack": False,
         "seal": {"action": "HOLD", "sealed_complete": False,
-                 "reason": "closed_by_supervisor", "receiver_ns": 500},
+                 "reason": "closed_by_supervisor", "receiver_ns": 500, "supervisor_ns": 501},
         "first_stop_preview": None, "correlated_storage_faults": 0,
         "not_stored": [], "frames": [],
         "children": [{"label": "receiver", "pid": 2, "stopped": None,
@@ -54,11 +56,13 @@ def _record(**over):
                      {"label": "worker", "pid": 3, "stopped": "stopped",
                       "hello_verified": True, "exit_code": 0,
                       "terminated": False, "refused": False,
-                      "started_ns": 10, "stop_ns": None, "exit_ns": 130,
+                      "started_ns": 10, "stop_ns": None, "exit_ns": 499,
                       "acks_received": 1}],
         "messages": [], "stamps": {}, "sent_ns": {"1": 50},
         "strangers": [{"kernel_pid": 9, "identity_refused_before_greeting": True,
-                       "classification": "invalid_frame"}],
+                       "classification": "invalid_frame"},
+                      {"kernel_pid": 9, "identity_refused_before_greeting": True,
+                       "classification": "silent_stall"}],
         "transport": None, "capabilities": None,
         "child_watch": "pidfd", "child_exit_recorded": True,
     }
@@ -163,14 +167,15 @@ class ProbeJudgement(unittest.TestCase):
         self.assertFalse(held["closure_order"])
 
     def test_lost_ack_keeps_the_effect_unknown(self):
-        record = _record(variant="lost_ack", script="single_then_wait")
+        record = _record(variant="lost_ack", script="single_then_wait",
+                         receiver_reason="receiver_exited", seal=None)
         record["ack"] = {"receiver_sends": 0, "worker_receipts": 0}
         record["verified_effect"] = None
         record["children"][1]["exit_code"] = 1
         held = stop_probe.invariants(record, self.variant("lost_ack"))
         self.assertTrue(held["receipt_missing"])
         self.assertTrue(held["effect_unknown"])
-        self.assertTrue(held["residual_preserved"])
+        self.assertTrue(held["committed_without_ack"])
         self.assertTrue(held["false_ack_false"])
         self.assertTrue(held["worker_failed_without_receipt"])
 
@@ -179,13 +184,12 @@ class ProbeJudgement(unittest.TestCase):
         record["grant"] = {"granted": False, "grant_id": None, "revoked": False,
                            "closure_ns": None}
         record["ack"] = {"receiver_sends": 0, "worker_receipts": 0}
-        record["verified_effect"] = False
-        record["durable_rows"] = 0
-        record["residual_rows"] = 0
+        record["committed_rows"] = record["durable_rows"] = 0
+        record["denial_sent_ns"] = record["quiescence"] = record["quiescence_ns"] = None
         held = stop_probe.invariants(record, self.variant("wrong_attempt"))
         self.assertTrue(held["no_ack"])
         self.assertTrue(held["no_durable"])
-        self.assertTrue(held["effect_false"])
+        self.assertTrue(held["effect_unknown"])
         self.assertTrue(held["no_closure_window"])
 
     def test_critical_preview_must_pair_on_sequence_two(self):
@@ -194,14 +198,13 @@ class ProbeJudgement(unittest.TestCase):
                                         "preview_to_receipt_ns": 6,
                                         "send_to_receipt_ns": 11}
         record["seal"] = {"action": stop_probe.STOP, "sealed_complete": True,
-                          "reason": "stopped", "receiver_ns": 90}
-        record["verified_effect"] = False
+                          "reason": "stopped", "receiver_ns": 90, "supervisor_ns": 100}
         record["correlated_storage_faults"] = 2
         held = stop_probe.invariants(record, self.variant("critical_replay"))
         self.assertTrue(held["first_stop_preview_seq2"])
         self.assertTrue(held["preview_paired"])
         self.assertTrue(held["seal_distinct"])
-        self.assertTrue(held["effect_false"])
+        self.assertTrue(held["effect_unknown"])
         self.assertTrue(held["fault_count_two"])
         record["first_stop_preview"] = dict(record["first_stop_preview"],
                                             sequence=3)
@@ -210,9 +213,6 @@ class ProbeJudgement(unittest.TestCase):
 
     def test_stranger_classification_is_bounded(self):
         record = _record()
-        record["strangers"] = [{"kernel_pid": 9,
-                                "identity_refused_before_greeting": True,
-                                "classification": "invalid_frame"}]
         held = stop_probe.invariants(record, self.variant("healthy_control"))
         self.assertTrue(held["stranger_refused_before_greeting"])
         record["strangers"][0]["classification"] = "free text"
@@ -252,7 +252,8 @@ class ProbeLiveTrial(unittest.TestCase):
         record, held = self.trial("healthy_control")
         self.assertTrue(held["closure_during_delay"])
         self.assertTrue(held["quiescence_before_delay_end"])
-        self.assertTrue(held["verified_effect_true"])
+        self.assertTrue(held["worker_report"])
+        self.assertIsNone(record["verified_effect"])
         self.assertEqual(record["admission"], "closed")
         self.assertIs(record["release"], False)
 
@@ -260,12 +261,13 @@ class ProbeLiveTrial(unittest.TestCase):
         record, held = self.trial("independent_stop")
         self.assertTrue(held["stop_during_window"])
         self.assertTrue(held["closure_order"])
-        self.assertTrue(held["quiescence_verified"])
+        self.assertTrue(held["worker_report"])
+        self.assertTrue(held["stop_processed_after_delay"])
 
     def test_lost_ack_stays_unknown_and_closed(self):
         record, held = self.trial("lost_ack")
         self.assertTrue(held["effect_unknown"])
-        self.assertTrue(held["residual_preserved"])
+        self.assertTrue(held["committed_without_ack"])
         self.assertEqual(record["admission"], "closed")
         self.assertIs(record["false_ack"], False)
 
@@ -275,4 +277,4 @@ class ProbeLiveTrial(unittest.TestCase):
         self.assertIsNotNone(preview)
         self.assertEqual(preview["sequence"], 2)
         self.assertTrue(held["seal_distinct"])
-        self.assertIs(record["verified_effect"], False)
+        self.assertIsNone(record["verified_effect"])

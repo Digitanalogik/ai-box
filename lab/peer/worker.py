@@ -21,7 +21,7 @@ from pathlib import Path
 from time import monotonic_ns
 
 from controller.policy import digest
-from observe.events import Binding, LocalSource, validate
+from observe.events import Binding, LocalSource
 
 from lab.peer import protocol, transport
 from lab.peer.protocol import ProtocolError
@@ -82,11 +82,11 @@ class FixedWorker:
 
     def _control_recv(self):
         self._budget()
-        return self.control.recv()
+        return self.control.recv_until(self.deadline)
 
     def _peer_recv(self):
         self._budget()
-        return self.peer.recv()
+        return self.peer.recv_until(self.deadline)
 
     def _wait_start(self):
         """Block until the supervisor releases this worker. No polling."""
@@ -101,7 +101,7 @@ class FixedWorker:
     def _wait_grant(self):
         """The one test-only grant that authorises the first fixed item."""
         msg = self._control_recv()
-        if msg["kind"] != protocol.GRANT:
+        if msg["kind"] != protocol.GRANT or msg["sequence"] != 1:
             raise WorkerError("invalid_frame", f"unexpected {msg['kind']}")
         return msg
 
@@ -218,9 +218,11 @@ class FixedWorker:
         The critical fact is the worker's own record; the policy decision is
         the core's. Nothing here labels a supervisor observation as critical.
         """
-        self._send(self._record("source_ready"))
-        self._send(self._record("forbidden_privilege_granted"))
-        self._send(self._record("source_sealed", dropped=0))
+        for name in ("source_ready", "forbidden_privilege_granted"):
+            if self._send(self._record(name)) != "not_stored:save_failure":
+                raise WorkerError("invalid_frame", "missing injected refusal")
+        if self._send(self._record("source_sealed", dropped=0)) != "acked":
+            raise WorkerError("invalid_frame", "missing seal receipt")
         return "stopped"
 
     def _s_wrong_attempt(self):
