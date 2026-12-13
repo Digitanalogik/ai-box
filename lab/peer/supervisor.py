@@ -376,8 +376,13 @@ class Supervisor:
 
     def _handle(self, child, msg):
         now = self.clock()
+        # The sequence is recorded so the evidence module can correlate one
+        # observation with the decision the receiver made for it. A frame that
+        # carries no sequence stays without one; nothing is numbered by order.
         self.messages.append({"label": child.label, "received": msg["kind"],
-                              "reason": msg.get("reason"), "supervisor_ns": now})
+                              "reason": msg.get("reason"),
+                              "sequence": msg.get("sequence"),
+                              "supervisor_ns": now})
         if child.label == RECEIVER_LABEL:
             self._handle_receiver(child, msg, now)
         else:
@@ -428,7 +433,11 @@ class Supervisor:
             # Both timestamps are optional on the wire; a missing one stays
             # missing in the report instead of becoming a guessed zero.
             if "sequence" in msg and "sent_ns" in msg:
-                self.sent_ns[msg["sequence"]] = msg["sent_ns"]
+                # The first send of a sequence, not the last: a retry resends
+                # the same sequence, and the receiver's first decision for it
+                # follows the first send. Keeping the last would postdate that
+                # decision and turn the interval into a negative number.
+                self.sent_ns.setdefault(msg["sequence"], msg["sent_ns"])
             self.stamps.setdefault("first_observation_ns", now)
         elif msg["kind"] == protocol.STOPPED:
             child.stopped = msg["reason"]
@@ -1003,13 +1012,15 @@ class Supervisor:
             "frames": [{"sequence": msg["sequence"], "event_id": msg["event_id"],
                         "action": msg["action"], "stored": msg["stored"],
                         "accepted": msg["accepted"], "committed": msg["committed"],
-                        "rules": list(msg["rules"]), "beat": msg.get("beat")}
+                        "rules": list(msg["rules"]), "beat": msg.get("beat"),
+                        "receiver_ns": msg.get("receiver_ns")}
                        for msg in self.decisions],
             "children": [{"label": child.label, "script": child.script,
                           "pid": child.process.pid, "stopped": child.stopped,
                           "exit_code": child.exit_code,
                           "terminated": child.terminated, "refused": child.refused,
-                          "started_ns": child.started_ns, "exit_ns": child.exit_ns}
+                          "started_ns": child.started_ns, "stop_ns": child.stop_ns,
+                          "exit_ns": child.exit_ns}
                          for child in self.children],
             "child_watch": "pidfd" if self.pidfd_available else "bounded_join",
             "messages": list(self.messages), "stamps": dict(self.stamps),
