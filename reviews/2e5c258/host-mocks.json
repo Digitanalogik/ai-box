@@ -1,0 +1,60 @@
+{
+  "mp_collision": {
+    "rc": 1,
+    "commands": [
+      "multipass launch 24.04 --name test-vm --cpus 2 --memory 4G --disk 20G --cloud-init <TEMP>/vm/cloud-init/multipass.yaml --timeout 1200",
+      "multipass delete --purge test-vm"
+    ],
+    "delete_requested": true,
+    "started_run": false,
+    "declared_blocked": false
+  },
+  "lv_uncertain": {
+    "rc": 1,
+    "commands": [
+      "virsh dominfo test-vm",
+      "virsh dominfo test-vm",
+      "virsh destroy test-vm",
+      "virsh undefine test-vm --remove-all-storage --nvram"
+    ],
+    "delete_requested": true,
+    "started_run": false,
+    "declared_blocked": false
+  },
+  "mp_probe255": {
+    "rc": 7,
+    "commands": [
+      "multipass launch 24.04 --name test-vm --cpus 2 --memory 4G --disk 20G --cloud-init <TEMP>/vm/cloud-init/multipass.yaml --timeout 1200",
+      "multipass transfer <TEMP>/tmp.pG3eQH0WmQ/vm0-kit.tgz test-vm:/home/ubuntu/vm0-kit.tgz",
+      "multipass exec test-vm -- bash -c cd /home/ubuntu && rm -rf vm0-kit && mkdir vm0-kit && tar -xzf vm0-kit.tgz -C vm0-kit",
+      "multipass exec test-vm -- sudo bash /home/ubuntu/vm0-kit/vm0/vm0.sh prepare",
+      "multipass exec test-vm -- sudo bash /home/ubuntu/vm0-kit/vm0/vm0.sh offline on",
+      "multipass exec test-vm -- curl -sS --max-time 8 -o /dev/null https://cloud-images.ubuntu.com/",
+      "multipass exec test-vm -- sudo bash /home/ubuntu/vm0-kit/vm0/vm0.sh run",
+      "multipass exec test-vm -- sudo bash /home/ubuntu/vm0-kit/vm0/vm0.sh collect",
+      "multipass delete --purge test-vm"
+    ],
+    "delete_requested": true,
+    "started_run": true,
+    "declared_blocked": true
+  },
+  "lv_probe255": {
+    "rc": 7,
+    "commands": [
+      "virsh dominfo test-vm",
+      "mock-create",
+      "virsh net-dhcp-leases lab-mgmt --mac mock-mac",
+      "ssh rm -rf vm0-kit && mkdir vm0-kit && tar -xzf - -C vm0-kit",
+      "ssh sudo bash vm0-kit/vm0/vm0.sh prepare",
+      "ssh curl -sS --max-time 8 -o /dev/null https://cloud-images.ubuntu.com/",
+      "ssh sudo bash vm0-kit/vm0/vm0.sh run",
+      "ssh sudo bash vm0-kit/vm0/vm0.sh collect",
+      "virsh dominfo test-vm",
+      "virsh destroy test-vm",
+      "virsh undefine test-vm --remove-all-storage --nvram"
+    ],
+    "delete_requested": true,
+    "started_run": true,
+    "declared_blocked": true
+  }
+}

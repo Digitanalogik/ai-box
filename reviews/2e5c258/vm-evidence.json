@@ -1,0 +1,111 @@
+{
+  "empty": {
+    "rc": 0,
+    "hint": "no disproof: continue with the gVisor adapter (VM-1)",
+    "steps": {},
+    "not_run": 13
+  },
+  "failed_preflight": {
+    "rc": 0,
+    "hint": "no disproof: continue with the gVisor adapter (VM-1)",
+    "steps": {
+      "1 preflight": "FAIL"
+    },
+    "not_run": 12
+  },
+  "simulation": {
+    "rc": 0,
+    "hint": "no disproof: continue with the gVisor adapter (VM-1)",
+    "steps": {},
+    "not_run": 13
+  },
+  "missing_create_result": "PASS",
+  "wrong_error_cause": "PASS",
+  "equal_positive_counters": {
+    "tag": "cut",
+    "D_oob": 7,
+    "d_hdr": 7,
+    "drain2_read": 0,
+    "sessions": 1,
+    "ns": null,
+    "delta": 0,
+    "status": "clean",
+    "event_after_pause": false
+  },
+  "failed_drain": {
+    "tag": "cut",
+    "D_oob": 0,
+    "d_hdr": 0,
+    "drain2_read": null,
+    "sessions": 1,
+    "ns": null,
+    "delta": 0,
+    "status": "clean",
+    "event_after_pause": false
+  },
+  "async_frame_between_drains": {
+    "tag": "cut",
+    "D_oob": 0,
+    "d_hdr": 0,
+    "drain2_read": 0,
+    "sessions": 1,
+    "ns": null,
+    "delta": 0,
+    "status": "clean",
+    "event_after_pause": false
+  },
+  "absent_rc_and_session": {
+    "tag": null,
+    "D_oob": 0,
+    "d_hdr": 0,
+    "drain2_read": null,
+    "sessions": null,
+    "ns": null,
+    "delta": 0,
+    "status": "clean",
+    "event_after_pause": false
+  },
+  "orphan_enter_as_idle": "PASS",
+  "invalid_line_and_orphan_as_idle": "PASS",
+  "missing_identity_erofs": "PASS",
+  "different_containers_paired": [
+    true,
+    true
+  ],
+  "read_only_without_close_or_after_hash": "PASS",
+  "step11_no_frames_no_execution_proof": "PASS",
+  "step12_no_frames": {
+    "verdict": "PASS",
+    "detail": "100 cuts {'no_frames': 100}, events after pause 0, total p95 None ms",
+    "frames": 0
+  },
+  "step12_loss_after_last": {
+    "verdict": "PASS",
+    "detail": "100 cuts {'loss_after_last': 100}, events after pause 0, total p95 None ms",
+    "frames": 0
+  },
+  "raw_argv": {
+    "decoded_sha": true,
+    "canary_path_in_base64": true
+  },
+  "tree_only_runsc": {
+    "rc": 0,
+    "tool": {
+      "differ": [],
+      "files": 1,
+      "ok": true,
+      "only_a": [],
+      "only_b": []
+    }
+  },
+  "tree_nonregular": {
+    "rc": 0,
+    "tool": {
+      "differ": [],
+      "files": 1,
+      "ok": true,
+      "only_a": [],
+      "only_b": []
+    }
+  }
+}

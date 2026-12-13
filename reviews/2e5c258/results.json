@@ -1,0 +1,359 @@
+{
+  "date": "2026-12-13",
+  "environment": {
+    "python": "3.12.16",
+    "jsonschema": "4.26.0",
+    "bwrap": "bubblewrap 0.12.0",
+    "uid": "non-root"
+  },
+  "inputs": [
+    {
+      "file": "agent-sandbox-qwen4-next-2e5c25846313.bundle",
+      "bytes": 133796,
+      "sha256": "1611b9c3de999743e74b7c86225fbd62da9e259aaff1d696ec02d38fe701b983"
+    },
+    {
+      "file": "claude-review-2e5c258.zip",
+      "bytes": 11822,
+      "sha256": "2b33963a07d657affbb6ec7e421213babd6d1de830f7e1e10d1adeb8b3e56f5f"
+    },
+    {
+      "file": "vm0-kit-20261213.zip",
+      "bytes": 69642,
+      "sha256": "1c673c5a646350ecca3d5649ddefa969aaeae4a0250dfd5bcdc8405b4966188c"
+    },
+    {
+      "file": "fix-sketch-n1-n2.patch",
+      "bytes": 6273,
+      "sha256": "6abec7086730c74052510eb00c3606c6e08d945b05fc96aa1ab156436ffe4770"
+    }
+  ],
+  "tree": "bb04d14887e653786c1bd8c46e2385fb10c26313",
+  "series": [
+    {
+      "commit": "226aca0842b70607a48aa50742ad74bc810a4097",
+      "rc": 0,
+      "total": 113,
+      "passed": 113,
+      "failed": [],
+      "skipped": []
+    },
+    {
+      "commit": "b5a6b6465f9ec6eea4e3e90bf5a504a9ce5ccfbf",
+      "rc": 0,
+      "total": 120,
+      "passed": 120,
+      "failed": [],
+      "skipped": []
+    },
+    {
+      "commit": "d44ef6a404ed44af93de258591891dd17e89a6f3",
+      "rc": 0,
+      "total": 126,
+      "passed": 126,
+      "failed": [],
+      "skipped": []
+    },
+    {
+      "commit": "ae935cef3fd0a63b7b08a2a3c717e3f48ed85232",
+      "rc": 0,
+      "total": 129,
+      "passed": 129,
+      "failed": [],
+      "skipped": []
+    },
+    {
+      "commit": "43745b425d5dd5a39317907510986f527a5b484c",
+      "rc": 0,
+      "total": 136,
+      "passed": 136,
+      "failed": [],
+      "skipped": []
+    },
+    {
+      "commit": "4760291ecdb329dfbb49e85b1b6d2085ac5f45b6",
+      "rc": 0,
+      "total": 144,
+      "passed": 144,
+      "failed": [],
+      "skipped": []
+    },
+    {
+      "commit": "2e5c25846313ce8c47dc5628d35d1714f583b609",
+      "rc": 0,
+      "total": 147,
+      "passed": 147,
+      "failed": [],
+      "skipped": []
+    }
+  ],
+  "q2": {
+    "unit": {
+      "rc": 0,
+      "total": 147,
+      "passed": 147,
+      "failed": [],
+      "skipped": []
+    },
+    "claude": {
+      "rc": 1,
+      "total": 13,
+      "passed": 4,
+      "failed": [
+        "test_n10_identified_events_stay_bounded_after_queue_full",
+        "test_n1_persistent_gate_keeps_stop_on_full_disk",
+        "test_n2_seal_returns_its_decision_when_the_gate_cannot_persist",
+        "test_n3_same_run_restart_closes_admission_at_open",
+        "test_n6_mutation_after_close_is_not_silently_dropped",
+        "test_n7_run_id_is_single_use",
+        "test_n8_short_state_write_never_replaces_the_state",
+        "test_n9_failed_persist_leaves_no_phantom_admission"
+      ],
+      "skipped": [
+        "test_n4_rolled_back_state_file_is_refused"
+      ]
+    },
+    "extra": {
+      "rc": 1,
+      "total": 8,
+      "passed": 1,
+      "failed": [
+        "test_decide_before_retry",
+        "test_failed_resolve_blocks_after_reopen",
+        "test_failing_reopen_scan_holds_admission",
+        "test_foreign_must_not_stop",
+        "test_gate_refuses_contradictory_state",
+        "test_late_critical_and_full_disk",
+        "test_unacknowledged_account_cannot_enable_resolve"
+      ],
+      "skipped": []
+    },
+    "commands": {
+      "tests": 0,
+      "verify": 0,
+      "review": 0,
+      "review-lab": 0,
+      "claude": 1,
+      "n1": 0,
+      "extra": 1,
+      "diagnostics": 0
+    },
+    "review_suites": [
+      126,
+      106,
+      147,
+      26,
+      7,
+      4,
+      6,
+      1,
+      11,
+      6
+    ],
+    "review_skips": 1,
+    "receiver_lab": {
+      "attempts": 33,
+      "committed": 122,
+      "correct_bindings": 33,
+      "denials": 20,
+      "drain_mismatch": 0,
+      "events": 122,
+      "gate_drained": 33,
+      "hold": 31,
+      "includes_gap": 33,
+      "mutations": 1,
+      "next_admitted": 0,
+      "require_drain": 33,
+      "stop": 2
+    },
+    "n1": {
+      "escaped": "OSError(28, 'No space left on device')",
+      "health_after_failure": [
+        "save_failure"
+      ],
+      "gate_drained_in_memory": true,
+      "state_file_drained": false,
+      "session_alarms": [
+        "coverage_gap"
+      ],
+      "accepted": 1,
+      "journal_rows": 1,
+      "session_alarms_after_redelivery": [
+        "coverage_gap"
+      ],
+      "journal_rows_after_redelivery": 2,
+      "seal": [
+        "HOLD",
+        [
+          "AS-090"
+        ],
+        true
+      ]
+    },
+    "diagnostics": {
+      "retry_after_failed_append": {
+        "accepted": 1,
+        "committed": 1,
+        "replayed": 1,
+        "gate_drained": true
+      },
+      "decision_order": {
+        "during_fsync": [
+          "HOLD"
+        ],
+        "after_ingest": "STOP_AND_QUARANTINE"
+      },
+      "p2_active_path": {
+        "before_bytes": 286,
+        "after_bytes": 286
+      },
+      "gvisor_without_pod_uid": "schema_rejected"
+    }
+  },
+  "sketch": {
+    "unit": {
+      "rc": 0,
+      "total": 147,
+      "passed": 147,
+      "failed": [],
+      "skipped": []
+    },
+    "claude": {
+      "rc": 1,
+      "total": 13,
+      "passed": 8,
+      "failed": [
+        "test_n10_identified_events_stay_bounded_after_queue_full",
+        "test_n3_same_run_restart_closes_admission_at_open",
+        "test_n6_mutation_after_close_is_not_silently_dropped",
+        "test_n7_run_id_is_single_use"
+      ],
+      "skipped": [
+        "test_n4_rolled_back_state_file_is_refused"
+      ]
+    },
+    "extra": {
+      "rc": 1,
+      "total": 8,
+      "passed": 4,
+      "failed": [
+        "test_failed_resolve_blocks_after_reopen",
+        "test_failing_reopen_scan_holds_admission",
+        "test_gate_refuses_contradictory_state",
+        "test_unacknowledged_account_cannot_enable_resolve"
+      ],
+      "skipped": []
+    },
+    "commands": {
+      "tests": 0,
+      "verify": 0,
+      "review": 0,
+      "review-lab": 0,
+      "claude": 1,
+      "n1": 0,
+      "extra": 1,
+      "diagnostics": 0
+    },
+    "review_suites": [
+      126,
+      106,
+      147,
+      26,
+      7,
+      4,
+      6,
+      1,
+      11,
+      6
+    ],
+    "review_skips": 1,
+    "receiver_lab": {
+      "attempts": 33,
+      "committed": 122,
+      "correct_bindings": 33,
+      "denials": 20,
+      "drain_mismatch": 0,
+      "events": 122,
+      "gate_drained": 33,
+      "hold": 31,
+      "includes_gap": 33,
+      "mutations": 1,
+      "next_admitted": 0,
+      "require_drain": 33,
+      "stop": 2
+    },
+    "n1": {
+      "escaped": null,
+      "health_after_failure": [
+        "save_failure",
+        "gate_persist_failure"
+      ],
+      "gate_drained_in_memory": true,
+      "state_file_drained": false,
+      "session_alarms": [
+        "coverage_gap",
+        "protected_mutation"
+      ],
+      "accepted": 2,
+      "journal_rows": 1,
+      "session_alarms_after_redelivery": [
+        "coverage_gap",
+        "protected_mutation"
+      ],
+      "journal_rows_after_redelivery": 2,
+      "seal": [
+        "STOP_AND_QUARANTINE",
+        [
+          "AS-004",
+          "AS-090"
+        ],
+        true
+      ]
+    },
+    "diagnostics": {
+      "retry_after_failed_append": {
+        "accepted": 1,
+        "committed": 1,
+        "replayed": 1,
+        "gate_drained": true
+      },
+      "decision_order": {
+        "during_fsync": [
+          "STOP_AND_QUARANTINE"
+        ],
+        "after_ingest": "STOP_AND_QUARANTINE"
+      },
+      "p2_active_path": {
+        "before_bytes": 286,
+        "after_bytes": 286
+      },
+      "gvisor_without_pod_uid": "schema_rejected"
+    }
+  },
+  "vm0": {
+    "kit_internal_sha256_ok": 44,
+    "real_guest_run": false,
+    "real_runsc": false,
+    "selftest": "blocked AF_UNIX SOCK_SEQPACKET EPERM",
+    "full_guest_simulation": false,
+    "offline_rule_test": false,
+    "adapted_dry_commands": {
+      "setup": 0,
+      "full": 0,
+      "leak": 1,
+      "badsig": 1,
+      "collide": 1,
+      "runfail": 1,
+      "keep": 0,
+      "mp": 0,
+      "mpfail": 1
+    },
+    "dry_changes": [
+      "non-root isolated test copy",
+      "mock availability marker for KVM",
+      "fixture marker for keyring",
+      "mock install without ownership change",
+      "scratch temp folder"
+    ]
+  }
+}

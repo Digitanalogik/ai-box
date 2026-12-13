@@ -1,0 +1,27 @@
+{
+  "commit": "45c1d7d9be43d6c6f93656c5abe3b507d6073f59",
+  "runtime_verified": false,
+  "canary_ftruncate": false,
+  "amd64": {
+    "requested": 11,
+    "missing": [],
+    "raw": [
+      76,
+      77
+    ],
+    "named_ftruncate": false
+  },
+  "arm64": {
+    "requested": 11,
+    "missing": [],
+    "raw": [
+      45,
+      46
+    ],
+    "named_ftruncate": false
+  },
+  "release_mirror_files": [
+    "gvisor.tar.bz2",
+    "gvisor.tar.zstd"
+  ]
+}
