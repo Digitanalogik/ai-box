@@ -2,7 +2,7 @@
 
 **Yhdistetty kehitysversio · 13.12.2026.** Työjonossa on 58 tehtävää. Alkuperäiset 48 tunnistetta säilyvät. Koko keskustelusta täsmennetyt 10 lisätehtävää on merkitty tähdellä ★. Vaiheita on seitsemän, koska numerointi alkaa nollasta. Koekoodia saa kehittää rinnakkain. Vaiheportti rajaa oikeiden työkuormien pääsyä seuraavaan ympäristöön.
 
-**Työjakso W02.** [Työnjaossa](next.md) Qwen todentaa vertaisprosessia ja ulkoista valvontaa työssä 1.6. Claude tutkii töiden 0.6, 1.3 ja 1.8 edellytyksiä ilman VM-käynnistystä. [Katselmus](integration.md) sisältää kokeiden rajat ja päätöksen siirtää VM-ajoa. Vaiheportit pysyvät ennallaan.
+**Työjakso W02.** [Uusi katselmus](../reviews/w02/README.md) yhdistää Q3:n ja VM-0a v2:n. [Työnjaossa](next.md) Qwen toistaa yhteisen IPC-kokeen ja mittaa erillisen työntekijän pysäytystä. Claude mallintaa kertakäyttöisen keräysoikeuden. Päähaara odottaa uusintaa. Vaiheportit säilyvät.
 
 **Kohderuntimen hyväksymiskoe** etenee järjestyksessä 0.6 → 1.6 → 1.2 → 1.8. Ensimmäinen ratkaistava kohta on hiljaisen EROFS-paluuarvon vastaanottaminen valitulta runsc-versiolta. Jos se ei onnistu, päätös D1 käynnistää vierasydinvertailun ennen agentin tuontia.
 
@@ -36,9 +36,9 @@ Tunnisteet viittaavat [päätösrekisteriin](decisions.md). Kontrollikohtaiset v
 | 1.3 | Avoin | Kattavuusmatriisi | Erottele avaus, kirjoitus, tiedostokahvan muutos, katkaisu, poisto, uudelleennimeäminen, muistikuvaus ja verkon molemmat osoiteperheet. Puuttuva kyky estää profiilin. | P0 | D4, D16, D37, D49 |
 | 1.4 | Avoin | Etuoikeuksien tulkinta | Kartoita A:n 17 kutsua. Erota sallittu runtime-valmistelu, kielletty yritys ja todella myönnetty kielletty oikeus. | P0 | D27, D48 |
 | 1.5 | Osittain | Todellisen kohteen luokitus | Testattu valmiiksi ratkaistu polku. Lisää liitos-, kahva-, linkki- ja prosessikohtainen kohdistus. Epäselvä jää avoimeksi. | P0 | D16, D35 |
-| 1.6 | Osittain | Todennettu vastaanotin ja säilö | Q2 ja integraatio kattavat paikallisen jonon, uudelleenkäynnistyksen, tallennusvirheet ja epävarman isännän sulun. Q3 mittaa vertaisen ja ulkoisen vahdin. P4/N4 vaatii ulkoisen ankkurin. Todellinen kuljetus ja riippumaton säilö puuttuvat. | P0 | D5, D14, D23, D39, D43, D54, D55 |
-| 1.7 | Osittain | Päätös ja toimeenpano | Testattu päätöksen etusija myös lukuvirheessä. Mittaa erikseen havaitseminen, pysäytyspyynnön saapuminen, toimeenpano ja kuitti. Toteuta rajattu pysäytys ja toisto. | P0 | D6, D25, D44, D47, D56 |
-| 1.8 | Osittain | Riippumaton havaintokoe | Välitetty kielto 20/20. VM-0 tulkitsee synteettisiä kehysjoukkoja. Todenna luonnollinen EROFS, vertailuajo, loppuhävikki ja vastaanottimen katkos vasta hyväksytyllä kohderuntimella. | P0 | D1, D4, D6, D13, D54 |
+| 1.6 | Osittain | Todennettu vastaanotin ja säilö | Q2 ja integraatio kattavat paikallisen jonon, uudelleenkäynnistyksen, tallennusvirheet ja epävarman isännän sulun. Q3 erottelee kuittaukset ja omistajan sulun. Toista Q3b:ssa 19 tapausta ja 10 toistoa. Yhdistä myöhemmin vastaanotin ja pysyvä omistaja samaan elinkaareen. P4/N4 vaatii ulkoisen ankkurin. Todellinen kuljetus ja riippumaton säilö puuttuvat. | P0 | D5, D14, D23, D39, D43, D54, D55 |
+| 1.7 | Osittain | Päätös ja toimeenpano | Testattu päätöksen etusija myös lukuvirheessä. Mittaa erikseen havaitseminen, pysäytyspyynnön saapuminen, toimeenpano ja kuitti. Q3b mittaa erillisen työntekijän vaikutuskuittia ennen tallennustauon päättymistä. Pidä puuttuva kuitti tuntemattomana. | P0 | D6, D25, D44, D47, D56 |
+| 1.8 | Osittain | Riippumaton havaintokoe | Välitetty kielto 20/20. VM-0a v2 sitoo synteettisen parin varaukseen. Tarkista v3:ssa kertakäyttöinen omistajuus, eristys ja kopiointikuitti. Todenna luonnollinen EROFS, vertailuajo, loppuhävikki ja vastaanottimen katkos vasta hyväksytyllä kohderuntimella. | P0 | D1, D4, D6, D13, D54 |
 | 1.9 | Avoin | ★ Rajaa pysäytysoikeus ja kirjaa vastuut | Kokeile vanhentunutta yritystä, väärää kohdetta, osittaista sulkua ja ulkoista kuittausta. Hälytys ei anna SIEMille komentovaltaa. Testaa saman kuvaversion työnjaon lukitus. | P0 | D5, D6, D14, D44 |
 | 1.10 | Avoin | ★ Havainto- ja toimeenpanotilan vertailu | Vertaa ennalta rajatulla kaksoiskokeella viivettä ja vastausten pidätystä eri malliviiveillä. D57 on ehdotus. Mittaa päätöksen jälkeen valmistuvat toimet. Puuttuva loppunäyttö pitää vastauksen lukittuna. | P0 | D6, D45 |
 

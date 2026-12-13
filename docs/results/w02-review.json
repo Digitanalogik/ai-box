@@ -1,0 +1,164 @@
+{
+  "date": "2026-12-13",
+  "code_commit": "78ce637470b7c3c766accb06c8229309b959608c",
+  "status": "REVIEW_ONLY",
+  "host_eligible": false,
+  "runtime_verified": false,
+  "release": false,
+  "completeness": "UNPROVEN",
+  "master": "7f46ec0f0d99bcfc0182f73fbe691be938840302",
+  "supplied_peer_summary": {
+    "cases": 19,
+    "open": [
+      "expected_child",
+      "clean_close",
+      "competing_owner",
+      "owner_death_restart"
+    ],
+    "all": {
+      "work_to_observation_ns": {
+        "count": 12,
+        "max": 2931088,
+        "case": "clean_close"
+      },
+      "observation_to_decision_ns": {
+        "count": 10,
+        "max": 1515210339,
+        "case": "stop_during_storage_stall"
+      },
+      "decision_to_receipt_ns": {
+        "count": 10,
+        "max": 125451,
+        "case": "stop_during_storage_stall"
+      },
+      "reported_stop_to_exit_ns": {
+        "count": 19,
+        "max": 1523853440,
+        "case": "stop_during_storage_stall"
+      }
+    },
+    "except_stall": {
+      "work_to_observation_ns": {
+        "count": 11,
+        "max": 2931088,
+        "case": "clean_close"
+      },
+      "observation_to_decision_ns": {
+        "count": 9,
+        "max": 10454719,
+        "case": "owner_death_restart"
+      },
+      "decision_to_receipt_ns": {
+        "count": 9,
+        "max": 82771,
+        "case": "critical_storage_fault"
+      },
+      "reported_stop_to_exit_ns": {
+        "count": 18,
+        "max": 10851703,
+        "case": "clean_close"
+      }
+    },
+    "child_rows": 39,
+    "non_null_child_durations": 38,
+    "receiver_non_null": 18,
+    "missing_receivers": [
+      "unresponsive_receiver"
+    ],
+    "source": "user_pasted_summary_for_4754c81",
+    "method": "manual transcription of duration columns, recomputed counts and maxima",
+    "reported_repetitions": 10,
+    "repetitions_individually_available": 0,
+    "reported_comparable": 12,
+    "reported_kernel_credentials": 18,
+    "reported_release_true": 0,
+    "independent_live_reproduction": false,
+    "stop_sent_ns_available_in_pasted_summary": false,
+    "critical_preview_time_available_in_pasted_summary": false
+  },
+  "local": {
+    "project_tests": 473,
+    "passed": 449,
+    "nonpassing_methods": 24,
+    "unittest_failures": 2,
+    "unittest_errors": 49,
+    "make_review_exit": 2,
+    "make_verify_exit": 2,
+    "make_compare_history_exit": 0,
+    "lab_peer_exit": 2,
+    "lab_peer_reason": "AF_UNIX socket creation refused",
+    "preflight": "PIN_EMPTY",
+    "peer_live_cases": 0,
+    "external_suites": {
+      "tests": 88,
+      "skips": [
+        "P4",
+        "N4"
+      ],
+      "failed": 0
+    },
+    "owner_only": {
+      "processes": 7,
+      "tests": 3,
+      "unexpected_admissions": 0,
+      "restarts_after_death": 2,
+      "residual_rows_each": 3
+    },
+    "receiver_lab": {
+      "attempts": 33,
+      "committed": 122,
+      "correct_bindings": 33,
+      "denials": 20,
+      "drain_mismatch": 0,
+      "events": 122,
+      "gate_drained": 33,
+      "hold": 31,
+      "includes_gap": 33,
+      "mutations": 1,
+      "next_admitted": 0,
+      "require_drain": 33,
+      "stop": 2
+    },
+    "linux_lab": {
+      "kernel": "6.18.64",
+      "arch": "x86_64",
+      "bwrap": "bubblewrap 0.12.0",
+      "profile": "fixed-linux-canary",
+      "policy_digest": "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717",
+      "fixed_workload_digest": "b6b2bcbf4cf1e11a6ff688974dd1af35bebba382d627a09f914115bf88bcd086",
+      "count": 33,
+      "repeats": 10,
+      "observed_denials": 20,
+      "correct_bindings": 33,
+      "real_mutations": 1,
+      "max_notification_to_local_decision_ms": 10.858,
+      "natural_mount_denial_observed": false,
+      "actual_quarantine_tested": false,
+      "host_eligible_for_agent": false,
+      "release_enabled": false
+    },
+    "vm0a": {
+      "offline": 26,
+      "bound": 19,
+      "matches": 2,
+      "blocked": 17,
+      "assess_before": {
+        "count": 3524,
+        "outcomes": {
+          "BLOCKED": 3496,
+          "TypeError: 'bool' object is not iterable": 3,
+          "TypeError: 'float' object is not iterable": 1,
+          "TypeError: 'int' object is not iterable": 4,
+          "TypeError: unhashable type: 'dict'": 8,
+          "TypeError: unhashable type: 'list'": 12
+        }
+      },
+      "assess_after": {
+        "count": 3524,
+        "outcomes": {
+          "BLOCKED": 3524
+        }
+      }
+    }
+  }
+}

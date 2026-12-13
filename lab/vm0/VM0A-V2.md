@@ -1,5 +1,7 @@
 # VM-0a v2 · operator card correction
 
+Review update for the integrated branch. The eleven diagnostic labels are accepted. FRESH remains a synthetic order check. See the [v3 decision](../../reviews/w02/CLAUDE_NEXT.md) for the next receipt model.
+
 **Status 13.12.2026, review snapshot `0e3cae71fb7c875bc7d8f00183b443f8f4f1c305`: offline model only.** This page corrects `CARD.md` for any future experiment. No launcher, capture adapter or observer exists. All five offline invariants stay unchanged: `runtime_verified`, `release_enabled`, `advance` and `recommend_vm1` are false, and `completeness` is UNPROVEN. Raw windows remain private. Only `summary.summarize` and `roles.summarize` output may leave.
 
 ## Staged checks

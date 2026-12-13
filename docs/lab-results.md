@@ -1,5 +1,7 @@
 # Linux-koe 0.3.0 · 12.12.2026
 
+[W02:n uudempi katselmus](../reviews/w02/README.md) ja [erilliset tulokset](results/w02-review.json) säilyttävät alla olevan alkuperäisen vertailutason.
+
 **Tulos.** Ulkopuolinen havainto onnistui rajatulle kiellolle ja yhdelle kontrolloidulle sisältömuutokselle. Luonnollinen vain luku -liitoksen kielto jäi havaitsematta. Ajoalusta pysyy suljettuna oikeilta agenteilta.
 
 | Koe | Toistoja | Alustan havainto | Päätös |

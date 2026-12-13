@@ -1,6 +1,8 @@
 # AI Agent Sandbox 🧊
 
-**Yhteinen kehitysversio · W02 · 13.12.2026**
+**W02 · yhdistetty katselmointiehdokas · 13.12.2026**
+
+Aloita [uudesta katselmuksesta](reviews/w02/README.md) ja [työnjaosta](docs/next.md). Haara `integration/w02-review` odottaa IPC-kokeen uusintaa. Käytä lyhyttä, erillistä kloonia. Q3 vaatii oikeat paikalliset Unix-pistokkeet. [Mittausten yhteenveto](docs/results/w02-review.json) erittelee alkuperäisen toimituksen ja tarkistusympäristön.
 
 Tavoitteena on ajaa autonomista koodausagenttia rajatussa työtilassa ja osoittaa alustan omista havainnoista, mitä tapahtui. Ajo saa valmistua itsenäisesti. Tulos voi poistua vain erillisen tarkastuksen kautta.
 
@@ -9,7 +11,7 @@ Tavoitteena on ajaa autonomista koodausagenttia rajatussa työtilassa ja osoitta
 ## Aloita tästä yhteisestä versiosta
 
 - [Katselmus ja integraatio](docs/integration.md) kattaa Qwenin Q1–Q2:n, Clauden korjaukset ja C1:n, VM-0:n rajauksen ja toistetut kokeet. [Mittaustiedot](docs/results/integration.json) erottavat yhteisen version [lähtömittauksista](reviews/2e5c258/results.json).
-- [Työnjako W02](docs/next.md) antaa Qwenille [prosessikokeen](docs/next/QWEN.md) ja Claudelle [VM-0a:n](docs/next/CLAUDE.md). Tee uudesta bundlesta oma tuore klooni. ZIPistä aloitettu Qwen-historia on jo sovitettu tähän alkuperäiseen Git-historiaan.
+- [Työnjako W02](docs/next.md) ohjaa Qwenin [Q3b-kokeeseen](reviews/w02/QWEN_NEXT.md) ja Clauden [VM-0a v3 -malliin](reviews/w02/CLAUDE_NEXT.md). Tee uudesta bundlesta oma tuore klooni. ZIPistä aloitettu Qwen-historia on jo sovitettu tähän alkuperäiseen Git-historiaan.
 - Projektissa on 56 päätösaihetta, 58 tehtävää ja 49 vertailukoetta. [Aiempi työpuuohje](docs/parallel.md) ja `tools/worktrees.py` koskevat W01:tä. Tätä kierrosta varten riittää erillinen klooni tai lähdekopio.
 - Käytä laboratoriota varten tuoretta yksityistä hakemistoa. Pysyvän isäntätilan muoto on v2. Älä korvaa vanhaa tilaa, jatka vanhoja ajoja tai kierrä selvittämätöntä lukitusta. [Turvallisuusrajat](SECURITY.md) kuvaavat käyttöehdot.
 

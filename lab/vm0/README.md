@@ -1,5 +1,7 @@
 # VM-0 · paikallinen analyysikokeilu
 
+[W02-katselmus](../../reviews/w02/README.md) ja [v3-kortti](../../reviews/w02/CLAUDE_NEXT.md) täsmentävät offline-kokeen rajoja. Käytä lopputarkastuksessa erillistä varausta ja kuittia. Keräyslupaa ei myönnetä.
+
 Tässä hakemistossa voi testata tapahtumien tulkintaa ilman virtuaalikonetta. Käytä projektin juuressa komentoa `python3 -B -m unittest -v tests.test_vm0_offline`. Tästä ei voi käynnistää VM:ää eikä vapauttaa tulosta.
 
 Sovitus perustuu Clauden pakettiin vm0-kit-20261213.zip. Tunnisteet ovat tiedostossa [results.json](../../reviews/2e5c258/results.json). Alkuperäisestä käytetään istuntopohjaa, rajattua OCI-pohjaa, lyhennettyä testiohjelmaa ja pientä osaa jäsentimestä. Suorat käynnistys-, asennus-, purku-, poisto- ja siirtopolut, kuuntelija sekä vanha analyysi jätettiin ulos.

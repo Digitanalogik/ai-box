@@ -1,4 +1,14 @@
-# W02 · kaksi itsenäistä koetta, yksi päähaara
+# W02 · jatkotyö katselmoinnin jälkeen
+
+[Katselmus](../reviews/w02/README.md) ja [mittaustiedot](results/w02-review.json) määrittävät lähtötason. Uudet tehtävät voi aloittaa samaan aikaan. Älä korvaa vanhaa työhakemistoa tai siihen jääneitä tuloksia.
+
+| Tekijä | Lähtö ja tehtävä | Palautus |
+|---|---|---|
+| [Qwen Q3b](../reviews/w02/QWEN_NEXT.md) | Kloonaa tuore bundle haarasta `integration/w02-review`, luo `w02/qwen-q3b`. Toista yhteinen koe ennen muutoksia. Kokeile valvojan itsenäistä sulkua hallitun viiveen aikana. | Yhden haaran bundle, tarkastettu tuloskooste ja tiivisteet. |
+| [Claude VM-0a v3](../reviews/w02/CLAUDE_NEXT.md) | Erillinen lähde-ZIP kohdasta `bebdd7f`. Tarkista yritykseen sidottu kertakäyttöinen omistuskuitti ja eristyksen uusinta synteettisesti. | Lisäävä ZIP ja tulostaulukko ilman Git-alustusta. |
+| Katselmoija | Tuo kumpikin alkuperäistä kantaa vasten. Tarkista tehtäväkohtaiset erot ja yhdistelmä puhtaassa kloonissa. | Erillinen päätös päähaarasta. Oikea VM-koe ei käynnisty. |
+
+## W02:n ensimmäinen toimitus · historia
 
 Molemmat tekijät aloittavat samasta 13.12.2026 yhdistetystä `master`-versiosta. Työ on jaettu niin, että uuden rinnakkaistyökalun asentamista tai jatkuvaa synkronointia ei tarvita. [Katselmus](integration.md) selittää lähtötulokset ja käyttörajat. Vanhat `reviews/*/*NEXT.md`-kortit ja W01:n työpuuapuri ovat historiatietoa.
 

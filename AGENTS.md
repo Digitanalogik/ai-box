@@ -1,6 +1,10 @@
 # AI Agent Sandbox · työohje
 
-## W02 · nykyinen työjakso
+## W02 · katselmoinnin jatko
+
+Tämän haaran voimassa olevat tehtävät ovat [Qwen Q3b](reviews/w02/QWEN_NEXT.md) ja [Claude VM-0a v3](reviews/w02/CLAUDE_NEXT.md). Käytä omaan korttiin nimettyä lähtöversiota. Vanha aloitusohje alla kuuluu ensimmäiseen toimitukseen. Yhteiset rajat pysyvät voimassa. Omistaja hoitaa integraation.
+
+## W02 · aiempi työjakso
 
 Aloita [työnjaosta](docs/next.md) ja [rajauksista](SECURITY.md). Noudata omaa korttia. Qwenin [Q3](docs/next/QWEN.md) ja Clauden [VM-0a](docs/next/CLAUDE.md) käyttävät eri tiedostoja samasta lähtöversiosta. Kumpikaan ei tarvitse toisen keskeneräistä työtä. Aloita puhtaassa kloonissa omalla haaralla tai Clauden tapauksessa erillisessä lähdekopiossa. Pidä yhteiset tiedostot ennallaan. Käytä alla olevia yhteisiä rajoja. W01:n haaroja, työpuuapuria, luovutuspolkuja ja w01/base-viitettä ei käytetä W02:ssa. Aiemmat tehtäväkortit reviews-hakemistossa ovat historiallista aineistoa. Ei alkuperäisen vm0-kit-20261213.zip-paketin käynnistystä.
 
