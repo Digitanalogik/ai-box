@@ -1,12 +1,14 @@
-# W02 · jatkotyö katselmoinnin jälkeen
+# W02 · Q3c ja C4
 
-[Katselmus](../reviews/w02/README.md) ja [mittaustiedot](results/w02-review.json) määrittävät lähtötason. Uudet tehtävät voi aloittaa samaan aikaan. Älä korvaa vanhaa työhakemistoa tai siihen jääneitä tuloksia.
+Lue [katselmus](../reviews/w02/INTEGRATION.md), [mittaukset](results/w02-v3-q3b.json) ja [rajaukset](../SECURITY.md). Molemmat aloittavat samasta `integration/w02-v3-q3b`-commitista. Tarkista koko tunniste luovutusasiakirjasta. Säilytä vanhat työpuut ja tulokset.
 
-| Tekijä | Lähtö ja tehtävä | Palautus |
+| Tekijä | Ensimmäinen tehtävä | Palautus |
 |---|---|---|
-| [Qwen Q3b](../reviews/w02/QWEN_NEXT.md) | Kloonaa tuore bundle haarasta `integration/w02-review`, luo `w02/qwen-q3b`. Toista yhteinen koe ennen muutoksia. Kokeile valvojan itsenäistä sulkua hallitun viiveen aikana. | Yhden haaran bundle, tarkastettu tuloskooste ja tiivisteet. |
-| [Claude VM-0a v3](../reviews/w02/CLAUDE_NEXT.md) | Erillinen lähde-ZIP kohdasta `bebdd7f`. Tarkista yritykseen sidottu kertakäyttöinen omistuskuitti ja eristyksen uusinta synteettisesti. | Lisäävä ZIP ja tulostaulukko ilman Git-alustusta. |
-| Katselmoija | Tuo kumpikin alkuperäistä kantaa vasten. Tarkista tehtäväkohtaiset erot ja yhdistelmä puhtaassa kloonissa. | Erillinen päätös päähaarasta. Oikea VM-koe ei käynnisty. |
+| [Qwen Q3c](../reviews/w02/QWEN_Q3C.md) | Kloonaa bundle lyhyeen hakemistoon. Toista lähtöversion testit ja molemmat IPC-kokeet ennen muutoksia. Tee omalla haaralla `w02/qwen-q3c` valvojan koe, jossa työntekijän päättyminen havaitaan ennen tallennuksen jatkamista. | Yhden haaran bundle, tarkastetut koosteet ja tiivisteet. |
+| [Claude C4](../reviews/w02/CLAUDE_C4.md) | Pura lähde-ZIP uuteen hakemistoon. Mittaa testijakelun tiedostot sekä erillinen arkisto ja kiinteä koeohjelma suorittamatta niitä. | Lisäävä ZIP, tiedostotiivisteet ja kokeiden tulostaulukko. |
+| Katselmoija | Tarkista lähtöversion uusinta ennen Q3c-muutosten vaikutuksia. Vertaa C4-mittauksia erikseen sidottuun hyväksyntään. Säilytä tekijöiden alkuperäiset toimitukset ja toista yhdistelmä tuoreessa kloonissa. | Erilliset päätökset Git-päähaarasta ja kohderuntimeen etenemisestä. |
+
+Kumpikaan tehtävä ei edellytä toisen muutoksia. Kortit `QWEN_NEXT.md` ja `CLAUDE_NEXT.md` kuvaavat edellistä kierrosta. Testitulosten hyväksyntä ei käynnistä VM:ää tai avaa vientiä.
 
 ## W02:n ensimmäinen toimitus · historia
 

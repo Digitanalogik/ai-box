@@ -1,5 +1,7 @@
 # W02 · Q3 ja VM-0a v2 · katselmus 13.12.2026
 
+**Historiallinen katselmus.** [Uusin yhteenveto ja korjaukset](INTEGRATION.md) sekä [uusi työnjako](../../docs/next.md) korvaavat alla olevat jatkotehtävät.
+
 **Yhteinen tarkastushaara on integration/w02-review.** Qwenin ja Clauden alkuperäiset toimitukset, katselmointikorjaukset ja yhteiset päätökset löytyvät samasta Git-historiasta. Master pysyy kohdassa `7f46ec0`. Ehdokas tarvitsee riippumattoman paikallisen IPC-uusinnan. Virtuaalikonetta, oikeaa agenttia, mallikutsua, uutta pinnausta tai vientiä ei hyväksytty. Kaikissa mittauksissa suojatun toiminnon vaikutus on toistaiseksi todentamatta.
 
 Seuraavat työt ovat [Qwen Q3b](QWEN_NEXT.md) ja [Claude VM-0a v3](CLAUDE_NEXT.md). Työt voi aloittaa rinnakkain. Qwen käyttää yhteistä ehdokasta. Claude saa suppeamman lähdepuun `bebdd7f`, joka on sen esi-isä ja sisältää saman VM-koodin. Siten paikallisen prosessikokeen ympäristövaatimus ei siirry offline-mallin tehtäväksi.

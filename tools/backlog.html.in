@@ -26,7 +26,7 @@ footer{color:#536979;font-size:13px;margin:20px 0}#detail:empty{display:none}
 </style></head>
 <body><header><small>AI AGENT SANDBOX　 /　 W02　 /　 13.12.2026</small>
 <h1>Arkkitehtuuri ja työjono</h1>
-<p>Qwen kokeilee erillistä vastaanotinta ja valvontaa. Claude tarkistaa VM-0:n käynnistysehdot ja näytön ilman virtuaalikoneen käynnistystä. Agenttiajo ja vienti pysyvät suljettuina.</p>
+<p>Qwen Q3c mittaa työntekijän päättymisen ennen tallennuksen jatkoa. Claude C4 mittaa testijakelun tiedostot. Yhteinen haara integration/w02-v3-q3b odottaa IPC-uusintaa. Virtuaalikoneen käynnistys, agenttiajo ja vienti pysyvät suljettuina.</p>
 </header><main><noscript>Työjono löytyy myös lähdekoodipaketin docs/backlog.md-tiedostosta. Tämä näkymä tarvitsee paikallisen JavaScriptin.</noscript>
 <div class="flow">Hyväksymisjärjestys <a href="#0.6">0.6 · runsc</a> → <a href="#1.6">1.6 · Vastaanotto</a> → <a href="#1.2">1.2 · Muutos</a> → <a href="#1.8">1.8 · Hiljainen koe</a></div>
 <nav id="tabs" aria-label="Aineisto"></nav>

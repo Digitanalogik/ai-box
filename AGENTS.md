@@ -2,7 +2,7 @@
 
 ## W02 · katselmoinnin jatko
 
-Tämän haaran voimassa olevat tehtävät ovat [Qwen Q3b](reviews/w02/QWEN_NEXT.md) ja [Claude VM-0a v3](reviews/w02/CLAUDE_NEXT.md). Käytä omaan korttiin nimettyä lähtöversiota. Vanha aloitusohje alla kuuluu ensimmäiseen toimitukseen. Yhteiset rajat pysyvät voimassa. Omistaja hoitaa integraation.
+Voimassa ovat [Qwen Q3c](reviews/w02/QWEN_Q3C.md) ja [Claude C4](reviews/w02/CLAUDE_C4.md). Lue [katselmus](reviews/w02/INTEGRATION.md). Molemmat aloittavat samasta `integration/w02-v3-q3b`-versiosta. Qwen käyttää tuoretta Linux-kloonia ja Claude saman commitin lähdearkistoa. Pidä yhteiset tiedostot ennallaan. Aiemmat tehtäväkortit ovat historiaa. Omistaja hoitaa integraation.
 
 ## W02 · aiempi työjakso
 

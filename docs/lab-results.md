@@ -1,6 +1,6 @@
 # Linux-koe 0.3.0 · 12.12.2026
 
-[W02:n uudempi katselmus](../reviews/w02/README.md) ja [erilliset tulokset](results/w02-review.json) säilyttävät alla olevan alkuperäisen vertailutason.
+W02:n [Q3b- ja VM-0a v3 -katselmus](../reviews/w02/INTEGRATION.md) erittelee [uudet mittaukset](results/w02-v3-q3b.json). Alla säilyy 0.3.0:n alkuperäinen vertailutaso.
 
 **Tulos.** Ulkopuolinen havainto onnistui rajatulle kiellolle ja yhdelle kontrolloidulle sisältömuutokselle. Luonnollinen vain luku -liitoksen kielto jäi havaitsematta. Ajoalusta pysyy suljettuna oikeilta agenteilta.
 

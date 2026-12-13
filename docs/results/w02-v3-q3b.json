@@ -1,0 +1,182 @@
+{
+  "schema": "sandbox.review.w02-v3-q3b/1",
+  "date": "2026-12-13",
+  "branch": "integration/w02-v3-q3b",
+  "reviewed_tree_before_docs": "4245198306c4c04d0c238b455b4fb2f8cc441bcd",
+  "base": "0a65e11d3a7a872ce62731dc0955d1d8c6a65913",
+  "master_unchanged": "7f46ec0f0d99bcfc0182f73fbe691be938840302",
+  "inputs": {
+    "claude": {
+      "sha256": "6eebd56a809287923c5c2acb0a898cd40941874837ed9c03a7ee6ea948316fd6",
+      "base": "bebdd7f05285c4c3359ecb0530f7e6bd90bb04b5",
+      "verbatim_import": "290cb944b3d78208ec51d252542e63d8151bd201",
+      "reviewed_tip": "9a4027db6d7fca8b111c3589325c63717beb74a1",
+      "new_files": 5
+    },
+    "qwen": {
+      "sha256": "75544f1aea923a1f413158be877b5447b41501b5f2173c4d9dcd4bc3868bec8e",
+      "tip": "4e3c2de22f7a44f1798a6169bb4fbe641a6fcb05",
+      "reviewed_tip": "1ffb896a003fe9a1cc1a5b1cb84f8bc654f9dd92",
+      "commits": 3
+    }
+  },
+  "submitted_aggregates": {
+    "authenticated": false,
+    "independent_live_reproduction": false,
+    "evidence.json": {
+      "sha256": "c4fc042127632a1fe6a2e1577b7b37b2c64ee16e1267aa46615c005c2e789962",
+      "schema": "lab.peer.summary/2",
+      "consistent": true,
+      "cases": 19,
+      "repeat_rows": 10,
+      "intervals_measured": {
+        "work_to_observation": 12,
+        "observation_to_decision": 10,
+        "decision_to_receipt": 10,
+        "stop_to_exit": 1
+      },
+      "stall_send_to_processing_ns": 1511393032,
+      "stall_send_to_receiver_exit_ns": 1522267107,
+      "critical_preview_sequence": 2,
+      "critical_send_to_receipt_ns": 584875
+    },
+    "summary.json": {
+      "sha256": "7b3a7e2bbd12758e05ab619bf2ffb7d0000001ac67e035fafc34e8bb0442bd5e",
+      "profile": "fixed-linux-canary",
+      "count": 33,
+      "case_counts_actions_policy_match": true,
+      "workload_binary_match": false
+    },
+    "summary(1).json": {
+      "sha256": "7e75f0d915f58e3385eeeda735c746980067a7bf6a13177b13cf8b546c0c4b41",
+      "schema": "lab.peer.probe_summary/1",
+      "consistent": true,
+      "trials": 15,
+      "reported_closures": 9,
+      "grant_scenarios": 6,
+      "closure_windows_remeasurable": false,
+      "worker_reports": 6,
+      "effects_as_reported": {
+        "yes": 6,
+        "no": 6,
+        "unknown": 3
+      },
+      "independently_verified_effects": 0,
+      "critical_preview_sequence": 2,
+      "preview_send_to_receipt_ns": [
+        637546,
+        629915,
+        625575
+      ]
+    }
+  },
+  "reviewed_v2_expectation_only": {
+    "schema": "lab.peer.probe_summary/2",
+    "trials": 15,
+    "closure_windows": 6,
+    "worker_reports": 6,
+    "effect_unknown": 15,
+    "ran_live_here": false
+  },
+  "local": {
+    "python": [
+      "3.12.16",
+      "3.13.5"
+    ],
+    "claude": {
+      "baseline": 340,
+      "verbatim_passed": 388,
+      "reviewed_passed": 408,
+      "vm_only_passed": 237,
+      "offline_matrix": 26,
+      "binding_checks": 19,
+      "bound_mutations_blocked": 3524,
+      "exhaustive_fixture": {
+        "events": 19,
+        "verbatim": {
+          "states": 502,
+          "transitions": 9538
+        },
+        "reviewed": {
+          "states": 488,
+          "transitions": 9272
+        },
+        "serialized_single_owner_only": true
+      }
+    },
+    "project_suites": [
+      {
+        "tip": "0a65e11",
+        "discovered": 473,
+        "passed": 449,
+        "nonpassing_methods": 24
+      },
+      {
+        "tip": "4e3c2de",
+        "discovered": 493,
+        "passed": 465,
+        "nonpassing_methods": 28
+      },
+      {
+        "tip": "integration",
+        "discovered": 583,
+        "passed": 555,
+        "nonpassing_methods": 28,
+        "failures_including_subtests": 6,
+        "errors_including_subtests": 49
+      }
+    ],
+    "blocked_reason": "AF_UNIX listener unavailable",
+    "same_nonpassing_methods_as_qwen": true,
+    "commands": {
+      "make_test": 2,
+      "make_review": 2,
+      "make_verify": 2,
+      "make_compare_history": 0,
+      "make_lab": 0,
+      "lab_peer": 2,
+      "lab_peer_stop_probe": 2,
+      "make_preflight": 2
+    },
+    "review_suites_separate": {
+      "passed": 86,
+      "skipped": [
+        "P4",
+        "N4"
+      ]
+    },
+    "receiver": {
+      "attempts": 33,
+      "bindings": 33,
+      "stored": 122,
+      "events": 122,
+      "mediated_denials": 20,
+      "mutations": 1,
+      "hold": 31,
+      "stop": 2,
+      "drained": 33,
+      "new_admitted": 0,
+      "natural_mount_denial_observed": false
+    },
+    "pipe_control_per_python": {
+      "trials": 6,
+      "worker_reports": 6,
+      "exit_before_permission": 3,
+      "continued": 3,
+      "aborted": 3,
+      "second_grants": 0
+    }
+  },
+  "gates": {
+    "0.6": "PIN_EMPTY",
+    "1.6": "partial",
+    "1.7": "partial",
+    "1.8": "partial",
+    "D6_verified": false,
+    "vm_started": false,
+    "runtime_verified": false,
+    "completeness": "UNPROVEN",
+    "release": false,
+    "master_advanced": false
+  }
+}
