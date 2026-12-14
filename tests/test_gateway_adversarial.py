@@ -469,6 +469,33 @@ class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
         self.assertNotIn(b"SECRET_", raw)
         self.assertEqual(self.store.list_calls("sbx-adv")[-1]["state"], "cancelled")
 
+    def test_gw3_revocation_during_settlement_withholds_response(self):
+        self._attach_ready_barrier()
+        peer = SQLiteStore(self.store.path)
+        self.addCleanup(peer.close)
+        orig_finish = self.store.finish
+        watcher_saw_abort = []
+
+        def revoke_during_settle(call_id, state, actual=None):
+            if state == "settled":
+                peer.revoke_sandbox("sbx-adv", "revoked_during_settlement")
+                deadline = time.monotonic() + 1.0
+                while time.monotonic() < deadline:
+                    with self.svc._inflight_lock:
+                        if call_id in self.svc._inflight and self.svc._inflight[call_id]["aborted"]:
+                            watcher_saw_abort.append(True)
+                            break
+                    time.sleep(0.005)
+            return orig_finish(call_id, state, actual)
+
+        self.store.finish = revoke_during_settle
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(watcher_saw_abort, [True])
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "key_revoked")
+        self.assertNotIn(b"SECRET_ANSWER", raw)
+
     def test_gw4_incomplete_usage_and_premature_sse_stay_ambiguous_at_reserved(self):
         self._attach_ready_barrier()
         # Non-streaming with missing completion_tokens

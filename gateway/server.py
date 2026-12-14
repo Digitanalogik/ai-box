@@ -1281,7 +1281,7 @@ class GatewayService:
                             "budget.limit_tokens": st["budget"],
                         })
                         svc.audit(ctx)
-                        # Final revocation check immediately before headers/commitment (GW-3).
+                        # Check before settlement so a revoked call records state='cancelled'.
                         if slot["aborted"] or svc.store.is_revoked(st["key"]):
                             svc.store.finish(call_id, "cancelled", actual)
                             ctx["withheld_after_revoke"] = True
@@ -1294,6 +1294,11 @@ class GatewayService:
                         svc.inc("llm_gateway_requests_total", outcome="allow")
                         svc.inc("llm_gateway_tokens_total", usage_in, direction="input")
                         svc.inc("llm_gateway_tokens_total", usage_out, direction="output")
+                        # Final commitment check immediately before writing headers or SSE EOF (GW-3).
+                        if slot["aborted"] or svc.store.is_revoked(st["key"]):
+                            ctx["withheld_after_revoke"] = True
+                            raise Refused(403, "key_revoked",
+                                          "access revoked during the call; the answer was withheld")
                         if data is not None:
                             self.send_response(resp_status)
                             self.send_header("Content-Type", ctype or "application/json")
