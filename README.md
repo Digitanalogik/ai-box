@@ -10,14 +10,14 @@ An isolated, observable execution environment and behavioral benchmark platform 
 
 ---
 
-## Current State & Consolidation Reset (M0 Complete)
+## Current State (M0, Wave 1 & Wave 2A Complete — Wave 2B Next)
 
 This repository consolidates the best engineering from earlier multi-agent iterations while retiring the W02 offline simulator spiral (`lab/peer/`, `lab/vm0/` offline models). Full W02 history remains preserved under read-only Git tags (`archive/w02-offline-experiments` and `archive/w02-qwen-q3c`).
 
 | Milestone | Status | Focus |
 |---|---|---|
 | **M0 · Clean Slate & Contracts** | **Done** | Archive W02 bloat, land `0.7` (`decision` + `action_receipt`) schemas, fix `runsc` preflight & standalone runtime enum, integrate unified docs, diagrams, `ROADMAP.md`, HTML backlog viewer, `tools/wt.py`, and `tools/incus_lab.sh`. |
-| **M1 · Working Workstation Sandbox** | **Next** | Port & harden Claude PoC v4 (`gateway/`, `observe/` SQLite WAL + separate `enforcer/`, `export/` `O_NOFOLLOW` gate, unarmed zero-root Docker orchestrator wired to mock + local AI). |
+| **M1 · Working Workstation Sandbox** | **In Progress** | **Merged (`M1.1`–`M1.4c`):** hardened SQLite WAL `gateway/` (F04, F05), durable `observe/` + separate `enforcer/` (F06–F08, F11), `O_NOFOLLOW` `export/` gate (F09), SSRF-hardened `egress/` + `mockllm/` (F10), `/proc` `attest.py` + `policy/profiles/` (F09), and non-root `images/` + verifier. **Next:** Wave 2B (`M1.4d` + `M1.5`) zero-root Docker orchestrator & 5-scenario unarmed E2E gate. |
 | **M2 · Disposable Incus KVM Spike (`D1`)** | Planned | Pin real `runsc` inside a disposable Incus Ubuntu VM, measure real `seccheck` EROFS visibility & drop rate, and make the empirical `D1` decision (`gVisor` vs `Kata`/microVM). |
 | **M3 · Multi-Harness Benchmark Suite** | Planned | Plug in `AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex`; run standardized 4-scenario unarmed suite + Independent Test Verifier; generate Trust & Cost Scorecards. |
 | **M4 · Enterprise Kubernetes Promotion** | Planned | PostgreSQL gateway store, optional UID-isolated Auth Sidecar + `TokenReview`, fixed `k8s/` manifests, `Cilium` + `OTel`/SIEM, `k3s` rehearsal → corporate AI software factory cluster. |

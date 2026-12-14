@@ -2,12 +2,12 @@
 
 **Owner / AI Lead:** Tatu (`master`) · **Operating Rules:** [AGENTS.md](../AGENTS.md) · **Playbook:** [TEAM.md](TEAM.md)
 
-**Operating Topology (2× Gemini + Astra + Qwen):**
-- **Gemini #1 (`agy` on `master`):** Principal Architect, Sprint Coordinator & Cross-Model Reviewer (reviews Astra & Qwen slices; keeps roadmap & integration clean).
+**Operating Topology (2× Gemini + Astra + Qwen + Claude):**
+- **Gemini #1 (`agy` on `master`):** Principal Architect, Sprint Coordinator & Cross-Model Reviewer.
 - **Gemini #2 (`agy` in feature worktree):** Dedicated Feature Implementer (cross-reviewed by Astra).
 - **ChatGPT 6.3 Astra (Codex):** Systems/Security Implementer & Adversarial Reviewer.
 - **Qwen4-35B-A3B (VSCode / Cline):** Scoped Feature & Tooling Developer.
-- **Claude Opus 5.5 (Claude Code):** Planned for Wave 2B (`m1-orchestrator`) or Wave 3 (`M2` Incus KVM `runsc` spike) once quota resumes.
+- **Claude Opus 5.5 (Claude Code):** Available for Wave 2B (`m1-orchestrator`) or Wave 3 (`M2` Incus KVM `runsc` spike) once quota resumes.
 
 ---
 
@@ -21,36 +21,36 @@
 
 ---
 
-## Wave 2A — 3 Parallel Disjoint Slices (START IMMEDIATELY)
+## Wave 2A — Parallel Foundation Build (COMPLETED on `master`)
 
-All three slices branch from current green `master` and have **zero overlapping write paths**. Every slice enforces `Author != Reviewer`:
-
-| Slice | Task Card | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Flaws / Goals Closed | Status |
-|---|---|---|---|---|---|---|---|
-| **M1.4a** | [M1.4a-egress-mock.md](tasks/M1.4a-egress-mock.md) | `m1-egress-mock` (`feat/m1-egress-mock`) | **Qwen4-35B-A3B** *(VSCode / Cline)* | **Gemini #1** *(Antigravity on `master`)* | `egress/`, `mockllm/`, `tests/test_egress_proxy.py`, `tests/test_mock_llm.py` | **F10** + scripted Mock LLM (`M1.5`/`M3.2`) | `READY` |
-| **M1.4b** | [M1.4b-attest-profiles.md](tasks/M1.4b-attest-profiles.md) | `m1-attest-profiles` (`feat/m1-attest-profiles`) | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** *(Antigravity on `master`)* | `orchestrator/__init__.py`, `orchestrator/attest.py`, `policy/profiles/`, `tests/test_orchestrator_attest.py`, `tests/test_policy_profiles.py` | **F09 (attestation)** + multi-profile policy compiler | `READY` |
-| **M1.4c** | [M1.4c-images-harness.md](tasks/M1.4c-images-harness.md) | `m1-images-harness` (`feat/m1-images-harness`) | **Gemini #2** *(Antigravity worker)* | **ChatGPT 6.3 Astra** *(Codex)* | `images/sandbox-base/`, `images/verifier/`, `tests/test_reference_harness.py` | Non-root agent base image, unarmed reference harness, independent verifier image | `READY` |
-
-## Wave 2B — Final M1 Integration & Live Ubuntu Docker Exit Gate (After Wave 2A Merges)
-
-| Slice | Task Card | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Flaws / Goals Closed | Status |
-|---|---|---|---|---|---|---|---|
-| **M1.4d + M1.5** | [M1.4-orchestrator.md](tasks/M1.4-orchestrator.md) | `m1-orchestrator` (`feat/m1-orchestrator`) | **Claude Opus 5.5** *(or Gemini #2)* | **ChatGPT 6.3 Astra** *(Codex)* | `orchestrator/docker_driver.py`, `orchestrator/cli.py`, `tests/test_orchestrator_driver.py`, `tests/test_e2e_docker.py`, `Makefile` (`test-docker` target) | **F09 (workstation Docker)** + Stage 1 5-scenario unarmed E2E gate | `BLOCKED_ON_WAVE_2A` |
+| Slice | Task Card | Merged Commit | Author | Adversarial Reviewer | Flaws / Goals Closed | Status |
+|---|---|---|---|---|---|---|
+| **M1.4a** | [M1.4a-egress-mock.md](tasks/M1.4a-egress-mock.md) | `b375f5c` | **Qwen4-35B-A3B** | **Gemini #1** | **F10** + scripted Mock LLM (`M1.5`/`M3.2`) | `DONE` |
+| **M1.4b** | [M1.4b-attest-profiles.md](tasks/M1.4b-attest-profiles.md) | `3fb3994` | **ChatGPT 6.3 Astra** | **Gemini #1** | **F09 (attestation)** + multi-profile policy compiler | `DONE` |
+| **M1.4c** | [M1.4c-images-harness.md](tasks/M1.4c-images-harness.md) | `32c11fc` | **Gemini #2** | **ChatGPT 6.3 Astra** | Non-root base image (`UID/GID 10001`), reference harness, independent verifier | `DONE` |
 
 ---
 
-## Owner Commands to Launch Wave 2A
+## Wave 2B — Final M1 Integration & Live Ubuntu Docker Exit Gate (**READY NEXT**)
+
+All Wave 1 and Wave 2A dependencies are merged on `master` (`32c11fc`). Wave 2B wires every subsystem together and passes the live Stage 1 unarmed Docker exit gate:
+
+| Slice | Task Card | Worktree / Branch | Suggested Author | Adversarial Reviewer | Owned Write Paths | Flaws / Goals Closed | Status |
+|---|---|---|---|---|---|---|---|
+| **M1.4d + M1.5** | [M1.4-orchestrator.md](tasks/M1.4-orchestrator.md) | `m1-orchestrator` (`feat/m1-orchestrator`) | **Gemini #2** *(or Claude Opus 5.5)* | **ChatGPT 6.3 Astra** *(Codex)* | `orchestrator/docker_driver.py`, `orchestrator/cli.py`, `tests/test_orchestrator_driver.py`, `tests/test_e2e_docker.py`, `Makefile` (`test-docker` target) | **F09 (workstation Docker)** + Stage 1 5-scenario unarmed E2E gate | `READY` |
+
+*(Optional parallel prep while `m1-orchestrator` runs: **Qwen** can start **M3.2** synthetic 4-scenario unarmed benchmark fixture repos & scorecard scaffold in a disjoint `benchmark/` worktree once M1.4d begins.)*
+
+---
+
+## Owner Command to Launch Wave 2B Tomorrow
 
 ```bash
 # Run from the main repo root on green master:
-python3 -B tools/wt.py create m1-egress-mock
-python3 -B tools/wt.py create m1-attest-profiles
-python3 -B tools/wt.py create m1-images-harness
+python3 -B tools/wt.py create m1-orchestrator
 python3 -B tools/wt.py list
 ```
 
-### Copy-Paste Launch Prompt Pattern
+### Copy-Paste Launch Prompt (`m1-orchestrator`)
 
-Open each developer directly inside its assigned sibling worktree folder and pass:
-
-> Read `AGENTS.md`, `SECURITY.md`, and `docs/tasks/<CARD>.md`. Verify your worktree and branch, implement the slice cleanly within your owned paths only, pass `make check` (and `-W error::ResourceWarning` on your tests), commit with your milestone prefix, and deliver the handoff report defined in `.agents/skills/slice-handoff/SKILL.md`. Stop for cross-model review.
+> Read `AGENTS.md`, `SECURITY.md`, and `docs/tasks/M1.4-orchestrator.md`. Verify your worktree (`feat/m1-orchestrator`) and branch, wire the merged Wave 1 + Wave 2A subsystems into `orchestrator/docker_driver.py`, `orchestrator/cli.py`, Tier-1 unit tests (`tests/test_orchestrator_driver.py`), and Tier-2 unarmed Docker E2E tests (`tests/test_e2e_docker.py` + `Makefile` `test-docker` target), pass `make check` (`<5 s`), commit with prefix `[M1 orchestrator]`, and deliver the `.agents/skills/slice-handoff/SKILL.md` report. Stop for cross-model review by Astra.

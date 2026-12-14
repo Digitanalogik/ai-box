@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Meta Roadmap & Consolidation Backlog (M0–M4)
 
-**Status:** **M0 & M1 Wave 1 (`M1.1`–`M1.3`) Complete on `master`!** This document is the single authoritative execution backlog to move the prototype from fragmented multi-agent experiments to a working workstation sandbox, harness benchmark suite, and enterprise Kubernetes deployment.
+**Status:** **M0, M1 Wave 1 (`M1.1`–`M1.3`), and M1 Wave 2A (`M1.4a`–`M1.4c`) Complete on `master`!** Wave 2B (`M1.4d + M1.5` Docker Orchestrator & Tier-2 Unarmed E2E Exit Gate) is ready to launch next.
 
 It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to legacy IDs in [backlog.md](backlog.md), [decisions.md](decisions.md), and [validation.md](validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
@@ -46,8 +46,8 @@ Every verified flaw identified during the principal-architect audit of both this
 | **F06** | Repo `observe/queue.py` & Claude v4 `collector.py` | Repo queue does 1 `fsync()`/event (~140 ev/s max, 4096 cap); Claude v4 collector keeps state only in RAM (crash loses gaps/quarantine/registry). | **M1.2 (Done)** |
 | **F07** | Claude v4 `collector.py:483,533,969` | Collector runs as `root` executing `docker pause` directly (violating `D44`), uses `chmod 0666` barrier socket, and `correlate()` counts duplicate alerts instead of 3 distinct rule families (`D25`). | **M1.2 (Done)** |
 | **F08** | Claude v4 `collector.py:298,341` & `sandbox_sensor.bt:37,103` | Global `UNATTRIBUTED` deque + `mnt_ns != host` causes unrelated host containers/`systemd` units to `HOLD` all concurrent sandboxes (`6.7`); `/workspace` prefix-match bug still live. | **M1.2 (Done) & M2.3** |
-| **F09** | Claude v4 `orchestrator/sbx.py:669,685,481` | `attest_isolation()` skips writable `tmpfs` under `/proc/*` and ignores IPv6 routes; `build_export()` runs as `root` without `O_NOFOLLOW`/dirfd pinning; default dev loop mutates host `iptables` and `mount -o loop`. | **M1.3 (Done) & M1.4b/d** |
-| **F10** | Claude v4 `egress/egress_proxy.py:48-51,99` | IPv6-mapped IPv4 (`::ffff:169.254.169.254`) bypasses `is_link_local` SSRF check; malformed port crashes `int(port)`. | **M1.4a** |
+| **F09** | Claude v4 `orchestrator/sbx.py:669,685,481` | `attest_isolation()` skips writable `tmpfs` under `/proc/*` and ignores IPv6 routes; `build_export()` runs as `root` without `O_NOFOLLOW`/dirfd pinning; default dev loop mutates host `iptables` and `mount -o loop`. | **M1.3 + M1.4b (Done); M1.4d** |
+| **F10** | Claude v4 `egress/egress_proxy.py:48-51,99` | IPv6-mapped IPv4 (`::ffff:169.254.169.254`) bypasses `is_link_local` SSRF check; malformed port crashes `int(port)`. | **M1.4a (Done)** |
 | **F11** | Repo `observe/decision.py:72,91` & `receiver.py:633` | Missing strict `int` type check on `now_ns`, backwards `self.last` overwrite on conflict, and hardcoded `drain_host=True` on resolved runs. | **M1.2 (Done)** |
 | **F12** | Claude v4 `k8s/*.yaml` | Gateway has `readOnlyRootFilesystem: true` with no volume mounts (`CrashLoopBackOff`), lacks Postgres + `TokenReview`, gateway egress blocks corporate local AI server + Postgres, projected JWT file readable by agent tools, and `gvisor` Job paired with blind host eBPF. | **M4.1 & M4.2** |
 
@@ -65,7 +65,7 @@ Every verified flaw identified during the principal-architect audit of both this
 | M1.1 | Done | M1 · Workstation Sandbox | Port & harden LLM Gateway (SQLite WAL, fixed barrier, DLP block, local AI) | Merged (`a7a9dc6`): pluggable `Store` (`SQLiteStore`, WAL + `synchronous=FULL`), default-on pre-first-byte Evidence Barrier for **both** streaming & non-streaming (F04), strict `max_tokens`/nested rebuild (F05), default `dlp_action: block`, `<100ms` in-flight cancel, and `AIMO`/local OpenAI-compatible route. | 3.1, 3.2, 3.3, 3.4, 3.5, D3, D9, D15, D21, D36, D46 |
 | M1.2 | Done | M1 · Workstation Sandbox | Build SQLite WAL Collector & separate Least-Privilege Enforcer | Merged (`efdf0ad`): SQLite WAL group-commit collector (`synchronous=FULL`, 2000+ ev/s, crash-durable, F06), separate scoped `enforcer.py` emitting `sandbox.action_receipt.v1` (F07), 3-distinct-family correlation, segment-safe path matching, `0660` socket, and `observe/` fixes (F08, F11). | 1.5, 1.6, 1.7, 1.9, 1.10, D5, D6, D14, D25, D35, D39, D44, D54 |
 | M1.3 | Done | M1 · Workstation Sandbox | Build Freeze, Diff/Export Gate & Typed HOLD Approval | Merged (`55e9caa`): `diff_gate` (`RISK_RULES` at any depth + fail-closed unreadable) + `O_NOFOLLOW`/dirfd-pinned deterministic tar packager (F09); typed `HOLD` exit paths (`telemetry_gap`, `unclear_target`, `risk_change`, `attestation_fail`) + one-time `(input_sha256, output_sha256)` approval and terminal `RELEASED`/`REJECTED`/`EXPIRED` states. | 4.3, 4.4, 4.7, D11, D20, D26, D38, D40 |
-| M1.4 | Next | M1 · Workstation Sandbox | Build Wave 2A (Egress Proxy/MockLLM, Pre-Key Attestation/Profiles, Images/Harness) & Wave 2B Docker Orchestrator | Split cleanly into 3 zero-overlap Wave 2A slices (`M1.4a` `egress/`+`mockllm/` closing F10, `M1.4b` `/proc` attestation+profiles closing F09 attest, `M1.4c` non-root base image+verifier+reference harness) followed by Wave 2B `M1.4d` zero-root Docker orchestrator & CLI (F09 docker). | 0.3, 0.5, 1.2, 2.2, 4.8, D7, D12, D28, D50, D51 |
+| M1.4 | In Progress | M1 · Workstation Sandbox | Build Wave 2A (Done) & Wave 2B Zero-Root Docker Orchestrator (`M1.4d`) | **Wave 2A merged:** `M1.4a` (`b375f5c`, `egress/`+`mockllm/`, closes F10), `M1.4b` (`3fb3994`, `/proc` attestation+profiles, closes F09 attest), `M1.4c` (`32c11fc`, non-root base image+verifier+reference harness). **Next (Wave 2B):** `M1.4d` zero-root Docker orchestrator & CLI (closes F09 docker). | 0.3, 0.5, 1.2, 2.2, 4.8, D7, D12, D28, D50, D51 |
 | M1.5 | Next | M1 · Workstation Sandbox | Run Stage 1 End-to-End Unarmed Exit Gate (Mock + Local AI) | Verify full loop on Ubuntu 26.04 via `make test-docker`: attestation stops misconfigured mount (0 LLM calls), streaming & non-streaming Evidence Barrier gives 0/5 post-breach steps, blocking DLP stops fake secrets (0 upstream hits), hardened `egress_proxy` blocks IPv6-mapped SSRF (F10), and `approve` exports once. | 1.8, 2.7, 3.8, 4.6, D13, D22 |
 | M2.1 | Planned | M2 · Incus KVM Spike | Provision Disposable Incus Ubuntu Lab VM & Pin Real `runsc` | Run `tools/incus_lab.sh create` on Ubuntu 26.04, take clean base snapshot, install pinned upstream `runsc`, populate `sensor/gvisor/pinned.json`, and pass live `make preflight --runsc ...` (`metadata_verified=True`). | 0.6, 5.1, D1, D4 |
 | M2.2 | Planned | M2 · Incus KVM Spike | Build Real gVisor `seccheck` Unix Receiver & Canary Probe | Salvage `lab/vm0/canary.c` (drop brittle `nanosleep`) + `wire.py` protobuf decoder into a real `seccheck` remote-sink receiver; test natural `EROFS` visibility, sink drop counters (`runsc trace list`), and receiver-outage startup refusal (`ignore_setup_error: false`). | 1.2, 1.3, 1.8, 5.2, D4, D16, D47, D49 |
@@ -78,18 +78,16 @@ Every verified flaw identified during the principal-architect audit of both this
 
 ---
 
-## 4. Parallel Execution Plan for M1 Wave 2 (Using Local Git Worktrees)
+## 4. Next Execution Step — M1 Wave 2B (Using Local Git Worktrees)
 
-Wave 1 (`M1.1`, `M1.2`, `M1.3`) is merged on `master` (`a7a9dc6`, 282 tests passing). **Wave 2A** splits M1.4 into three zero-overlap worktrees that build in parallel while Gemini #1 stays on `master` as reviewer/integrator:
+Wave 1 (`M1.1`–`M1.3`) and Wave 2A (`M1.4a`–`M1.4c`) are all merged and green on `master` (`32c11fc`). Next up is **Wave 2B (`m1-orchestrator`)** to wire all merged subsystems into the live Ubuntu 26.04 unarmed Docker exit gate (`M1.4d + M1.5`):
 
 ```bash
-# Wave 2A — 3 clean disjoint sibling worktrees off green master:
-python3 -B tools/wt.py create m1-egress-mock      # M1.4a (Qwen)     -> egress/ + mockllm/ + tests
-python3 -B tools/wt.py create m1-attest-profiles  # M1.4b (Astra)    -> orchestrator/attest.py + policy/profiles/ + tests
-python3 -B tools/wt.py create m1-images-harness   # M1.4c (Gemini 2) -> images/sandbox-base/ + images/verifier/ + tests
+# Wave 2B — final M1 integration worktree off green master:
+python3 -B tools/wt.py create m1-orchestrator     # M1.4d + M1.5 -> orchestrator/docker_driver.py + cli.py + E2E Docker tests
 
-# Wave 2B — wire everything together after Wave 2A merges onto master:
-python3 -B tools/wt.py create m1-orchestrator     # M1.4d + M1.5     -> orchestrator/docker_driver.py + cli.py + E2E Docker tests
+# Wave 3 (after M1.5 exit gate passes) — live KVM gVisor spike:
+tools/incus_lab.sh create                         # M2.1-M2.3    -> disposable Ubuntu VM + pinned runsc + seccheck receiver
 ```
 
 Reference Claude's working PoC v4 archive (local reference directory outside this Git repo) as the **porting source** while fixing every flaw (`F04`–`F11`) listed in Section 2 above.
