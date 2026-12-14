@@ -130,7 +130,7 @@ def _states(rows, now, ttl):
         if recorded_state in (RELEASED, REJECTED):
             terminal[task] = recorded_state          # absolute: never overridden
         elif task in live:
-            pending[task] = live[task] + stale.get(task, [])
+            pending[task] = live[task]   # stale attempts must never match (EXP-2b)
         elif recorded_state == EXPIRED:
             terminal[task] = EXPIRED                 # already persisted
         else:

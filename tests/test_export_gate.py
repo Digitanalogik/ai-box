@@ -573,6 +573,20 @@ class Approval(unittest.TestCase):
         self.assertTrue(out.ok, out.reason)
         self.assertEqual(out.state, "RELEASED")
 
+    def test_expired_attempt_never_resurrects_after_new_registration(self):
+        t = {"now": 1000.0}
+        reg = self.reg(ttl_seconds=10, clock=lambda: t["now"])
+        first = self.held_inputs(diff_findings=({"path": "Makefile", "risk": "build_hook",
+                                                 "change": "modified"},))   # risk_change
+        reg.register(first, approval.evaluate(first))
+        t["now"] = 1020.0                                   # attempt 1 now past TTL
+        second = self.held_inputs(output_sha256="b" * 64, quarantined=True)  # policy_violation
+        reg.register(second, approval.evaluate(second))
+        out = reg.approve(self.task, self.in_sha, self.sha_out, self.art, "tatu")
+        self.assertFalse(out.ok)
+        self.assertEqual(out.reason, "no_held_export_with_these_hashes")
+        self.assertEqual(reg.state_of(self.task), "PENDING")   # attempt 2 still live
+
     def test_reject_persists_reason(self):
         reg = self.reg()
         inputs = self.held_inputs()
