@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="fi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>AI Agent Sandbox · työjono W02</title>
+<title>AI Agent Sandbox · Meta Roadmap &amp; Traceability</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#142e40;background:#f2f5f7;font:16px/1.53 system-ui,sans-serif}
-header{background:#102e43;color:#fff;padding:22px max(calc((100vw - 1180px)/2),5vw)}
+header{background:#0b1220;color:#fff;padding:22px max(calc((100vw - 1180px)/2),5vw)}
 main{width:min(90%,1180px);margin:25px auto}h1{font-size:clamp(23px,3vw,34px);line-height:1.12;margin:7px 0 11px;letter-spacing:-.7px}h2{font-size:clamp(21px,2.2vw,29px);line-height:1.24;letter-spacing:-.6px;margin:17px 0}h3{font-size:16px;margin:26px 0 7px}
-p{margin:6px 0 15px}header p{font-size:15px;color:#dcf0f3;margin:0}header small{font-weight:700;color:#84e4cf;letter-spacing:1.6px;font-size:12px}
+p{margin:6px 0 15px}header p{font-size:15px;color:#cbd9e6;margin:0}header small{font-weight:700;color:#67e8f9;letter-spacing:1.6px;font-size:12px}
 a{color:#006454}nav,.bar,.flow,.refs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav{margin-bottom:13px}
 button,input,select{font:inherit;border:1px solid #becdd6;border-radius:8px;background:white;color:#163750;padding:9px 14px;cursor:pointer}
 input{cursor:text;flex:1;min-width:170px}button:hover,a:hover{background:#e2f5ef;color:#075b50}button[aria-pressed=true]{background:#006b5c;color:white;border-color:#006b5c}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #b67300;outline-offset:2px}
@@ -20,19 +20,19 @@ article,section{background:white;border:1px solid #d5e0e5;border-radius:13px;ove
 #list a{display:block;color:#193448;text-decoration:none;border-bottom:1px solid #e3eaee;padding:12px 16px;overflow-wrap:anywhere;line-height:1.4}
 #list a[aria-current=true]{border-left:4px solid #008372;padding-left:12px;background:#e1f4ef}
 #list small,.minor{display:block;color:#4e6679;font-size:13px;margin-top:3px}b{color:#076d60}article{overflow-wrap:anywhere}article p{max-width:65ch}
-.badge{font-size:13px;display:inline-block;background:#e1edf6;padding:4px 8px;border-radius:6px;font-weight:650}.warn{color:#8e350c;background:#ffebdb}.ok{background:#ddf4e7;color:#106643}
+.badge{font-size:13px;display:inline-block;background:#e1edf6;padding:4px 8px;border-radius:6px;font-weight:650}.warn{color:#8e350c;background:#ffebdb}.ok{background:#ddf4e7;color:#106643}.next{background:#e0f2fe;color:#075985}
 footer{color:#536979;font-size:13px;margin:20px 0}#detail:empty{display:none}
 @media (max-width:760px){.grid{grid-template-columns:1fr;gap:12px}#list{max-height:26vh}nav button{font-size:14px;padding:8px 9px}.bar input{min-width:100%}select{max-width:60%}main{margin:16px auto}header{padding-top:18px}}
 </style></head>
-<body><header><small>AI AGENT SANDBOX　 /　 W02　 /　 13.12.2026</small>
-<h1>Arkkitehtuuri ja työjono</h1>
-<p>Qwen kokeilee erillistä vastaanotinta ja valvontaa. Claude tarkistaa VM-0:n käynnistysehdot ja näytön ilman virtuaalikoneen käynnistystä. Agenttiajo ja vienti pysyvät suljettuina.</p>
-</header><main><noscript>Työjono löytyy myös lähdekoodipaketin docs/backlog.md-tiedostosta. Tämä näkymä tarvitsee paikallisen JavaScriptin.</noscript>
-<div class="flow">Hyväksymisjärjestys <a href="#0.6">0.6 · runsc</a> → <a href="#1.6">1.6 · Vastaanotto</a> → <a href="#1.2">1.2 · Muutos</a> → <a href="#1.8">1.8 · Hiljainen koe</a></div>
-<nav id="tabs" aria-label="Aineisto"></nav>
-<div class="bar"><input type="search" id="query" aria-label="Haku" placeholder="Hae tunnuksella tai sanalla"><select id="state" aria-label="Tehtävän tila"></select><select id="phase" aria-label="Vaihe"></select><button id="clear" type="button">Tyhjennä</button></div>
+<body><header><small>AI AGENT SANDBOX　 /　 UNIFIED META ROADMAP　 /　 M0 COMPLETE</small>
+<h1>The Invisible Box — Meta Roadmap &amp; Traceability</h1>
+<p>Active M0–M4 consolidation plan with direct links to all 58 legacy backlog items, 56 architecture decisions, and 49 verification controls. W02 offline simulators are archived under Git tags.</p>
+</header><main><noscript>Open docs/ROADMAP.md and docs/backlog.md directly in Markdown. This interactive view requires local JavaScript.</noscript>
+<div class="flow">Milestones <a href="#M0.1">M0 · Clean Slate</a> → <a href="#M1.1">M1 · Workstation Sandbox</a> → <a href="#M2.1">M2 · Incus KVM / runsc</a> → <a href="#M3.1">M3 · Harness Benchmarks</a> → <a href="#M4.1">M4 · Corporate K8s</a></div>
+<nav id="tabs" aria-label="Views"></nav>
+<div class="bar"><input type="search" id="query" aria-label="Search" placeholder="Search by ID, flaw, or keyword"><select id="state" aria-label="Status"></select><select id="phase" aria-label="Phase or Milestone"></select><button id="clear" type="button">Clear</button></div>
 <div class="grid"><section><div id="count" role="status"></div><div id="list"></div></section><article id="detail" aria-live="polite"></article></div>
-<footer>★ merkitsee keskustelusta täydennettyä tehtävää. Koeehto kuvaa vaadittavaa näyttöä. Ajotulokset ja ympäristön rajat löytyvät repon koeraportista. Muutokset tehdään versionhallittuihin Markdown-taulukoihin.</footer>
+<footer>Generated from docs/ROADMAP.md, docs/backlog.md, docs/decisions.md, and docs/validation.md via <code>make backlog</code>. Edit the Markdown source tables directly.</footer>
 </main>
 <script type="application/json" id="data">@@DATA@@</script>
 <script>
@@ -40,28 +40,48 @@ footer{color:#536979;font-size:13px;margin:20px 0}#detail:empty{display:none}
 const pages=JSON.parse(document.getElementById("data").textContent);
 const $=id=>document.getElementById(id);
 const all=new Map(), nav=$("tabs"), list=$("list"), detail=$("detail"), q=$("query"), state=$("state"), phase=$("phase");
-let page="Työt", selected="0.6";
+let page="Roadmap M0–M4", selected="M1.1";
 const make=(tag,txt,cls="")=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
 for(const [key,items] of Object.entries(pages)){
  for(const item of items)all.set(item.id,{...item,page:key});
  const b=make("button",key+"  "+items.length);b.dataset.tab=key;b.onclick=()=>go(items[0].id);nav.append(b);
 }
-state.add(new Option("Kaikki tilat",""));phase.add(new Option("Kaikki vaiheet",""));
-for(const name of new Set(pages["Työt"].map(r=>r.badge)))state.add(new Option(name,name));
-for(let i=0;i<7;i++)phase.add(new Option("Vaihe "+i,i));
+function fillFilters(){
+ state.replaceChildren(new Option("All statuses",""));
+ phase.replaceChildren(new Option("All groups",""));
+ if(page==="Roadmap M0–M4"){
+  for(const name of new Set(pages[page].map(r=>r.badge)))state.add(new Option(name,name));
+  for(const m of new Set(pages[page].map(r=>r.id.split(".")[0])))phase.add(new Option(m,m));
+ }else if(page==="Työt"){
+  for(const name of new Set(pages[page].map(r=>r.badge)))state.add(new Option(name,name));
+  for(let i=0;i<7;i++)phase.add(new Option("Vaihe "+i,String(i)));
+ }
+}
+function badgeClass(b){
+ if(b==="Estynyt")return "warn";
+ if(b==="Valmis"||b==="Done")return "ok";
+ if(b==="Next")return "next";
+ return "";
+}
 function describe(item){
  detail.replaceChildren();
- if(!item){detail.append(make("p","Ei hakutuloksia. Vaihda hakusanaa tai tyhjennä rajaukset."));return}
- const badge=make("span",item.id+"  ·  "+item.badge,"badge "+(item.badge==="Estynyt"?"warn":item.badge==="Valmis"?"ok":""));
- detail.append(badge,make("h2",item.title),make("div",item.meta,"minor"),make("h3",page==="Työt"?"Hyväksymisehto tai näyttö":page==="Kokeet"?"Mitä pitää todentaa?":"Valittu ratkaisu"),make("p",item.detail.replaceAll(String.fromCharCode(96),"")));
+ if(!item){detail.append(make("p","No matching items. Adjust search or clear filters."));return}
+ const badge=make("span",item.id+"  ·  "+item.badge,"badge "+badgeClass(item.badge));
+ const heading=page==="Roadmap M0–M4"?"Fixes & Acceptance Gate":page==="Työt"?"Hyväksymisehto tai näyttö":page==="Kokeet"?"Mitä pitää todentaa?":"Valittu ratkaisu";
+ detail.append(badge,make("h2",item.title),make("div",item.meta,"minor"),make("h3",heading),make("p",item.detail.replaceAll(String.fromCharCode(96),"")));
  if(item.note)detail.append(make("h3","Peruste tai koeehto"),make("p",item.note));
  const refs=make("div","","refs");
- for(const id of item.refs){const a=make("a",id);a.href="#"+id;a.title=all.get(id).title;a.setAttribute("aria-label",id+" "+a.title);refs.append(a)}
- detail.append(make("h3","Liittyvät kohdat"),refs);
+ for(const id of item.refs){
+  const target=all.get(id);
+  const a=make("a",id);
+  if(target){a.href="#"+id;a.title=target.title;a.setAttribute("aria-label",id+" "+target.title)}
+  refs.append(a);
+ }
+ if(item.refs.length)detail.append(make("h3","Related items"),refs);
 }
 function draw(scroll=false){
  for(const b of nav.children)b.setAttribute("aria-pressed",String(page===b.dataset.tab));
- state.hidden=phase.hidden=page!=="Työt";
+ state.hidden=phase.hidden=!(page==="Roadmap M0–M4"||page==="Työt");
  const filter=q.value.trim().toLocaleLowerCase("fi");
  const items=pages[page].filter(r=>(!state.value||state.value===r.badge)&&(!phase.value||r.id.split(".")[0]===phase.value)&&Object.values(r).join(" ").toLocaleLowerCase("fi").includes(filter));
  const current=items.find(r=>r.id===selected)||items[0];
@@ -72,8 +92,8 @@ function draw(scroll=false){
  if(scroll&&focus)list.scrollTop=Math.max(0,focus.offsetTop-list.firstElementChild.offsetTop-45);
 }
 function reset(){q.value=state.value=phase.value=""}
-function load(){selected=location.hash.slice(1);if(!all.has(selected))selected="0.6";page=all.get(selected).page;reset();draw(true)}
+function load(){selected=location.hash.slice(1);if(!all.has(selected))selected="M1.1";const nextPage=all.get(selected).page;const changed=nextPage!==page;page=nextPage;if(changed||!state.options.length)fillFilters();reset();draw(true)}
 function go(id){if(location.hash==="#"+id)load();else location.hash=id}
 document.addEventListener("click",e=>{const a=e.target.closest("a");if(a&&a.hash===location.hash){e.preventDefault();load()}});
-q.oninput=state.onchange=phase.onchange=()=>draw();$("clear").onclick=()=>{reset();draw(true)};window.addEventListener("hashchange",load);load();
+q.oninput=state.onchange=phase.onchange=()=>draw();$("clear").onclick=()=>{reset();draw(true)};window.addEventListener("hashchange",load);fillFilters();load();
 </script></body></html>

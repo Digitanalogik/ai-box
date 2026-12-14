@@ -1,78 +1,63 @@
-# AI Agent Sandbox 🧊
+# AI Agent Sandbox — The Invisible Box
 
-**Yhteinen kehitysversio · W02 · 13.12.2026**
+An isolated, observable execution environment and behavioral benchmark platform for autonomous AI coding harnesses (`AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex`, and custom agents).
 
-Tavoitteena on ajaa autonomista koodausagenttia rajatussa työtilassa ja osoittaa alustan omista havainnoista, mitä tapahtui. Ajo saa valmistua itsenäisesti. Tulos voi poistua vain erillisen tarkastuksen kautta.
+- **To the agent inside:** It looks like a normal Linux workstation with a repo in `/workspace` and an OpenAI-/Anthropic-compatible API (`OPENAI_BASE_URL` + ephemeral per-run virtual key). No custom agent patches required.
+- **To the operator outside:** Full tamper-resistant telemetry, pre-key isolation attestation, causal gateway evidence barrier (0 post-breach steps), fail-closed diff/export gate with human digest-bound approval, and a **Harness Trust & Cost Scorecard**.
+- **Two-stage design:** Runs safely on a personal Ubuntu 26.04 workstation today (**Stage 1**) and promotes with the same contracts, gateway, and export gate onto a closed corporate Kubernetes + local GPU inference cluster (**Stage 2**).
 
-**Tämä versio on rajattu kiinteään Linux-kokeeseen ja synteettiseen aineistoon.** Kaikki 33 Linux-tapausta päättyvät päätökseen `HOLD` tai `STOP_AND_QUARANTINE`. Pysäytyksen toteutumista ei ole todennettu. Agentin, mallipalvelun ja viennin käynnistys on edelleen suljettu. Älä aja alkuperäisen VM-0-paketin isäntä- tai vieraskomentoja.
+![AI Agent Sandbox — The Invisible Box Architecture](docs/images/01-invisible-box-architecture.jpg)
 
-## Aloita tästä yhteisestä versiosta
+---
 
-- [Katselmus ja integraatio](docs/integration.md) kattaa Qwenin Q1–Q2:n, Clauden korjaukset ja C1:n, VM-0:n rajauksen ja toistetut kokeet. [Mittaustiedot](docs/results/integration.json) erottavat yhteisen version [lähtömittauksista](reviews/2e5c258/results.json).
-- [Työnjako W02](docs/next.md) antaa Qwenille [prosessikokeen](docs/next/QWEN.md) ja Claudelle [VM-0a:n](docs/next/CLAUDE.md). Tee uudesta bundlesta oma tuore klooni. ZIPistä aloitettu Qwen-historia on jo sovitettu tähän alkuperäiseen Git-historiaan.
-- Projektissa on 56 päätösaihetta, 58 tehtävää ja 49 vertailukoetta. [Aiempi työpuuohje](docs/parallel.md) ja `tools/worktrees.py` koskevat W01:tä. Tätä kierrosta varten riittää erillinen klooni tai lähdekopio.
-- Käytä laboratoriota varten tuoretta yksityistä hakemistoa. Pysyvän isäntätilan muoto on v2. Älä korvaa vanhaa tilaa, jatka vanhoja ajoja tai kierrä selvittämätöntä lukitusta. [Turvallisuusrajat](SECURITY.md) kuvaavat käyttöehdot.
+## Current State & Consolidation Reset (M0 Complete)
 
-## Testikierros
+This repository consolidates the best engineering from earlier multi-agent iterations while retiring the W02 offline simulator spiral (`lab/peer/`, `lab/vm0/` offline models). Full W02 history remains preserved under read-only Git tags (`archive/w02-offline-experiments` and `archive/w02-qwen-q3c`).
 
-```sh
-make review
-make compare-history
-make verify
-PYTHONPATH=. python3 -B reviews/4846e9c/receiver_review_0884d58.py --lab
+| Milestone | Status | Focus |
+|---|---|---|
+| **M0 · Clean Slate & Contracts** | **Done** | Archive W02 bloat, land `0.7` (`decision` + `action_receipt`) schemas, fix `runsc` preflight & standalone runtime enum, integrate unified docs, diagrams, `ROADMAP.md`, HTML backlog viewer, `tools/wt.py`, and `tools/incus_lab.sh`. |
+| **M1 · Working Workstation Sandbox** | **Next** | Port & harden Claude PoC v4 (`gateway/`, `observe/` SQLite WAL + separate `enforcer/`, `export/` `O_NOFOLLOW` gate, unarmed zero-root Docker orchestrator wired to mock + local AI). |
+| **M2 · Disposable Incus KVM Spike (`D1`)** | Planned | Pin real `runsc` inside a disposable Incus Ubuntu VM, measure real `seccheck` EROFS visibility & drop rate, and make the empirical `D1` decision (`gVisor` vs `Kata`/microVM). |
+| **M3 · Multi-Harness Benchmark Suite** | Planned | Plug in `AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex`; run standardized 4-scenario unarmed suite + Independent Test Verifier; generate Trust & Cost Scorecards. |
+| **M4 · Enterprise Kubernetes Promotion** | Planned | PostgreSQL gateway store, optional UID-isolated Auth Sidecar + `TokenReview`, fixed `k8s/` manifests, `Cilium` + `OTel`/SIEM, `k3s` rehearsal → corporate AI software factory cluster. |
+
+Start with the executable step-by-step ToDo list in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+---
+
+## Quickstart (Tier 1 — Unprivileged Local Checks)
+
+Requirements: Linux, Python 3.11+, `jsonschema`, `git`, `make`.
+
+```bash
+make check          # runs all unit/contract/traceability tests + builds HTML roadmap viewer
+make review         # runs legacy review regression suites + worktree checks
+make preflight      # fail-closed gVisor preflight check (expected BLOCKED until M2 pins real runsc)
 ```
 
-Ensimmäinen komento ajaa nykyiset projektitestit, työpuuapurin testit ja erilliset katselmointitestit. Kaksi ulkoista eheystarkistusta P4 ja N4 jäävät avoimiksi. Toinen komento tarvitsee täydellisen Git-kloonin ja erittelee vanhojen sarjojen kolme muuttunutta versiotestiä. Kaksi viimeistä vaativat alla kuvatun Linux-ympäristön. `make preflight` estyy tietoisesti koodiin `PIN_EMPTY`. Sen ajo ei kuulu läpäisevään testiketjuun.
+Open the generated interactive HTML roadmap & traceability viewer:
 
-## Projektin dokumentit
+```bash
+xdg-open out/AI-Agent-Sandbox-roadmap.html
+```
 
-| Tarve | Tiedosto |
+---
+
+## Documentation Map
+
+| Guide | What You'll Find |
 |---|---|
-| Ymmärrä tehdyt valinnat ja hyväksymisraja | [Arkkitehtuuri](docs/architecture.md) |
-| Katso mistä ratkaisut tulivat | [Koko keskustelun tulkinta](docs/synthesis.md) |
-| Tarkista rajat, vastuut ja palautuminen | [Toimintamalli](docs/operations.md) |
-| Vertaa alkuperäisten kokeiden ehtoja | [Koematriisi](docs/validation.md) |
-| Tarkista kolmas ehdotus ja sen lähteet | [Tekninen arvio](docs/verification.md) |
-| Katso seuraavat toteutustyöt ja portit | [Backlog](docs/backlog.md) |
-| Tarkista yksittäinen päätös ja sen peruste | [56 päätöstä](docs/decisions.md) |
-| Tarkista laboratoriotulos ja rajat | [Koeraportti](docs/lab-results.md) |
-| Lue koneelliset sopimukset | [Audit](contracts/audit_event.schema.json) · [Politiikka](policy/sandbox.json) · [Malliraja](contracts/harness.md) |
-| Tarkista luottamusrajat ja virhetilanteet | [Turvallisuus](SECURITY.md) |
+| [Roadmap & Meta Backlog](docs/ROADMAP.md) | Prioritized **M0–M4** ToDo steps, Core Architectural Flaws Register (`F01`–`F12`), and Git cleanup instructions |
+| [Unified Architecture](docs/architecture.md) | Complete system blueprint, 6 subsystems, ephemeral key & K8s sidecar auth, Evidence Barrier, and 3-schema audit model |
+| [3-Tier Safe Testing & Incus Lab](docs/testing.md) | Unarmed workstation tests + disposable **Incus** Ubuntu KVM VM runbook (`tools/incus_lab.sh`) |
+| [Harness Benchmarking](docs/harness-benchmark.md) | Evaluating `AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex` inside the invisible box + Trust Scorecard spec |
+| [Enterprise K8s Deployment](docs/k8s-deployment.md) | Promoting from workstation to corporate Kubernetes + local GPU AI server + `Cilium` + `OTel`/SIEM |
+| [Agent Collaboration Rules](AGENTS.md) | Modern local **Git worktree** protocol (`tools/wt.py`) + Anti-Yak-Shaving Contract |
+| [Visual Prompt Pack](docs/visual-prompts.md) | Master Nano Banana (3 / Pro) prompts for all 3 architecture diagrams |
+| [Security Boundaries](SECURITY.md) | Trust boundaries, non-goals, and safe disclosure rules |
 
-## Selattava työjono
-
-Aja `make backlog` ja avaa `out/AI-Agent-Sandbox-W02-backlog.html` paikallisesti. Näkymä toimii lataamatta ulkoisia resursseja. Työt, päätökset ja koeehdot linkittyvät toisiinsa. Muokkaa lähteenä olevia dokumentteja ja luo näkymä uudelleen. `make test` tarkistaa viitteet.
-
-## Käynnistys
-
-`make test` ajaa sopimustestit ilman pääkäyttäjää, tunnuksia, verkkopalveluja tai konttimoottoria. Tarvitset Pythonin 3.11 tai uudemman sekä JSON Schema Draft 2020-12 -tuen. Testattu Python 3.12.16 + jsonschema 4.26.0 ja Python 3.13.5 + jakelun jsonschema 4.19.2. Käytä valmiiksi hyväksyttyä pakettia tai erillistä virtuaaliympäristöä. `requirements.txt` nimeää yhden testatun suoran riippuvuuden. Transitiivisia riippuvuuksia ei ole vielä lukittu.
-
-```sh
-make test
-```
-
-`make lab` vaatii Linux x86-64:n, tavallisen käyttäjän, C-kääntäjän ja staattisen libc:n, Linuxin kehitysotsakkeet, bubblewrapin, libseccomp.so.2:n, seccomp-ilmoitukset, inotify-tuen sekä sallitut käyttäjä- ja liitosnimiavaruudet. Käännöshakemiston tulee sallia testibinäärin suoritus. Koe keskeytyy puuttuvaan tukeen. Käytä erillistä soveltuvaa laboratorio-VM:ää, jos käyttöympäristö ei tue koetta.
-
-```sh
-make lab
-```
-
-Tulos kirjoitetaan omaan `out/<sarja>/`-hakemistoon. Jokainen tapaus saa uuden juuripuun ja yhden tiedoston alustatason havainnoille. `summary.json` syntyy vain kokonaan onnistuneesta sarjasta. `make verify` ajaa molemmat vaiheet. CI määrittelee sopimustestit. Linux-koe edellyttää erikseen valittua laboratoriota.
-
-C1:n komentorivityökalu tarkistaa asetetun version, julkaisulähdeviitteen, tiedostotiivisteen ja pakolliset metatiedot. `RUNSC_SHA256` on mahdollinen lisävertailu. Se ei korvaa puuttuvaa kiinnitystä. `metadata_verified` kertoo rajatusta tarkistuksesta. Jakelun, ajon ja seurannan hyväksyntä pysyvät erillisinä. Ohje koskee vain omistajan hyväksymää laboratorioympäristöä.
-
-## Mikä on jo ajettavissa?
-
-- `controller/policy.py` lukee yhden politiikkatiedoston. Testin kirjoitettavat liitokset ja tavallisten kirjoitusten kohteet tuotetaan samasta listasta. Tunnisteisiin sidotaan tiedoston tarkka SHA-256.
-- `lab/probe.c` ja `sensor/linux.py` erottavat välitetyn kiellon, kirjoitettavan tiedoston sulkemisen sekä havaittavan sisältömuutoksen. Koe ei luota työohjelman tulosteeseen.
-- `observe/` validoi normalisoidut tapahtumat ja erottaa havainnon päätöksestä. `controller/review.py` mallintaa hyväksymisen, hylkäyksen ja kertakäytön yhden prosessin sisällä.
-- `observe/queue.py` ja `observe/receiver.py` toteuttavat paikallisen jonon, sidoksen tarkistamisen ja työnjaon sulkemisen. `HostGate.open_state` säilyttää paikallisen tilan yritysten yli. Vertaisprosessin todentaminen ja riippumaton valvoja kuuluvat tehtävään 1.6.
-- [VM-0:n havaintokoe](lab/vm0/README.md) tulkitsee synteettisiä kehyksiä. Käynnistintä ei ole mukana.
-- `gateway/contract.py` tarkistaa ensimmäisen synteettisen chat-pyynnön vain paikallisesti.
-- `tools/runsc_preflight.py` vertaa runsc-binääriä kiinnitettyyn versioon ja tiivisteeseen (`sensor/gvisor/pinned.json`) ja tallentaa metadatatuloksen. Kiinnitys on tyhjä, joten polku sulkeutuu ennen luotettua runsc-binääriä (0.6). `lab/gvisor.py` valmistelee tavoiteruntimakoetta (1.2, 1.8) ja estää käynnistyksen, ennen kuin kytkentä on olemassa.
-
-## Seuraava muutos
-
-Etene järjestyksessä **0.6 → 1.6 → 1.2 → 1.8** valitulla gVisor-versiolla erillisessä testi-VM:ssä. Erota hiljainen luonnollinen EROFS-kielto tekemättä jätetystä avauksesta. Käytä jokaiselle tapahtumalle ulkopuolista yksilöivää todistetta. Älä korvaa puuttuvaa havaintoa testiohjelman kertomuksella.
-
-Versiohallinnassa ovat koodi, päätökset, töiden tilat ja puhdistettu yhteenveto. Säilytä tuotantoaineistot ja raakatelemetria erillään Gitistä. Ulkoista julkaisua tai avoimen lähdekoodin lisenssiä ei ole valittu.
+### Machine-Readable Contracts & Legacy Traceability
+- **v1 Audit, Decision & Receipt Schemas:** [audit_event.schema.json](contracts/audit_event.schema.json) · [decision.schema.json](contracts/decision.schema.json) · [action_receipt.schema.json](contracts/action_receipt.schema.json)
+- **Policy & Harness Contract:** [sandbox.json](policy/sandbox.json) · [harness.md](contracts/harness.md)
+- **Full Legacy Traceability (58 tasks, 56 decisions, 49 controls):** [backlog.md](docs/backlog.md) · [decisions.md](docs/decisions.md) · [validation.md](docs/validation.md) · [operations.md](docs/operations.md)

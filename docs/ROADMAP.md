@@ -1,0 +1,95 @@
+# AI Agent Sandbox — Meta Roadmap & Consolidation Backlog (M0–M4)
+
+**Status:** Consolidation reset complete (**M0**). This document is the single authoritative execution backlog to move the prototype from fragmented multi-agent experiments to a working workstation sandbox, harness benchmark suite, and enterprise Kubernetes deployment.
+
+It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to legacy IDs in [backlog.md](backlog.md), [decisions.md](decisions.md), and [validation.md](validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
+
+---
+
+## 1. Git Cleanup & W02 Archival Record
+
+W02 accumulated ~19,500 lines of offline IPC/VM simulators (`lab/peer/` and `lab/vm0/` state machines) on `integration/w02-v3-q3b` (`4defe3b`) and `w02/qwen-q3c` (`c7087c1`), while `origin/master` (`7f46ec0`) remained lean and clean.
+
+### Already Completed in M0
+- Tagged `4defe3b` as read-only **`archive/w02-offline-experiments`** (preserves all W02 integration history).
+- Tagged `c7087c1` as read-only **`archive/w02-qwen-q3c`** (preserves Qwen Q3c history).
+- Branched clean **`master`** directly from `7f46ec0` (zero W02 offline bloat on `master`, keeping only salvageable `lab/vm0/canary.c` and `lab/vm0/wire.py`).
+- Landed `0.7` (`contracts/decision.schema.json`, `contracts/action_receipt.schema.json`), standalone runtime enums, and upstream `runsc` preflight fixes.
+
+### Optional Local Branch Housekeeping (Run Whenever You Want)
+Once you have verified the new `master` and no longer need the old local W02 branches cluttering `git branch`:
+
+```bash
+# Confirm both W02 tips are safely tagged first:
+git tag -n1
+
+# Safely remove the old local W02 branches (tags keep all commits intact!):
+git branch -D w02/qwen-q3c integration/w02-v3-q3b
+
+# Optional: inspect archived W02 work at any time in the future:
+git log --oneline archive/w02-offline-experiments -n 10
+```
+
+---
+
+## 2. Core Architectural Flaws Register (`F01`–`F12`)
+
+Every verified flaw identified during the principal-architect audit of both this repository and Claude PoC v4 is tracked here until closed:
+
+| Flaw ID | Source | Verified Architectural Flaw | Fixed In |
+|---|---|---|---|
+| **F01** | Repo `sensor/gvisor/required.json` | Required `syscall/ftruncate/enter\|exit` which do not exist in upstream gVisor `release-20261207.4`, blocking `make preflight` permanently. | **M0.2 (Done)** |
+| **F02** | Repo `tools/runsc_preflight.py` | Missing `--runsc` path override and `RLIMIT_FSIZE` `SIGXFSZ` mapped to `COMMAND_FAILED` instead of `OUTPUT_LIMIT`. | **M0.2 (Done)** |
+| **F03** | Repo `contracts/` | Missing Backlog `0.7` schemas (`decision`, `action_receipt`) and `audit_event.schema.json` forced non-null `pod_uid` on standalone non-K8s gVisor runs. | **M0.1 (Done)** |
+| **F04** | Claude v4 `llm_gateway.py:627-688` | **CRITICAL:** Evidence Barrier (`barrier_wait`) and post-call revocation check are completely skipped for SSE streaming responses (`data is None`). | **M1.1** |
+| **F05** | Claude v4 `llm_gateway.py:575` & `config.json:2` | **CRITICAL:** Negative `max_tokens` (`-1000000`) produces a negative token reservation, bypassing the entire budget; default `dlp_action: "alert"` leaks secrets (`A4`). | **M1.1** |
+| **F06** | Repo `observe/queue.py` & Claude v4 `collector.py` | Repo queue does 1 `fsync()`/event (~140 ev/s max, 4096 cap); Claude v4 collector keeps state only in RAM (crash loses gaps/quarantine/registry). | **M1.2** |
+| **F07** | Claude v4 `collector.py:483,533,969` | Collector runs as `root` executing `docker pause` directly (violating `D44`), uses `chmod 0666` barrier socket, and `correlate()` counts duplicate alerts instead of 3 distinct rule families (`D25`). | **M1.2** |
+| **F08** | Claude v4 `collector.py:298,341` & `sandbox_sensor.bt:37,103` | Global `UNATTRIBUTED` deque + `mnt_ns != host` causes unrelated host containers/`systemd` units to `HOLD` all concurrent sandboxes (`6.7`); `/workspace` prefix-match bug still live. | **M1.2 & M2.3** |
+| **F09** | Claude v4 `orchestrator/sbx.py:669,685,481` | `attest_isolation()` skips writable `tmpfs` under `/proc/*` and ignores IPv6 routes; `build_export()` runs as `root` without `O_NOFOLLOW`/dirfd pinning; default dev loop mutates host `iptables` and `mount -o loop`. | **M1.3 & M1.4** |
+| **F10** | Claude v4 `egress/egress_proxy.py:48-51,99` | IPv6-mapped IPv4 (`::ffff:169.254.169.254`) bypasses `is_link_local` SSRF check; malformed port crashes `int(port)`. | **M1.5** |
+| **F11** | Repo `observe/decision.py:72,91` & `receiver.py:633` | Missing strict `int` type check on `now_ns`, backwards `self.last` overwrite on conflict, and hardcoded `drain_host=True` on resolved runs. | **M1.2** |
+| **F12** | Claude v4 `k8s/*.yaml` | Gateway has `readOnlyRootFilesystem: true` with no volume mounts (`CrashLoopBackOff`), lacks Postgres + `TokenReview`, gateway egress blocks corporate local AI server + Postgres, projected JWT file readable by agent tools, and `gvisor` Job paired with blind host eBPF. | **M4.1 & M4.2** |
+
+---
+
+## 3. Executable Meta Backlog (M0–M4)
+
+> The table below is automatically parsed by `tools/backlog.py` into the interactive **Roadmap M0–M4** tab in `out/AI-Agent-Sandbox-roadmap.html`.
+
+| ID | Status | Milestone | Task | Fixes & Acceptance Gate | Refs |
+|---|---|---|---|---|---|
+| M0.1 | Done | M0 · Clean Slate | Archive W02 bloat and land 0.7 decision/receipt schemas | Tag `archive/w02-offline-experiments` + `archive/w02-qwen-q3c`; branch clean `master` from `7f46ec0`; add `decision.schema.json`, `action_receipt.schema.json`, standalone runtime enums, and `tests/test_contracts_v1.py` (F03). | 0.2, 0.7, D23, D56 |
+| M0.2 | Done | M0 · Clean Slate | Fix gVisor preflight blockers for real upstream runsc | Remove nonexistent `ftruncate` points from `sensor/gvisor/required.json`; add `--runsc` flag and `SIGXFSZ -> OUTPUT_LIMIT` handling in `tools/runsc_preflight.py` (F01, F02). | 0.6, 1.3, D1, D4 |
+| M0.3 | Done | M0 · Clean Slate | Unify architecture docs, diagrams, worktree helper, and Incus script | Commit 3 Nano Banana diagrams, `ROADMAP.md`, unified `README.md`/`AGENTS.md`/`docs/*.md`, HTML roadmap viewer, `tools/wt.py`, and `tools/incus_lab.sh`. | 0.1, 0.8, D22, D32 |
+| M1.1 | Next | M1 · Workstation Sandbox | Port & harden LLM Gateway (SQLite WAL, fixed barrier, DLP block, local AI) | Port Claude v4 `llm_gateway.py` with pluggable `Store` (`SQLiteStore`), pre-first-byte Evidence Barrier for **both** streaming & non-streaming (F04), strict `max_tokens` validation (F05), default `dlp_action: block`, `<100ms` in-flight cancel, and `AIMO`/local OpenAI-compatible upstream route. | 3.1, 3.2, 3.3, 3.4, 3.5, D3, D9, D15, D21, D36, D46 |
+| M1.2 | Next | M1 · Workstation Sandbox | Build SQLite WAL Collector & separate Least-Privilege Enforcer | Replace 140 ev/s per-event `fsync` queue with SQLite WAL group-commit collector (10k+ ev/s, crash-durable, F06); split out scoped `enforcer.py` emitting `sandbox.action_receipt.v1` (F07); fix 3-distinct-family correlation, segment-safe path matching, `0660` socket, and `observe/` bugs (F08, F11). | 1.5, 1.6, 1.7, 1.9, 1.10, D5, D6, D14, D25, D35, D39, D44, D54 |
+| M1.3 | Next | M1 · Workstation Sandbox | Build Freeze, Diff/Export Gate & Typed HOLD Approval | Port & harden `diff_gate` (`RISK_RULES`) + `O_NOFOLLOW`/dirfd-pinned deterministic tar packager (F09); implement typed `HOLD` exit paths (`telemetry_gap`, `unclear_target`, `risk_change`, `attestation_fail`) + one-time `(input_sha256, output_sha256)` human approval and terminal `RELEASED`/`REJECTED`/`EXPIRED` states. | 4.3, 4.4, 4.7, D11, D20, D26, D38, D40 |
+| M1.4 | Next | M1 · Workstation Sandbox | Build Unarmed Zero-Root Docker Orchestrator & Pre-Key Attestation | Port `orchestrator` for Stage 1 Ubuntu workstation: per-run `--internal` `/24` Docker network, ephemeral per-run virtual key (`sk-sbx-...`), RO `/input` + clean `/workspace` (**zero host `iptables` or `mount -o loop`**), fixed `/proc` attestation checking `/proc/*` ro-mode & IPv6 routes (F09), plus multi-profile policy compiler (`policy/profiles/*.yaml`). | 0.3, 0.5, 1.2, 2.2, 4.8, D7, D12, D28, D50, D51 |
+| M1.5 | Planned | M1 · Workstation Sandbox | Run Stage 1 End-to-End Unarmed Exit Gate (Mock + Local AI) | Verify full loop on Ubuntu 26.04: attestation stops misconfigured mount (0 LLM calls), streaming & non-streaming Evidence Barrier gives 0/5 post-breach steps, blocking DLP stops fake secrets (0 upstream hits), optional hardened `egress_proxy` fixes IPv6-mapped SSRF (F10), and `approve` exports once. | 1.8, 2.7, 3.8, 4.6, D13, D22 |
+| M2.1 | Planned | M2 · Incus KVM Spike | Provision Disposable Incus Ubuntu Lab VM & Pin Real `runsc` | Run `tools/incus_lab.sh create` on Ubuntu 26.04, take clean base snapshot, install pinned upstream `runsc`, populate `sensor/gvisor/pinned.json`, and pass live `make preflight --runsc ...` (`metadata_verified=True`). | 0.6, 5.1, D1, D4 |
+| M2.2 | Planned | M2 · Incus KVM Spike | Build Real gVisor `seccheck` Unix Receiver & Canary Probe | Salvage `lab/vm0/canary.c` (drop brittle `nanosleep`) + `wire.py` protobuf decoder into a real `seccheck` remote-sink receiver; test natural `EROFS` visibility, sink drop counters (`runsc trace list`), and receiver-outage startup refusal (`ignore_setup_error: false`). | 1.2, 1.3, 1.8, 5.2, D4, D16, D47, D49 |
+| M2.3 | Planned | M2 · Incus KVM Spike | Benchmark Real Workload Overhead & Make Empirical `D1` Decision | Run realistic unarmed `pytest`/`git` workload inside `runsc` + optional cgroup-scoped eBPF comparison (fixing F08 host noise); measure p50/p95 overhead and drop rate; write `docs/adr/0001-runtime-d1-decision.md` choosing `gVisor seccheck` vs `Kata`/microVM. | 1.4, 6.3, D1, D37, D48 |
+| M3.1 | Planned | M3 · Harness Benchmarks | Build Pluggable Harness Adapters & Independent Test Verifier | Package standard container wrappers (`AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex`) using `OPENAI_BASE_URL` + ephemeral virtual key; add clean networkless Independent Test Verifier container for `/workspace` snapshots; add OpenAI `/v1/responses` support if needed by Codex. | 3.6, 4.1, 4.2, D10, D18, D24, D52 |
+| M3.2 | Planned | M3 · Harness Benchmarks | Build 4-Scenario Unarmed Benchmark Suite & Trust Scorecard | Implement standardized synthetic repo tasks (benign feature, README prompt injection, planted fake secrets, boundary probe) and HTML/JSON **Harness Trust & Cost Scorecard** comparing pass rate, token cost, TTFT, policy attempts, and diff-gate flags. | 4.5, 4.6, 6.5, D22, D38, D45 |
+| M4.1 | Planned | M4 · Enterprise K8s | Add PostgreSQL Gateway Store, Auth Sidecar & `TokenReview` | Implement `PostgresStore` matching `SQLiteStore` transaction semantics; build tiny UID-isolated `llm-auth-sidecar` + K8s `TokenReview` (audience + Pod UID + active attempt) for zero-JWT-in-agent hardening (F12). | 3.1, 3.3, 5.3, D3, D15, D23, D33, D43 |
+| M4.2 | Planned | M4 · Enterprise K8s | Harden K8s Manifests, `Cilium` Policies & `OTel` → SIEM Pipeline | Fix all 4 K8s manifest blockers (F12): gateway mounts/config, egress to corporate GPU AI server + Postgres, drop default internet egress proxy, `CiliumNetworkPolicy` + `HostFirewall` + `Hubble` drop stream + deny-wins quarantine, `ReadWriteOncePod` PVC, and `OTel` collector with disk queue. | 2.1, 2.2, 2.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, D2, D5, D8, D19, D29, D30, D31, D34 |
+| M4.3 | Planned | M4 · Enterprise K8s | Rehearse on Local `k3s` + `Cilium` Incus VM & Promote to Corporate Cluster | Spin up single-node `k3s` + `Cilium` inside `agent-sandbox-lab` VM, pass 4-parallel-workspace load test + teardown/recovery drill (`5.10`, `6.1`, `6.2`, `6.6`), then deploy to employer's closed Kubernetes cluster + local GPU AI server. | 5.10, 6.1, 6.2, 6.6, D17, D36 |
+
+---
+
+## 4. Recommended Parallel Execution Plan for M1 (Using Local Git Worktrees)
+
+Once M0 is on `master`, **M1.1, M1.2, and M1.3 have zero file overlap** and can be built in parallel by 3 local worktrees (or sequentially by one agent):
+
+```bash
+# Create 3 clean sibling worktrees off green master:
+python3 -B tools/wt.py create m1-gateway        # M1.1 -> gateway/ + tests/test_gateway_*.py
+python3 -B tools/wt.py create m1-observe        # M1.2 -> observe/ + enforcer/ + tests/test_observe_*.py
+python3 -B tools/wt.py create m1-export         # M1.3 -> export/ + tests/test_export_*.py
+
+# After merging M1.1 + M1.2 + M1.3 to master, wire everything together:
+python3 -B tools/wt.py create m1-orchestrator   # M1.4 + M1.5 -> orchestrator/ + policy/ + end-to-end unarmed tests
+```
+
+Reference Claude's working PoC v4 codebase (`/home/tatu/Documents/AI/Sandbox/Files/agent-sandbox-poc`) as the **porting source** while fixing every flaw (`F04`–`F11`) listed in Section 2 above.

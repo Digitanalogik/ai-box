@@ -2,7 +2,7 @@
 
 **Yhdistetty kehitysversio · 13.12.2026.** Työjonossa on 58 tehtävää. Alkuperäiset 48 tunnistetta säilyvät. Koko keskustelusta täsmennetyt 10 lisätehtävää on merkitty tähdellä ★. Vaiheita on seitsemän, koska numerointi alkaa nollasta. Koekoodia saa kehittää rinnakkain. Vaiheportti rajaa oikeiden työkuormien pääsyä seuraavaan ympäristöön.
 
-**Työjakso W02.** [Työnjaossa](next.md) Qwen todentaa vertaisprosessia ja ulkoista valvontaa työssä 1.6. Claude tutkii töiden 0.6, 1.3 ja 1.8 edellytyksiä ilman VM-käynnistystä. [Katselmus](integration.md) sisältää kokeiden rajat ja päätöksen siirtää VM-ajoa. Vaiheportit pysyvät ennallaan.
+**M0-konsolidointi · 14.12.2026.** Aktiivinen toteutusjärjestys, ydinvikojen korjausrekisteri (`F01`–`F12`) ja M0–M4-etapit ovat tiedostossa [ROADMAP.md](ROADMAP.md). Alla oleva 58 tehtävän taulukko säilyttää täyden jäljitettävyyden [päätöksiin D1–D56](decisions.md) ja [koematriisiin](validation.md). W02:n offline-simulaattorit on arkistoitu Git-tunnisteille `archive/w02-offline-experiments` ja `archive/w02-qwen-q3c`.
 
 **Kohderuntimen hyväksymiskoe** etenee järjestyksessä 0.6 → 1.6 → 1.2 → 1.8. Ensimmäinen ratkaistava kohta on hiljaisen EROFS-paluuarvon vastaanottaminen valitulta runsc-versiolta. Jos se ei onnistu, päätös D1 käynnistää vierasydinvertailun ennen agentin tuontia.
 
@@ -21,8 +21,8 @@ Tunnisteet viittaavat [päätösrekisteriin](decisions.md). Kontrollikohtaiset v
 | 0.3 | Valmis | Sama politiikka labran liitoksille, luokille ja kirjoituksille | Jokaiselle sallitulle alueelle syntyy oma testikirjoitus. Virheelliset alueet torjutaan. | P0 | D50 |
 | 0.4 | Osittain | Sääntörekisteri ja sovittimet | 16 alkuperäistä ja kuusi uutta sääntöä. Tarvitaan myös lähdekohtainen todellinen näyttö kaikille vaadituille säännöille. | P0 | D37 |
 | 0.5 | Osittain | Tavalliset kirjoittajat | Synteettiset kirjoitukset toimivat. Lisää compileall, Git, venv, pytest ja npm ilman oletusverkkoyhteyttä. | P0 | D51 |
-| 0.6 | Estynyt | Kiinnitetyn runsc-version metatiedot | C1 tarkistaa rakenteen, kentät ja tiedostotiivisteen. Luotettu jakelulukitus ja runsc puuttuvat. Nimetty ftruncate puuttuu tutkitusta julkaisusta. Katselmoi koko jakelu ja arkkitehtuurikohtainen profiili ennen oikeaa koetta. | P0 | D1, D4 |
-| 0.7 | Avoin | ★ Päätöksen ja toimeenpanokuitin tietosopimukset | Eri tunnisteet, perusteena tapahtumaviitteet ja politiikan tiiviste. Erota pyydetty, osittainen ja todennettu vaikutus. Raakatapahtuma ei voi käskeä toimeenpanijaa. | P0 | D56 |
+| 0.6 | Estynyt | Kiinnitetyn runsc-version metatiedot | Esitarkastus korjattu M0.2:ssa (puuttuvat `ftruncate`-pisteet poistettu, `--runsc` ja `SIGXFSZ` lisätty). Odottaa M2.1:n oikeaa pinned `runsc` -ajoa Incus KVM -vieraskoneessa. | P0 | D1, D4 |
+| 0.7 | Valmis | ★ Päätöksen ja toimeenpanokuitin tietosopimukset | `contracts/decision.schema.json` (`sandbox.decision.v1`) ja `contracts/action_receipt.schema.json` (`sandbox.action_receipt.v1`) sekä sitovuustestit (`tests/test_contracts_v1.py`) hyväksytty M0.1:ssä. Kytkentä toimeenpanijaan työssä M1.2. | P0 | D56 |
 | 0.8 | Valmis | ★ Päätösten, tehtävien ja kokeiden ristiintarkistus | Paikallinen testi tarkistaa kaikki 56 tunnistetta, kaksisuuntaiset tehtäväviitteet ja vertailukokeiden kattavuuden. | P0 | D22 |
 
 **Portti 0 on auki toteutustyölle, suljettu työkuormille.** Toista testi Git-kloonista. Varmista valitun runtimen oikeat tapahtumapisteet sekä tietosopimukset. Uusi työ 0.7 kuuluu porttiin. Varmista ennen seuraavaa porttia myös versiokohtainen vastaussanoman tulos ja kyky havaita kadonnut vastaanotin.
