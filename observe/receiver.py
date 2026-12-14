@@ -631,9 +631,9 @@ class TrustedReceiver:
         locked = self.gate.drained or run_id in self.gate.suspects()
         if locked or self.gate.was_affected(run_id):
             if result.action == STOP:
-                result = Result(STOP, result.rules, True)
+                result = Result(STOP, result.rules, locked)
             elif result.action == HOLD:
-                result = Result(HOLD, result.rules, True)
+                result = Result(HOLD, result.rules, locked)
             else:  # READY on a suspect or affected host becomes a held gap
                 result = Result(HOLD, tuple(sorted(
                     set(result.rules) | {RULES["coverage_gap"][0]})), locked)

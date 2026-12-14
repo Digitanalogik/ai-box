@@ -69,6 +69,10 @@ class Session:
         except (ValidationError, TypeError, KeyError, ValueError, RecursionError):
             self.gap()
             return
+        if type(now_ns) is not int:
+            self.gap()
+            self._apply_fact(record)
+            return
         if now_ns < self.clock:
             self.gap()
         self.clock = max(self.clock, now_ns)
@@ -88,7 +92,7 @@ class Session:
             self.gap()
         self.seen[event_id] = body
         self.by_seq[channel, seq] = event_id
-        self.last[channel] = seq
+        self.last[channel] = max(seq, self.last.get(channel, 0))
         if kind == "source_sealed":
             self.sealed.add(channel)
             if record["dropped"]:
