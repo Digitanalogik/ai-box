@@ -26,7 +26,8 @@ class MetadataContract(unittest.TestCase):
         return pf.run_preflight(str(self.exe), self.pin, run)
 
     def test_exact_section_counts(self):
-        for value in (metadata().replace(b"POINTS (8)", b"POINTS (999)"),
+        points_hdr = f"POINTS ({len(pf.NEED['points'])})".encode()
+        for value in (metadata().replace(points_hdr, b"POINTS (999)"),
                       metadata().replace(b"SINKS (1)", b"SINKS (0)"),
                       metadata()+b"unexpected\n", metadata().replace(b"time|", b"time|time|",1)):
             with self.subTest(value=value[:40]):

@@ -39,7 +39,9 @@
     "runtime": {
       "enum": [
         "bwrap-lab",
+        "docker-local",
         "gvisor",
+        "gvisor-standalone",
         "runc",
         "simulation"
       ]

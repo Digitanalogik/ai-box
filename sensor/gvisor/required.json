@@ -1,5 +1,5 @@
 {
-  "scope": "first visibility spike only",
+  "scope": "upstream gVisor seccheck visibility spike (ftruncate removed: absent from release-20261207.4 metadata)",
   "sink": "remote",
   "context": [
     "time",
@@ -13,9 +13,7 @@
     "syscall/write/enter",
     "syscall/write/exit",
     "syscall/close/enter",
-    "syscall/close/exit",
-    "syscall/ftruncate/enter",
-    "syscall/ftruncate/exit"
+    "syscall/close/exit"
   ],
   "optional_fields": {
     "syscall/openat/enter": [

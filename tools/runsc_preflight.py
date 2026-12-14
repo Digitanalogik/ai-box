@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import resource
+import signal
 import tempfile
 import shutil
 import stat
@@ -250,6 +251,8 @@ def _output(run, cmd, label):
     except subprocess.TimeoutExpired:
         raise PreflightError("COMMAND_TIMEOUT", f"{label} did not finish in {TIMEOUT} s") from None
     except subprocess.CalledProcessError as exc:
+        if exc.returncode in (-signal.SIGXFSZ, 128 + signal.SIGXFSZ):
+            raise PreflightError("OUTPUT_LIMIT", f"{label} hit output file-size limit") from None
         err = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else ""
         raise PreflightError("COMMAND_FAILED",
                              f"{label} exited with status {exc.returncode}: {bounded(err, 200)}") from None
@@ -344,6 +347,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-sha256",
                         help="trusted digest from release verification; must match the pin")
+    parser.add_argument("--runsc", type=Path, default=None,
+                        help="explicit path to the pinned runsc binary (defaults to PATH lookup)")
     parser.add_argument("--manifest", type=Path, default=PINNED)
     parser.add_argument("--record-dir", type=Path, default=ROOT / "out")
     args = parser.parse_args(argv)
@@ -375,7 +380,8 @@ def main(argv=None):
             output.seek(0)
             return result.stdout if result.stdout is not None else output.read(MAX_OUTPUT+1)
 
-    record, failures = run_preflight(shutil.which("runsc"), manifest, run,
+    exe = str(args.runsc) if args.runsc is not None else shutil.which("runsc")
+    record, failures = run_preflight(exe, manifest, run,
                                      args.expected_sha256 or None)
     if record is None:
         _blocked(failures)

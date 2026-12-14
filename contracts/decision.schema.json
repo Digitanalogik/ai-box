@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sandbox:decision:v1",
+  "title": "Immutable platform control decision derived from audited observations (Backlog 0.7 / D56)",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "sandbox.decision.v1"
+    },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "policy_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "decided_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$",
+      "maxLength": 32
+    },
+    "action": {
+      "enum": [
+        "HOLD",
+        "STOP_AND_QUARANTINE",
+        "READY_FOR_REVIEW"
+      ]
+    },
+    "hold_category": {
+      "enum": [
+        "none",
+        "telemetry_gap",
+        "unclear_target",
+        "risk_change",
+        "attestation_fail",
+        "policy_violation"
+      ]
+    },
+    "rules": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^AS-[0-9]{3}$"
+      }
+    },
+    "event_ids": {
+      "type": "array",
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{32}$"
+      }
+    },
+    "evidence_complete": {
+      "type": "boolean"
+    },
+    "drain_host": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "decision_id",
+    "run_id",
+    "attempt",
+    "policy_digest",
+    "decided_at",
+    "action",
+    "hold_category",
+    "rules",
+    "event_ids",
+    "evidence_complete",
+    "drain_host"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "READY_FOR_REVIEW"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "hold_category": {
+            "const": "none"
+          },
+          "rules": {
+            "maxItems": 0
+          },
+          "evidence_complete": {
+            "const": true
+          },
+          "drain_host": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "HOLD"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "hold_category": {
+            "not": {
+              "const": "none"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "STOP_AND_QUARANTINE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rules": {
+            "minItems": 1
+          },
+          "event_ids": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}
