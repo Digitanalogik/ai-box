@@ -81,7 +81,7 @@ def evaluate(inputs):
         reasons.append("quarantined")
     if inputs.high_alerts:
         reasons.append("high_alerts")
-    if inputs.exit_code != 0:
+    if type(inputs.exit_code) is not int or inputs.exit_code != 0:
         reasons.append(f"exit_code:{inputs.exit_code}")
     if inputs.pack_problems:
         reasons += [f"export_check:{p.kind}:{p.path}" for p in inputs.pack_problems]
@@ -105,18 +105,38 @@ def _iso(epoch):
 
 
 def _states(rows, now, ttl):
-    """Effective terminal state per task (log order wins) + pending rows per task."""
-    terminal, pending = {}, {}
+    """Effective state per task -> (terminal, pending, computed_expired).
+
+    Recorded RELEASED/REJECTED are absolute: computed TTL expiry never overrides a
+    terminal state (EXP-2). A task is EXPIRED only when every pending row for it is
+    past TTL, so an expired old attempt never expires a newer still-valid pending
+    attempt; re-registering after EXPIRED revives the task as a new attempt.
+    computed_expired lists tasks whose EXPIRED is not yet persisted (EXP-2).
+    """
+    live, stale, recorded = {}, {}, {}
     for row in rows:
         task = row["task_id"]
         state = row["state"]
-        if state == PENDING and now - row["epoch"] > ttl:
-            state = EXPIRED
         if state == PENDING:
-            pending.setdefault(task, []).append(row)
+            if now - row["epoch"] > ttl:
+                stale.setdefault(task, []).append(row)
+            else:
+                live.setdefault(task, []).append(row)
         else:
-            terminal[task] = state
-    return terminal, pending
+            recorded[task] = state
+    terminal, pending, computed = {}, {}, set()
+    for task in set(live) | set(stale) | set(recorded):
+        recorded_state = recorded.get(task)
+        if recorded_state in (RELEASED, REJECTED):
+            terminal[task] = recorded_state          # absolute: never overridden
+        elif task in live:
+            pending[task] = live[task] + stale.get(task, [])
+        elif recorded_state == EXPIRED:
+            terminal[task] = EXPIRED                 # already persisted
+        else:
+            terminal[task] = EXPIRED                 # computed: every row stale
+            computed.add(task)
+    return terminal, pending, computed
 
 
 class ApprovalRegistry:
@@ -133,7 +153,7 @@ class ApprovalRegistry:
 
     @contextmanager
     def _locked(self):
-        fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+        fd = os.open(self.path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield fd
@@ -175,14 +195,11 @@ class ApprovalRegistry:
 
     def _expire_pass(self, fd, rows, now):
         """Persist TTL transitions so EXPIRED is durable, not just computed."""
-        terminal, pending = _states(rows, now, self.ttl_seconds)
+        terminal, pending, computed = _states(rows, now, self.ttl_seconds)
         expired = []
-        for task in list(pending):
-            if all(now - r["epoch"] > self.ttl_seconds for r in pending[task]):
-                self._append(fd, self._row(task, EXPIRED, now, by=None))
-                terminal[task] = EXPIRED
-                del pending[task]
-                expired.append(task)
+        for task in sorted(computed):
+            self._append(fd, self._row(task, EXPIRED, now, by=None))
+            expired.append(task)
         return terminal, pending, expired
 
     def register(self, inputs, verdict):
@@ -198,6 +215,10 @@ class ApprovalRegistry:
         if (verdict.action == READY) != (verdict.hold_category == "none"):
             raise ValueError("verdict/action mismatch")
         with self._locked() as fd:
+            terminal, _, _ = _states(self._read(fd), self.clock(), self.ttl_seconds)
+            if terminal.get(inputs.task_id) in (RELEASED, REJECTED):
+                state = terminal[inputs.task_id]
+                return Outcome(False, f"task_{state.lower()}", state=state)
             self._append(fd, self._row(inputs.task_id, PENDING, self.clock(), by=None,
                                        input_sha256=inputs.input_sha256,
                                        output_sha256=inputs.output_sha256,
@@ -258,7 +279,8 @@ class ApprovalRegistry:
                 return Outcome(False, f"task_{terminal[task_id].lower()}", state=terminal[task_id])
             if task_id not in pending:
                 return Outcome(False, "not_pending")
-            self._append(fd, self._row(task_id, REJECTED, now, by=approved_by))
+            self._append(fd, self._row(task_id, REJECTED, now, by=approved_by,
+                                       reasons=(reason,)))
             return Outcome(True, "rejected", state=REJECTED)
 
     def expire_stale(self, now=None):
@@ -272,7 +294,7 @@ class ApprovalRegistry:
         """RELEASED / REJECTED / EXPIRED / PENDING / None for one task (read-only view)."""
         now = self.clock() if now is None else now
         with self._locked() as fd:
-            terminal, pending = _states(self._read(fd), now, self.ttl_seconds)
+            terminal, pending, _ = _states(self._read(fd), now, self.ttl_seconds)
         if task_id in terminal:
             return terminal[task_id]
         return PENDING if task_id in pending else None

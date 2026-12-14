@@ -12,6 +12,7 @@ import io
 import os
 import stat
 import tarfile
+import uuid
 from dataclasses import dataclass
 
 # Build caches and git internals never leave the sandbox (same set as the diff gate).
@@ -94,17 +95,18 @@ def _collect(root_fd, limits):
                     problems.append(Problem("ambiguous_path", _display(raw)))
                     continue
                 rel = prefix + name
-                if any(fnmatch.fnmatchcase(rel, g) for g in EXPORT_IGNORE):
-                    continue
                 try:
                     st = entry.stat(follow_symlinks=False)
                 except OSError:
                     problems.append(Problem("unreadable", rel))
                     continue
+                # Cache globs may only hide confirmed content - never a symlink or a
+                # special file, which are always recorded as problems (EXP-1).
                 if stat.S_ISLNK(st.st_mode):
                     problems.append(Problem("symlink", rel))
                 elif stat.S_ISDIR(st.st_mode):
-                    if name in IGNORE_DIRS:
+                    if (name in IGNORE_DIRS
+                            or any(fnmatch.fnmatchcase(rel, g) for g in EXPORT_IGNORE)):
                         continue
                     try:
                         sub = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY,
@@ -115,6 +117,8 @@ def _collect(root_fd, limits):
                     opened.add(sub)
                     stack.append((sub, rel + "/"))
                 elif stat.S_ISREG(st.st_mode):
+                    if any(fnmatch.fnmatchcase(rel, g) for g in EXPORT_IGNORE):
+                        continue
                     if st.st_nlink > 1:
                         problems.append(Problem("hard_link", rel))
                     elif st.st_size > limits.max_file_bytes:
@@ -135,8 +139,10 @@ def _collect(root_fd, limits):
     return files, total, problems
 
 
-def _read_pinned(root_fd, rel, expect_size):
-    """Read rel fully through dirfd-relative O_NOFOLLOW opens; never follows links."""
+def _read_pinned(root_fd, rel, st):
+    """Read rel fully through dirfd-relative O_NOFOLLOW|O_NONBLOCK opens. Never
+    follows links, never blocks on a special file, and revalidates identity
+    (dev/ino/mode/size) plus end-of-file against the collected stat (EXP-4)."""
     parts = rel.split("/")
     opened = []
     try:
@@ -144,19 +150,23 @@ def _read_pinned(root_fd, rel, expect_size):
         for part in parts[:-1]:
             dir_fd = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=dir_fd)
             opened.append(dir_fd)
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
         try:
-            st = os.fstat(fd)
-            if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1
-                    or st.st_size != expect_size):
+            now = os.fstat(fd)
+            if (not stat.S_ISREG(now.st_mode) or now.st_nlink != 1
+                    or (now.st_dev, now.st_ino, now.st_mode)
+                    != (st.st_dev, st.st_ino, st.st_mode)
+                    or now.st_size != st.st_size):
                 raise OSError(errno.ESTALE, "file changed under the gate", rel)
             chunks, got = [], 0
-            while got < st.st_size:
-                chunk = os.read(fd, min(CHUNK, st.st_size - got))
+            while got < now.st_size:
+                chunk = os.read(fd, min(CHUNK, now.st_size - got))
                 if not chunk:
                     raise OSError(errno.ESTALE, "short read under the gate", rel)
                 chunks.append(chunk)
                 got += len(chunk)
+            if os.read(fd, 1):
+                raise OSError(errno.ESTALE, "file grew under the gate", rel)
             return b"".join(chunks)
         finally:
             os.close(fd)
@@ -185,10 +195,12 @@ def _tar_bytes(entries):
 
 
 def _write_tar_bytes(data, out_path):
-    """Atomically land the tar (tmp + fsync + replace + dir fsync). Parent must exist."""
-    tmp = f"{out_path}.{os.getpid()}.tmp"
+    """Atomically land the tar (unique O_EXCL tmp + fsync + replace + dir fsync)."""
+    directory = os.path.dirname(os.path.abspath(out_path))
+    tmp = os.path.join(directory, f".export-{uuid.uuid4().hex}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        with open(tmp, "wb") as fh:
+        with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
@@ -198,7 +210,7 @@ def _write_tar_bytes(data, out_path):
             os.unlink(tmp)
         except FileNotFoundError:
             pass
-    dfd = os.open(os.path.dirname(os.path.abspath(out_path)), os.O_RDONLY)
+    dfd = os.open(directory, os.O_RDONLY)
     try:
         os.fsync(dfd)
     finally:
@@ -206,12 +218,21 @@ def _write_tar_bytes(data, out_path):
 
 
 def sha256_file(path):
-    """Streaming SHA-256 of a trusted platform-written file (used at approval time)."""
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(CHUNK), b""):
+    """Streaming SHA-256 of a platform-written artifact. Refuses symlinks and
+    non-regular files so approval can never be bound to swapped bytes (EXP-5)."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "artifact is not a regular file", str(path))
+        h = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, CHUNK)
+            if not chunk:
+                break
             h.update(chunk)
-    return h.hexdigest()
+        return h.hexdigest()
+    finally:
+        os.close(fd)
 
 
 def pack(root, out_path=None, *, limits=ExportLimits()):
@@ -230,7 +251,7 @@ def pack(root, out_path=None, *, limits=ExportLimits()):
         entries = []
         for rel, _name, st in sorted(files, key=lambda f: f[0]):
             try:
-                entries.append((rel, _read_pinned(root_fd, rel, st.st_size), st))
+                entries.append((rel, _read_pinned(root_fd, rel, st), st))
             except OSError:
                 problems.append(Problem("unreadable", rel))
         if problems:

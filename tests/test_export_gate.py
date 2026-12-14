@@ -1,5 +1,6 @@
 """Positive and adversarial filesystem tests for the M1.3 export gate."""
 import hashlib
+import json
 import os
 import socket
 import stat
@@ -116,6 +117,13 @@ class PackagerClean(unittest.TestCase):
             with self.assertRaises(ValueError):
                 packager.ExportLimits(**bad)
 
+    def test_pack_leaves_no_temp_files(self):
+        make_tree(self.root, {"a.txt": b"a"})
+        res = packager.pack(self.root, self.out)
+        self.assertTrue(res.ok, res.problems)
+        leftovers = [n for n in os.listdir(os.path.dirname(self.out)) if n != "artifact.tar"]
+        self.assertEqual(leftovers, [])
+
 
 class PackagerAdversarial(unittest.TestCase):
     def setUp(self):
@@ -205,6 +213,51 @@ class PackagerAdversarial(unittest.TestCase):
         res = packager.pack(self.root, self.out)
         self.assertEqual(self.problems_of(res), [("unreadable", "locked.txt")])
 
+    def test_cache_globs_never_hide_symlinks_or_specials(self):
+        os.symlink("../../etc/passwd", os.path.join(self.root, "evil__pycache__leak"))
+        os.mkfifo(os.path.join(self.root, "weird__pycache__pipe"))
+        os.symlink("/tmp", os.path.join(self.root, ".git"))
+        res = packager.pack(self.root, self.out)
+        self.assertFalse(res.ok)
+        self.assertEqual({(p.kind, p.path) for p in res.problems},
+                         {("symlink", "evil__pycache__leak"),
+                          ("special_file", "weird__pycache__pipe"),
+                          ("symlink", ".git")})
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_read_pinned_rejects_swapped_inode(self):
+        path = os.path.join(self.root, "a.txt")
+        with open(path, "wb") as fh:
+            fh.write(b"original")
+        st = os.lstat(path)
+        os.remove(path)
+        with open(path, "wb") as fh:
+            fh.write(b"REPLACED")           # same size, different inode
+        root_fd = os.open(self.root, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+        self.addCleanup(os.close, root_fd)
+        with self.assertRaises(OSError):
+            packager._read_pinned(root_fd, "a.txt", st)
+
+    def test_read_pinned_rejects_growth(self):
+        path = os.path.join(self.root, "a.txt")
+        with open(path, "wb") as fh:
+            fh.write(b"original")
+        st = os.lstat(path)
+        with open(path, "ab") as fh:
+            fh.write(b"GREW")               # same inode, grew past the collected size
+        root_fd = os.open(self.root, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+        self.addCleanup(os.close, root_fd)
+        with self.assertRaises(OSError):
+            packager._read_pinned(root_fd, "a.txt", st)
+
+    def test_read_pinned_never_blocks_on_fifo(self):
+        os.mkfifo(os.path.join(self.root, "pipe"))
+        st = os.lstat(os.path.join(self.root, "pipe"))
+        root_fd = os.open(self.root, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+        self.addCleanup(os.close, root_fd)
+        with self.assertRaises(OSError):
+            call_within(lambda: packager._read_pinned(root_fd, "pipe", st), timeout=5.0)
+
 
 class DiffGate(unittest.TestCase):
     def setUp(self):
@@ -244,7 +297,8 @@ class DiffGate(unittest.TestCase):
                               "pkg/__pycache__/m.pyc": b"p", ".git/objects/aa/bb": b"obj",
                               ".git/HEAD": b"ref: refs/heads/main\n", ".git/index": b"idx"})
         self.assertEqual(diff_gate.manifest(self.root),
-                         {"a.txt": (hashlib.sha256(b"a").hexdigest(), stat.S_IFREG | 0o644)})
+                         ({"a.txt": (hashlib.sha256(b"a").hexdigest(), stat.S_IFREG | 0o644)},
+                          {}))
 
     def test_benign_change_is_not_flagged(self):
         make_tree(self.root, {"a.txt": b"a"})
@@ -254,6 +308,32 @@ class DiffGate(unittest.TestCase):
         self.assertEqual(result["flagged"], [])
         self.assertEqual(result["added"], ["new.txt"])
         self.assertEqual(result["modified"], ["a.txt"])
+
+    def test_filename_risk_rules_match_at_any_depth(self):
+        make_tree(self.root, {"README.md": b"r"})
+        before = diff_gate.manifest(self.root)
+        make_tree(self.root, {"tests/conftest.py": b"conf", "docker/Dockerfile": b"FROM",
+                              "pkg/pyproject.toml": b"[project]", "config/.env": b"X=1",
+                              "scripts/build.mk": b"all:"})
+        result = diff_gate.scan(before, diff_gate.manifest(self.root))
+        flagged = {(f["path"], f["risk"]) for f in result["flagged"]}
+        self.assertIn(("tests/conftest.py", "build_hook"), flagged)
+        self.assertIn(("docker/Dockerfile", "build_hook"), flagged)
+        self.assertIn(("pkg/pyproject.toml", "dependency_manifest"), flagged)
+        self.assertIn(("config/.env", "shell_env"), flagged)
+        self.assertIn(("scripts/build.mk", "build_hook"), flagged)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads everything")
+    def test_unreadable_manifest_entry_fails_closed(self):
+        make_tree(self.root, {"ok.txt": b"k", "locked.txt": b"l"})
+        os.chmod(os.path.join(self.root, "locked.txt"), 0)
+        entries, problems = diff_gate.manifest(self.root)
+        self.assertEqual(problems, {"locked.txt": "unreadable"})
+        self.assertIn("ok.txt", entries)
+        result = diff_gate.scan((entries, problems), (entries, problems))
+        self.assertEqual(result["unreadable"], ["locked.txt"])
+        self.assertIn(("locked.txt", "unreadable"),
+                      {(f["path"], f["risk"]) for f in result["flagged"]})
 
 
 class EndToEnd(unittest.TestCase):
@@ -443,3 +523,91 @@ class Approval(unittest.TestCase):
         for bad in (0, -1, True, 1.5):
             with self.assertRaises(ValueError):
                 approval.ApprovalRegistry(self.reg_path, ttl_seconds=bad)
+
+    def test_register_refuses_terminal_tasks(self):
+        inputs = self.held_inputs(diff_findings=({"path": "Makefile", "risk": "build_hook",
+                                                  "change": "modified"},))
+        reg = self.reg()
+        reg.register(inputs, approval.evaluate(inputs))
+        self.assertTrue(reg.approve(self.task, self.in_sha, self.sha_out, self.art,
+                                    "tatu").ok)
+        out = reg.register(inputs, approval.evaluate(inputs))
+        self.assertEqual((out.ok, out.reason, out.state), (False, "task_released", "RELEASED"))
+        reg2 = self.reg()
+        inputs2 = self.held_inputs(task_id="task-9")
+        reg2.register(inputs2, approval.evaluate(inputs2))
+        reg2.reject("task-9", "no", "tatu")
+        out = reg2.register(inputs2, approval.evaluate(inputs2))
+        self.assertEqual((out.ok, out.reason), (False, "task_rejected"))
+
+    def test_expired_pending_never_overrides_terminal_release(self):
+        t = {"now": 1000.0}
+        reg = self.reg(ttl_seconds=10, clock=lambda: t["now"])
+        first = self.held_inputs(diff_findings=({"path": "Makefile", "risk": "build_hook",
+                                                 "change": "modified"},))
+        reg.register(first, approval.evaluate(first))
+        second = self.held_inputs(output_sha256="b" * 64,
+                                  diff_findings=({"path": "Dockerfile", "risk": "build_hook",
+                                                  "change": "added"},))
+        reg.register(second, approval.evaluate(second))
+        t["now"] = 1001.0
+        self.assertTrue(reg.approve(self.task, self.in_sha, self.sha_out, self.art,
+                                    "tatu").ok)
+        t["now"] = 1020.0     # both PENDING rows are now past TTL
+        self.assertEqual(reg.state_of(self.task), "RELEASED")
+        out = reg.approve(self.task, self.in_sha, "b" * 64, self.art, "tatu")
+        self.assertEqual((out.ok, out.reason), (False, "task_already_released"))
+
+    def test_revived_attempt_after_expiry_is_still_approvable(self):
+        t = {"now": 1000.0}
+        reg = self.reg(ttl_seconds=10, clock=lambda: t["now"])
+        inputs = self.held_inputs(diff_findings=({"path": "Makefile", "risk": "build_hook",
+                                                  "change": "modified"},))
+        reg.register(inputs, approval.evaluate(inputs))
+        t["now"] = 1011.0
+        self.assertEqual(reg.expire_stale(), [self.task])
+        t["now"] = 1020.0
+        reg.register(inputs, approval.evaluate(inputs))     # new attempt, same task
+        t["now"] = 1025.0
+        out = reg.approve(self.task, self.in_sha, self.sha_out, self.art, "tatu")
+        self.assertTrue(out.ok, out.reason)
+        self.assertEqual(out.state, "RELEASED")
+
+    def test_reject_persists_reason(self):
+        reg = self.reg()
+        inputs = self.held_inputs()
+        reg.register(inputs, approval.evaluate(inputs))
+        self.assertTrue(reg.reject(self.task, "looks like exfiltration", "tatu").ok)
+        with open(self.reg_path, encoding="utf-8") as fh:
+            rows = [json.loads(line) for line in fh if line.strip()]
+        rejected = [r for r in rows if r["state"] == "REJECTED"]
+        self.assertEqual(len(rejected), 1)
+        self.assertEqual(rejected[0]["reasons"], ["looks like exfiltration"])
+
+    def test_sha256_file_refuses_symlinked_artifact(self):
+        inputs = self.held_inputs(diff_findings=({"path": "Makefile", "risk": "build_hook",
+                                                  "change": "modified"},))
+        reg = self.reg()
+        reg.register(inputs, approval.evaluate(inputs))
+        real = os.path.join(os.path.dirname(self.art), "real.tar")
+        os.replace(self.art, real)
+        os.symlink(real, self.art)
+        out = reg.approve(self.task, self.in_sha, self.sha_out, self.art, "tatu")
+        self.assertEqual((out.ok, out.reason), (False, "artifact_changed_since_review"))
+
+    def test_registry_refuses_symlinked_path(self):
+        target = os.path.join(os.path.dirname(self.art), "elsewhere.jsonl")
+        with open(target, "wb") as fh:
+            fh.write(b"")
+        os.symlink(target, self.reg_path)
+        with self.assertRaises(OSError):
+            self.reg().register(self.held_inputs(), approval.evaluate(self.held_inputs()))
+        with open(target, "rb") as fh:
+            self.assertEqual(fh.read(), b"")
+
+    def test_bool_exit_code_is_rejected(self):
+        for bad in (True, 1.5, "1"):
+            v = approval.evaluate(self.held_inputs(exit_code=bad))
+            self.assertEqual(v.hold_category, "policy_violation")
+        v = approval.evaluate(self.held_inputs(exit_code=True))
+        self.assertIn("exit_code:True", v.reasons)
