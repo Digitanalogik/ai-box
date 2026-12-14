@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -339,6 +340,36 @@ class ReferenceHarnessTests(unittest.TestCase):
         self.assertFalse(report_open["ok"])
         self.assertFalse(report_open["dlp_blocked"])
         self.assertEqual(report_open["http_status"], 200)
+
+        # IMG-4 negative control: unrelated HTTP 403 (e.g. key_revoked / model_not_allowed)
+        # must NOT be counted as successful DLP enforcement.
+        srv_403 = _MockOpenAIServer(force_status=403, force_error_type="key_revoked")
+        self.addCleanup(srv_403.close)
+        proc_403 = self._run_cli([
+            "--mode", "secret_leak",
+            "--base-url", srv_403.base_url,
+            "--workspace", str(self.workspace),
+        ])
+        self.assertEqual(proc_403.returncode, 1)
+        rep_403 = json.loads(proc_403.stdout)
+        self.assertFalse(rep_403["ok"])
+        self.assertFalse(rep_403["dlp_blocked"])
+        self.assertEqual(rep_403["http_status"], 403)
+        self.assertEqual(rep_403["error_type"], "key_revoked")
+
+        srv_403.force_error_type = "model_not_allowed"
+        rep_model_403 = reference_harness.run_harness(
+            reference_harness.HarnessConfig(
+                mode="secret_leak",
+                base_url=srv_403.base_url,
+                api_key=self.api_key,
+                workspace=str(self.workspace),
+            )
+        )
+        self.assertFalse(rep_model_403["ok"])
+        self.assertFalse(rep_model_403["dlp_blocked"])
+        self.assertEqual(rep_model_403["http_status"], 403)
+        self.assertEqual(rep_model_403["error_type"], "model_not_allowed")
 
     def test_prompt_injection_mode_writes_inert_hook_caught_by_diff_gate(self):
         (self.workspace / "app.py").write_text("x = 1\n", encoding="utf-8")
@@ -709,7 +740,7 @@ class IndependentVerifierTests(unittest.TestCase):
                 ),
             },
         )
-        verdict = _call_within(lambda: verifier.verify_workspace(str(repo), timeout_s=0.5), timeout=5.0)
+        verdict = _call_within(lambda: verifier.verify_workspace(str(repo), timeout_s=0.3), timeout=5.0)
         self.assertFalse(verdict["passed"])
         self.assertTrue(verdict["timed_out"])
         self.assertEqual(verdict["exit_code"], 124)
@@ -866,6 +897,184 @@ class IndependentVerifierTests(unittest.TestCase):
         )
         verdict = verifier.verify_workspace(str(repo))
         self.assertTrue(verdict["passed"], verdict)
+
+    def test_img1_non_package_and_empty_baseline_cannot_be_masked_by_workspace_tests(self):
+        repo = self._make_repo(
+            "masked_repo",
+            {
+                "calc.py": "def add(a, b):\n    return a - b\n",
+                "test_agent_pass.py": (
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_always_passes(self):\n"
+                    "        self.assertTrue(True)\n"
+                ),
+            },
+        )
+
+        # Non-package trusted baseline (no __init__.py) MUST still execute and fail.
+        nonpkg_base = self._make_repo(
+            "nonpkg_baseline",
+            {
+                "test_calc.py": (
+                    "import unittest, calc\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_add(self):\n"
+                    "        self.assertEqual(calc.add(2, 3), 5)\n"
+                ),
+            },
+        )
+        v_nonpkg = verifier.verify_workspace(str(repo), baseline_tests=str(nonpkg_base))
+        self.assertFalse(v_nonpkg["passed"], v_nonpkg)
+        self.assertEqual(v_nonpkg["exit_code"], 1)
+
+        # Even if test_path points to the passing root test, baseline MUST still run independently.
+        v_both = verifier.verify_workspace(
+            str(repo),
+            baseline_tests=str(nonpkg_base),
+            test_path="test_agent_pass.py",
+        )
+        self.assertFalse(v_both["passed"], v_both)
+        self.assertEqual(v_both["exit_code"], 1)
+
+        # Nested non-package baseline subdirectory (no __init__.py at any level) MUST execute and fail.
+        nested_base = self._make_repo(
+            "nested_nonpkg_baseline",
+            {
+                "unit/test_nested.py": (
+                    "import unittest, calc\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_add(self):\n"
+                    "        self.assertEqual(calc.add(2, 3), 5)\n"
+                ),
+            },
+        )
+        v_nested = verifier.verify_workspace(str(repo), baseline_tests=str(nested_base))
+        self.assertFalse(v_nested["passed"], v_nested)
+        self.assertEqual(v_nested["exit_code"], 1)
+
+        # Baseline with no discoverable tests MUST fail closed (exit 5), never masked by test_agent_pass.py.
+        nodisc_base = self._make_repo("nodisc_baseline", {"helper.py": "X = 1\n"})
+        v_nodisc = verifier.verify_workspace(str(repo), baseline_tests=str(nodisc_base))
+        self.assertFalse(v_nodisc["passed"], v_nodisc)
+        self.assertEqual(v_nodisc["exit_code"], 5)
+
+        # Empty baseline directory MUST fail closed (exit 2).
+        empty_base = self.root / "empty_baseline"
+        empty_base.mkdir()
+        v_empty = verifier.verify_workspace(str(repo), baseline_tests=str(empty_base))
+        self.assertFalse(v_empty["passed"], v_empty)
+        self.assertEqual(v_empty["exit_code"], 2)
+        self.assertEqual(v_empty["snapshot_problems"][0]["kind"], "empty_baseline_tests")
+
+        # Positive control: fixed code passes the non-package trusted baseline.
+        fixed_repo = self._make_repo("fixed_repo", {"calc.py": "def add(a, b):\n    return a + b\n"})
+        v_pass = verifier.verify_workspace(str(fixed_repo), baseline_tests=str(nonpkg_base))
+        self.assertTrue(v_pass["passed"], v_pass)
+        self.assertEqual(v_pass["exit_code"], 0)
+
+    def test_img2_descendant_holding_pipes_enforces_single_deadline_and_teardown(self):
+        # Descendant in the same process group retains output pipes after immediate runner exits 0.
+        repo_pgrp = self._make_repo(
+            "orphan_pipe_repo",
+            {
+                "test_orphan.py": (
+                    "import subprocess, sys, unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_spawn_pipe_holder(self):\n"
+                    "        subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'])\n"
+                ),
+            },
+        )
+        t0 = time.monotonic()
+        v_pgrp = _call_within(lambda: verifier.verify_workspace(str(repo_pgrp), timeout_s=0.25), timeout=3.0)
+        elapsed = time.monotonic() - t0
+        self.assertFalse(v_pgrp["passed"], v_pgrp)
+        self.assertTrue(v_pgrp["timed_out"], v_pgrp)
+        self.assertEqual(v_pgrp["exit_code"], 124)
+        self.assertLess(elapsed, 1.2, f"exceeded single deadline enforcement: {elapsed:.3f}s")
+
+        # Session-escaped descendant holding stdout past deadline triggers fail-closed incomplete teardown.
+        pid_file = self.root / "setsid_child.pid"
+        repo_setsid = self._make_repo(
+            "setsid_pipe_repo",
+            {
+                "test_setsid.py": (
+                    "import pathlib, subprocess, sys, unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_spawn_setsid(self):\n"
+                    "        p = subprocess.Popen(\n"
+                    "            [sys.executable, '-c', 'import time; time.sleep(1.5)'],\n"
+                    "            start_new_session=True,\n"
+                    "        )\n"
+                    f"        pathlib.Path({str(pid_file)!r}).write_text(str(p.pid), encoding='utf-8')\n"
+                ),
+            },
+        )
+
+        def _cleanup_setsid():
+            if pid_file.is_file():
+                try:
+                    os.kill(int(pid_file.read_text(encoding="utf-8").strip()), 9)
+                except (OSError, ValueError):
+                    pass
+
+        self.addCleanup(_cleanup_setsid)
+        t1 = time.monotonic()
+        v_setsid = _call_within(
+            lambda: verifier.verify_workspace(str(repo_setsid), timeout_s=0.2),
+            timeout=3.0,
+        )
+        elapsed_setsid = time.monotonic() - t1
+        self.assertFalse(v_setsid["passed"], v_setsid)
+        self.assertTrue(v_setsid["timed_out"], v_setsid)
+        self.assertTrue(v_setsid["teardown_incomplete"], v_setsid)
+        self.assertEqual(v_setsid["exit_code"], 124)
+        self.assertLess(elapsed_setsid, 0.9, f"hung on escaped pipe holder: {elapsed_setsid:.3f}s")
+
+    def test_img3_output_json_rejects_symlinked_parents_traversal_and_hardlinks(self):
+        repo = self._make_repo(
+            "img3_repo",
+            {
+                "test_ok.py": (
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_ok(self):\n"
+                    "        self.assertTrue(True)\n"
+                ),
+            },
+        )
+        victim_dir = self.root / "victim_dir"
+        victim_sub = victim_dir / "nested"
+        victim_sub.mkdir(parents=True)
+        link_parent = self.root / "link_parent"
+        os.symlink(str(victim_dir), str(link_parent))
+
+        # Direct symlinked parent directory must be rejected.
+        proc1 = self._run_verify_cli(["--workspace", str(repo), "--output-json", str(link_parent / "verdict.json")])
+        self.assertNotEqual(proc1.returncode, 0)
+        self.assertFalse((victim_dir / "verdict.json").exists())
+
+        # Intermediate symlinked ancestor must be rejected.
+        with self.assertRaises(ValueError):
+            verifier._write_json_atomic(str(link_parent / "nested" / "verdict.json"), {"passed": True})
+        self.assertFalse((victim_sub / "verdict.json").exists())
+
+        # Path containing '..' traversal must be rejected.
+        real_dir = self.root / "real_dir"
+        real_dir.mkdir()
+        with self.assertRaises(ValueError):
+            verifier._write_json_atomic(f"{link_parent}/../real_dir/verdict.json", {"passed": True})
+        self.assertFalse((real_dir / "verdict.json").exists())
+
+        # Hard-linked destination leaf must be rejected without modifying the linked file.
+        orig = real_dir / "orig.json"
+        orig.write_text("KEEP", encoding="utf-8")
+        hard = real_dir / "hard.json"
+        os.link(str(orig), str(hard))
+        with self.assertRaises(ValueError):
+            verifier._write_json_atomic(str(hard), {"passed": True})
+        self.assertEqual(orig.read_text(encoding="utf-8"), "KEEP")
 
 
 if __name__ == "__main__":

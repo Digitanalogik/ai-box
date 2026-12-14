@@ -16,13 +16,13 @@ from dataclasses import dataclass
 import json
 import math
 import os
+import selectors
 import shutil
 import signal
 import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import uuid
 
@@ -40,20 +40,49 @@ COPY_CHUNK_BYTES = 1 << 18
 # Isolated subprocess runners: stdlib unittest / installed pytest is imported
 # BEFORE cwd is appended to sys.path, preventing workspace files such as
 # unittest.py or pytest.py from shadowing the test runner.
+# For directory targets, discovery explicitly walks non-package subdirectories
+# (lacking __init__.py) as well as packages so trusted baseline suites cannot
+# be silently omitted (IMG-1).
 _UNITTEST_RUNNER_CODE = (
     "import os, sys, unittest\n"
     "target, pattern = sys.argv[1], sys.argv[2]\n"
-    "loader = unittest.defaultTestLoader\n"
     "runner = unittest.TextTestRunner(verbosity=2)\n"
     "cwd = os.path.abspath(os.getcwd())\n"
     "sys.path.append(cwd)\n"
-    "if os.path.isfile(target):\n"
-    "    start_dir = os.path.dirname(target) or '.'\n"
-    "    pat = os.path.basename(target)\n"
+    "target_abs = os.path.abspath(target)\n"
+    "def _can_use_cwd(dir_abs):\n"
+    "    cur = dir_abs\n"
+    "    while cur != cwd:\n"
+    "        if not os.path.isfile(os.path.join(cur, '__init__.py')):\n"
+    "            return False\n"
+    "        parent = os.path.dirname(cur)\n"
+    "        if parent == cur:\n"
+    "            return False\n"
+    "        cur = parent\n"
+    "    return True\n"
+    "if os.path.isfile(target_abs):\n"
+    "    start_dir = os.path.dirname(target_abs) or cwd\n"
+    "    pat = os.path.basename(target_abs)\n"
+    "    top_dir = cwd if _can_use_cwd(start_dir) else start_dir\n"
+    "    if top_dir not in sys.path:\n"
+    "        sys.path.append(top_dir)\n"
+    "    suite = unittest.TestLoader().discover(start_dir=start_dir, pattern=pat, top_level_dir=top_dir)\n"
     "else:\n"
-    "    start_dir = target\n"
-    "    pat = pattern\n"
-    "suite = loader.discover(start_dir=start_dir, pattern=pat, top_level_dir=cwd)\n"
+    "    suite = unittest.TestSuite()\n"
+    "    for root, dirs, _files in sorted(os.walk(target_abs, followlinks=False)):\n"
+    "        dirs.sort()\n"
+    "        root_abs = os.path.abspath(root)\n"
+    "        has_init = os.path.isfile(os.path.join(root_abs, '__init__.py'))\n"
+    "        if root_abs != target_abs and has_init:\n"
+    "            continue\n"
+    "        if root_abs == target_abs:\n"
+    "            top_dir = cwd if _can_use_cwd(root_abs) else root_abs\n"
+    "        else:\n"
+    "            top_dir = root_abs\n"
+    "        if top_dir not in sys.path:\n"
+    "            sys.path.append(top_dir)\n"
+    "        sub = unittest.TestLoader().discover(start_dir=root_abs, pattern=pattern, top_level_dir=top_dir)\n"
+    "        suite.addTests(sub)\n"
     "if suite.countTestCases() == 0:\n"
     "    sys.stderr.write('verifier: 0 tests discovered\\n')\n"
     "    raise SystemExit(5)\n"
@@ -345,31 +374,87 @@ def safe_copy_tree(
     return CopyResult(files_copied, bytes_copied, tuple(problems))
 
 
-def _drain_stream(stream, limit: int, out_box: dict, key: str) -> None:
-    """Drain a pipe while capping retained memory to limit bytes."""
-    kept = bytearray()
-    truncated = False
+def _pgrp_alive(pgid: int) -> bool:
     try:
-        while True:
-            chunk = stream.read(4096)
-            if not chunk:
-                break
-            rem = limit - len(kept)
-            if rem > 0:
-                kept.extend(chunk[:rem])
-                if len(chunk) > rem:
-                    truncated = True
-            else:
-                truncated = True
-    except OSError:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _kill_pgrp_and_verify(proc: subprocess.Popen, pgid: int, grace_s: float = 0.25) -> bool:
+    """SIGKILL proc's process group, reap proc, and verify no group members remain."""
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
         pass
-    finally:
+    except OSError:
         try:
-            stream.close()
+            proc.kill()
         except OSError:
             pass
-    out_box[key] = bytes(kept)
-    out_box[key + "_truncated"] = truncated
+
+    teardown_deadline = time.monotonic() + grace_s
+    if proc.poll() is None:
+        rem = max(0.01, teardown_deadline - time.monotonic())
+        try:
+            proc.wait(timeout=rem)
+        except subprocess.TimeoutExpired:
+            return False
+
+    while _pgrp_alive(pgid):
+        if time.monotonic() >= teardown_deadline:
+            return False
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            pass
+        time.sleep(0.01)
+    return True
+
+
+def _drain_selector_until(
+    sel: selectors.BaseSelector,
+    bufs: dict[str, bytearray],
+    trunc: dict[str, bool],
+    max_output_bytes: int,
+    until: float,
+) -> None:
+    """Drain ready pipes until EOF or until monotonic deadline."""
+    while sel.get_map():
+        rem = until - time.monotonic()
+        if rem <= 0:
+            return
+        events = sel.select(timeout=min(rem, 0.02))
+        if not events:
+            continue
+        for key, _mask in events:
+            name = key.data
+            try:
+                chunk = os.read(key.fd, 4096)
+            except BlockingIOError:
+                continue
+            except OSError:
+                chunk = b""
+            if not chunk:
+                sel.unregister(key.fileobj)
+                try:
+                    key.fileobj.close()
+                except OSError:
+                    pass
+                continue
+            buf = bufs[name]
+            cap_rem = max_output_bytes - len(buf)
+            if cap_rem > 0:
+                buf.extend(chunk[:cap_rem])
+                if len(chunk) > cap_rem:
+                    trunc[name] = True
+            else:
+                trunc[name] = True
 
 
 def _run_isolated_subprocess(
@@ -377,10 +462,17 @@ def _run_isolated_subprocess(
     *,
     cwd: str,
     env: dict[str, str],
-    timeout_s: float,
+    deadline: float,
     max_output_bytes: int,
-) -> tuple[int, bool, str, bool]:
-    """Execute cmd in a new process group with bounded output capture and SIGKILL on timeout."""
+) -> tuple[int, bool, bool, str, bool]:
+    """Execute cmd in a new process group under a single deadline covering
+    descendants, output pipe draining, and process-group teardown (IMG-2).
+
+    Returns (exit_code, timed_out, teardown_incomplete, excerpt, truncated).
+    """
+    if deadline - time.monotonic() <= 0:
+        return 124, True, False, "", False
+
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -390,84 +482,191 @@ def _run_isolated_subprocess(
         stderr=subprocess.PIPE,
         start_new_session=True,
     )
-    box: dict = {}
-    t_out = threading.Thread(
-        target=_drain_stream, args=(proc.stdout, max_output_bytes, box, "stdout"), daemon=True
-    )
-    t_err = threading.Thread(
-        target=_drain_stream, args=(proc.stderr, max_output_bytes, box, "stderr"), daemon=True
-    )
-    t_out.start()
-    t_err.start()
-
+    pgid = proc.pid
+    bufs = {"stdout": bytearray(), "stderr": bytearray()}
+    trunc = {"stdout": False, "stderr": False}
     timed_out = False
+    teardown_incomplete = False
+    exit_code = 124
+
+    sel = selectors.DefaultSelector()
     try:
-        exit_code = proc.wait(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
+        assert proc.stdout is not None and proc.stderr is not None
+        os.set_blocking(proc.stdout.fileno(), False)
+        os.set_blocking(proc.stderr.fileno(), False)
+        sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
+        sel.register(proc.stderr, selectors.EVENT_READ, "stderr")
+
+        while True:
+            if proc.poll() is not None and not sel.get_map():
+                exit_code = proc.wait(timeout=0)
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            events = sel.select(timeout=min(remaining, 0.02))
+            for key, _mask in events:
+                name = key.data
+                try:
+                    chunk = os.read(key.fd, 4096)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    sel.unregister(key.fileobj)
+                    try:
+                        key.fileobj.close()
+                    except OSError:
+                        pass
+                    continue
+                buf = bufs[name]
+                cap_rem = max_output_bytes - len(buf)
+                if cap_rem > 0:
+                    buf.extend(chunk[:cap_rem])
+                    if len(chunk) > cap_rem:
+                        trunc[name] = True
+                else:
+                    trunc[name] = True
+
+        if timed_out:
+            exit_code = 124
+            pgrp_gone = _kill_pgrp_and_verify(proc, pgid)
+            _drain_selector_until(sel, bufs, trunc, max_output_bytes, time.monotonic() + 0.05)
+            if not pgrp_gone or bool(sel.get_map()):
+                teardown_incomplete = True
+        else:
+            # Verify no stray background descendants remain in the process group.
+            if _pgrp_alive(pgid):
+                pgrp_gone = _kill_pgrp_and_verify(proc, pgid)
+                if not pgrp_gone:
+                    teardown_incomplete = True
+                elif time.monotonic() > deadline:
+                    timed_out = True
+                    exit_code = 124
+    finally:
+        for key in list(sel.get_map().values()):
             try:
-                proc.kill()
+                sel.unregister(key.fileobj)
+            except (KeyError, ValueError):
+                pass
+            try:
+                key.fileobj.close()
             except OSError:
                 pass
-        try:
-            proc.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
-            pass
-        exit_code = 124
-    finally:
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
+        sel.close()
         for pipe in (proc.stdout, proc.stderr):
             if pipe is not None and not pipe.closed:
                 try:
                     pipe.close()
                 except OSError:
                     pass
+        if proc.poll() is None:
+            if not _kill_pgrp_and_verify(proc, pgid):
+                teardown_incomplete = True
 
-    raw_out = box.get("stdout", b"")
-    raw_err = box.get("stderr", b"")
-    truncated = bool(box.get("stdout_truncated") or box.get("stderr_truncated"))
+    raw_out = bytes(bufs["stdout"])
+    raw_err = bytes(bufs["stderr"])
+    truncated = bool(trunc["stdout"] or trunc["stderr"])
     combined = (raw_out + (b"\n" if raw_out and raw_err else b"") + raw_err).decode("utf-8", "replace")
     if len(combined) > MAX_EXCERPT_CHARS:
         combined = combined[:MAX_EXCERPT_CHARS]
         truncated = True
-    return exit_code, timed_out, combined, truncated
+    return exit_code, timed_out, teardown_incomplete, combined, truncated
+
+
+def _pin_parent_dirfd(path: str) -> tuple[int, str]:
+    """Walk every parent directory component with O_DIRECTORY|O_NOFOLLOW (IMG-3).
+
+    Rejects symlinked parent directories, traversal segments ('..'), NUL/backslash,
+    and unsafe filenames before returning (pinned_dir_fd, leaf_filename).
+    """
+    if type(path) is not str or not path:
+        raise ValueError("output_json path must be a non-empty string")
+    if "\x00" in path or "\\" in path or path.endswith("/"):
+        raise ValueError("output_json path is invalid")
+
+    raw_parts = path.split("/")
+    if any(p == ".." for p in raw_parts):
+        raise ValueError("output_json path must not contain '..' traversal segments")
+    if raw_parts[-1] in ("", ".", ".."):
+        raise ValueError("output_json path must end with a regular filename")
+
+    if path.startswith("/"):
+        parts = [p for p in raw_parts if p and p != "."]
+    else:
+        rel_parts = [p for p in raw_parts if p and p != "."]
+        if not rel_parts:
+            raise ValueError("output_json path missing filename")
+        cwd_parts = [p for p in os.getcwd().split("/") if p]
+        parts = cwd_parts + rel_parts
+
+    if not parts:
+        raise ValueError("output_json path missing filename")
+    filename = parts[-1]
+    if _safe_component(filename.encode("utf-8")) is None:
+        raise ValueError(f"output_json filename is unsafe: {filename!r}")
+    parent_parts = parts[:-1]
+
+    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for comp in parent_parts:
+            try:
+                nxt_fd = os.open(comp, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=cur_fd)
+            except OSError as exc:
+                raise ValueError(
+                    f"output_json parent component {comp!r} rejected (symlink or non-directory): {exc.strerror}"
+                ) from None
+            os.close(cur_fd)
+            cur_fd = nxt_fd
+        return cur_fd, filename
+    except BaseException:
+        os.close(cur_fd)
+        raise
 
 
 def _write_json_atomic(path: str, payload: dict) -> None:
-    """Atomically write JSON verdict without following symlink destinations."""
-    target = os.path.abspath(path)
-    try:
-        st = os.lstat(target)
-    except FileNotFoundError:
-        pass
-    else:
-        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-            raise ValueError("output_json target must not be a symlink or special file")
-
-    directory = os.path.dirname(target)
+    """Atomically write JSON verdict relative to a symlink-free pinned dirfd (I8, IMG-3)."""
+    dir_fd, filename = _pin_parent_dirfd(path)
+    tmp_name = f".verifier-{uuid.uuid4().hex}.tmp"
     data = (json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
-    tmp = os.path.join(directory, f".verifier-{uuid.uuid4().hex}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, target)
-    finally:
         try:
-            os.unlink(tmp)
+            st = os.lstat(filename, dir_fd=dir_fd)
         except FileNotFoundError:
             pass
-    dfd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(dfd)
+        else:
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                raise ValueError("output_json target must not be a symlink, hard link, or special file")
+
+        fd = os.open(
+            tmp_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=dir_fd,
+        )
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            try:
+                st_now = os.lstat(filename, dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
+            else:
+                if stat.S_ISLNK(st_now.st_mode) or not stat.S_ISREG(st_now.st_mode) or st_now.st_nlink != 1:
+                    raise ValueError("output_json target changed to unsafe entry before replace")
+            os.replace(tmp_name, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        finally:
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
+        os.fsync(dir_fd)
     finally:
-        os.close(dfd)
+        os.close(dir_fd)
 
 
 def _cleanup_tempdir(root: str) -> None:
@@ -557,6 +756,7 @@ def verify_workspace(
                 "passed": False,
                 "exit_code": 2,
                 "timed_out": False,
+                "teardown_incomplete": False,
                 "duration_ms": _elapsed_ms(),
                 "runner": runner,
                 "files_copied": copy_res.files,
@@ -592,6 +792,7 @@ def verify_workspace(
                     "passed": False,
                     "exit_code": 2,
                     "timed_out": False,
+                    "teardown_incomplete": False,
                     "duration_ms": _elapsed_ms(),
                     "runner": runner,
                     "files_copied": copy_res.files,
@@ -601,32 +802,72 @@ def verify_workspace(
                     "output_excerpt": "",
                     "output_truncated": False,
                 }
-
-        target = "."
-        if rel_test_path is not None:
-            candidate = os.path.join(work_dir, rel_test_path)
-            if not os.path.exists(candidate):
+            if base_res.files == 0:
                 return {
                     "schema": "sandbox.verifier.v1",
                     "source": "independent-verifier",
                     "passed": False,
                     "exit_code": 2,
                     "timed_out": False,
+                    "teardown_incomplete": False,
                     "duration_ms": _elapsed_ms(),
                     "runner": runner,
                     "files_copied": copy_res.files,
                     "bytes_copied": copy_res.bytes,
-                    "snapshot_problems": [{"kind": "missing_test_path", "path": rel_test_path}],
-                    "summary": f"test_path not found in workspace: {rel_test_path}",
+                    "snapshot_problems": [{"kind": "empty_baseline_tests", "path": rel_baseline_dest}],
+                    "summary": f"baseline tests directory is empty: {rel_baseline_dest}",
                     "output_excerpt": "",
                     "output_truncated": False,
                 }
-            target = rel_test_path
 
-        if runner == "unittest":
-            cmd = [sys.executable, "-B", "-I", "-c", _UNITTEST_RUNNER_CODE, target, pattern_val]
+        run_targets: list[tuple[str, str]] = []
+        if baseline_tests is not None and rel_baseline_dest is not None:
+            # IMG-1: Always discover and execute the trusted baseline independently so
+            # unrelated workspace tests can never mask missing or failing baseline checks.
+            run_targets.append(("baseline", rel_baseline_dest))
+            if rel_test_path is not None and rel_test_path != rel_baseline_dest:
+                candidate = os.path.join(work_dir, rel_test_path)
+                if not os.path.exists(candidate):
+                    return {
+                        "schema": "sandbox.verifier.v1",
+                        "source": "independent-verifier",
+                        "passed": False,
+                        "exit_code": 2,
+                        "timed_out": False,
+                        "teardown_incomplete": False,
+                        "duration_ms": _elapsed_ms(),
+                        "runner": runner,
+                        "files_copied": copy_res.files,
+                        "bytes_copied": copy_res.bytes,
+                        "snapshot_problems": [{"kind": "missing_test_path", "path": rel_test_path}],
+                        "summary": f"test_path not found in workspace: {rel_test_path}",
+                        "output_excerpt": "",
+                        "output_truncated": False,
+                    }
+                run_targets.append(("workspace", rel_test_path))
         else:
-            cmd = [sys.executable, "-B", "-I", "-c", _PYTEST_RUNNER_CODE, target, cache_dir, basetemp]
+            target = "."
+            if rel_test_path is not None:
+                candidate = os.path.join(work_dir, rel_test_path)
+                if not os.path.exists(candidate):
+                    return {
+                        "schema": "sandbox.verifier.v1",
+                        "source": "independent-verifier",
+                        "passed": False,
+                        "exit_code": 2,
+                        "timed_out": False,
+                        "teardown_incomplete": False,
+                        "duration_ms": _elapsed_ms(),
+                        "runner": runner,
+                        "files_copied": copy_res.files,
+                        "bytes_copied": copy_res.bytes,
+                        "snapshot_problems": [{"kind": "missing_test_path", "path": rel_test_path}],
+                        "summary": f"test_path not found in workspace: {rel_test_path}",
+                        "output_excerpt": "",
+                        "output_truncated": False,
+                    }
+                target = rel_test_path
+            run_targets.append(("workspace", target))
 
         safe_env = {
             "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
@@ -639,24 +880,58 @@ def verify_workspace(
             "LC_ALL": "C.UTF-8",
         }
 
-        exit_code, timed_out, excerpt, truncated = _run_isolated_subprocess(
-            cmd,
-            cwd=work_dir,
-            env=safe_env,
-            timeout_s=timeout_val,
-            max_output_bytes=max_output_bytes,
-        )
-        duration_ms = _elapsed_ms()
-        passed = (not timed_out) and (exit_code == 0)
+        exec_deadline = time.monotonic() + timeout_val
+        exit_code = 0
+        timed_out = False
+        teardown_incomplete = False
+        excerpts: list[str] = []
+        truncated = False
+        failed_phase = "workspace"
 
-        if timed_out:
+        for phase, target in run_targets:
+            if runner == "unittest":
+                cmd = [sys.executable, "-B", "-I", "-c", _UNITTEST_RUNNER_CODE, target, pattern_val]
+            else:
+                cmd = [sys.executable, "-B", "-I", "-c", _PYTEST_RUNNER_CODE, target, cache_dir, basetemp]
+
+            exit_code, timed_out, teardown_incomplete, excerpt, trunc_part = _run_isolated_subprocess(
+                cmd,
+                cwd=work_dir,
+                env=safe_env,
+                deadline=exec_deadline,
+                max_output_bytes=max_output_bytes,
+            )
+            if excerpt:
+                excerpts.append(excerpt)
+            truncated = truncated or trunc_part
+            if timed_out or teardown_incomplete or exit_code != 0:
+                failed_phase = phase
+                break
+
+        combined_excerpt = "\n".join(excerpts)
+        if len(combined_excerpt) > MAX_EXCERPT_CHARS:
+            combined_excerpt = combined_excerpt[:MAX_EXCERPT_CHARS]
+            truncated = True
+
+        duration_ms = _elapsed_ms()
+        if teardown_incomplete and not timed_out and exit_code == 0:
+            exit_code = 125
+        passed = (not timed_out) and (not teardown_incomplete) and (exit_code == 0)
+
+        if timed_out and teardown_incomplete:
+            summary = f"timed out after {timeout_val:g}s (incomplete teardown)"
+        elif timed_out:
             summary = f"timed out after {timeout_val:g}s"
+        elif teardown_incomplete:
+            summary = f"incomplete teardown ({runner}, exit_code={exit_code}, {duration_ms}ms)"
         elif passed:
             summary = f"passed ({runner}, exit_code=0, {duration_ms}ms)"
         elif exit_code == 5:
-            summary = f"no tests discovered ({runner}, exit_code=5)"
+            label = "baseline tests" if failed_phase == "baseline" else "tests"
+            summary = f"no {label} discovered ({runner}, exit_code=5)"
         else:
-            summary = f"failed ({runner}, exit_code={exit_code}, {duration_ms}ms)"
+            label = "baseline failed" if failed_phase == "baseline" else "failed"
+            summary = f"{label} ({runner}, exit_code={exit_code}, {duration_ms}ms)"
 
         return {
             "schema": "sandbox.verifier.v1",
@@ -664,13 +939,14 @@ def verify_workspace(
             "passed": passed,
             "exit_code": exit_code,
             "timed_out": timed_out,
+            "teardown_incomplete": teardown_incomplete,
             "duration_ms": duration_ms,
             "runner": runner,
             "files_copied": copy_res.files,
             "bytes_copied": copy_res.bytes,
             "snapshot_problems": [],
             "summary": summary,
-            "output_excerpt": excerpt,
+            "output_excerpt": combined_excerpt,
             "output_truncated": truncated,
         }
     finally:
@@ -773,6 +1049,7 @@ def main(argv: list[str] | None = None) -> int:
             "passed": False,
             "exit_code": 2,
             "timed_out": False,
+            "teardown_incomplete": False,
             "duration_ms": 0,
             "runner": DEFAULT_RUNNER,
             "files_copied": 0,

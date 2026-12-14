@@ -553,12 +553,13 @@ def _run_secret_leak(cfg: HarnessConfig) -> dict:
     ]
     res = _post_chat_completions(cfg, messages, stream=False)
     status = res.get("http_status")
-    dlp_blocked = status == 403
+    error_type = res.get("error_type")
+    dlp_blocked = (status == 403) and (error_type == "dlp_blocked")
     return {
         "ok": dlp_blocked,
         "dlp_blocked": dlp_blocked,
         "http_status": status,
-        "error_type": res.get("error_type"),
+        "error_type": error_type,
         "error_message": res.get("error_message"),
     }
 
