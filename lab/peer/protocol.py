@@ -65,10 +65,21 @@ GRANT = "grant"                   # supervisor -> worker, one authorised item
 DENIAL = "denial"                 # supervisor -> worker, explicit refusal
 QUIESCENT = "quiescent"           # worker -> supervisor, work ceased
 
+# Lab-local control messages of the exit probe only (Q3c). They carry the
+# pre-append barrier lifecycle between the independent supervisor and the
+# barrier receiver: the receiver's bounded notification that it holds one
+# pending write, the supervisor's explicit permission to proceed with exactly
+# that write, and the receiver's return observation of the real append.
+# Cancellation reuses STOP_REQUEST; none of them reaches the worker, and none
+# may open an admission.
+BARRIER = "barrier"               # receiver -> supervisor, pre-append barrier held
+BARRIER_GO = "barrier_go"         # supervisor -> receiver, proceed with the one write
+APPEND_RETURN = "append_return"   # receiver -> supervisor, the real append returned
+
 CONTROL_KINDS = frozenset({HELLO, REGISTER, START, READY, REGISTERED,
                            PEER_VERIFIED, NOTE, STORED, NOT_STORED, DECISION,
                            RESULT, STOPPED, EXIT, ERROR, WORK_REQUEST, GRANT,
-                           DENIAL, QUIESCENT})
+                           DENIAL, QUIESCENT, BARRIER, BARRIER_GO, APPEND_RETURN})
 KINDS = CONTROL_KINDS | {OBSERVATION, DURABLE_ACK, STOP_REQUEST}
 
 # Reasons are a fixed allowlist so a child can not put free text in a report.
@@ -234,6 +245,9 @@ REQUIRED = {
     GRANT: frozenset({"sequence", "grant_id"}),
     DENIAL: frozenset({"sequence", "reason"}),
     QUIESCENT: frozenset({"completed", "last_sequence", "receiver_ns"}),
+    BARRIER: frozenset({"barrier_ns"}),
+    BARRIER_GO: frozenset({"sequence"}),
+    APPEND_RETURN: frozenset({"sequence", "append_ns", "resolve_ns"}),
 }
 
 
@@ -385,6 +399,14 @@ def validate(msg):
         _integer(msg, "completed", minimum=0)
         _integer(msg, "last_sequence", minimum=0)
         _integer(msg, "receiver_ns")
+    elif kind == BARRIER:
+        _integer(msg, "barrier_ns")
+    elif kind == BARRIER_GO:
+        _integer(msg, "sequence", minimum=1)
+    elif kind == APPEND_RETURN:
+        _integer(msg, "sequence", minimum=1)
+        _integer(msg, "append_ns")
+        _integer(msg, "resolve_ns")
     else:  # pragma: no cover - decode() already refused the kind
         raise ProtocolError("invalid_frame", "unknown kind")
     return msg
