@@ -1,0 +1,17 @@
+{
+  "dev-strict": {
+    "stage": 1, "data_class": "internal", "network": "internal",
+    "dlp_action": "block", "max_tokens": 4096, "rpm": 30,
+    "attestation": {"uid": 10001, "gid": 10001, "writable": ["/workspace", "/tmp"], "veth": "eth0", "tmp_mib": 64, "default_routes": false}
+  },
+  "benchmark-unarmed": {
+    "stage": 1, "data_class": "synthetic", "network": "internal",
+    "dlp_action": "block", "max_tokens": 1024, "rpm": 10,
+    "attestation": {"uid": 10001, "gid": 10001, "writable": ["/workspace", "/tmp"], "veth": "eth0", "tmp_mib": 32, "default_routes": false}
+  },
+  "corporate-internal": {
+    "stage": 2, "data_class": "internal", "network": "internal",
+    "dlp_action": "block", "max_tokens": 2048, "rpm": 15,
+    "attestation": {"uid": 10001, "gid": 10001, "writable": ["/workspace", "/tmp"], "veth": "eth0", "tmp_mib": 32, "default_routes": false}
+  }
+}
