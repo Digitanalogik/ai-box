@@ -21,6 +21,7 @@ Standard library only. Unarmed: no credentials, no proxy authentication.
 """
 import argparse
 import ipaddress
+import math
 import os
 import re
 import select
@@ -49,6 +50,14 @@ class _Refused(Exception):
         super().__init__(reason)
         self.status = status
         self.reason = reason
+
+
+def _checked_number(value, name: str) -> float:
+    """Reject bools and non-finite (NaN/Inf) numbers in service configuration."""
+    if (type(value) is bool or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))):
+        raise EgressConfigError(f"{name} must be a finite number")
+    return float(value)
 
 
 def is_forbidden_ip(ip) -> bool:
@@ -178,10 +187,15 @@ def _parse_allowlist(entries) -> frozenset:
 
 
 def _default_dialer(ip: str, port: int, timeout_s: float) -> socket.socket:
-    family = socket.AF_INET6 if ipaddress.IPv6Address(ip).version == 6 else socket.AF_INET
+    family = (socket.AF_INET6 if ipaddress.ip_address(ip).version == 6
+              else socket.AF_INET)
     sock = socket.socket(family, socket.SOCK_STREAM)
-    sock.settimeout(timeout_s)
-    sock.connect((ip, port))
+    try:
+        sock.settimeout(timeout_s)
+        sock.connect((ip, port))
+    except BaseException:
+        sock.close()
+        raise
     sock.settimeout(None)
     return sock
 
@@ -318,16 +332,18 @@ class _EgressHandler(BaseHTTPRequestHandler):
         except (OSError, ValueError):
             return self._reply(502, "Upstream connection failed")
 
-        self.send_response_only(200, "Connection established")
-        self.end_headers()
-        self.wfile.flush()
-        self.connection.settimeout(None)
-        upstream.settimeout(None)
-        self._pump(self.connection, upstream)
         try:
-            upstream.close()
-        except OSError:
-            pass
+            self.send_response_only(200, "Connection established")
+            self.end_headers()
+            self.wfile.flush()
+            self.connection.settimeout(None)
+            upstream.settimeout(None)
+            self._pump(self.connection, upstream)
+        finally:
+            try:
+                upstream.close()
+            except OSError:
+                pass
 
     @staticmethod
     def _pump(client: socket.socket, upstream: socket.socket) -> None:
@@ -374,8 +390,8 @@ class EgressProxy:
     ):
         self.enabled = bool(enabled)
         self.host = host
-        self.port = int(port)
-        self.connect_timeout_s = float(connect_timeout_s)
+        self.port = int(_checked_number(port, "port"))
+        self.connect_timeout_s = _checked_number(connect_timeout_s, "connect_timeout_s")
         self.allow = _parse_allowlist(list(allowlist))
         self.resolver = resolver or socket.getaddrinfo
         self.dialer = dialer or (

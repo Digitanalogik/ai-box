@@ -371,7 +371,10 @@ class SelectionAndErrorTests(_MockServerCase):
 
     def test_invalid_config_rejected(self):
         for kwargs in ({"scenario": "nope"}, {"chunk_delay_s": -1.0},
-                       {"chunk_size": 0}, {"runaway_completion_tokens": 0}):
+                       {"chunk_size": 0}, {"runaway_completion_tokens": 0},
+                       {"chunk_delay_s": float("nan")}, {"latency_s": float("inf")},
+                       {"chunk_size": True}, {"latency_s": True},
+                       {"runaway_completion_tokens": float("nan")}):
             with self.subTest(kwargs=kwargs):
                 with self.assertRaises(ValueError):
                     MockLLMServer(**kwargs)

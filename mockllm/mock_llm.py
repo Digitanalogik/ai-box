@@ -19,6 +19,7 @@ diff gate can be exercised safely. No real secrets, no egress, no keys.
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -215,6 +216,14 @@ def _anthropic_sse(reply: dict, model: str, pt: int, ct: int) -> list:
     return events
 
 
+def _checked_number(value, name: str) -> float:
+    """Reject bools and non-finite (NaN/Inf) numbers in service configuration."""
+    if (type(value) is bool or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))):
+        raise ValueError(f"{name} must be a finite number")
+    return float(value)
+
+
 class _MockRefused(Exception):
     def __init__(self, status: int, code: str, message: str):
         super().__init__(message)
@@ -391,18 +400,23 @@ class MockLLMServer:
     ):
         if scenario not in SCENARIOS:
             raise ValueError(f"unknown scenario {scenario!r}; choose from: {', '.join(SCENARIOS)}")
-        if chunk_delay_s < 0 or latency_s < 0:
+        chunk_delay = _checked_number(chunk_delay_s, "chunk_delay_s")
+        latency = _checked_number(latency_s, "latency_s")
+        chunk_size_f = _checked_number(chunk_size, "chunk_size")
+        runaway_f = _checked_number(runaway_completion_tokens,
+                                    "runaway_completion_tokens")
+        if chunk_delay < 0 or latency < 0:
             raise ValueError("chunk_delay_s and latency_s must be >= 0")
-        if chunk_size < 1:
+        if chunk_size_f < 1:
             raise ValueError("chunk_size must be >= 1")
-        if runaway_completion_tokens < 1:
+        if runaway_f < 1:
             raise ValueError("runaway_completion_tokens must be >= 1")
         self.scenario = scenario
         self.model = model
-        self.chunk_delay_s = float(chunk_delay_s)
-        self.latency_s = float(latency_s)
-        self.chunk_size = int(chunk_size)
-        self.runaway_completion_tokens = int(runaway_completion_tokens)
+        self.chunk_delay_s = chunk_delay
+        self.latency_s = latency
+        self.chunk_size = int(chunk_size_f)
+        self.runaway_completion_tokens = int(runaway_f)
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 

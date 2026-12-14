@@ -9,7 +9,9 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import unittest
+from unittest import mock
 
 from egress.egress_proxy import EgressConfigError, EgressProxy, is_forbidden_ip
 
@@ -82,6 +84,7 @@ class _FakeNet:
         self.ips = list(ips)
         self.echo_port = echo_port
         self.dials: list[tuple[str, int]] = []
+        self.socks: list = []
 
     def resolver(self, host, port, *args, **kwargs):
         family = socket.AF_INET6 if ":" in host else socket.AF_INET
@@ -89,7 +92,9 @@ class _FakeNet:
 
     def dialer(self, ip, port):
         self.dials.append((ip, port))
-        return socket.create_connection(("127.0.0.1", self.echo_port), timeout=3.0)
+        sock = socket.create_connection(("127.0.0.1", self.echo_port), timeout=3.0)
+        self.socks.append(sock)
+        return sock
 
 
 def _raw_exchange(port: int, payload: bytes, timeout: float = 3.0) -> bytes:
@@ -163,6 +168,15 @@ class EgressConfigTests(unittest.TestCase):
         self.assertTrue(svc.is_allowed("example.com", 443))
         self.assertFalse(svc.is_allowed("example.com", 8443))
         self.assertTrue(svc.is_allowed("api.test", 1))
+
+    def test_invalid_numbers_rejected(self):
+        for kwargs in ({"port": True}, {"port": float("nan")},
+                       {"port": float("inf")}, {"connect_timeout_s": True},
+                       {"connect_timeout_s": float("nan")},
+                       {"connect_timeout_s": float("-inf")}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(EgressConfigError):
+                    EgressProxy(allowlist=["example.com:443"], enabled=True, **kwargs)
 
 
 class ConnectRejectionTests(unittest.TestCase):
@@ -314,6 +328,46 @@ class TunnelTests(_InjectedProxyCase):
         finally:
             svc.stop()
         self.assertIn(("93.184.216.34", 8443), self.net.dials)
+
+    def test_upstream_closed_on_client_disconnect(self):
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=3.0)
+        sock.sendall(b"CONNECT api.test:443 HTTP/1.1\r\nHost: api.test:443\r\n\r\n")
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = sock.recv(4096)
+            self.assertTrue(chunk, "proxy closed before sending 200")
+            buf += chunk
+        self.assertTrue(buf.startswith(b"HTTP/1.1 200"), buf)
+        upstream = self.net.socks[-1]
+        sock.close()
+        deadline = time.monotonic() + 2.0
+        while upstream.fileno() != -1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(upstream.fileno(), -1)
+
+
+class DefaultDialerTests(unittest.TestCase):
+    """EGR-1 regression: family selection works for IPv4 and never leaks."""
+
+    def test_family_selection_and_close_on_connect_error(self):
+        from egress import egress_proxy
+
+        created: list = []
+
+        class SpySocket(socket.socket):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                created.append(self)
+
+        for ip, expected_family in (("127.0.0.1", socket.AF_INET),
+                                    ("::1", socket.AF_INET6)):
+            created.clear()
+            with mock.patch.object(egress_proxy.socket, "socket", SpySocket):
+                with self.assertRaises(OSError):
+                    egress_proxy._default_dialer(ip, 1, 1.0)
+            self.assertEqual(len(created), 1)
+            self.assertEqual(created[0].family, expected_family)
+            self.assertEqual(created[0].fileno(), -1)  # closed on connect error
 
 
 _RUNPY_HELP_SCRIPT = (
