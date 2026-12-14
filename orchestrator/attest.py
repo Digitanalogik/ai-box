@@ -14,7 +14,8 @@ import stat
 
 @dataclass(frozen=True)
 class AttestationSpec:
-    uid: int = 1000
+    uid: int = 10001
+    gid: int = 10001
     writable: tuple[str, ...] = ("/workspace", "/tmp")
     veth: str = "eth0"
     tmp_mib: int = 64
@@ -22,6 +23,7 @@ class AttestationSpec:
 
     def __post_init__(self):
         if not (type(self.uid) is int and 0 < self.uid < 2**32 - 1
+                and type(self.gid) is int and 0 < self.gid < 2**32 - 1
                 and type(self.writable) is tuple
                 and len(set(self.writable)) == len(self.writable)
                 and set(self.writable) <= {"/workspace", "/tmp"}
@@ -88,7 +90,8 @@ def _mounts(raw):
         _require(target not in seen, "stacked mount")
         seen.add(target)
         for path in (root, target, source):
-            _require(not re.match(r"^/(?:etc|(?:var/)?run/(?:gateway|docker\.sock))(?:/|$)", path),
+            _require(not re.match(r"^/(?:etc|(?:var/)?run)(?:/|$)", path)
+                     and not re.search(r"(?:docker|containerd)\.sock(?:/|$)", path),
                      "sensitive mount")
             if flags[0] == "rw":
                 _require(not re.match(r"^/(?:proc|sys|dev)(?:/|$)", path), "writable system mount")
@@ -123,12 +126,22 @@ def _status(s, spec):
         _require(sep and key not in fields, "invalid status")
         fields[key] = value.strip()
     _require(fields["Uid"].split() == [str(spec.uid)] * 4, "uid mismatch")
+    _require(fields["Gid"].split() == [str(spec.gid)] * 4, "gid mismatch")
+    for group in fields.get("Groups", "").split():
+        _require(group.isdecimal() and 0 < int(group) < 2**32 - 1, "unsafe group")
     for key in ("CapEff", "CapPrm", "CapInh", "CapAmb"):
         _require(re.fullmatch("0+", fields[key]), key)
     _require(fields["NoNewPrivs"] == "1", "NoNewPrivs")
     _require(fields["Seccomp"] == "2", "Seccomp")
     _require(spec.expected_starttime is None or spec.expected_starttime == s.starttime,
              "PID mismatch")
+
+
+RTF_UP, RTF_GATEWAY, RTF_REJECT = 0x1, 0x2, 0x200
+
+
+def _active(flags):
+    return flags & RTF_UP and not flags & RTF_REJECT
 
 
 def _network(s, spec):
@@ -150,7 +163,10 @@ def _network(s, spec):
                  and all(re.fullmatch("[a-fA-F0-9]{8}", f[i]) for i in (1, 2, 7))
                  and re.fullmatch("[a-fA-F0-9]{4,8}", f[3])
                  and all(f[i].isdecimal() for i in (4, 5, 6, 8, 9, 10)), "invalid IPv4")
-        _require(not (int(f[3], 16) & 1 and int(f[1], 16) == 0), "IPv4 default")
+        flags = int(f[3], 16)
+        if _active(flags):
+            _require(not flags & RTF_GATEWAY and int(f[2], 16) == 0, "IPv4 gateway")
+            _require(int(f[1], 16) and int(f[7], 16), "IPv4 default")
     for row in s.ipv6_route.splitlines():
         f = row.split()
         widths = (32, 2, 32, 2, 32, 8, 8, 8, 8)
@@ -158,7 +174,11 @@ def _network(s, spec):
                  and all(len(v) == w and re.fullmatch("[a-fA-F0-9]+", v)
                          for v, w in zip(f, widths))
                  and max(int(f[i], 16) for i in (1, 3)) <= 128, "invalid IPv6")
-        _require(not (int(f[8], 16) & 1 and int(f[0] + f[1], 16) == 0), "IPv6 default")
+        flags = int(f[8], 16)
+        if _active(flags):
+            _require(not flags & RTF_GATEWAY and int(f[4], 16) == 0, "IPv6 gateway")
+            # No internal link needs a default or a /1 through /3 aggregate.
+            _require(int(f[1], 16) > 3, "IPv6 default or broad prefix")
 
 
 def attest_snapshot(snapshot: ProcSnapshot, spec: AttestationSpec) -> AttestationResult:
