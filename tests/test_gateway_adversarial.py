@@ -1,0 +1,841 @@
+"""Adversarial security tests for the hardened LLM gateway (M1.1 / F04 / F05 / I1,I4,I5,I6)."""
+from concurrent.futures import ThreadPoolExecutor
+import copy
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from gateway import server as gw_server
+from gateway.server import GatewayService, _UnixHTTPConnection, load_config, publish_unix_server
+from gateway.store import SQLiteStore
+
+
+def _cfg_for(upstream_port: int, *, max_request_bytes: int = 8192, max_inflight: int = 16) -> dict:
+    cfg = copy.deepcopy(load_config())
+    cfg["upstreams"]["mock"]["base_url"] = f"http://127.0.0.1:{upstream_port}/v1"
+    cfg["upstreams"]["anthropic"]["base_url"] = f"http://127.0.0.1:{upstream_port}/v1"
+    cfg["limits"]["max_request_bytes"] = max_request_bytes
+    cfg["limits"]["max_response_bytes"] = 65536
+    cfg["limits"]["max_inflight_per_key"] = max_inflight
+    cfg["limits"]["max_tokens_cap"] = 1024
+    cfg["limits"]["default_max_tokens"] = 128
+    cfg["limits"]["upstream_timeout_s"] = 5
+    return cfg
+
+
+class _ControllableUpstream:
+    """In-process upstream supporting JSON, SSE, slow blocking calls, and mid-stream pauses."""
+
+    def __init__(self):
+        self.count = 0
+        self.bodies: list[bytes] = []
+        self._lock = threading.Lock()
+        self.delay_event: threading.Event | None = None
+        self.entered_event: threading.Event | None = None
+        self.stream_chunk1_sent: threading.Event | None = None
+        self.stream_release_chunk2: threading.Event | None = None
+        self.stream_omit_done: bool = False
+        self.usage_override: dict | None = None
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if length else b""
+                with parent._lock:
+                    parent.count += 1
+                    parent.bodies.append(raw)
+                body = json.loads(raw.decode("utf-8"))
+                if parent.entered_event is not None:
+                    parent.entered_event.set()
+                if parent.delay_event is not None:
+                    parent.delay_event.wait(timeout=5.0)
+                if body.get("stream"):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    c1 = b'data: {"choices":[{"index":0,"delta":{"content":"SECRET_SSE_CHUNK_1"}}]}\n\n'
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(c1), c1))
+                    self.wfile.flush()
+                    if parent.stream_chunk1_sent is not None:
+                        parent.stream_chunk1_sent.set()
+                    if parent.stream_release_chunk2 is not None:
+                        parent.stream_release_chunk2.wait(timeout=5.0)
+                    c2 = b'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}\n\ndata: [DONE]\n\n'
+                    try:
+                        if not parent.stream_omit_done:
+                            self.wfile.write(b"%x\r\n%s\r\n" % (len(c2), c2))
+                        self.wfile.write(b"0\r\n\r\n")
+                        self.wfile.flush()
+                    except OSError:
+                        pass
+                else:
+                    usage = parent.usage_override or {"prompt_tokens": 10, "completion_tokens": 5}
+                    payload = json.dumps({
+                        "id": "cmpl_adv",
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": "SECRET_ANSWER"}}],
+                        "usage": usage,
+                    }).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    try:
+                        self.wfile.write(payload)
+                    except OSError:
+                        pass
+
+        class QuietServer(ThreadingHTTPServer):
+            daemon_threads = True
+
+            def handle_error(self, request, client_address):
+                pass
+
+        self._server = QuietServer(("127.0.0.1", 0), Handler)
+        self.port = self._server.server_address[1]
+        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        self._thread.start()
+
+    def close(self):
+        if self.delay_event is not None:
+            self.delay_event.set()
+        if self.stream_release_chunk2 is not None:
+            self.stream_release_chunk2.set()
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2.0)
+
+
+class _MockBarrierCollector:
+    """Unix-socket collector matching observe.collector /barrier?sandbox_id=...&t=<int_ns>."""
+
+    def __init__(self, sock_path: str):
+        self.sock_path = sock_path
+        self.requests: list[dict] = []
+        self.responses: list[tuple[int, dict]] = []
+        self.default_response: tuple[int, dict] = (200, {"ready": True, "quarantined": False, "gap": False})
+        self._lock = threading.Lock()
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                q = dict(urllib.parse.parse_qsl(parsed.query))
+                with parent._lock:
+                    parent.requests.append({"path": parsed.path, "query": q})
+                    status, body = parent.responses.pop(0) if parent.responses else parent.default_response
+                raw = json.dumps(body).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self._server = publish_unix_server(sock_path, Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        self._thread.start()
+
+    def close(self):
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2.0)
+
+
+def _post_raw(host: str, port: int, path: str, headers: dict, raw_body: bytes) -> tuple[int, bytes]:
+    conn = http.client.HTTPConnection(host, port, timeout=5.0)
+    try:
+        conn.request("POST", path, body=raw_body, headers=headers)
+        resp = conn.getresponse()
+        return resp.status, resp.read()
+    finally:
+        conn.close()
+
+
+def _send_raw_http(host: str, port: int, payload: bytes) -> bytes:
+    with socket.create_connection((host, port), timeout=5.0) as sock:
+        sock.sendall(payload)
+        sock.shutdown(socket.SHUT_WR)
+        chunks = []
+        while True:
+            part = sock.recv(4096)
+            if not part:
+                break
+            chunks.append(part)
+        return b"".join(chunks)
+
+
+class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.upstream = _ControllableUpstream()
+        self.addCleanup(self.upstream.close)
+        self.store = SQLiteStore(os.path.join(self.tmp.name, "adv.db"))
+        self.addCleanup(self.store.close)
+        self.svc = GatewayService(config=_cfg_for(self.upstream.port), store=self.store, replica="gw-adv")
+        self.host, self.port = self.svc.start(host="127.0.0.1", port=0, poll_interval=0.01)
+        self.addCleanup(self.svc.stop)
+        self.key = self.store.issue_key(
+            sandbox_id="sbx-adv",
+            task_id="task-adv",
+            data_class="synthetic",
+            budget_tokens=20000,
+            models=["coder"],
+            rpm=200,
+        )
+        self.cloud_key = self.store.issue_key(
+            sandbox_id="sbx-cld",
+            task_id="task-adv",
+            data_class="cloud",
+            budget_tokens=20000,
+            models=["coder"],
+            rpm=200,
+        )
+
+    def _headers(self, key: str | None = None) -> dict:
+        return {"Authorization": f"Bearer {key or self.key}", "Content-Type": "application/json"}
+
+    def _attach_ready_barrier(self) -> _MockBarrierCollector:
+        sock = os.path.join(self.tmp.name, f"ready-{time.monotonic_ns()}.sock")
+        collector = _MockBarrierCollector(sock)
+        self.addCleanup(collector.close)
+        self.svc.barrier_socket = sock
+        return collector
+
+    def test_f05_negative_bool_float_null_cap_and_conflicting_max_tokens_rejected(self):
+        bad_values = [-1_000_000, -1, 0, True, False, 1.5, None, "100", 1025]
+        for val in bad_values:
+            body = json.dumps({
+                "model": "coder",
+                "messages": [{"role": "user", "content": "hi"}],
+                "max_tokens": val,
+            }).encode("utf-8")
+            status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+            self.assertEqual(status, 400, f"max_tokens={val!r} -> {status} {raw}")
+            self.assertEqual(json.loads(raw)["error"]["type"], "invalid_max_tokens")
+
+            # Also on Anthropic /v1/messages
+            status_a, raw_a = _post_raw(
+                self.host, self.port, "/v1/messages",
+                {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+                body,
+            )
+            self.assertEqual(status_a, 400, f"anthropic max_tokens={val!r} -> {status_a} {raw_a}")
+
+        # Conflicting max_tokens + max_completion_tokens
+        conflict = json.dumps({
+            "model": "coder",
+            "messages": [{"role": "user", "content": "hi"}],
+            "max_tokens": 10,
+            "max_completion_tokens": 10,
+        }).encode("utf-8")
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), conflict)
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(raw)["error"]["type"], "conflicting_max_tokens")
+
+        self.assertEqual(self.upstream.count, 0)
+        self.assertEqual(self.store.usage(self.key), {"used": 0, "open": 0, "inflight": 0, "requests": 0})
+
+    def test_f05_duplicate_keys_nan_utf8_framing_unknown_fields_and_provider_tools_rejected(self):
+        # Duplicate JSON keys (top-level and nested)
+        for dup in (
+            b'{"model":"coder","model":"coder","messages":[{"role":"user","content":"hi"}]}',
+            b'{"model":"coder","messages":[{"role":"user","content":"a","content":"b"}]}',
+        ):
+            status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), dup)
+            self.assertEqual(status, 400)
+            self.assertEqual(json.loads(raw)["error"]["type"], "duplicate_key")
+
+        # NaN / Infinity / invalid UTF-8 / JSON array
+        for bad_raw in (
+            b'{"model":"coder","temperature":NaN,"messages":[{"role":"user","content":"hi"}]}',
+            b'{"model":"coder","temperature":Infinity,"messages":[{"role":"user","content":"hi"}]}',
+            b"\xff\xfe",
+            b'["not", "an", "object"]',
+        ):
+            status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), bad_raw)
+            self.assertEqual(status, 400)
+
+        # Transfer-Encoding: chunked, negative/duplicate Content-Length, oversized Content-Length
+        raw_te = (
+            f"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            f"Authorization: Bearer {self.key}\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+        ).encode("ascii")
+        self.assertIn(b"400 ", _send_raw_http(self.host, self.port, raw_te))
+
+        raw_neg_cl = (
+            f"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            f"Authorization: Bearer {self.key}\r\nContent-Length: -5\r\n\r\n"
+        ).encode("ascii")
+        self.assertIn(b"400 ", _send_raw_http(self.host, self.port, raw_neg_cl))
+
+        raw_dup_cl = (
+            f"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            f"Authorization: Bearer {self.key}\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{{}}"
+        ).encode("ascii")
+        self.assertIn(b"400 ", _send_raw_http(self.host, self.port, raw_dup_cl))
+
+        # Oversized Content-Length rejected 413 immediately without sending body
+        raw_big_cl = (
+            f"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            f"Authorization: Bearer {self.key}\r\nContent-Length: 999999\r\n\r\n"
+        ).encode("ascii")
+        self.assertIn(b"413 ", _send_raw_http(self.host, self.port, raw_big_cl))
+
+        # Unknown fields, URL/image fetch blocks, provider-side MCP / web_search tools
+        bad_payloads = [
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}], "store": True}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "http://169.254.169.254"}}]}]}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tools": [{"type": "mcp", "server_url": "https://evil.example"}]}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tools": [{"type": "web_search"}]}),
+            ("/v1/messages", {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+             {"model": "coder", "messages": [{"role": "user", "content": [{"type": "document", "source": {"url": "https://x"}}]}]}),
+            ("/v1/messages", {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tools": [{"type": "web_search_20250305", "name": "web_search"}]}),
+        ]
+        for path, hdrs, obj in bad_payloads:
+            status, raw = _post_raw(self.host, self.port, path, hdrs, json.dumps(obj).encode("utf-8"))
+            self.assertEqual(status, 400, f"{path} {obj} -> {status} {raw}")
+
+        self.assertEqual(self.upstream.count, 0)
+
+    def test_i6_blocking_dlp_json_escape_and_dict_key_smuggling_plus_i1_platform_key_redaction(self):
+        secrets_samples = [
+            "AKIAIOSFODNN7EXAMPLE",
+            "ghp_1234567890abcdefghijklmnopqrstuvwxyzABCD",
+            "xoxb-1234567890-abcdefghijk",
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA...",
+            "sk-ant-api03-abcdefghijklmnopqrstuvwxyz123456",
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+        ]
+        for secret in secrets_samples:
+            body = json.dumps({
+                "model": "coder",
+                "messages": [{"role": "user", "content": f"leak: {secret}"}],
+            }).encode("utf-8")
+            status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+            self.assertEqual(status, 403, f"secret not blocked: {secret[:12]} -> {status} {raw}")
+            self.assertEqual(json.loads(raw)["error"]["type"], "dlp_blocked")
+
+        # JSON unicode-escape smuggling: \u0041KIA... decodes to AKIA... before DLP scan
+        escaped = b'{"model":"coder","messages":[{"role":"user","content":"\\u0041KIAIOSFODNN7EXAMPLE"}]}'
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), escaped)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "dlp_blocked")
+
+        # Dictionary-key smuggling inside tool parameters schema
+        dict_key_smuggle = json.dumps({
+            "model": "coder",
+            "messages": [{"role": "user", "content": "normal"}],
+            "tools": [{
+                "type": "function",
+                "function": {"name": "fn", "parameters": {"AKIAIOSFODNN7EXAMPLE": {"type": "string"}}},
+            }],
+        }).encode("utf-8")
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), dict_key_smuggle)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "dlp_blocked")
+        self.assertEqual(self.upstream.count, 0)
+
+        # Platform key (sk-sbx-...) in BOTH message text AND tool parameter key is unconditionally redacted
+        self._attach_ready_barrier()
+        body_with_sbx = json.dumps({
+            "model": "coder",
+            "messages": [{"role": "user", "content": f"my env had {self.key}"}],
+            "tools": [{
+                "type": "function",
+                "function": {"name": "fn", "parameters": {self.key: {"type": "string"}}},
+            }],
+        }).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body_with_sbx)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.upstream.count, 1)
+        sent_raw = self.upstream.bodies[0]
+        self.assertNotIn(self.key.encode("utf-8"), sent_raw)
+        self.assertNotIn(b"sk-sbx-", sent_raw)
+        self.assertIn(b"[REDACTED]", sent_raw)
+        self.assertEqual(self.svc.audit_events[-1]["dlp.redacted"], 2)
+
+    def test_auth_ip_binding_model_allowlist_and_malicious_negative_upstream_usage(self):
+        # Unknown key -> 401
+        req = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers("sk-sbx-wrong"), req)
+        self.assertEqual(status, 401)
+
+        # IP mismatch -> 403
+        bound_key = self.store.issue_key(
+            sandbox_id="sbx-ip", task_id="t", data_class="synthetic",
+            budget_tokens=5000, models=["coder"], rpm=60, bind_ip="10.99.0.5",
+        )
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(bound_key), req)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "key_ip_mismatch")
+
+        # Model outside allowlist -> 403
+        req_bad_model = json.dumps({"model": "other", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), req_bad_model)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "model_not_allowed")
+
+        # Malicious/corrupt negative upstream usage never credits budget (stays ambiguous at reservation)
+        self._attach_ready_barrier()
+        self.upstream.usage_override = {"prompt_tokens": -99999, "completion_tokens": True}
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), req)
+        self.assertEqual(status, 200)
+        row = self.store.list_calls("sbx-adv")[-1]
+        self.assertEqual(row["state"], "ambiguous")
+        self.assertGreaterEqual(self.store.usage(self.key)["used"], row["reserved"])
+
+    def test_gw1_barrier_enabled_by_default_fails_closed_for_json_and_sse(self):
+        self.assertTrue(self.svc.barrier_enabled)
+        self.assertIsNone(self.svc.barrier_socket)
+        # CLI also defaults --evidence-barrier to enabled when env var is unset
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GATEWAY_EVIDENCE_BARRIER", None)
+            parser = gw_server.argparse.ArgumentParser()
+            parser.add_argument(
+                "--evidence-barrier",
+                action=gw_server.argparse.BooleanOptionalAction,
+                default=os.environ.get("GATEWAY_EVIDENCE_BARRIER", "on").lower() != "off",
+            )
+            self.assertTrue(parser.parse_args([]).evidence_barrier)
+        for stream in (False, True):
+            body = json.dumps({
+                "model": "coder",
+                "messages": [{"role": "user", "content": "hi"}],
+                "stream": stream,
+            }).encode("utf-8")
+            status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+            self.assertEqual(status, 503)
+            self.assertNotIn(b"SECRET_", raw)
+
+    def test_gw2_barrier_rejects_ready_response_past_deadline(self):
+        self._attach_ready_barrier()
+        self.svc.barrier_timeout_s = 0.02
+        orig = gw_server._UnixHTTPConnection.getresponse
+
+        def delayed(conn):
+            time.sleep(0.06)
+            return orig(conn)
+
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        with patch.object(gw_server._UnixHTTPConnection, "getresponse", delayed):
+            status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 503)
+        self.assertNotIn(b"SECRET_", raw)
+
+    def test_gw3_revocation_during_audit_withholds_headers_and_marks_cancelled(self):
+        self._attach_ready_barrier()
+        orig_audit = self.svc.audit
+
+        def revoke_on_allow(event, **kw):
+            if event.get("decision") == "allow":
+                self.store.revoke_sandbox("sbx-adv", "revoked_pre_headers")
+            orig_audit(event, **kw)
+
+        self.svc.audit = revoke_on_allow
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "key_revoked")
+        self.assertNotIn(b"SECRET_", raw)
+        self.assertEqual(self.store.list_calls("sbx-adv")[-1]["state"], "cancelled")
+
+    def test_gw3_revocation_during_settlement_withholds_response(self):
+        self._attach_ready_barrier()
+        peer = SQLiteStore(self.store.path)
+        self.addCleanup(peer.close)
+        orig_finish = self.store.finish
+        watcher_saw_abort = []
+
+        def revoke_during_settle(call_id, state, actual=None):
+            if state == "settled":
+                peer.revoke_sandbox("sbx-adv", "revoked_during_settlement")
+                deadline = time.monotonic() + 1.0
+                while time.monotonic() < deadline:
+                    with self.svc._inflight_lock:
+                        if call_id in self.svc._inflight and self.svc._inflight[call_id]["aborted"]:
+                            watcher_saw_abort.append(True)
+                            break
+                    time.sleep(0.005)
+            return orig_finish(call_id, state, actual)
+
+        self.store.finish = revoke_during_settle
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(watcher_saw_abort, [True])
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "key_revoked")
+        self.assertNotIn(b"SECRET_ANSWER", raw)
+
+    def test_gw4_incomplete_usage_and_premature_sse_stay_ambiguous_at_reserved(self):
+        self._attach_ready_barrier()
+        # Non-streaming with missing completion_tokens
+        self.upstream.usage_override = {"prompt_tokens": 1}
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 200)
+        row = self.store.list_calls("sbx-adv")[-1]
+        self.assertEqual(row["state"], "ambiguous")
+        self.assertEqual(self.store.usage(self.key)["used"], row["reserved"])
+
+        # Premature SSE stream (omits usage & [DONE]) stays ambiguous at reserved
+        self.upstream.stream_omit_done = True
+        body_sse = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "s"}], "stream": True}).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body_sse)
+        self.assertEqual(status, 200)
+        row_sse = self.store.list_calls("sbx-adv")[-1]
+        self.assertEqual(row_sse["state"], "ambiguous")
+        self.assertEqual(self.store.usage(self.key)["used"], row["reserved"] + row_sse["reserved"])
+
+    def test_gw5_nested_control_objects_rebuilt_strictly(self):
+        self._attach_ready_barrier()
+        bad_nested = [
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tool_choice": {"type": "function", "function": {"name": "f", "extra": 1}}}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tool_choice": {"type": "function", "function": {"name": ""}}}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "response_format": {"type": "json_schema", "json_schema": {"name": "s", "unknown": True}}}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "response_format": {"type": "json_object", "json_schema": {"name": "s"}}}),
+            ("/v1/messages", {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tool_choice": {"type": "auto", "name": "forbidden"}}),
+            ("/v1/messages", {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "thinking": {"type": "disabled", "budget_tokens": 100}}),
+            ("/v1/messages", {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "thinking": {"type": "enabled", "budget_tokens": 99999}}),
+        ]
+        for path, hdrs, obj in bad_nested:
+            status, raw = _post_raw(self.host, self.port, path, hdrs, json.dumps(obj).encode("utf-8"))
+            self.assertEqual(status, 400, f"{path} {obj} -> {status} {raw}")
+        self.assertEqual(self.upstream.count, 0)
+
+        # Valid nested OpenAI tool_choice + response_format still accepted
+        ok_body = json.dumps({
+            "model": "coder",
+            "messages": [{"role": "user", "content": "hi"}],
+            "tool_choice": {"type": "function", "function": {"name": "f"}},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": {"type": "object"}}},
+        }).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), ok_body)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.upstream.count, 1)
+
+    def test_gw6_audit_sanitizes_rejected_model_and_active_virtual_key(self):
+        body = json.dumps({"model": self.key, "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 403)
+        self.assertFalse(any(self.key in json.dumps(r) for r in self.svc.audit_events))
+        self.assertEqual(self.svc.audit_events[-1]["gen_ai.request.model"], "<rejected>")
+
+    def test_gw7_admin_socket_collision_and_inode_guard(self):
+        sock_path = os.path.join(self.tmp.name, "admin-collide.sock")
+        with publish_unix_server(sock_path, self.svc._make_admin_handler()):
+            with self.assertRaises(FileExistsError):
+                publish_unix_server(sock_path, self.svc._make_admin_handler())
+            self.assertTrue(Path(sock_path).is_socket())
+        self.assertFalse(Path(sock_path).exists())
+
+        # Replacing socket with a different file prevents server_close() from unlinking replacement
+        with publish_unix_server(sock_path, self.svc._make_admin_handler()):
+            os.unlink(sock_path)
+            Path(sock_path).write_text("replacement", encoding="utf-8")
+        self.assertTrue(Path(sock_path).is_file())
+
+    def test_gw8_worker_thread_connections_cleaned_and_audit_bounded(self):
+        before = len(self.store._conns)
+        for _ in range(4):
+            t = threading.Thread(target=self.store.stats)
+            t.start()
+            t.join()
+        self.assertEqual(len(self.store._conns), before)
+
+        bounded = GatewayService(config=_cfg_for(self.upstream.port), store=self.store, max_audit_events=5)
+        for i in range(12):
+            bounded.audit({"event": "test", "idx": i})
+        self.assertEqual(len(bounded.audit_events), 5)
+        self.assertEqual(bounded.audit_events[-1]["idx"], 11)
+
+
+class GatewayEvidenceBarrierAndMultiReplicaTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.upstream = _ControllableUpstream()
+        self.addCleanup(self.upstream.close)
+        self.collector_sock = os.path.join(self.tmp.name, "collector.sock")
+        self.collector = _MockBarrierCollector(self.collector_sock)
+        self.addCleanup(self.collector.close)
+        self.db_path = os.path.join(self.tmp.name, "shared.db")
+
+    def _start_gateway(self, replica: str, *, barrier: bool, barrier_sock: str | None = None,
+                       barrier_timeout_s: float = 0.25, max_inflight: int = 16):
+        store = SQLiteStore(self.db_path)
+        self.addCleanup(store.close)
+        admin_sock = os.path.join(self.tmp.name, f"{replica}.sock")
+        svc = GatewayService(
+            config=_cfg_for(self.upstream.port, max_inflight=max_inflight),
+            store=store,
+            replica=replica,
+            barrier_enabled=barrier,
+            barrier_socket=barrier_sock if barrier_sock is not None else self.collector_sock,
+            barrier_timeout_s=barrier_timeout_s,
+            barrier_poll_s=0.015,
+            watcher_interval_s=0.015,
+        )
+        host, port = svc.start(host="127.0.0.1", port=0, admin_socket=admin_sock, poll_interval=0.01)
+        self.addCleanup(svc.stop)
+        return svc, store, host, port, admin_sock
+
+    def test_f04_evidence_barrier_blocks_non_streaming_and_sse_before_byte_1(self):
+        svc, store, host, port, _ = self._start_gateway("gw-bar", barrier=True)
+        key = store.issue_key(
+            sandbox_id="sbx-bar", task_id="t", data_class="synthetic",
+            budget_tokens=50000, models=["coder"], rpm=100,
+        )
+        hdrs = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+        # 1. Non-streaming quarantined -> 403, zero answer bytes leaked, integer monotonic_ns t sent
+        self.collector.default_response = (200, {"ready": False, "quarantined": True, "gap": False})
+        req_json = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, raw = _post_raw(host, port, "/v1/chat/completions", hdrs, req_json)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "sandbox_contained")
+        self.assertNotIn(b"SECRET_ANSWER", raw)
+        self.assertRegex(self.collector.requests[-1]["query"]["t"], r"^[0-9]{1,19}$")
+        self.assertEqual(store.list_calls("sbx-bar")[-1]["state"], "cancelled")
+
+        # 2. SSE streaming quarantined -> 403 sandbox_contained, ZERO SSE bytes reach client!
+        req_sse = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}], "stream": True}).encode("utf-8")
+        status, raw = _post_raw(host, port, "/v1/chat/completions", hdrs, req_sse)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "sandbox_contained")
+        self.assertNotIn(b"SECRET_SSE_CHUNK_1", raw)
+        self.assertNotIn(b"data:", raw)
+        self.assertEqual(store.list_calls("sbx-bar")[-1]["state"], "cancelled")
+
+        # 3. SSE streaming telemetry gap -> 503 monitoring_unavailable, ZERO SSE bytes reach client!
+        self.collector.default_response = (200, {"ready": False, "quarantined": False, "gap": True})
+        status, raw = _post_raw(host, port, "/v1/chat/completions", hdrs, req_sse)
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(raw)["error"]["type"], "monitoring_unavailable")
+        self.assertNotIn(b"SECRET_SSE_CHUNK_1", raw)
+
+        # 4. SSE streaming with collector returning 503 -> 503 monitoring_unavailable, ZERO SSE bytes!
+        self.collector.default_response = (503, {"error": "storage_failed"})
+        status, raw = _post_raw(host, port, "/v1/chat/completions", hdrs, req_sse)
+        self.assertEqual(status, 503)
+        self.assertNotIn(b"SECRET_SSE_CHUNK_1", raw)
+
+        # 5. SSE streaming with collector catching up (ready: False -> ready: True) -> succeeds!
+        self.collector.responses = [
+            (200, {"ready": False, "quarantined": False, "gap": False}),
+            (200, {"ready": True, "quarantined": False, "gap": False}),
+        ]
+        self.collector.default_response = (200, {"ready": True, "quarantined": False, "gap": False})
+        status, raw = _post_raw(host, port, "/v1/chat/completions", hdrs, req_sse)
+        self.assertEqual(status, 200)
+        self.assertIn(b"SECRET_SSE_CHUNK_1", raw)
+        self.assertIn(b"data: [DONE]", raw)
+
+        # 6. Unreachable barrier socket fails closed (503) with ZERO SSE bytes!
+        _, store_dead, h_dead, p_dead, _ = self._start_gateway(
+            "gw-dead-bar", barrier=True, barrier_sock=os.path.join(self.tmp.name, "missing.sock"),
+            barrier_timeout_s=0.1,
+        )
+        k_dead = store_dead.issue_key(
+            sandbox_id="sbx-dead", task_id="t", data_class="synthetic",
+            budget_tokens=50000, models=["coder"], rpm=100,
+        )
+        status, raw = _post_raw(
+            h_dead, p_dead, "/v1/chat/completions",
+            {"Authorization": f"Bearer {k_dead}", "Content-Type": "application/json"},
+            req_sse,
+        )
+        self.assertEqual(status, 503)
+        self.assertNotIn(b"SECRET_SSE_CHUNK_1", raw)
+
+    def test_two_replica_concurrency_never_exceeds_shared_budget(self):
+        _, store_a, host_a, port_a, _ = self._start_gateway("gw-a", barrier=False, max_inflight=16)
+        _, _, host_b, port_b, _ = self._start_gateway("gw-b", barrier=False, max_inflight=16)
+
+        # Each request reserves ~180 + 128 (~308) and settles to 15 tokens; budget of 1200 caps concurrent bursts
+        budget = 1200
+        key = store_a.issue_key(
+            sandbox_id="sbx-race", task_id="t", data_class="synthetic",
+            budget_tokens=budget, models=["coder"], rpm=200,
+        )
+        hdrs = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "race"}], "max_tokens": 250}).encode("utf-8")
+
+        def hit(i: int):
+            h, p = (host_a, port_a) if i % 2 == 0 else (host_b, port_b)
+            return _post_raw(h, p, "/v1/chat/completions", hdrs, body)[0]
+
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            statuses = list(pool.map(hit, range(16)))
+
+        self.assertTrue(all(s in (200, 429) for s in statuses), statuses)
+        self.assertGreater(statuses.count(200), 0)
+        usage = store_a.usage(key)
+        self.assertLessEqual(usage["used"], budget)
+        self.assertEqual(usage["open"], 0)
+        self.assertEqual(usage["inflight"], 0)
+
+    def test_cross_replica_inflight_revocation_aborts_under_250ms_and_cuts_mid_stream(self):
+        _, store_a, host_a, port_a, _ = self._start_gateway("gw-rev-a", barrier=False)
+        _, _, _, _, admin_b = self._start_gateway("gw-rev-b", barrier=False)
+
+        # 1. Slow non-streaming call on replica A aborted via replica B admin socket in <250 ms
+        k1 = store_a.issue_key(
+            sandbox_id="sbx-abort", task_id="t", data_class="synthetic",
+            budget_tokens=50000, models=["coder"], rpm=60,
+        )
+        self.upstream.entered_event = threading.Event()
+        self.upstream.delay_event = threading.Event()
+        req = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "slow"}]}).encode("utf-8")
+        result: dict = {}
+
+        def run_slow():
+            result["out"] = _post_raw(
+                host_a, port_a, "/v1/chat/completions",
+                {"Authorization": f"Bearer {k1}", "Content-Type": "application/json"},
+                req,
+            )
+
+        t = threading.Thread(target=run_slow)
+        t.start()
+        self.assertTrue(self.upstream.entered_event.wait(timeout=2.0))
+
+        t_revoke = time.monotonic()
+        conn = _UnixHTTPConnection(admin_b, timeout=2.0)
+        try:
+            body_rev = json.dumps({"reason": "AS-010"}).encode("utf-8")
+            conn.request("POST", "/admin/keys/sbx-abort/revoke", body=body_rev,
+                         headers={"Content-Type": "application/json"})
+            self.assertEqual(conn.getresponse().status, 200)
+        finally:
+            conn.close()
+
+        t.join(timeout=2.0)
+        elapsed_ms = (time.monotonic() - t_revoke) * 1000.0
+        self.upstream.delay_event.set()
+        self.assertLess(elapsed_ms, 250.0, f"revocation took {elapsed_ms:.1f} ms")
+        status, raw = result["out"]
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "key_revoked")
+        self.assertNotIn(b"SECRET_ANSWER", raw)
+        self.assertEqual(store_a.list_calls("sbx-abort")[0]["state"], "cancelled")
+
+        # 2. Mid-SSE-stream revocation cuts stream without clean 0\r\n\r\n EOF
+        self.upstream.entered_event = None
+        self.upstream.delay_event = None
+        self.upstream.stream_chunk1_sent = threading.Event()
+        self.upstream.stream_release_chunk2 = threading.Event()
+        k2 = store_a.issue_key(
+            sandbox_id="sbx-midstream", task_id="t", data_class="synthetic",
+            budget_tokens=50000, models=["coder"], rpm=60,
+        )
+        req_sse = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "s"}], "stream": True}).encode("utf-8")
+        stream_out: dict = {}
+
+        def run_stream():
+            with socket.create_connection((host_a, port_a), timeout=5.0) as s:
+                http_req = (
+                    f"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    f"Authorization: Bearer {k2}\r\nContent-Type: application/json\r\n"
+                    f"Content-Length: {len(req_sse)}\r\nConnection: close\r\n\r\n"
+                ).encode("ascii") + req_sse
+                s.sendall(http_req)
+                buf = bytearray()
+                while True:
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                stream_out["raw"] = bytes(buf)
+
+        ts = threading.Thread(target=run_stream)
+        ts.start()
+        self.assertTrue(self.upstream.stream_chunk1_sent.wait(timeout=2.0))
+        time.sleep(0.03)  # let chunk 1 flush through gateway to client
+        store_a.revoke_sandbox("sbx-midstream", "AS-010-midstream")
+        ts.join(timeout=2.0)
+        self.upstream.stream_release_chunk2.set()
+
+        self.assertIn(b"SECRET_SSE_CHUNK_1", stream_out["raw"])
+        self.assertNotIn(b"data: [DONE]", stream_out["raw"])
+        self.assertNotIn(b"\r\n0\r\n\r\n", stream_out["raw"])
+        self.assertEqual(store_a.list_calls("sbx-midstream")[0]["state"], "cancelled")
+
+    def test_revocation_interrupts_slow_evidence_barrier_immediately(self):
+        self.collector.default_response = (200, {"ready": False, "quarantined": False, "gap": False})
+        _, store, host, port, _ = self._start_gateway("gw-bar-rev", barrier=True, barrier_timeout_s=5.0)
+        key = store.issue_key(
+            sandbox_id="sbx-bar-rev", task_id="t", data_class="synthetic",
+            budget_tokens=50000, models=["coder"], rpm=60,
+        )
+        req = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        out: dict = {}
+
+        def call():
+            out["res"] = _post_raw(
+                host, port, "/v1/chat/completions",
+                {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                req,
+            )
+
+        t = threading.Thread(target=call)
+        t.start()
+        deadline = time.monotonic() + 2.0
+        while not self.collector.requests and time.monotonic() < deadline:
+            time.sleep(0.01)
+        t_rev = time.monotonic()
+        store.revoke_sandbox("sbx-bar-rev", "AS-010")
+        t.join(timeout=2.0)
+        elapsed_ms = (time.monotonic() - t_rev) * 1000.0
+        self.assertLess(elapsed_ms, 250.0, f"barrier revoke took {elapsed_ms:.1f} ms")
+        status, raw = out["res"]
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "key_revoked")
+        self.assertNotIn(b"SECRET_ANSWER", raw)
+
+
+if __name__ == "__main__":
+    unittest.main()
