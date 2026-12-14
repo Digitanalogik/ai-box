@@ -11,7 +11,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from gateway.server import GatewayService, _UnixHTTPConnection, load_config
+from gateway.server import GatewayService, _UnixHTTPConnection, load_config, publish_unix_server
 from gateway.store import Refused, SQLiteStore
 
 
@@ -127,7 +127,7 @@ class _MockUpstream:
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self._server.daemon_threads = True
         self.port = self._server.server_address[1]
-        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self._thread.start()
 
     def close(self):
@@ -244,13 +244,49 @@ class GatewayServerFunctionalTests(unittest.TestCase):
         self.db_path = os.path.join(self.tmp.name, "gw.db")
         self.audit_path = os.path.join(self.tmp.name, "audit.jsonl")
         self.admin_sock = os.path.join(self.tmp.name, "admin.sock")
+        self.barrier_sock = os.path.join(self.tmp.name, "collector.sock")
+
+        class _ReadyBarrier(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                body = b'{"ready":true,"quarantined":false,"gap":false}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self._barrier_srv = publish_unix_server(self.barrier_sock, _ReadyBarrier)
+        self._barrier_thr = threading.Thread(
+            target=self._barrier_srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
+        self._barrier_thr.start()
+        self.addCleanup(self._stop_barrier)
+
         self.store = SQLiteStore(self.db_path)
         self.addCleanup(self.store.close)
 
         cfg = _base_config(self.mock_up.port, self.local_up.port, self.anth_up.port)
-        self.svc = GatewayService(config=cfg, store=self.store, replica="gw-1", audit_log=self.audit_path)
-        self.host, self.port = self.svc.start(host="127.0.0.1", port=0, admin_socket=self.admin_sock)
+        self.svc = GatewayService(
+            config=cfg,
+            store=self.store,
+            replica="gw-1",
+            audit_log=self.audit_path,
+            barrier_socket=self.barrier_sock,
+        )
+        self.host, self.port = self.svc.start(
+            host="127.0.0.1", port=0, admin_socket=self.admin_sock, poll_interval=0.01
+        )
         self.addCleanup(self.svc.stop)
+
+    def _stop_barrier(self):
+        self._barrier_srv.shutdown()
+        self._barrier_srv.server_close()
+        self._barrier_thr.join(timeout=2.0)
 
     def _issue(self, sandbox_id="sbx-1", data_class="synthetic", budget=50000, models=None, bind_ip=None):
         payload = {

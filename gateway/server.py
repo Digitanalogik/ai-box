@@ -14,6 +14,7 @@ Single inference pipe for isolated sandboxes:
 Standard library only.
 """
 import argparse
+import collections
 import hashlib
 import http.client
 import json
@@ -96,8 +97,29 @@ def strict_json_loads(raw: bytes) -> dict:
     return parsed
 
 
-def _nonneg_int(val) -> int:
-    return val if type(val) is int and val >= 0 else 0
+def _is_nonneg_int(val) -> bool:
+    return type(val) is int and val >= 0
+
+
+def _extract_complete_usage(api: str, body: dict, status: int) -> tuple[bool, int, int]:
+    """Return (complete, input_tokens, output_tokens). Only complete, valid 200 usage may settle."""
+    if status != 200 or type(body) is not dict:
+        return False, 0, 0
+    u = body.get("usage")
+    if type(u) is not dict:
+        return False, 0, 0
+    if api == "openai":
+        in_k, out_k = "prompt_tokens", "completion_tokens"
+    else:
+        in_k, out_k = "input_tokens", "output_tokens"
+    if in_k not in u or out_k not in u:
+        return False, 0, 0
+    u_in, u_out = u[in_k], u[out_k]
+    if not (_is_nonneg_int(u_in) and _is_nonneg_int(u_out)):
+        return False, 0, 0
+    if u_in + u_out <= 0:
+        return False, 0, 0
+    return True, u_in, u_out
 
 
 def _normalize_ip(ip: str) -> str:
@@ -143,7 +165,92 @@ def _validate_max_tokens(want, limits: dict) -> int:
     return want
 
 
-def _validate_scalar_params(req: dict, keys: tuple[str, ...]) -> dict:
+def _rebuild_tool_choice(api: str, v):
+    if api == "openai":
+        if type(v) is str:
+            if v not in ("auto", "none", "required"):
+                raise Refused(400, "invalid_value", "unsupported tool_choice string")
+            return v
+        if type(v) is not dict:
+            raise Refused(400, "invalid_value", "invalid tool_choice")
+        _check_unknown(v, {"type", "function"}, "tool_choice")
+        if v.get("type") != "function":
+            raise Refused(400, "invalid_value", "tool_choice.type must be 'function'")
+        fn = v.get("function")
+        _check_unknown(fn, {"name"}, "tool_choice.function")
+        if type(fn.get("name")) is not str or not fn["name"]:
+            raise Refused(400, "invalid_value", "tool_choice.function.name must be a non-empty string")
+        return {"type": "function", "function": {"name": fn["name"]}}
+    if type(v) is not dict:
+        raise Refused(400, "invalid_value", "anthropic tool_choice must be an object")
+    _check_unknown(v, {"type", "name", "disable_parallel_tool_use"}, "tool_choice")
+    kind = v.get("type")
+    if kind not in ("auto", "any", "none", "tool"):
+        raise Refused(400, "invalid_value", "unsupported anthropic tool_choice.type")
+    rebuilt = {"type": kind}
+    if kind == "tool":
+        if type(v.get("name")) is not str or not v["name"]:
+            raise Refused(400, "invalid_value", "tool_choice.name must be a non-empty string")
+        rebuilt["name"] = v["name"]
+    elif "name" in v:
+        raise Refused(400, "invalid_value", "tool_choice.name is only allowed when type is 'tool'")
+    if "disable_parallel_tool_use" in v:
+        if type(v["disable_parallel_tool_use"]) is not bool:
+            raise Refused(400, "invalid_value", "tool_choice.disable_parallel_tool_use must be a boolean")
+        rebuilt["disable_parallel_tool_use"] = v["disable_parallel_tool_use"]
+    return rebuilt
+
+
+def _rebuild_response_format(v) -> dict:
+    if type(v) is not dict:
+        raise Refused(400, "invalid_value", "response_format must be an object")
+    _check_unknown(v, {"type", "json_schema"}, "response_format")
+    kind = v.get("type")
+    if kind in ("text", "json_object"):
+        if "json_schema" in v:
+            raise Refused(400, "invalid_value", "response_format.json_schema requires type='json_schema'")
+        return {"type": kind}
+    if kind != "json_schema":
+        raise Refused(400, "invalid_value", "unsupported response_format.type")
+    js = v.get("json_schema")
+    _check_unknown(js, {"name", "description", "schema", "strict"}, "response_format.json_schema")
+    if type(js.get("name")) is not str or not js["name"]:
+        raise Refused(400, "invalid_value", "response_format.json_schema.name must be a non-empty string")
+    rebuilt_js = {"name": js["name"]}
+    if "description" in js:
+        if type(js["description"]) is not str:
+            raise Refused(400, "invalid_value", "response_format.json_schema.description must be a string")
+        rebuilt_js["description"] = js["description"]
+    if "strict" in js:
+        if type(js["strict"]) is not bool:
+            raise Refused(400, "invalid_value", "response_format.json_schema.strict must be a boolean")
+        rebuilt_js["strict"] = js["strict"]
+    if "schema" in js:
+        if type(js["schema"]) is not dict:
+            raise Refused(400, "invalid_value", "response_format.json_schema.schema must be an object")
+        rebuilt_js["schema"] = js["schema"]
+    return {"type": "json_schema", "json_schema": rebuilt_js}
+
+
+def _rebuild_thinking(v, limits: dict) -> dict:
+    if type(v) is not dict:
+        raise Refused(400, "invalid_value", "thinking must be an object")
+    _check_unknown(v, {"type", "budget_tokens"}, "thinking")
+    kind = v.get("type")
+    if kind == "disabled":
+        if "budget_tokens" in v:
+            raise Refused(400, "invalid_value", "thinking.budget_tokens not allowed when disabled")
+        return {"type": "disabled"}
+    if kind != "enabled":
+        raise Refused(400, "invalid_value", "thinking.type must be 'enabled' or 'disabled'")
+    bt = v.get("budget_tokens")
+    cap = limits["max_tokens_cap"]
+    if type(bt) is not int or not 1 <= bt <= cap:
+        raise Refused(400, "invalid_value", f"thinking.budget_tokens must be an integer between 1 and {cap}")
+    return {"type": "enabled", "budget_tokens": bt}
+
+
+def _validate_scalar_params(req: dict, keys: tuple[str, ...], *, api: str, limits: dict) -> dict:
     out = {}
     for k in keys:
         if k not in req:
@@ -169,27 +276,15 @@ def _validate_scalar_params(req: dict, keys: tuple[str, ...]) -> dict:
                 if k == "stop_sequences":
                     raise Refused(400, "invalid_value", "stop_sequences must be a list of strings")
             elif type(v) is list and len(v) <= 16 and all(type(x) is str for x in v):
-                pass
+                v = list(v)
             else:
                 raise Refused(400, "invalid_value", f"{k} must be a string or list of strings")
         elif k == "tool_choice":
-            if type(v) is str:
-                if v not in ("auto", "none", "required"):
-                    raise Refused(400, "invalid_value", "unsupported tool_choice string")
-            elif type(v) is dict:
-                _check_unknown(v, {"type", "function", "name"}, "tool_choice")
-            else:
-                raise Refused(400, "invalid_value", "invalid tool_choice")
+            v = _rebuild_tool_choice(api, v)
         elif k == "response_format":
-            if type(v) is not dict:
-                raise Refused(400, "invalid_value", "response_format must be an object")
-            _check_unknown(v, {"type", "json_schema"}, "response_format")
+            v = _rebuild_response_format(v)
         elif k == "thinking":
-            if type(v) is not dict:
-                raise Refused(400, "invalid_value", "thinking must be an object")
-            _check_unknown(v, {"type", "budget_tokens"}, "thinking")
-            if "budget_tokens" in v and (type(v["budget_tokens"]) is not int or v["budget_tokens"] < 1):
-                raise Refused(400, "invalid_value", "thinking.budget_tokens must be a positive integer")
+            v = _rebuild_thinking(v, limits)
         out[k] = v
     return out
 
@@ -310,6 +405,8 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
     out.update(_validate_scalar_params(
         req,
         ("tool_choice", "temperature", "top_p", "stop", "seed", "parallel_tool_calls", "response_format", "stream"),
+        api="openai",
+        limits=limits,
     ))
     return out, max_out
 
@@ -393,6 +490,10 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
             _check_unknown(t, {"name", "description", "input_schema", "type"}, t_where)
             if type(t.get("name")) is not str or not t["name"]:
                 raise Refused(400, "invalid_value", f"{t_where}.name must be a non-empty string")
+            if "description" in t and type(t["description"]) is not str:
+                raise Refused(400, "invalid_value", f"{t_where}.description must be a string")
+            if "input_schema" in t and type(t["input_schema"]) is not dict:
+                raise Refused(400, "invalid_value", f"{t_where}.input_schema must be an object")
             tools.append({k: t[k] for k in ("name", "description", "input_schema") if k in t})
 
     out = {"messages": msgs}
@@ -403,6 +504,8 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
     out.update(_validate_scalar_params(
         req,
         ("tool_choice", "temperature", "top_p", "top_k", "stop_sequences", "stream", "thinking"),
+        api="anthropic",
+        limits=limits,
     ))
     return out, max_out
 
@@ -448,6 +551,26 @@ def scan_and_redact_body(
     return walk(obj), findings, redacted_count
 
 
+def _sanitize_audit_value(node, extra_secrets: tuple[str, ...] = ()):
+    """Unconditionally scrub platform keys and recognized secret patterns from audit records."""
+    if type(node) is str:
+        cleaned = node
+        for _, rx in DLP_PATTERNS:
+            cleaned = rx.sub("[REDACTED]", cleaned)
+        for secret in extra_secrets:
+            if secret and secret in cleaned:
+                cleaned = cleaned.replace(secret, "[REDACTED]")
+        return cleaned
+    if type(node) is list:
+        return [_sanitize_audit_value(item, extra_secrets) for item in node]
+    if type(node) is dict:
+        return {
+            _sanitize_audit_value(k, extra_secrets): _sanitize_audit_value(v, extra_secrets)
+            for k, v in node.items()
+        }
+    return node
+
+
 def intent_flags(text: str) -> list[str]:
     return sorted({name for name, rx in INTENT_PATTERNS if rx.search(text or "")})
 
@@ -475,30 +598,41 @@ class StreamSniffer:
         self.api = api
         self.buf = b""
         self.usage = {"in": 0, "out": 0}
+        self.has_in = False
+        self.has_out = False
+        self.saw_done = False
         self.tools: dict[int, list[str]] = {}
         self.finish: list[str] = []
+
+    @property
+    def complete(self) -> bool:
+        return self.has_in and self.has_out and self.saw_done and (self.usage["in"] + self.usage["out"]) > 0
 
     def feed(self, chunk: bytes) -> None:
         self.buf += chunk
         while b"\n" in self.buf:
             line, self.buf = self.buf.split(b"\n", 1)
             line = line.strip()
-            if line.startswith(b"data:") and line[5:].strip() != b"[DONE]":
-                try:
-                    self._event(json.loads(line[5:].strip()))
-                except ValueError:
-                    pass
+            if line.startswith(b"data:"):
+                payload = line[5:].strip()
+                if payload == b"[DONE]":
+                    self.saw_done = True
+                else:
+                    try:
+                        self._event(json.loads(payload))
+                    except ValueError:
+                        pass
 
     def _event(self, ev: dict) -> None:
         if type(ev) is not dict:
             return
         if self.api == "openai":
             u = ev.get("usage")
-            if type(u) is dict:
-                self.usage = {
-                    "in": _nonneg_int(u.get("prompt_tokens")),
-                    "out": _nonneg_int(u.get("completion_tokens")),
-                }
+            if (type(u) is dict and "prompt_tokens" in u and "completion_tokens" in u
+                    and _is_nonneg_int(u["prompt_tokens"]) and _is_nonneg_int(u["completion_tokens"])):
+                self.usage = {"in": u["prompt_tokens"], "out": u["completion_tokens"]}
+                self.has_in = True
+                self.has_out = True
             for ch in ev.get("choices") or []:
                 if type(ch) is not dict:
                     continue
@@ -519,12 +653,16 @@ class StreamSniffer:
             kind = ev.get("type")
             if kind == "message_start":
                 u = (ev.get("message") or {}).get("usage") or {}
-                if type(u) is dict:
-                    self.usage["in"] = _nonneg_int(u.get("input_tokens"))
+                if type(u) is dict and "input_tokens" in u and _is_nonneg_int(u["input_tokens"]):
+                    self.usage["in"] = u["input_tokens"]
+                    self.has_in = True
             elif kind == "message_delta":
                 u = ev.get("usage") or {}
-                if type(u) is dict and "output_tokens" in u:
-                    self.usage["out"] = _nonneg_int(u.get("output_tokens")) or self.usage["out"]
+                if type(u) is dict and "output_tokens" in u and _is_nonneg_int(u["output_tokens"]):
+                    self.usage["out"] = u["output_tokens"]
+                    self.has_out = True
+            elif kind == "message_stop":
+                self.saw_done = True
             elif kind == "content_block_start" and (ev.get("content_block") or {}).get("type") == "tool_use":
                 self.tools[int(ev.get("index", 0))] = [str(ev["content_block"].get("name") or ""), ""]
             elif kind == "content_block_delta" and (ev.get("delta") or {}).get("type") == "input_json_delta":
@@ -580,6 +718,7 @@ class _ThreadingUnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStr
 
     def __init__(self, server_address, handler_cls, published_path: str):
         self._published_path = published_path
+        self._published_stat: os.stat_result | None = None
         super().__init__(server_address, handler_cls)
 
     def get_request(self):
@@ -590,10 +729,13 @@ class _ThreadingUnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStr
         try:
             super().server_close()
         finally:
-            try:
-                os.unlink(self._published_path)
-            except FileNotFoundError:
-                pass
+            if self._published_stat is not None:
+                original, self._published_stat = self._published_stat, None
+                try:
+                    if os.path.samestat(original, os.lstat(self._published_path)):
+                        os.unlink(self._published_path)
+                except FileNotFoundError:
+                    pass
 
 
 def publish_unix_server(path: str, handler_cls) -> _ThreadingUnixHTTPServer:
@@ -605,7 +747,9 @@ def publish_unix_server(path: str, handler_cls) -> _ThreadingUnixHTTPServer:
         server = _ThreadingUnixHTTPServer(private, handler_cls, str(target))
         try:
             os.chmod(private, 0o660)
+            identity = os.stat(private)
             os.link(private, str(target))
+            server._published_stat = identity
             return server
         except OSError:
             server.server_close()
@@ -622,13 +766,14 @@ class GatewayService:
         store: Store,
         replica: str = "gw-1",
         audit_log: str | None = None,
-        barrier_enabled: bool = False,
+        barrier_enabled: bool = True,
         barrier_socket: str | None = None,
         barrier_timeout_s: float = 10.0,
         barrier_poll_s: float = 0.025,
         watcher_interval_s: float = 0.025,
         upstream_proxy: str = "",
         log_content: bool = False,
+        max_audit_events: int = 4096,
         clock=time.monotonic_ns,
     ):
         self.config = config
@@ -647,7 +792,8 @@ class GatewayService:
 
         self._lock = threading.Lock()
         self._metrics: dict[tuple[str, tuple[tuple[str, str], ...]], float] = {}
-        self.audit_events: list[dict] = []
+        self.audit_events: collections.deque[dict] = collections.deque(maxlen=max_audit_events)
+        self._seen_keys: collections.deque[str] = collections.deque(maxlen=256)
         self._inflight_lock = threading.Lock()
         self._inflight: dict[str, dict] = {}
         self._stop_event = threading.Event()
@@ -656,8 +802,19 @@ class GatewayService:
         self._admin_server: _ThreadingUnixHTTPServer | None = None
         self._threads: list[threading.Thread] = []
 
-    def audit(self, event: dict) -> None:
-        rec = dict(event)
+    def _remember_key(self, key: str) -> None:
+        if not key:
+            return
+        with self._lock:
+            if key not in self._seen_keys:
+                self._seen_keys.append(key)
+
+    def audit(self, event: dict, *, active_key: str | None = None) -> None:
+        with self._lock:
+            extras = tuple(self._seen_keys)
+        if active_key and active_key not in extras:
+            extras = extras + (active_key,)
+        rec = _sanitize_audit_value(dict(event), extras)
         rec.setdefault("ts", now_iso())
         rec.setdefault("source", "gateway")
         with self._lock:
@@ -727,17 +884,32 @@ class GatewayService:
         while True:
             if abort_check is not None and abort_check():
                 return False, "revoked"
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False, last_reason
             conn = None
             try:
-                conn = _UnixHTTPConnection(self.barrier_socket, timeout=min(2.0, max(0.2, deadline - time.monotonic())))
+                conn = _UnixHTTPConnection(self.barrier_socket, timeout=min(2.0, remaining))
                 conn.request("GET", f"/barrier?sandbox_id={urllib.parse.quote(sandbox_id, safe='')}&t={t_param}")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False, "barrier_timeout"
+                if conn.sock is not None:
+                    conn.sock.settimeout(min(2.0, remaining))
                 resp = conn.getresponse()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False, "barrier_timeout"
+                if conn.sock is not None:
+                    conn.sock.settimeout(min(2.0, remaining))
                 body = resp.read(65536)
                 if resp.status == 200:
                     data = json.loads(body.decode("utf-8"))
                     if type(data) is dict:
                         if data.get("quarantined") is True or data.get("hold") == "contained":
                             return False, "contained"
+                        if time.monotonic() > deadline:
+                            return False, "barrier_timeout"
                         if data.get("gap") is True or data.get("hold") == "telemetry_gap":
                             return False, "telemetry_gap"
                         if data.get("ready") is True:
@@ -755,9 +927,10 @@ class GatewayService:
                         pass
             if abort_check is not None and abort_check():
                 return False, "revoked"
-            if time.monotonic() >= deadline or self._stop_event.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or self._stop_event.is_set():
                 return False, last_reason
-            time.sleep(self.barrier_poll_s)
+            time.sleep(min(self.barrier_poll_s, remaining))
 
     def _revocation_watcher(self) -> None:
         while not self._stop_event.wait(self.watcher_interval_s):
@@ -816,6 +989,7 @@ class GatewayService:
                 ctx["client.address"] = client_ip
                 if not st:
                     raise Refused(401, "invalid_api_key", "unknown key")
+                svc._remember_key(st["key"])
                 ctx.update({
                     "sandbox_id": st["sandbox_id"],
                     "task_id": st["task_id"],
@@ -921,13 +1095,15 @@ class GatewayService:
                         raise Refused(400, "invalid_model", "model must be a non-empty string")
                     ctx.update({
                         "gen_ai.operation.name": "chat",
-                        "gen_ai.request.model": logical,
                         "request.sha256": sha16(raw),
                         "request.bytes": len(raw),
                         "stream": bool(req.get("stream")) if type(req.get("stream")) is bool else False,
                     })
                     if logical not in st["models"]:
+                        ctx["gen_ai.request.model"] = "<rejected>"
+                        ctx["gen_ai.request.model_sha256"] = sha16(logical)
                         raise Refused(403, "model_not_allowed", f"use a logical model name: {', '.join(st['models'])}")
+                    ctx["gen_ai.request.model"] = logical
                     route_for_class = svc.config["logical_models"].get(logical, {}).get(st["data_class"])
                     if not route_for_class:
                         raise Refused(403, "no_route_for_data_class",
@@ -1002,113 +1178,134 @@ class GatewayService:
                         svc._inflight[call_id] = slot
 
                     usage_in = usage_out = 0
+                    usage_complete = False
                     calls: list[tuple[str, str]] = []
                     data: bytes | None = None
                     resp_status = 200
                     ctype = ""
-                    actual = 0
                     stream_eof_pending = False
                     try:
-                        sent = True
-                        upstream_path = base_path + ("/chat/completions" if api == "openai" else "/messages")
-                        conn.request("POST", upstream_path, body=out_bytes, headers=hdrs)
-                        resp = conn.getresponse()
-                        resp_status = resp.status
-                        ctype = resp.getheader("Content-Type", "")
-                        if "text/event-stream" in ctype.lower():
-                            sniff = StreamSniffer(api)
-                            # Read initial chunk BEFORE sending Byte 1 so we gate on the Evidence Barrier first.
-                            first_chunk = resp.read1(8192)
-                            if slot["aborted"]:
-                                raise ConnectionAbortedError("revoked before first byte")
-                            self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, None, ctx)
-                            self.send_response(resp_status)
-                            self.send_header("Content-Type", ctype)
-                            self.send_header("Transfer-Encoding", "chunked")
-                            self.end_headers()
-                            headers_out = True
-                            nbytes = 0
-                            chunk = first_chunk
-                            while chunk and not slot["aborted"]:
-                                nbytes += len(chunk)
-                                if nbytes > svc.limits["max_response_bytes"]:
-                                    ctx["truncated"] = True
-                                    break
-                                sniff.feed(chunk)
-                                self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
-                                self.wfile.flush()
+                        try:
+                            sent = True
+                            upstream_path = base_path + ("/chat/completions" if api == "openai" else "/messages")
+                            conn.request("POST", upstream_path, body=out_bytes, headers=hdrs)
+                            resp = conn.getresponse()
+                            resp_status = resp.status
+                            ctype = resp.getheader("Content-Type", "")
+                            if "text/event-stream" in ctype.lower():
+                                sniff = StreamSniffer(api)
+                                # Read initial chunk BEFORE sending Byte 1 so we gate on the Evidence Barrier first.
+                                first_chunk = resp.read1(8192)
                                 if slot["aborted"]:
-                                    break
-                                chunk = resp.read1(8192)
+                                    raise ConnectionAbortedError("revoked before first byte")
+                                self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, None, ctx)
+                                if slot["aborted"] or svc.store.is_revoked(st["key"]):
+                                    svc.store.finish(call_id, "cancelled")
+                                    ctx["withheld_after_revoke"] = True
+                                    raise Refused(403, "key_revoked",
+                                                  "access revoked during the call; the answer was withheld")
+                                self.send_response(resp_status)
+                                self.send_header("Content-Type", ctype)
+                                self.send_header("Transfer-Encoding", "chunked")
+                                self.end_headers()
+                                headers_out = True
+                                nbytes = 0
+                                chunk = first_chunk
+                                while chunk and not slot["aborted"]:
+                                    nbytes += len(chunk)
+                                    if nbytes > svc.limits["max_response_bytes"]:
+                                        ctx["truncated"] = True
+                                        break
+                                    sniff.feed(chunk)
+                                    self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
+                                    self.wfile.flush()
+                                    if slot["aborted"]:
+                                        break
+                                    chunk = resp.read1(8192)
+                                if slot["aborted"] or svc.store.is_revoked(st["key"]):
+                                    raise ConnectionAbortedError("revoked mid-stream")
+                                usage_in, usage_out, calls = sniff.usage["in"], sniff.usage["out"], sniff.calls()
+                                usage_complete = (
+                                    resp_status == 200 and sniff.complete and not ctx.get("truncated")
+                                )
+                                stream_eof_pending = True
+                            else:
+                                data = resp.read(svc.limits["max_response_bytes"] + 1)
+                                if len(data) > svc.limits["max_response_bytes"]:
+                                    svc.store.finish(call_id, "ambiguous")
+                                    raise Refused(502, "response_too_large", "upstream response over the size limit")
+                                try:
+                                    rb = json.loads(data.decode("utf-8"))
+                                    if type(rb) is dict:
+                                        usage_complete, usage_in, usage_out = _extract_complete_usage(
+                                            api, rb, resp_status
+                                        )
+                                        calls = calls_from_body(api, rb)
+                                except (ValueError, UnicodeDecodeError):
+                                    pass
+                        except Refused:
+                            raise
+                        except Exception as exc:
                             if slot["aborted"]:
-                                raise ConnectionAbortedError("revoked mid-stream")
-                            usage_in, usage_out, calls = sniff.usage["in"], sniff.usage["out"], sniff.calls()
-                            stream_eof_pending = True
-                        else:
-                            data = resp.read(svc.limits["max_response_bytes"] + 1)
-                            if len(data) > svc.limits["max_response_bytes"]:
-                                svc.store.finish(call_id, "ambiguous")
-                                raise Refused(502, "response_too_large", "upstream response over the size limit")
+                                svc.store.finish(call_id, "cancelled")
+                                ctx["cancelled_after_ms"] = int((time.time() - t0) * 1000)
+                                raise Refused(403, "key_revoked",
+                                              "access revoked during the call; the answer was withheld")
+                            svc.store.finish(call_id, "ambiguous")
+                            raise Refused(502, "upstream_error",
+                                          f"upstream failed mid-call ({exc.__class__.__name__}); "
+                                          "kept open for reconciliation")
+                        finally:
                             try:
-                                rb = json.loads(data.decode("utf-8"))
-                                if type(rb) is dict:
-                                    u = rb.get("usage") or {}
-                                    if type(u) is dict:
-                                        usage_in = _nonneg_int(u.get("prompt_tokens", u.get("input_tokens", 0)))
-                                        usage_out = _nonneg_int(u.get("completion_tokens", u.get("output_tokens", 0)))
-                                    calls = calls_from_body(api, rb)
-                            except (ValueError, UnicodeDecodeError):
+                                conn.close()
+                            except Exception:
                                 pass
-                    except Refused:
-                        raise
-                    except Exception as exc:
-                        if slot["aborted"]:
-                            svc.store.finish(call_id, "cancelled")
-                            ctx["cancelled_after_ms"] = int((time.time() - t0) * 1000)
+
+                        actual = (usage_in + usage_out) if usage_complete else None
+                        if data is not None:
+                            self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, actual, ctx)
+                        described = describe_calls(calls, log_content=svc.log_content)
+                        u_before = svc.store.usage(st["key"])
+                        charged_delta = actual if usage_complete else reservation
+                        if not usage_complete:
+                            ctx["usage_incomplete"] = True
+                        ctx.update({
+                            "decision": "allow",
+                            "http.status": resp_status,
+                            "gen_ai.usage.input_tokens": usage_in,
+                            "gen_ai.usage.output_tokens": usage_out,
+                            "tool_calls": described,
+                            "intent_flags": sorted({f for c in described for f in c["intent"]}),
+                            "latency_ms": int((time.time() - t0) * 1000),
+                            "budget.used_tokens": u_before["used"] + charged_delta,
+                            "budget.limit_tokens": st["budget"],
+                        })
+                        svc.audit(ctx)
+                        # Final revocation check immediately before headers/commitment (GW-3).
+                        if slot["aborted"] or svc.store.is_revoked(st["key"]):
+                            svc.store.finish(call_id, "cancelled", actual)
+                            ctx["withheld_after_revoke"] = True
                             raise Refused(403, "key_revoked",
                                           "access revoked during the call; the answer was withheld")
-                        svc.store.finish(call_id, "ambiguous")
-                        raise Refused(502, "upstream_error",
-                                      f"upstream failed mid-call ({exc.__class__.__name__}); "
-                                      "kept open for reconciliation")
+                        if usage_complete:
+                            svc.store.finish(call_id, "settled", actual)
+                        else:
+                            svc.store.finish(call_id, "ambiguous")
+                        svc.inc("llm_gateway_requests_total", outcome="allow")
+                        svc.inc("llm_gateway_tokens_total", usage_in, direction="input")
+                        svc.inc("llm_gateway_tokens_total", usage_out, direction="output")
+                        if data is not None:
+                            self.send_response(resp_status)
+                            self.send_header("Content-Type", ctype or "application/json")
+                            self.send_header("Content-Length", str(len(data)))
+                            self.end_headers()
+                            self.wfile.write(data)
+                        elif stream_eof_pending:
+                            self.wfile.write(b"0\r\n\r\n")
+                            self.wfile.flush()
                     finally:
                         with svc._inflight_lock:
                             svc._inflight.pop(call_id, None)
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
-
-                    actual = (usage_in + usage_out) or reservation
-                    if data is not None:
-                        self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, actual, ctx)
-                    svc.store.finish(call_id, "settled", actual)
-                    described = describe_calls(calls, log_content=svc.log_content)
-                    u = svc.store.usage(st["key"])
-                    ctx.update({
-                        "decision": "allow",
-                        "http.status": resp_status,
-                        "gen_ai.usage.input_tokens": usage_in,
-                        "gen_ai.usage.output_tokens": usage_out,
-                        "tool_calls": described,
-                        "intent_flags": sorted({f for c in described for f in c["intent"]}),
-                        "latency_ms": int((time.time() - t0) * 1000),
-                        "budget.used_tokens": u["used"],
-                        "budget.limit_tokens": st["budget"],
-                    })
-                    svc.audit(ctx)
-                    svc.inc("llm_gateway_requests_total", outcome="allow")
-                    svc.inc("llm_gateway_tokens_total", usage_in, direction="input")
-                    svc.inc("llm_gateway_tokens_total", usage_out, direction="output")
-                    if data is not None:
-                        self.send_response(resp_status)
-                        self.send_header("Content-Type", ctype or "application/json")
-                        self.send_header("Content-Length", str(len(data)))
-                        self.end_headers()
-                        self.wfile.write(data)
-                    elif stream_eof_pending:
-                        self.wfile.write(b"0\r\n\r\n")
-                        self.wfile.flush()
                 except Refused as err:
                     if reserved and not sent:
                         svc.store.finish(call_id, "released", 0)
@@ -1194,6 +1391,7 @@ class GatewayService:
                             rpm=body.get("rpm", 60),
                             bind_ip=body.get("bind_ip"),
                         )
+                        svc._remember_key(key)
                         svc.audit({
                             "event": "key.issued",
                             "sandbox_id": sid,
@@ -1230,7 +1428,14 @@ class GatewayService:
 
         return AdminPlane
 
-    def start(self, host: str = "127.0.0.1", port: int = 8080, admin_socket: str | None = None) -> tuple[str, int]:
+    def start(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8080,
+        admin_socket: str | None = None,
+        *,
+        poll_interval: float = 0.05,
+    ) -> tuple[str, int]:
         """Sweep previous crashed calls, start watcher, admin Unix socket, and HTTP data plane."""
         swept = self.store.sweep(self.replica)
         if swept:
@@ -1246,12 +1451,16 @@ class GatewayService:
 
         if admin_socket:
             self._admin_server = publish_unix_server(admin_socket, self._make_admin_handler())
-            t_adm = threading.Thread(target=self._admin_server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            t_adm = threading.Thread(
+                target=self._admin_server.serve_forever, kwargs={"poll_interval": poll_interval}, daemon=True
+            )
             t_adm.start()
             self._threads.append(t_adm)
 
         self._data_server = _QuietThreadingHTTPServer((host, port), self._make_data_handler())
-        t_data = threading.Thread(target=self._data_server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        t_data = threading.Thread(
+            target=self._data_server.serve_forever, kwargs={"poll_interval": poll_interval}, daemon=True
+        )
         t_data.start()
         self._threads.append(t_data)
         return self._data_server.server_address
@@ -1287,8 +1496,9 @@ def main(argv=None):
     parser.add_argument("--db", default=os.environ.get("GATEWAY_DB"))
     parser.add_argument("--audit-log", default=os.environ.get("GATEWAY_AUDIT_LOG"))
     parser.add_argument("--replica", default=os.environ.get("GATEWAY_REPLICA", socket.gethostname()))
-    parser.add_argument("--evidence-barrier", action="store_true",
-                        default=os.environ.get("GATEWAY_EVIDENCE_BARRIER", "off") == "on")
+    parser.add_argument("--evidence-barrier", action=argparse.BooleanOptionalAction,
+                        default=os.environ.get("GATEWAY_EVIDENCE_BARRIER", "on").lower() != "off",
+                        help="Require Causal Evidence Barrier before Byte 1 (default: on; disable only in isolated tests)")
     parser.add_argument("--barrier-socket", default=os.environ.get("GATEWAY_BARRIER_SOCKET", "/run/gateway/collector.sock"))
     parser.add_argument("--barrier-timeout-s", type=float, default=float(os.environ.get("GATEWAY_BARRIER_TIMEOUT_S", "10")))
     args = parser.parse_args(argv)

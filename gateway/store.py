@@ -133,6 +133,30 @@ def _ensure_private_db(path: str) -> None:
         os.close(fd)
 
 
+class _ThreadConn:
+    """Owns one thread-local sqlite3.Connection and closes it deterministically on thread exit."""
+
+    __slots__ = ("conn", "store", "closed")
+
+    def __init__(self, conn: sqlite3.Connection, store: "SQLiteStore"):
+        self.conn = conn
+        self.store = store
+        self.closed = False
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        self.store._discard_conn(self.conn)
+        try:
+            self.conn.close()
+        except sqlite3.Error:
+            pass
+
+    def __del__(self) -> None:
+        self.close()
+
+
 class SQLiteStore:
     """Single-host multi-replica transactional store backed by SQLite WAL (synchronous=FULL)."""
 
@@ -156,9 +180,16 @@ class SQLiteStore:
         conn.execute("PRAGMA synchronous=FULL")
         conn.executescript(SCHEMA)
 
+    def _discard_conn(self, conn: sqlite3.Connection) -> None:
+        with self._conns_lock:
+            try:
+                self._conns.remove(conn)
+            except ValueError:
+                pass
+
     def _conn(self) -> sqlite3.Connection:
-        conn = getattr(self._local, "conn", None)
-        if conn is None:
+        holder = getattr(self._local, "holder", None)
+        if holder is None or holder.closed:
             conn = sqlite3.connect(
                 self.path,
                 timeout=15.0,
@@ -170,10 +201,11 @@ class SQLiteStore:
             conn.execute("PRAGMA synchronous=FULL")
             conn.execute("PRAGMA busy_timeout=15000")
             conn.execute("PRAGMA foreign_keys=ON")
-            self._local.conn = conn
+            holder = _ThreadConn(conn, self)
+            self._local.holder = holder
             with self._conns_lock:
                 self._conns.append(conn)
-        return conn
+        return holder.conn
 
     @contextlib.contextmanager
     def _tx(self):
@@ -190,13 +222,15 @@ class SQLiteStore:
     def close(self) -> None:
         with self._conns_lock:
             conns, self._conns = self._conns, []
+        holder = getattr(self._local, "holder", None)
+        if holder is not None:
+            holder.closed = True
+            delattr(self._local, "holder")
         for conn in conns:
             try:
                 conn.close()
             except sqlite3.Error:
                 pass
-        if hasattr(self._local, "conn"):
-            delattr(self._local, "conn")
 
     def issue_key(
         self,

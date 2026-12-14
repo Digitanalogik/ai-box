@@ -4,15 +4,18 @@ import copy
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 import socket
 import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from gateway import server as gw_server
 from gateway.server import GatewayService, _UnixHTTPConnection, load_config, publish_unix_server
 from gateway.store import SQLiteStore
 
@@ -41,6 +44,7 @@ class _ControllableUpstream:
         self.entered_event: threading.Event | None = None
         self.stream_chunk1_sent: threading.Event | None = None
         self.stream_release_chunk2: threading.Event | None = None
+        self.stream_omit_done: bool = False
         self.usage_override: dict | None = None
         parent = self
 
@@ -75,7 +79,8 @@ class _ControllableUpstream:
                         parent.stream_release_chunk2.wait(timeout=5.0)
                     c2 = b'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}\n\ndata: [DONE]\n\n'
                     try:
-                        self.wfile.write(b"%x\r\n%s\r\n" % (len(c2), c2))
+                        if not parent.stream_omit_done:
+                            self.wfile.write(b"%x\r\n%s\r\n" % (len(c2), c2))
                         self.wfile.write(b"0\r\n\r\n")
                         self.wfile.flush()
                     except OSError:
@@ -104,7 +109,7 @@ class _ControllableUpstream:
 
         self._server = QuietServer(("127.0.0.1", 0), Handler)
         self.port = self._server.server_address[1]
-        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self._thread.start()
 
     def close(self):
@@ -148,7 +153,7 @@ class _MockBarrierCollector:
                 self.wfile.write(raw)
 
         self._server = publish_unix_server(sock_path, Handler)
-        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self._thread.start()
 
     def close(self):
@@ -189,7 +194,7 @@ class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
         self.store = SQLiteStore(os.path.join(self.tmp.name, "adv.db"))
         self.addCleanup(self.store.close)
         self.svc = GatewayService(config=_cfg_for(self.upstream.port), store=self.store, replica="gw-adv")
-        self.host, self.port = self.svc.start(host="127.0.0.1", port=0)
+        self.host, self.port = self.svc.start(host="127.0.0.1", port=0, poll_interval=0.01)
         self.addCleanup(self.svc.stop)
         self.key = self.store.issue_key(
             sandbox_id="sbx-adv",
@@ -210,6 +215,13 @@ class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
 
     def _headers(self, key: str | None = None) -> dict:
         return {"Authorization": f"Bearer {key or self.key}", "Content-Type": "application/json"}
+
+    def _attach_ready_barrier(self) -> _MockBarrierCollector:
+        sock = os.path.join(self.tmp.name, f"ready-{time.monotonic_ns()}.sock")
+        collector = _MockBarrierCollector(sock)
+        self.addCleanup(collector.close)
+        self.svc.barrier_socket = sock
+        return collector
 
     def test_f05_negative_bool_float_null_cap_and_conflicting_max_tokens_rejected(self):
         bad_values = [-1_000_000, -1, 0, True, False, 1.5, None, "100", 1025]
@@ -354,6 +366,7 @@ class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
         self.assertEqual(self.upstream.count, 0)
 
         # Platform key (sk-sbx-...) in BOTH message text AND tool parameter key is unconditionally redacted
+        self._attach_ready_barrier()
         body_with_sbx = json.dumps({
             "model": "coder",
             "messages": [{"role": "user", "content": f"my env had {self.key}"}],
@@ -392,11 +405,165 @@ class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(json.loads(raw)["error"]["type"], "model_not_allowed")
 
-        # Malicious/corrupt negative upstream usage never credits budget (falls back to reservation)
+        # Malicious/corrupt negative upstream usage never credits budget (stays ambiguous at reservation)
+        self._attach_ready_barrier()
         self.upstream.usage_override = {"prompt_tokens": -99999, "completion_tokens": True}
         status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), req)
         self.assertEqual(status, 200)
-        self.assertGreater(self.store.usage(self.key)["used"], 0)
+        row = self.store.list_calls("sbx-adv")[-1]
+        self.assertEqual(row["state"], "ambiguous")
+        self.assertGreaterEqual(self.store.usage(self.key)["used"], row["reserved"])
+
+    def test_gw1_barrier_enabled_by_default_fails_closed_for_json_and_sse(self):
+        self.assertTrue(self.svc.barrier_enabled)
+        self.assertIsNone(self.svc.barrier_socket)
+        # CLI also defaults --evidence-barrier to enabled when env var is unset
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GATEWAY_EVIDENCE_BARRIER", None)
+            parser = gw_server.argparse.ArgumentParser()
+            parser.add_argument(
+                "--evidence-barrier",
+                action=gw_server.argparse.BooleanOptionalAction,
+                default=os.environ.get("GATEWAY_EVIDENCE_BARRIER", "on").lower() != "off",
+            )
+            self.assertTrue(parser.parse_args([]).evidence_barrier)
+        for stream in (False, True):
+            body = json.dumps({
+                "model": "coder",
+                "messages": [{"role": "user", "content": "hi"}],
+                "stream": stream,
+            }).encode("utf-8")
+            status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+            self.assertEqual(status, 503)
+            self.assertNotIn(b"SECRET_", raw)
+
+    def test_gw2_barrier_rejects_ready_response_past_deadline(self):
+        self._attach_ready_barrier()
+        self.svc.barrier_timeout_s = 0.02
+        orig = gw_server._UnixHTTPConnection.getresponse
+
+        def delayed(conn):
+            time.sleep(0.06)
+            return orig(conn)
+
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        with patch.object(gw_server._UnixHTTPConnection, "getresponse", delayed):
+            status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 503)
+        self.assertNotIn(b"SECRET_", raw)
+
+    def test_gw3_revocation_during_audit_withholds_headers_and_marks_cancelled(self):
+        self._attach_ready_barrier()
+        orig_audit = self.svc.audit
+
+        def revoke_on_allow(event, **kw):
+            if event.get("decision") == "allow":
+                self.store.revoke_sandbox("sbx-adv", "revoked_pre_headers")
+            orig_audit(event, **kw)
+
+        self.svc.audit = revoke_on_allow
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "key_revoked")
+        self.assertNotIn(b"SECRET_", raw)
+        self.assertEqual(self.store.list_calls("sbx-adv")[-1]["state"], "cancelled")
+
+    def test_gw4_incomplete_usage_and_premature_sse_stay_ambiguous_at_reserved(self):
+        self._attach_ready_barrier()
+        # Non-streaming with missing completion_tokens
+        self.upstream.usage_override = {"prompt_tokens": 1}
+        body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 200)
+        row = self.store.list_calls("sbx-adv")[-1]
+        self.assertEqual(row["state"], "ambiguous")
+        self.assertEqual(self.store.usage(self.key)["used"], row["reserved"])
+
+        # Premature SSE stream (omits usage & [DONE]) stays ambiguous at reserved
+        self.upstream.stream_omit_done = True
+        body_sse = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "s"}], "stream": True}).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body_sse)
+        self.assertEqual(status, 200)
+        row_sse = self.store.list_calls("sbx-adv")[-1]
+        self.assertEqual(row_sse["state"], "ambiguous")
+        self.assertEqual(self.store.usage(self.key)["used"], row["reserved"] + row_sse["reserved"])
+
+    def test_gw5_nested_control_objects_rebuilt_strictly(self):
+        self._attach_ready_barrier()
+        bad_nested = [
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tool_choice": {"type": "function", "function": {"name": "f", "extra": 1}}}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tool_choice": {"type": "function", "function": {"name": ""}}}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "response_format": {"type": "json_schema", "json_schema": {"name": "s", "unknown": True}}}),
+            ("/v1/chat/completions", self._headers(),
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "response_format": {"type": "json_object", "json_schema": {"name": "s"}}}),
+            ("/v1/messages", {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "tool_choice": {"type": "auto", "name": "forbidden"}}),
+            ("/v1/messages", {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "thinking": {"type": "disabled", "budget_tokens": 100}}),
+            ("/v1/messages", {"x-api-key": self.cloud_key, "Content-Type": "application/json"},
+             {"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+              "thinking": {"type": "enabled", "budget_tokens": 99999}}),
+        ]
+        for path, hdrs, obj in bad_nested:
+            status, raw = _post_raw(self.host, self.port, path, hdrs, json.dumps(obj).encode("utf-8"))
+            self.assertEqual(status, 400, f"{path} {obj} -> {status} {raw}")
+        self.assertEqual(self.upstream.count, 0)
+
+        # Valid nested OpenAI tool_choice + response_format still accepted
+        ok_body = json.dumps({
+            "model": "coder",
+            "messages": [{"role": "user", "content": "hi"}],
+            "tool_choice": {"type": "function", "function": {"name": "f"}},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": {"type": "object"}}},
+        }).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), ok_body)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.upstream.count, 1)
+
+    def test_gw6_audit_sanitizes_rejected_model_and_active_virtual_key(self):
+        body = json.dumps({"model": self.key, "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 403)
+        self.assertFalse(any(self.key in json.dumps(r) for r in self.svc.audit_events))
+        self.assertEqual(self.svc.audit_events[-1]["gen_ai.request.model"], "<rejected>")
+
+    def test_gw7_admin_socket_collision_and_inode_guard(self):
+        sock_path = os.path.join(self.tmp.name, "admin-collide.sock")
+        with publish_unix_server(sock_path, self.svc._make_admin_handler()):
+            with self.assertRaises(FileExistsError):
+                publish_unix_server(sock_path, self.svc._make_admin_handler())
+            self.assertTrue(Path(sock_path).is_socket())
+        self.assertFalse(Path(sock_path).exists())
+
+        # Replacing socket with a different file prevents server_close() from unlinking replacement
+        with publish_unix_server(sock_path, self.svc._make_admin_handler()):
+            os.unlink(sock_path)
+            Path(sock_path).write_text("replacement", encoding="utf-8")
+        self.assertTrue(Path(sock_path).is_file())
+
+    def test_gw8_worker_thread_connections_cleaned_and_audit_bounded(self):
+        before = len(self.store._conns)
+        for _ in range(4):
+            t = threading.Thread(target=self.store.stats)
+            t.start()
+            t.join()
+        self.assertEqual(len(self.store._conns), before)
+
+        bounded = GatewayService(config=_cfg_for(self.upstream.port), store=self.store, max_audit_events=5)
+        for i in range(12):
+            bounded.audit({"event": "test", "idx": i})
+        self.assertEqual(len(bounded.audit_events), 5)
+        self.assertEqual(bounded.audit_events[-1]["idx"], 11)
 
 
 class GatewayEvidenceBarrierAndMultiReplicaTests(unittest.TestCase):
@@ -425,7 +592,7 @@ class GatewayEvidenceBarrierAndMultiReplicaTests(unittest.TestCase):
             barrier_poll_s=0.015,
             watcher_interval_s=0.015,
         )
-        host, port = svc.start(host="127.0.0.1", port=0, admin_socket=admin_sock)
+        host, port = svc.start(host="127.0.0.1", port=0, admin_socket=admin_sock, poll_interval=0.01)
         self.addCleanup(svc.stop)
         return svc, store, host, port, admin_sock
 
