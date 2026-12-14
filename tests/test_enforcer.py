@@ -81,3 +81,31 @@ class Enforcement(Fixture):
         c = Collector(self.store, Enforcer(self.store, self.execute, self.verify))
         self.assertTrue(c.evidence(self.cid, 0)["quarantined"])
         self.assertEqual(len(self.calls), 4)
+
+    def test_external_io_does_not_block_evidence(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        entered, release = Event(), Event()
+
+        def slow(step, target):
+            entered.set()
+            release.wait(5)
+            self.execute(step, target)
+
+        self.c.enforce = Enforcer(self.store, slow, self.verify)
+        with ThreadPoolExecutor(2) as pool:
+            stop = pool.submit(self.emit, "forbidden_privilege_granted")
+            try:
+                self.assertTrue(entered.wait(2))
+                query = pool.submit(self.c.evidence, self.cid, 0)
+                self.assertTrue(query.result(timeout=1)["quarantined"])
+                self.c.recover()
+                with self.assertRaises(ValueError):
+                    self.c.register(replace(self.b, attempt=2, container_id=uid() * 2), self.channels)
+            finally:
+                release.set()
+            d = stop.result()
+        self.assertEqual(len(self.calls), 4)
+        with self.assertRaises(ValueError):
+            self.enforce(d, emergency_container=uid() * 2)

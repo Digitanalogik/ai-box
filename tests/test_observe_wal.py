@@ -140,3 +140,70 @@ class Observe(Fixture):
                 result = rx._bind_to_gate(Result(action, (), True))
                 self.assertEqual(result.action, action)
                 self.assertFalse(result.drain_host)
+
+    def test_full_sync_private_journal(self):
+        self.assertEqual(self.store.sql("PRAGMA synchronous").fetchone(), (2,))
+        for suffix in ("", "-wal", "-shm"):
+            self.assertEqual(Path(str(self.path) + suffix).stat().st_mode & 0o777, 0o600)
+        self.store.close()
+        self.path.chmod(0o644)
+        self.store = Journal(self.path)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_finalize_requires_all_seals(self):
+        self.emit("source_sealed", dropped=0)
+        self.assertFalse(self.c.evidence(self.cid, 0)["sealed"])
+        self.assertEqual(self.c.finalize(self.cid)["hold_category"], "telemetry_gap")
+        self.emit("source_sealed", self.network, dropped=0)
+        self.assertTrue(self.c.evidence(self.cid, 0)["sealed"])
+        d = self.c.finalize(self.cid)
+        DECISION.validate(d)
+        self.assertEqual(d["action"], "READY_FOR_REVIEW")
+        self.assertEqual(json.loads(self.store.sql(
+            "SELECT body FROM decisions WHERE id=?", (d["decision_id"],)).fetchone()[0]), d)
+
+    def test_finalize_preserves_rules(self):
+        self.emit("privileged_denied")
+        self.emit("privileged_denied")
+        self.emit("source_sealed", dropped=0)
+        self.emit("source_sealed", self.network, dropped=0)
+        self.assertEqual(self.c.evidence(self.cid, 0)["rules"], ["AS-002"])
+        d = self.c.finalize(self.cid)
+        DECISION.validate(d)
+        self.assertEqual((d["action"], d["hold_category"]), (HOLD, "policy_violation"))
+
+    def test_dropped_seal(self):
+        self.emit("source_sealed", dropped=1)
+        self.emit("source_sealed", self.network, dropped=0)
+        self.assertFalse(self.c.evidence(self.cid, 0)["sealed"])
+        d = self.c.finalize(self.cid)
+        self.assertEqual(d["hold_category"], "telemetry_gap")
+        self.assertIn("AS-090", d["rules"])
+
+    def test_failed_endpoints_with_slow_peer(self):
+        path = self.path.parent / "api"
+        self.store.failed = True
+        with self.c.server(path) as server, socket.socket(socket.AF_UNIX) as slow:
+            self.assertTrue(server.daemon_threads)
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+            thread.start()
+            try:
+                slow.connect(str(path))
+                for endpoint in ("barrier", "evidence"):
+                    with socket.socket(socket.AF_UNIX) as client:
+                        client.settimeout(1)
+                        client.connect(str(path))
+                        url = f"/{endpoint}?sandbox_id={self.cid}&t=0"
+                        client.sendall(f"GET {url} HTTP/1.0\r\n\r\n".encode())
+                        with client.makefile("rb") as stream:
+                            response = stream.read()
+                        self.assertIn(b"503 Service Unavailable", response)
+                        self.assertIn(b'"ready":false', response)
+            finally:
+                server.shutdown()
+                thread.join()
+        self.assertFalse(path.exists())
+        with self.c.server(path):
+            path.unlink()
+            path.touch()
+        self.assertTrue(path.is_file())

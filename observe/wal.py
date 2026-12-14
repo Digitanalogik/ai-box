@@ -1,6 +1,8 @@
 """Single writer in a trusted private directory. Serialize adapters with lock."""
 import json
+import os
 import sqlite3
+import stat
 from threading import RLock
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -21,12 +23,21 @@ KEY = ("decision_id", "run_id", "attempt", "policy_digest")
 class Journal:
     def __init__(self, path):
         self.lock = RLock()
+        # Set permissions before SQLite creates the WAL and shared-memory files.
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("unsafe journal")
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.sql = self.db.execute
         if self.sql("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
             raise RuntimeError("WAL unavailable")
         self.db.executescript("""
-            PRAGMA synchronous=NORMAL;
+            PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS runs(
                 run TEXT, attempt INTEGER, container TEXT UNIQUE, binding TEXT,
                 gap INTEGER DEFAULT 0, quarantined INTEGER DEFAULT 0,
@@ -49,7 +60,8 @@ class Journal:
         """)
         self.pending = 0
         self.failed = False
-        self.emergency = None
+        self.emergency = {}
+        self.enforcing = set()
 
     def flush(self):
         try:

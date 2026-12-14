@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
-from socketserver import UnixStreamServer
+from socketserver import ThreadingUnixStreamServer
 import sqlite3
 from tempfile import TemporaryDirectory
 from time import monotonic_ns
@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, urlsplit
 from jsonschema import ValidationError
 
 from controller.policy import POLICY, POLICY_HASH, RULES, classify
-from observe.decision import STOP, fact
+from observe.decision import HOLD, READY, STOP, fact
 from observe.events import uid, utc, validate
 from observe.wal import DECISION
 
@@ -38,22 +38,24 @@ class Collector:
 
     def recover(self):
         """Replay the first stop per current attempt through an idempotent enforcer."""
-        with self.store.lock:
-            # Finish each read before the receipt writer checkpoints the same DB.
-            cursor = 0
-            failure = None
-            while row := self.sql("""
-                SELECT r.rowid,d.body FROM runs r JOIN decisions d ON d.id=r.first_stop
-                WHERE r.rowid>? AND r.attempt=(SELECT max(attempt) FROM runs WHERE run=r.run)
-                ORDER BY r.rowid LIMIT 1
-            """, (cursor,)).fetchone():
-                cursor, body = row
-                try:
-                    self.enforce(json.loads(body))
-                except Exception as exc:
-                    failure = exc  # still dispatch other pending stops
-            if failure:
-                raise failure
+        cursor = 0
+        failure = None
+        while True:
+            with self.store.lock:
+                row = self.sql("""
+                    SELECT r.rowid,d.body FROM runs r JOIN decisions d ON d.id=r.first_stop
+                    WHERE r.rowid>? AND r.attempt=(SELECT max(attempt) FROM runs WHERE run=r.run)
+                    ORDER BY r.rowid LIMIT 1
+                """, (cursor,)).fetchone()
+            if not row:
+                break
+            cursor, body = row
+            try:
+                self.enforce(json.loads(body))
+            except Exception as exc:
+                failure = exc  # still dispatch other pending stops
+        if failure:
+            raise failure
 
     def register(self, binding, channels):
         b = asdict(binding)
@@ -65,6 +67,10 @@ class Collector:
                 or len(set(channels.values())) != len(channels)):
             raise ValueError("invalid registration")
         with self.store.lock:
+            if self.store.failed:
+                raise sqlite3.OperationalError("journal failed")
+            if binding.run_id in self.store.enforcing:
+                raise ValueError("containment in progress")
             if self.sql("SELECT 1 FROM runs WHERE run=? AND attempt>=?", target).fetchone():
                 raise ValueError("stale registration")
             self.store.flush()
@@ -99,9 +105,42 @@ class Collector:
             if not row or self.store.failed or not tick(t_req):
                 return {"ready": False}
             run, attempt, _, gap, quarantined, watermark = row
+            sealed, = self.sql("""SELECT min(sealed)=1 AND max(sealed)=1 FROM streams
+                                  WHERE run=? AND attempt=?""", row[:2]).fetchone()
+            rules = [code for code, in self.sql("""
+                SELECT DISTINCT value FROM decisions, json_each(body, '$.rules')
+                WHERE run=? AND attempt=? ORDER BY value""", row[:2])]
             return dict(run_id=run, attempt=attempt, gap=bool(gap), quarantined=bool(quarantined),
+                        sealed=bool(sealed), rules=rules,
                         watermark=watermark, ready=not gap and not quarantined
                         and t_req <= watermark <= self.clock())
+
+    def finalize(self, sandbox):
+        """Review eligibility only. Quarantine remains latched independently."""
+        with self.store.lock:
+            if self.store.failed:
+                raise sqlite3.OperationalError("journal failed")
+            evidence = self.evidence(sandbox, 0)
+            if "run_id" not in evidence:
+                raise ValueError("unknown or stale sandbox")
+            rules = evidence["rules"]
+            complete = evidence["sealed"] and not evidence["gap"]
+            if not complete:
+                category = "telemetry_gap"
+            elif evidence["quarantined"]:
+                category = "policy_violation"
+            elif "AS-091" in rules:
+                category = "unclear_target"
+            elif rules == ["AS-050"]:
+                category = "risk_change"
+            else:
+                category = "policy_violation" if rules else "none"
+            d = dict(schema="sandbox.decision.v1", decision_id=uid(), run_id=evidence["run_id"],
+                     attempt=evidence["attempt"], policy_digest=POLICY_HASH, decided_at=utc(),
+                     action=READY if category == "none" else HOLD, hold_category=category,
+                     rules=rules, event_ids=[], evidence_complete=complete, drain_host=evidence["gap"])
+            self.store.decide(d)
+            return d
 
     def correlate(self, target, family, event_id):
         window = POLICY["control_window"]
@@ -114,11 +153,25 @@ class Collector:
         """Sandbox and channel come from the trusted transport, never the payload."""
         with self.store.lock:
             try:
-                return self._ingest(sandbox, channel, event)
+                result = self._ingest(sandbox, channel, event)
             except sqlite3.Error:
                 self.store.failed = True
                 self.store.db.rollback()
                 raise
+
+        if result is None:
+            return
+        d, dispatch, failure = result
+        if failure:
+            try:
+                self.enforce(d, emergency_container=sandbox)
+            finally:
+                with self.store.lock:
+                    self.store.emergency.pop(d["decision_id"], None)
+            raise failure
+        if dispatch:
+            self.enforce(d)
+        return d
 
     def _ingest(self, sandbox, channel, event):
         row = self._active(sandbox)
@@ -177,31 +230,42 @@ class Collector:
                 self.sql("INSERT OR REPLACE INTO highs VALUES(?,?,?,?,?)",
                          (*target, name, self.clock(), event["event_id"]))
             self.store.decide(d)
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
+            if not dispatch:
+                raise
             self.store.failed = True
             self.store.db.rollback()
-            if dispatch:
-                # Single-use authority while registration is locked and storage is down.
-                DECISION.validate(d)
-                self.store.emergency = (d.copy(), sandbox)
-                try:
-                    self.enforce(d)
-                finally:
-                    self.store.emergency = None
-            raise
-        if dispatch:
-            self.enforce(d)
-        return d
+            DECISION.validate(d)
+            self.store.emergency[d["decision_id"]] = (json.dumps(d), sandbox)
+            return d, True, exc
+        return d, dispatch, None
 
     def _save_event(self, target, event, prior, *, batch):
+        # 0 open, 1 sealed cleanly, 2 sealed with drops (sticky).
+        seal = 2 if event.get("dropped") else int(event["event"] == "source_sealed")
         self.sql("""UPDATE streams SET seq=max(seq,?),sealed=max(sealed,?)
                     WHERE run=? AND attempt=? AND source=?""",
-                 (event["sequence"], event["event"] == "source_sealed", *target, event["source"]))
+                 (event["sequence"], seal, *target, event["source"]))
         if not prior:
             self.store.append(event, batch=batch)
 
     def server(self, path):
         collector = self
+        path = Path(path).absolute()
+
+        class Server(ThreadingUnixStreamServer):
+            daemon_threads = True
+            published = None
+
+            def server_close(self):
+                super().server_close()
+                if self.published is not None:
+                    original, self.published = self.published, None
+                    try:
+                        if os.path.samestat(original, path.lstat()):
+                            path.unlink()
+                    except FileNotFoundError:
+                        pass
 
         class Handler(BaseHTTPRequestHandler):
             timeout = 2
@@ -216,21 +280,25 @@ class Collector:
                     args = dict(pairs)
                     if len(args) != len(pairs):
                         raise ValueError
-                    with collector.store.lock:
-                        if url.path == "/metrics":
+                    if url.path == "/metrics":
+                        with collector.store.lock:
                             runs, gaps, stops = collector.sql(
                                 "SELECT count(*),total(gap),total(quarantined) FROM runs").fetchone()
-                            body = f"sandbox_runs {runs}\nsandbox_gaps {gaps}\nsandbox_stops {stops}\n"
-                            return self.reply(200, body.encode(), "text/plain")
-                        if url.path == "/health":
+                        body = f"sandbox_runs {runs}\nsandbox_gaps {gaps}\nsandbox_stops {stops}\n"
+                        return self.reply(200, body.encode(), "text/plain")
+                    if url.path == "/health":
+                        with collector.store.lock:
                             collector.sql("SELECT count(*) FROM runs").fetchone()
                             ok = not collector.store.failed
-                            return self.reply(200 if ok else 503, json.dumps({"ok": ok}).encode())
-                        if url.path not in ("/barrier", "/evidence"):
-                            return self.send_error(404)
-                        stamp = args.pop("t", "0" if url.path == "/evidence" else "")
-                        if set(args) != {"sandbox_id"} or not re.fullmatch("[0-9]{1,19}", stamp):
-                            raise ValueError
+                        return self.reply(200 if ok else 503, json.dumps({"ok": ok}).encode())
+                    if url.path not in ("/barrier", "/evidence"):
+                        return self.send_error(404)
+                    stamp = args.pop("t", "0" if url.path == "/evidence" else "")
+                    if set(args) != {"sandbox_id"} or not re.fullmatch("[0-9]{1,19}", stamp):
+                        raise ValueError
+                    with collector.store.lock:
+                        if collector.store.failed:
+                            raise sqlite3.OperationalError("journal failed")
                         data = collector.evidence(args["sandbox_id"], int(stamp))
                     self.reply(200, json.dumps(data).encode())
                 except (ValueError, sqlite3.Error):
@@ -246,10 +314,12 @@ class Collector:
         # Publish only after chmod, without changing process-wide umask or replacing a peer.
         with TemporaryDirectory(dir=Path(path).parent) as tmp:
             private = str(Path(tmp) / "s")
-            server = UnixStreamServer(private, Handler)
+            server = Server(private, Handler)
             try:
                 os.chmod(private, 0o660)
+                identity = os.stat(private)
                 os.link(private, path)
+                server.published = identity
                 return server
             except OSError:
                 server.server_close()
