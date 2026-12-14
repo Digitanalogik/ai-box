@@ -29,8 +29,8 @@
 ### Why the Evidence Barrier Beats the `<250 ms` Race
 Empirical testing in PoC v4 proved that even an 80–180 ms asynchronous quarantine still lets a machine-speed agent execute 4 extra steps after a critical breach. By pausing LLM response delivery **before releasing Byte 1** (both non-streaming and `text/event-stream`) until `GET /barrier?run_id=...&t=t_req` confirms the telemetry watermark has caught up:
 - **Clean path:** `1–2 ms` overhead on a realistic model response; response/stream releases normally.
-- **Breach path:** Collector emits `STOP_AND_QUARANTINE` → Scoped Enforcer revokes key & cuts in-flight upstream connection (`<100 ms`), detaches network & freezes sandbox, emits `VERIFIED` receipt → Gateway returns `403 sandbox_contained` (**0 post-breach steps**).
-- **Sensor outage path:** Watchdog fires `AS-090` → Barrier times out → Gateway returns `503 monitoring_unavailable` (the agent auto-halts cleanly without needing a separate kill path).
+- **Breach path:** Collector emits `STOP_AND_QUARANTINE` → Scoped Enforcer revokes key & cuts in-flight upstream connection (`<100 ms`), detaches network & freezes sandbox, emits `VERIFIED` receipt → Gateway returns `403 sandbox_contained` (**0 post-breach LLM-directed steps**).
+- **Sensor outage path:** Watchdog fires `AS-090` → Barrier times out → Gateway returns `503 monitoring_unavailable` (halts the agent's **next LLM-directed step**; any already-running local shell tool process is stopped by the Scoped Enforcer, not by HTTP 503 alone).
 
 ### Typed `HOLD` Recovery Paths
 Every `HOLD` decision carries a machine-validated `hold_category` so operators never rubber-stamp ambiguous holds:
@@ -64,7 +64,7 @@ The sole inference pipe out of the sandbox (`D3`, `D21`, `D46`):
 - **Blocking DLP + Tool-Intent Telemetry:** Defaults to `block` on verified secret patterns, unconditionally redacts platform keys (`sk-sbx-...`), and logs tool-call intent flags (`AS-050`) + hashes without storing raw prompts by default.
 
 ### 3.4 Telemetry Collector & Pluggable Sensors (`observe/`, `sensor/`)
-- **Storage:** SQLite WAL journal with batched commits for high-volume normal telemetry (10,000+ ev/s) and immediate durable sync on high/critical alerts, decisions, and barrier watermarks — crash-recoverable across restarts.
+- **Storage:** SQLite WAL journal starting with **`PRAGMA synchronous=FULL`** plus batched group-commit (avoiding WAL `NORMAL` power-loss rollback on committed audit records, and always enforcing full durability on high/critical alerts, decisions, receipts, and barrier watermarks) — crash-recoverable across restarts.
 - **Correlation:** `AS-100` fires only on **3 distinct high-severity rule families** within 120 seconds (`D25`); Tier 1 auto-quarantine triggers only on **successful breaches, attestation failures, and platform key leaks** (not benign blocked IMDS probes; base image sets `AWS_EC2_METADATA_DISABLED=true`).
 - **3 Sensor Levels:**
   - *Level 0 (Workstation default):* Pre-key `/proc` attestation + Gateway audit/intent + Docker events + Diff/Export Gate (**zero root**, zero host noise).
