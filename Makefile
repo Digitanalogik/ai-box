@@ -1,6 +1,9 @@
 PYTHON ?= python3
-.DEFAULT_GOAL := test
-.PHONY: test lab preflight verify backlog
+.DEFAULT_GOAL := check
+.PHONY: check test lab preflight verify backlog wt-list review compare-history
+
+check: test backlog
+
 test:
 	$(PYTHON) -B -m unittest discover -s tests -v
 lab:
@@ -12,7 +15,9 @@ preflight:
 backlog:
 	$(PYTHON) -B -m tools.backlog
 
-.PHONY: review compare-history
+wt-list:
+	$(PYTHON) -B -m tools.wt list
+
 review: test
 	$(PYTHON) -B -m unittest -v tools.test_worktrees
 	PYTHONPATH=. $(PYTHON) -B reviews/4846e9c/receiver_review_0884d58.py
