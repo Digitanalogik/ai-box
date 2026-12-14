@@ -92,4 +92,4 @@ python3 -B tools/wt.py create m1-export         # M1.3 -> export/ + tests/test_e
 python3 -B tools/wt.py create m1-orchestrator   # M1.4 + M1.5 -> orchestrator/ + policy/ + end-to-end unarmed tests
 ```
 
-Reference Claude's working PoC v4 codebase (`/home/tatu/Documents/AI/Sandbox/Files/agent-sandbox-poc`) as the **porting source** while fixing every flaw (`F04`–`F11`) listed in Section 2 above.
+Reference Claude's working PoC v4 archive (local reference directory outside this Git repo) as the **porting source** while fixing every flaw (`F04`–`F11`) listed in Section 2 above.

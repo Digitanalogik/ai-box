@@ -49,6 +49,8 @@ xdg-open out/AI-Agent-Sandbox-roadmap.html
 | Guide | What You'll Find |
 |---|---|
 | [Roadmap & Meta Backlog](docs/ROADMAP.md) | Prioritized **M0–M4** ToDo steps, Core Architectural Flaws Register (`F01`–`F12`), and Git cleanup instructions |
+| [4-Developer Team Playbook](docs/TEAM.md) | AI Lead Developer workflow for **Codex**, **Claude Code**, **Antigravity**, and **Cline/Qwen** + cross-model security review |
+| [Active M1 Sprint Board](docs/SPRINT.md) | Parallel worktree lanes, owned file boundaries, reviewer pairs, and copy-paste launch prompts (`docs/tasks/`) |
 | [Unified Architecture](docs/architecture.md) | Complete system blueprint, 6 subsystems, ephemeral key & K8s sidecar auth, Evidence Barrier, and 3-schema audit model |
 | [3-Tier Safe Testing & Incus Lab](docs/testing.md) | Unarmed workstation tests + disposable **Incus** Ubuntu KVM VM runbook (`tools/incus_lab.sh`) |
 | [Harness Benchmarking](docs/harness-benchmark.md) | Evaluating `AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex` inside the invisible box + Trust Scorecard spec |
