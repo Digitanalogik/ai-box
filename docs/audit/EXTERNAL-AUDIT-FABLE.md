@@ -424,3 +424,57 @@ prove anything about a real coding harness, about gVisor, or about sensor eviden
 *Scope:* run steps 1 to 5, fix this section where it is wrong, move it to its own page under `docs/`.
 *Limit:* documentation and the two P0 fixes only; no other code. *Done when:* a committed run log
 exists and the owner has repeated step 4 personally.
+
+---
+
+## 9. Check Also — Existing Projects That Cover Parts of This
+
+**Caveat:** this section comes from the auditor's general knowledge (training cutoff mid-2026), not
+from a fresh search or hands-on evaluation. Verify current status, licence and maturity before
+relying on any of it.
+
+No single project solves the whole problem. Isolation and the model gateway are largely solved
+elsewhere; the export gate and the benchmark are not.
+
+### Isolation runtimes (mature, production track record)
+
+| Project | What it is | Relevance here |
+|---|---|---|
+| Firecracker | MicroVM monitor used under large serverless platforms | Strongest record for untrusted code; a candidate if D1 pivots |
+| gVisor | User-space kernel | Already the D1 target |
+| Kata Containers | VM-per-container for Kubernetes | The current D1 alternative; gives no syscall sensor |
+
+### Agent sandbox products built on those
+
+| Project | What it is | Relevance here |
+|---|---|---|
+| E2B | Open-source, self-hostable, Firecracker-based sandboxes for AI agents | Closest match to the container-per-task layer |
+| kubernetes-sigs agent-sandbox | Kubernetes project for agent workloads on gVisor or Kata | Roughly what Stage 2 hand-builds; was young at the auditor's cutoff |
+| Docker agent sandboxes | MicroVM-backed sandboxes for coding agents on a workstation | Matches the Stage-1 workstation use case |
+| Daytona, Modal, Cloudflare, Vercel sandboxes | Hosted sandbox services | Less relevant if everything must stay local |
+| Anthropic sandbox-runtime; built-in sandboxes in Claude Code and Codex CLI | OS-level filesystem and network restrictions for a harness | Lightweight option for the harness's own tool calls |
+
+### Model gateway
+
+| Project | What it is | Relevance here |
+|---|---|---|
+| LiteLLM and similar proxies | Virtual keys, per-key budgets, rate limits, logging | Overlaps heavily with `gateway/server.py` |
+
+### What none of them provide
+
+- A reviewed, digest-bound export gate for what leaves the sandbox.
+- A scorecard comparing harness behaviour under containment.
+- An equivalent of the Evidence Barrier. The auditor knows of none; whether that means it is novel
+  or that nobody found it worth building is unknown.
+- Trustworthy output. These tools contain an agent; they do not make its work correct. Human review
+  remains necessary.
+
+### Recommendation
+
+1. Do the live rehearsal in section 8 first. One real run of the existing stack shows which parts
+   are worth keeping.
+2. Then evaluate replacing the isolation layer (E2B or Docker's sandbox) and the gateway (LiteLLM).
+   This could remove several thousand lines maintained by one person.
+3. Keep investing in the two parts nobody else offers: the export gate and the benchmark.
+
+This evaluation is a P2 item. It must not delay the first live run.
