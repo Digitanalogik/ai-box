@@ -16,24 +16,26 @@ git status --short --branch
 git diff --stat master..HEAD
 git diff --check master..HEAD
 ```
-- Confirm every modified path belongs to your assigned task card in `docs/tasks/`.
+- Confirm every modified path belongs to your assigned scope and touches **zero frozen Stage-2 paths** (`k8s/`, `gateway/stage2.py`, `gateway/postgres_store.py`, `gateway/auth_sidecar.py`, `gateway/token_review.py`).
+- Confirm net product diff stays within the **`<= 400 LOC` Reality-Reset cap** (`AGENTS.md` §4 #2) unless explicitly waived by Tatu.
 - Confirm zero untracked temp files, `.sqlite`/`.db` artifacts, secrets, or personal host paths are staged.
 - Confirm linear commit history on `feat/<slice>` (no merge commits).
 
 ## 2. Local Automated Verification
-- Run `make check` (all Tier-1 unit, contract, worktree, and link tests + HTML roadmap build must pass).
+- Run `make check` (all Tier-1 unit, contract, worktree, and link tests + HTML roadmap build must pass in `<5 s`).
 - Run your slice's dedicated test module(s) with `-v`.
-- For M1.4+ Docker slices, run Tier-2 unarmed integration tests.
+- Execute and paste output from at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command) for runtime/gateway/export/runner slices. Say `"not run"` for anything not executed.
 
 ## 3. Handoff Report Template
 Output this concise summary (do not paste raw logs or secrets):
 
-- **Slice & Task ID:** e.g. `M1.1 / feat/m1-gateway`
+- **Slice & Task ID:** e.g. `P0 / feat/p0-vm-readiness`
+- **Live Run Unblocked:** one sentence naming the exact live run or `P0`/`P1` gate this slice unblocks
 - **Author Agent:** e.g. `Antigravity (Gemini 4 Neon)`
 - **HEAD Commit:** full 40-char SHA
-- **Flaws Closed:** e.g. `F04, F05`
-- **Files Changed:** brief bullet list with purpose
-- **Verification Executed:** exact commands + test counts + runtime
+- **Flaws / Audit IDs Closed:** e.g. `CBN-03, FBL-04`
+- **Files Changed:** brief bullet list with net LOC (confirming `<=400 LOC` product cap)
+- **Verification Executed:** exact commands + test counts + unmocked proof output (or `"not run"`)
 - **Security Invariants Checked:** list verified `I1`–`I10` items and negative tests added
 - **Deferred / Open Risks:** anything explicitly outside this slice's scope
-- **Recommended Next Reviewer:** cross-model peer per `docs/SPRINT.md`
+- **Recommended Next Reviewer:** single cross-model peer (`Author != Reviewer`, 2-agent default loop)

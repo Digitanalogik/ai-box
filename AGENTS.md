@@ -10,7 +10,7 @@ This file is the **single source of truth** for all human contributors and all f
 
 ## 1. Team Topology & Cross-Model Security Review
 
-Full operating playbook: [docs/TEAM.md](docs/TEAM.md) · Active assignments: [docs/SPRINT.md](docs/SPRINT.md).
+Full operating playbook: [docs/TEAM.md](docs/TEAM.md) · Active tracker: [docs/ROADMAP.md](docs/ROADMAP.md) (historical sprint log: [docs/SPRINT.md](docs/SPRINT.md)).
 
 | Role | Developer | Primary Strengths |
 |---|---|---|
@@ -20,7 +20,7 @@ Full operating playbook: [docs/TEAM.md](docs/TEAM.md) · Active assignments: [do
 | **Adversarial Security Auditor & Verifier** | **ChatGPT 6.3 Astra (Codex)** | Ruthless threat-model code review, strict contracts/schemas, concise exploit reproducer tests (`<=150 LOC`) against real code. |
 | **Scoped Feature & Tooling Developer** | **Qwen4-35B-A3B (VSCode / Cline)** | Well-scoped modules with explicit file boundaries, export/CLI tooling, benchmark fixtures, fast zero-cloud-cost local iteration. |
 
-**Mandatory Cross-Model Review Rule:** No model approves its own security-critical code. Every slice in `docs/SPRINT.md` names an **Author** and a distinct **Adversarial Reviewer** who audits using `.agents/skills/security-review/SKILL.md`.
+**Mandatory Cross-Model Review Rule (2-Agent Default Loop):** No model approves its own security-critical code. Routine slices use **1 Builder + 1 Adversarial Reviewer** (`Author != Reviewer`) auditing with `.agents/skills/security-review/SKILL.md`; reserve full 4-model fan-out strictly for major milestone gates.
 
 ---
 
@@ -63,12 +63,24 @@ Maintain state-of-the-art agentic security rigor across every slice:
 
 ---
 
-## 4. The Anti-Yak-Shaving Contract
+## 4. The Anti-Yak-Shaving Contract & Reality-Reset Standing Orders
 
-1. **Ship real roadmap progress:** Every commit must close an item in [docs/ROADMAP.md](docs/ROADMAP.md) (M0–M4) or fix a verified bug (`F01`–`F12`) against real code/runtime.
-2. **No offline mock spirals:** Never build multi-thousand-line offline state machines for missing runtimes (`runsc`, `Cilium`, KVM). Test real runtime behavior in the disposable Incus VM (`tools/incus_lab.sh`, see [docs/testing.md](docs/testing.md)).
-3. **Proportional tests & fast feedback:** Keep Tier-1 `make check` under 5 s; adversarial review reproducers stay concise (`<=150 LOC`) against real code.
-4. **Max 2 review cycles:** Only `CRITICAL` and `HIGH` findings block merge. After 2 review iterations, escalate immediately to Tatu (Lead) for a binding decision.
+> **The One Active Goal (PoC v1 — The 1-VM Live Box):** One real coding harness (`pi` or `hermes`) completes an unarmed task (`S1`–`S4`) inside the LAN-isolated disposable Incus KVM VM (`tools/incus_lab.sh`) against one real local model, with a committed run log and honest Trust & Cost Scorecard. Nothing else counts as milestone progress until that has happened.
+
+1. **Feature Freeze & Stage-2 Moratorium (`FROZEN — FUTURE VISION`):**
+   No new modules, abstractions, schemas, policy rules, or decision records. `k8s/`, `gateway/stage2.py`, `gateway/postgres_store.py`, `gateway/auth_sidecar.py`, `gateway/token_review.py`, and `P3` enterprise controls (HA Postgres, OTel/SIEM, Cosign/SLSA, WORM signing, physical `D40` erasure, multi-tenant GPU timing isolation, Envoy/Rust rewrites) are **FROZEN** until PoC v1 completes real live VM runs and has a real target cluster/sponsor. Authors MUST NOT touch frozen paths; reviewers MUST NOT block Stage-1/VM slices over Stage-2 or multi-tenant hypotheticals (log at most 1 line tagged `P3-FUTURE-VISION`).
+2. **Hard `<= 400 LOC` Slice Cap & Live-Run Justification:**
+   Every slice (`feat/<slice>`) MUST stay `<= 400 LOC` net changed product code (and `<= 400 LOC` tests) unless Tatu explicitly pre-authorizes an exception. Every slice must close a `P0`/`P1` item in [docs/ROADMAP.md](docs/ROADMAP.md) §5 or fix a bug observed in a live run, and state the exact live run it unblocks. Prefer deleting or reusing helpers over adding lines (no copy-pasting `dirfd`/`O_NOFOLLOW` walkers).
+3. **2-Agent Default Loop & Fast Escalation:**
+   Routine slices run with **1 Builder + 1 Adversarial Reviewer** (no 4-model fan-out, no further AI-vs-AI broad audits until real live runs exist). Only `CRITICAL` and `HIGH` findings block merge. After **1 fix commit** (max 2 review rounds), escalate any remaining disagreement immediately to Tatu for a binding decision — never write appeasement code.
+4. **Solo-PoC Proportionality Filter (`security-review` Gate):**
+   Validate untrusted data **once at real trust boundaries** (HTTP wire, CLI argv, container filesystem). Reviewers MUST NOT demand internal type-check golf (e.g., `type(x) is not bool`) on trusted internal Python calls. A finding is `CRITICAL`/`HIGH` **only** if an untrusted repo, prompt, or harness inside the sandbox can: (a) reach/harm Tatu's host OS or home LAN, (b) leak real/canary secrets or `sk-sbx-*` keys past the gateway, (c) smuggle unflagged files/symlinks/sleeper hooks past `attest`/`diff_gate`/`packager`/`verifier`, (d) bypass hard token/time budgets or crash/quarantine recovery, or (e) fake `runtime_verified`/`TRUSTWORTHY_CLEAN`.
+5. **No Unmocked Proof, No Merge (Honest Execution Claims):**
+   Keep Tier-1 `make check` under `5 s`, and avoid offline runtime mock spirals (`tools/incus_lab.sh`, [docs/testing.md](docs/testing.md)). Passing mocked unit tests is necessary but never sufficient: every handoff and `APPROVE` on runtime/gateway/export/runner code MUST execute and paste output from a concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command). Write `"confirmed"` only for commands actually run; otherwise write `"not run"`.
+6. **Single Active English Tracker (`docs/ROADMAP.md` Only):**
+   Update **only** [docs/ROADMAP.md](docs/ROADMAP.md) on slice merges (no new briefs, perspectives, or status maps until live runs exist). [docs/SPRINT.md](docs/SPRINT.md) is a frozen historical archive/pointer; Finnish `docs/{backlog,decisions,validation}.md` are frozen Phase-0 baselines (`D1`–`D56`). Record new decisions as `<= 40-line` English ADRs under `docs/adr/`.
+7. **Self-Check for Over-Engineering (Stop & Ask Owner):**
+   Stop and ask Tatu one concrete question if your diff: handles a failure never observed, serves multiple users/nodes/clusters, adds a simulator for something runnable in the VM, is mostly ceremony for code that has never executed live, or is on a 3rd hardening pass of the same function. When a live run fails, fix the smallest thing and re-run.
 
 ---
 

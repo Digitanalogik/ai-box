@@ -4,7 +4,7 @@ description: >-
   Owner-authorized integration workflow triggered when the user says "GO!"
   (or "GO! <slice>") after a cross-model APPROVE verdict on a feature worktree.
   Executes linear-check, --no-ff merge onto master, worktree cleanup,
-  docs/ROADMAP.md and docs/SPRINT.md updates, make check, and clean docs commit.
+  docs/ROADMAP.md update, make check, and clean docs commit.
 ---
 
 # Slice Integration Procedure (`GO!`)
@@ -50,16 +50,13 @@ Never use `git merge --squash`, fast-forward, `git reset --hard`, or `tools/wt.p
 
 ---
 
-## 3. Update Roadmap & Sprint Board
+## 3. Update Single Active Tracker (`docs/ROADMAP.md` Only)
 
-1. Update `docs/ROADMAP.md`:
+1. Update `docs/ROADMAP.md` (single active English tracker per `AGENTS.md` §4 #6 — do **not** edit `docs/SPRINT.md` on routine merges):
    - Update the top `**Status:**` summary line.
-   - Mark the integrated roadmap row `Done` with `Merged (<MERGE_SHA>)` and concise verified scope (keeping honest `I10` claims).
-   - Update any closed/partially-closed flaw row (`F01`–`F12`) in Section 2 and Section 4's active worktrees note.
-2. Update `docs/SPRINT.md`:
-   - Update the `master @ <MERGE_SHA>` heading.
-   - Mark the slice `DONE` with `Merged <MERGE_SHA>`, Author, and Adversarial Reviewer.
-   - Only link to paths that actually exist in the repository (`tests/test_traceability.py` enforces link validity).
+   - Mark the integrated `P0`/`P1`/`P2` or `M2.x` roadmap row `Done` with `Merged (<MERGE_SHA>)` and honest `I10` evidence level (`Tier-1`, `Tier-2 Docker`, or `Tier-3 Live VM`).
+   - Update any closed flaw row (`F01`–`F12`) if applicable.
+   - Only link to existing files inside the repository (`tests/test_traceability.py` enforces link validity).
 
 ---
 
@@ -67,11 +64,11 @@ Never use `git merge --squash`, fast-forward, `git reset --hard`, or `tools/wt.p
 
 ```bash
 make check
-git add -- docs/ROADMAP.md docs/SPRINT.md
+git add -- docs/ROADMAP.md
 git diff --cached --check
-git commit -m "[<Milestone> docs] Mark <slice/milestone> Done and update sprint board"
+git commit -m "[<Milestone> docs] Mark <slice/milestone> Done in ROADMAP"
 git status -sb
 git log -n 4 --oneline
 ```
 
-Confirm `make check` exits `0` (including `tools.backlog` regenerating `out/AI-Agent-Sandbox-roadmap.html`), working tree is spotless, and report merge SHA, docs commit SHA, test count, and remaining active worktrees concisely.
+Confirm `make check` exits `0` (including `tools.backlog` regenerating `out/AI-Agent-Sandbox-roadmap.html`), working tree is spotless, and report merge SHA, docs commit SHA, test count, remaining active worktrees, and a reminder to push `master` to `origin` (`git push origin master`).

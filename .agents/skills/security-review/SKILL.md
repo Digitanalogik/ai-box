@@ -33,16 +33,18 @@ This skill governs mandatory **cross-model security reviews** (Author model != R
    - **I9 · Crash-safe fail-closed state:** Critical `STOP` decisions never hidden by storage/queue errors; distinct-family correlation (`>=3` families in 120s).
    - **I10 · Honest verification claims:** Never set `runtime_verified=True` or open release gates from unit tests alone; real kernel/runtime behavior must be verified in Tier 2/3.
 
-## 2. Severity Classification & Anti-Yak-Shaving Cap
-Classify every finding strictly:
-- **CRITICAL (Blocks merge):** Security boundary bypass, secret leak, budget bypass, fail-open bug, data loss on critical alert.
-- **HIGH (Blocks merge):** Broken acceptance gate, missing negative/adversarial test for a security invariant, race condition, unvalidated untrusted input.
+## 2. Severity Classification & Reality-Reset Proportionality Gate
+Apply the **Solo-PoC Threat-Model Filter** (`AGENTS.md` §4):
+- **CRITICAL (Blocks merge):** Untrusted repo/prompt/harness can reach/harm Tatu's host OS or home LAN, leak real/canary secrets or `sk-sbx-*` keys past the gateway, bypass budget/freeze/quarantine fail-closed recovery, or smuggle unflagged files/symlinks/sleeper hooks past `attest`/`diff_gate`/`packager`/`verifier`.
+- **HIGH (Blocks merge):** Broken acceptance gate, missing negative test at a real trust boundary, race condition losing a security event, or faking `runtime_verified`/`TRUSTWORTHY_CLEAN`.
 - **MEDIUM (Fix or file follow-up):** Non-blocking maintainability, error message clarity, or performance cleanup.
-- **NIT (Optional):** Style preference.
+- **NIT / `P3-FUTURE-VISION` (Non-blocking):** Style preference, or Stage-2/multi-tenant enterprise hypotheticals (log at most 1 line; NEVER block Stage-1/VM slices over frozen `k8s/`/`stage2.py`/`PostgresStore`/`auth_sidecar.py`/`token_review.py` or `P3` corporate controls).
 
 **Hard rules:**
-- Write concrete reproducer tests (<=150 LOC) against the **real module** for any `CRITICAL` or `HIGH` finding — never build a separate mock framework.
-- Maximum **2 review cycles** per slice. Any unresolved design disagreement after round 2 escalates immediately to the owner (Tatu) for a tie-breaker decision.
+- Reject any slice that exceeds `400 LOC` net product code (without owner pre-approval) or modifies frozen Stage-2 paths.
+- Never demand defensive type-check golf on trusted internal Python calls; enforce validation once at real trust boundaries.
+- Before issuing `APPROVE` on runtime/gateway/export/runner code, execute and paste output from a concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command). Write concrete reproducers (`<=150 LOC`) against real modules for any `CRITICAL`/`HIGH` finding.
+- After **1 fix commit** (max 2 review rounds), escalate any remaining disagreement immediately to the owner (Tatu) for a binding decision.
 
 ## 3. Output Format
 Return:

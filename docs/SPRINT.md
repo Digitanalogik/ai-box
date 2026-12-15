@@ -1,6 +1,8 @@
-# Active Sprint Board — Milestone M1 (Working Workstation Sandbox)
+# Historical Sprint Archive (Waves 1–2B & Pre-Reset Audit Cycle)
 
-**Owner / AI Lead:** Tatu (`master`) · **Operating Rules:** [AGENTS.md](../AGENTS.md) · **Playbook:** [TEAM.md](TEAM.md)
+> **Single Active Tracker (`AGENTS.md` §4 #6):** Effective post-audit Reality-Reset, **[docs/ROADMAP.md](ROADMAP.md)** (Section 5: `P0` → `P1` → `P2` → `P3 / PARKED`) and `git log` are the sole active work trackers. This file is preserved as a **frozen historical sprint log** and is no longer updated on routine `GO!` merges.
+
+**Owner / AI Lead:** Tatu (`master`) · **Operating Rules:** [AGENTS.md](../AGENTS.md) · **Playbook:** [TEAM.md](TEAM.md) · **Active Backlog:** [ROADMAP.md](ROADMAP.md)
 
 **Operating Topology (2× Gemini + Astra + Qwen + Claude):**
 - **Gemini #1 (`agy` on `master`):** Principal Architect, Sprint Coordinator & Cross-Model Reviewer.
