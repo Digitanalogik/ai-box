@@ -384,6 +384,40 @@ class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
         self.assertIn(b"[REDACTED]", sent_raw)
         self.assertEqual(self.svc.audit_events[-1]["dlp.redacted"], 2)
 
+    def test_split_multi_part_content_redaction_and_block(self):
+        # P0.3/CBN-03: secrets split across multi-part content must not bypass I1/I6.
+        self._attach_ready_barrier()
+        sbx_a = "sk-sbx-" + "r" * 10  # assembled by concatenation; never a committed literal
+        sbx_b = "s" * 24
+        akia_a = "AKIA" + "IOSFODNN7EX"  # documented example, assembled at runtime
+        akia_b = "AMPLE"
+        body = json.dumps({
+            "model": "coder",
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "env " + sbx_a},
+                {"type": "text", "text": sbx_b + " tail"},
+            ]}],
+        }).encode("utf-8")
+        status, _ = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), body)
+        self.assertEqual(status, 200)
+        sent = self.upstream.bodies[-1]
+        self.assertNotIn(b"sk-sbx-", sent)
+        self.assertNotIn(sbx_a.encode("utf-8"), sent)
+        self.assertNotIn(sbx_b.encode("utf-8"), sent)
+        self.assertIn(b"[REDACTED]", sent)
+
+        akia_body = json.dumps({
+            "model": "coder",
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "leak " + akia_a},
+                {"type": "text", "text": akia_b + " done"},
+            ]}],
+        }).encode("utf-8")
+        status, raw = _post_raw(self.host, self.port, "/v1/chat/completions", self._headers(), akia_body)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw)["error"]["type"], "dlp_blocked")
+        self.assertEqual(self.upstream.count, 1)  # only the redacted request reached upstream
+
     def test_auth_ip_binding_model_allowlist_and_malicious_negative_upstream_usage(self):
         # Unknown key -> 401
         req = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")

@@ -76,10 +76,11 @@ class Enforcer:
                 states = set() if emergency else {r[0] for r in self.store.sql(
                     "SELECT status FROM receipts WHERE decision=? AND step=?",
                     (d["decision_id"], step))}
-                if states:
+                if states and states != {"REQUESTED"}:
                     failed |= states != {"REQUESTED", "VERIFIED"}
-                    continue  # never repeat an uncertain effect after restart
-                record("REQUESTED")
+                    continue  # terminal states never repeat; REQUESTED-only crashes re-run
+                if not states:
+                    record("REQUESTED")
             start = monotonic_ns()
             try:
                 self.execute(step, target)

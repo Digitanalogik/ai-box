@@ -65,6 +65,7 @@ class FakeDockerCLI:
         run_id: str,
         task_id: str,
         extra_args: tuple[str, ...] = (),
+        timeout_s: float = 90.0,
     ) -> str:
         cid = (run_id * 2)[:64]
         self.containers[cid] = {
@@ -389,8 +390,11 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
                     ("/workspace", "ext4", ["rw"], ["rw"], "8:1", "/workspace", "/dev/sda1"),
                     ("/input/s", "ext4", ["ro"], ["rw"], "8:1", "/s", "/dev/sda1"),
                 ]
-                modes = resolver(parsed)
-                self.assertTrue(stat.S_ISSOCK(modes["/input/s"]))
+                # P0.2/CBN-02: bind mounts outside expected_mounts fail closed pre-key.
+                with self.assertRaisesRegex(ValueError, "unexpected bind mount at /input/s"):
+                    resolver(parsed)
+                modes = resolver(parsed[:3])
+                self.assertTrue(stat.S_ISDIR(modes["/input"]))
 
                 # Reject Privileged=True, non-none IpcMode, /fixture/hosts, and mismatched container ID.
                 with self.assertRaises(ValueError):
@@ -418,6 +422,14 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
                 resolver_etc = docker_driver.build_external_mode_resolver(bad_etc, {})
                 with self.assertRaises(ValueError):
                     resolver_etc([("/etc/hosts", "ext4", ["ro"], ["rw"], "8:1", "/tmp/hosts", "/dev/sda1")])
+
+    def test_extra_docker_args_locked_to_env_pairs(self):
+        # P0.2/RT-18: arbitrary docker run flags are rejected at RunConfig construction.
+        for bad in (("--mount", "type=bind,src=/tmp,dst=/x"), ("-e", "BAD KEY=1"),
+                    ("-e", "9BAD=1"), ("-e", "OK"), ("-e", "A=1", "--rm"), ("--tmpfs", "/var/tmp")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                docker_driver.RunConfig(task_id="env-lock", extra_docker_args=bad)
+        docker_driver.RunConfig(task_id="env-ok", extra_docker_args=("-e", "GOOD_VAR=1"))
 
     def test_scenario1_benign_run_and_cli_one_time_approve(self):
         with tempfile.TemporaryDirectory() as tmp:

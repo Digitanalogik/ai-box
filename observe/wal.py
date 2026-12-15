@@ -67,8 +67,9 @@ class Journal:
         try:
             self.db.commit()
             self.pending = 0
-            if self.sql("PRAGMA wal_checkpoint(FULL)").fetchone()[0]:
-                raise sqlite3.OperationalError("checkpoint busy")
+            # PASSIVE never latches on a concurrent reader's WAL snapshot (CBN-07b);
+            # genuine sqlite3.Errors below still set failed=True and raise.
+            self.sql("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
         except sqlite3.Error:
             self.failed = True
             raise

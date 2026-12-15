@@ -75,6 +75,7 @@ _CONTAINER_ID_RX = re.compile(r"^[a-f0-9]{64}$")
 _IMAGE_REF_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$")
 _SHA256_RX = re.compile(r"^[a-f0-9]{64}$")
 _SUBNET_RX = re.compile(r"^10\.89\.([0-9]{1,3})\.0/24$")
+_ENV_KV_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _MAX_DIAGNOSTIC_BYTES = 16_384
 _COPY_CHUNK = 1 << 18
 _STAGE_IGNORE = frozenset({"__pycache__", ".pytest_cache", ".venv", "node_modules"})
@@ -149,6 +150,9 @@ class RunConfig:
     verifier_test_path: str | None = None
     cleanup_workspace_on_close: bool = False
     extra_docker_args: tuple[str, ...] = ()
+    # Escape hatch used ONLY by tests/test_e2e_docker.py to prove pre-key attestation
+    # rejects injected --mount/--tmpfs flags at runtime (P0.2); never set from CLI/prod.
+    _allow_unsafe_test_docker_args: bool = False
 
     def __post_init__(self):
         if not approval.TASK_ID_RX.fullmatch(self.task_id or ""):
@@ -180,6 +184,12 @@ class RunConfig:
             if (type(self.command) is not tuple or not self.command
                     or not all(type(c) is str and c and "\x00" not in c for c in self.command)):
                 raise ValueError("command must be a non-empty tuple of non-empty strings")
+        if not self._allow_unsafe_test_docker_args:
+            args = self.extra_docker_args
+            if (len(args) % 2
+                    or any(args[i] != "-e" or not _ENV_KV_RX.match(args[i + 1])
+                           for i in range(0, len(args), 2))):
+                raise ValueError("extra_docker_args only permits '-e KEY=VAL' pairs")
 
 
 @dataclass(frozen=True)
@@ -532,6 +542,8 @@ def build_external_mode_resolver(inspect_data: dict, expected_mounts: dict[str, 
             if target in mounts_by_dst:
                 if target in etc_paths:
                     raise ValueError(f"user bind mount forbidden at {target}")
+                if target not in expected_mounts:
+                    raise ValueError(f"unexpected bind mount at {target}")
                 m = mounts_by_dst[target]
                 if m.get("Type") != "bind":
                     raise ValueError(f"unsupported docker mount type at {target}")
@@ -543,10 +555,9 @@ def build_external_mode_resolver(inspect_data: dict, expected_mounts: dict[str, 
                     raise ValueError(f"symlink bind source at {target}")
                 if stat.S_ISREG(st.st_mode) and st.st_nlink != 1:
                     raise ValueError(f"hard-linked bind source at {target}")
-                # Enforce that /input and /workspace originate from the exact staged paths.
-                if target in expected_mounts:
-                    if os.path.realpath(host_src) != os.path.realpath(str(expected_mounts[target])):
-                        raise ValueError(f"bind source mismatch at {target}")
+                # /input and /workspace must originate from the exact staged paths (P0.2).
+                if os.path.realpath(host_src) != os.path.realpath(str(expected_mounts[target])):
+                    raise ValueError(f"bind source mismatch at {target}")
                 modes[target] = st.st_mode
                 continue
 
@@ -664,6 +675,7 @@ class DockerCLI:
         run_id: str,
         task_id: str,
         extra_args: tuple[str, ...] = (),
+        timeout_s: float = 90.0,
     ) -> str:
         cmd = [
             "run", "-d",
@@ -685,7 +697,8 @@ class DockerCLI:
             *extra_args,
             "--entrypoint", "python3",
             image,
-            "-B", "-c", "import signal; signal.pause()",
+            # P0.5/FBL-06: bounded PID 1 so an orchestrator crash never orphans the container.
+            "-B", "-c", f"import time; time.sleep({max(30, int(timeout_s) + 60)})",
         ]
         res = self._run(cmd, timeout=30.0)
         cid = res.stdout.strip()
@@ -1160,6 +1173,7 @@ class DockerOrchestrator:
                 run_id=run_id,
                 task_id=cfg.task_id,
                 extra_args=cfg.extra_docker_args,
+                timeout_s=cfg.timeout_s,
             )
             inspect_data = self._ensure_frozen(cid, allow_stopped=False)
             pid = int((inspect_data.get("State") or {}).get("Pid") or 0)

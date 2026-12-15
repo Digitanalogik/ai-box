@@ -28,6 +28,58 @@ require_owned_vm() {
   [[ "$val" == "$MARKER_VAL" ]] || die "REFUSED: '$VM_NAME' is missing ownership marker $MARKER_KEY=$MARKER_VAL"
 }
 
+# P0.1/CBN-04: LAN/host isolation ACL for the lab VM NIC.
+ACL_NAME="agent-sandbox-isolated"
+# Ranges the VM must never reach: home LAN (RFC1918), the host incusbr0 gateway
+# (RFC1918/link-local in every standard Incus setup), and cloud metadata.
+BLOCKED_RANGES="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fe80::/10 fc00::/7"
+
+acl_rule() {  # acl_rule <action> <protocol|""> <destination> [ports]
+  local action="$1" proto="$2" dest="$3" ports="${4:-}"
+  local args=(network acl rule add "$ACL_NAME" --direction egress
+              --action "$action" --destination "$dest")
+  [[ -n "$proto" ]] && args+=(--protocol "$proto")
+  [[ -n "$ports" ]] && args+=(--destination-port "$ports")
+  incus "${args[@]}" >/dev/null
+}
+
+# Rule order matters under first-match evaluation: DHCP/DNS allows first, then
+# host/LAN rejects, then the mode rule. The live M2.1 probe is the acceptance gate.
+acl_build_rules() {  # acl_build_rules <online|offline>; ACL must already exist
+  acl_rule allow udp 0.0.0.0/0 53,67,68,546,547
+  acl_rule allow udp ::/0 546,547
+  acl_rule allow tcp 0.0.0.0/0 53
+  local range
+  for range in $BLOCKED_RANGES; do
+    acl_rule reject "" "$range"
+  done
+  if [[ "$1" == "online" ]]; then
+    acl_rule allow "" 0.0.0.0/0
+    acl_rule allow "" ::/0
+  else
+    acl_rule drop "" 0.0.0.0/0
+    acl_rule drop "" ::/0
+  fi
+}
+
+acl_reset() {  # acl_reset <online|offline>: idempotent detach -> recreate -> attach
+  incus config device override "$VM_NAME" eth0 security.acls= >/dev/null 2>&1 || true
+  if incus network acl show "$ACL_NAME" >/dev/null 2>&1; then
+    incus network acl delete "$ACL_NAME" >/dev/null
+  fi
+  incus network acl create "$ACL_NAME" >/dev/null
+  acl_build_rules "$1"
+  incus config device override "$VM_NAME" eth0 security.acls="$ACL_NAME" >/dev/null
+  incus config set "$VM_NAME" user.agent_sandbox_net="$1"
+}
+
+cmd_set_net() {
+  require_incus
+  require_owned_vm
+  acl_reset "$1"
+  echo "Internet egress: ${1^^} (RFC1918/link-local/host remain blocked)."
+}
+
 cmd_check() {
   echo "Host KVM device:"
   if [[ -r /dev/kvm && -w /dev/kvm ]]; then
@@ -82,6 +134,7 @@ cmd_create() {
   for _ in $(seq 1 60); do
     if incus exec "$VM_NAME" -- true >/dev/null 2>&1; then
       echo "VM '$VM_NAME' is ready."
+      acl_reset offline  # dark by default; 'online' re-enables public internet egress
       echo "Recommended next step: bash tools/incus_lab.sh snapshot clean-base"
       return 0
     fi
@@ -141,6 +194,8 @@ Commands:
   restore <name>                      Roll back '$VM_NAME' to a named snapshot
   shell                               Open a root shell inside '$VM_NAME'
   status                              Show '$VM_NAME' status and snapshots
+  online                              Allow public internet egress (host/LAN stays blocked)
+  offline                             Drop all non-DHCP/DNS egress (dark harness runs)
   destroy                             Delete ONLY the marker-verified '$VM_NAME' VM
 EOF
 }
@@ -152,6 +207,8 @@ case "${1:-}" in
   restore)  shift; cmd_restore "$@" ;;
   shell)    shift; cmd_shell "$@" ;;
   status)   shift; cmd_status "$@" ;;
+  online)   shift; cmd_set_net online ;;
+  offline)  shift; cmd_set_net offline ;;
   destroy)  shift; cmd_destroy "$@" ;;
   -h|--help|"") usage ;;
   *) die "unknown command: $1 (run with --help)" ;;
