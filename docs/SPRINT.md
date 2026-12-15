@@ -45,7 +45,7 @@
 
 ---
 
-## Active Pre-Wave-3 Slices (`master` @ `883e34a`)
+## Active Pre-Wave-3 Slices (`master` @ `f23b539`)
 
 | Slice | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Goal | Status |
 |---|---|---|---|---|---|---|
@@ -57,6 +57,6 @@
 | **Audit · Red-Team Perspective** | Merged `32b81ad` | **Qwen4-35B-A3B** *(uncensored)* | **Astra + Gemini #1** *(Lead `GO!`)* | `docs/audit/REDTEAM-PERSPECTIVE-QWEN.md` | Unfiltered red-team lead list (RT-01..RT-20; raw leads to verify against code during flagship audit) | `DONE` |
 | **Audit · Gemini Perspective** | Merged `bd66307` | **Gemini #2** | **Gemini #1** *(317/317 refs verified)* | `docs/audit/PERSPECTIVE-GEMINI.md` | Cross-subsystem seam analysis, 5 unmodeled threat classes, 7 highest-regret bets & unknown-unknowns discovery playbook | `DONE` |
 | **Audit · Flagship Review (Fable 5.2)** | Merged `883e34a` | **Claude Fable 5.2** | **Gemini #1** *(31/31 refs verified)* | `docs/audit/EXTERNAL-AUDIT-FABLE.md` | Cold 50/50 security audit (FBL-01..FBL-10 incl. proven `id()` ring bug), retrospective, Return-to-Reality orders & live VM rehearsal runbook | `DONE` |
-| **Audit · Flagship Review (Carbon)** | `audit-carbon-review` (`feat/audit-carbon-review`) | **Gemini 4 Carbon** | **Gemini #1** | `docs/audit/EXTERNAL-AUDIT-CARBON.md` | Parallel cold 50/50 flagship security audit & retrospective (`CBN-01..`) | `IN_PROGRESS` |
+| **Audit · Flagship Review (Carbon)** | Merged `f23b539` | **Gemini 4 Carbon** | **Gemini #1** *(138/138 full-path refs verified)* | `docs/audit/EXTERNAL-AUDIT-CARBON.md` | Parallel cold 50/50 flagship security audit (`CBN-01`..`CBN-14`, proven multi-part DLP bypass & Incus ACL gap), retrospective, Return-to-Reality orders, VM runbook & ecosystem reference | `DONE` |
 
 **Wave 3 Trigger (Owner):** Provision Incus KVM lab VM (`sudo apt install -y incus incus-client qemu-system-x86`, `incus admin init --minimal`, `bash tools/incus_lab.sh create`) to unlock **M2.1–M2.3** (`runsc` + `seccheck`) and **M4.3** (`k3s` + `Cilium`).
