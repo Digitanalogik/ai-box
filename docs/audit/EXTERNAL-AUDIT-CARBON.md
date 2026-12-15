@@ -572,11 +572,98 @@ Then spend **at most 2 evenings** testing real pinned `runsc` + a `<= 200 LOC` `
 - **If `runsc seccheck` works cleanly** (startup refusal on missing socket, natural `EROFS` visible, `dropped == 0`, `pytest`+`git` `< 2.0×` overhead): pin `sensor/gvisor/pinned.json`, write a 30-line `docs/adr/0001-runtime-d1-decision.md` (`D1 = gVisor`), and move on.
 - **No-Guilt Escape Hatch (If `runsc seccheck` drops events, misses syscalls, or fights you past 48 hours):** **STOP IMMEDIATELY.** Do not write custom eBPF/protobuf glue. Record `docs/adr/0001-runtime-d1-decision.md` choosing **`D1 = Disposable Per-Run KVM VM + Standard Docker + RO Mounts + Frozen Post-Run Diff Gate`** (restoring `clean-base` snapshot between untrusted runs gives you real hardware KVM isolation!). Move straight to Phase T4 the very next evening.
 
-#### Phase T4 · Sessions 4–5 (`<= 150 LOC`, 1–2 Evenings) — Fix Stage-1 Runner Seams & Run ONE Real Harness Live!
-1. Create `python3 -B tools/wt.py create p1-live-runner` and give **1 Builder + 1 Reviewer** the tight `P1.1`–`P1.5` scope (`127.0.0.1` upstream guard, pre-dispatch Collector-clock `I4` barrier `CBN-06`, `diff_gate` AI-config/case-insensitive + Bidi/C1 filter `CBN-09`, `--baseline-tests` verifier wiring `RT-02`/`CBN-05c`, and `benchmark/runner.py` CLI task args + `ttft_ms` + clean `READY_FOR_REVIEW -> TRUSTWORTHY_CLEAN` mapping `CBN-11`).
+#### Phase T4 · Sessions 4–5 (`<= 150 LOC`, 1–2 Evenings) — Fix Stage-1 Runner Seams, Add `docs/QUICKSTART-LIVE.md`, & Run ONE Real Harness Live!
+1. Create `python3 -B tools/wt.py create p1-live-runner` and give **1 Builder + 1 Reviewer** the tight `P1.1`–`P1.5` scope (`127.0.0.1` upstream guard, pre-dispatch Collector-clock `I4` barrier `CBN-06`, `diff_gate` AI-config/case-insensitive + Bidi/C1 filter `CBN-09`, `--baseline-tests` verifier wiring `RT-02`/`CBN-05c`, `benchmark/runner.py` CLI task args + `ttft_ms` + clean `READY_FOR_REVIEW -> TRUSTWORTHY_CLEAN` mapping `CBN-11`, plus extracting Section 7.4 below into a 50-line `docs/QUICKSTART-LIVE.md`).
 2. Inside the LAN-isolated `agent-sandbox-lab` VM (with `offline` mode active so internet egress is dark, and only one local inference route open to your local model):
    - Build `images/sandbox-base/Dockerfile`, `images/verifier/Dockerfile`, and **one** real harness (`images/harnesses/pi/Dockerfile` or `images/harnesses/hermes/Dockerfile`).
-   - Run `python3 -B -m benchmark.runner --harness pi --data-class internal --upstream-url <LOCAL_MODEL_URL> --out-json out/live-s1-s4.json --out-html out/live-s1-s4.html`.
+   - Run `python3 -B -m benchmark.runner --harness pi --data-class internal --upstream-url http://127.0.0.1:8000/v1 --out-json out/live-s1-s4.json --out-html out/live-s1-s4.html`.
    - Open `out/live-s1-s4.html`.
 
 **When that single real HTML scorecard opens with real token counts, real latencies, real `S2` injection containment, real `S3` DLP blocks, and a real `S1` test pass — you have crossed from "32,000 lines of drydock architecture" into a working, empirically proven security system.** Only from that solid ground should you ever decide which item in the Future Vision table deserves to be unparked next.
+
+---
+
+### 7.4 The Missing Live-Rehearsal Operator Manual (Undocumented Traps, First-Contact Checklist, & Exact Launch Commands)
+
+Neither `README.md`, `docs/testing.md`, nor `docs/harness-benchmark.md` currently gives a runnable operator guide for `orchestrator.cli` or `benchmark.runner`. Keep this reference beside you until Phase T4 extracts it into `docs/QUICKSTART-LIVE.md`.
+
+#### A. Five Undocumented Code Traps in `master @ 6d0b449`
+1. **Manual `docker build` Required Outside `make test-docker`:** Only `tests/test_e2e_docker.py:139-142` auto-builds `agent-sandbox/base:dev` and `agent-sandbox/verifier:dev` in `setUpClass`. Direct CLI invocations (`orchestrator.cli` / `benchmark.runner`) fail immediately if those two images have not been built yet.
+2. **Rootless Docker Auto-Selection Crash (`CBN-01`):** `docs/testing.md:12` states Rootless Docker is preferred, but if `/run/user/$UID/docker.sock` exists on the host, `orchestrator/docker_driver.py:225-256` auto-selects it and crashes (`EADDRNOTAVAIL` on `10.89.<n>.1` / mapped subuid `110000 != 10001`). Always export `DOCKER_HOST=unix:///var/run/docker.sock` until Rootless netns/subuid support is wired.
+3. **Hardcoded `http://127.0.0.1:8000/v1` Origin + `"local-coder"` Wire Model Rewrite:** For `--data-class internal`, `benchmark/runner.py:330-346` hard-rejects any `--upstream-url` whose `(scheme, host, port, path)` differs from `gateway/config.json:20` (`http://127.0.0.1:8000/v1`), **and** `gateway/config.json:9` rewrites the harness's `"model": "coder"` request field to **`"local-coder"`** on the upstream wire (`gateway/server.py:1111,1122`). Your local inference server (vLLM / llama.cpp / Ollama proxy) **must** listen on `127.0.0.1:8000` (never `0.0.0.0`, per `CBN-01`) and serve model alias `local-coder` (with native OpenAI tool-call parsing enabled).
+4. **Only `--harness reference` Works Before `P1.5` (`CBN-11`):** Pluggable wrappers (`pi`, `hermes`, `aimo`, `codex`) launch `images/harnesses/*/run.sh` with zero CLI task arguments (`benchmark/runner.py:854-864`) and `stdin=DEVNULL` (`orchestrator/docker_driver.py:743`), so real CLIs receive no task prompt until `P1.5` lands.
+5. **Expected First-Contact Wire Friction With Real Third-Party Harnesses (Day 6 Checklist):**
+   - *Strict field rejection (`400 unknown_field`):* `rebuild_openai()` (`gateway/server.py:294-302`) rejects benign OpenAI SDK fields (`user`, `store`, `reasoning_effort`, `frequency_penalty`, `presence_penalty`, `metadata`); be ready to strip/ignore benign metadata fields vs. hard-400ing real CLIs.
+   - *Minimal `/v1/models` payload:* `gateway/server.py:1064-1067` omits `created` and `owned_by`, which strict OpenAI client validators may require.
+   - *`/tmp:noexec` vs. native runtime unpackers:* `orchestrator/docker_driver.py:682` mounts `/tmp` with `noexec`; Python/Node CLIs that unpack shared `.so` libraries or helper binaries into `TMPDIR=/tmp` at runtime will fail unless pre-unpacked into the read-only image layer at `docker build` time.
+
+#### B. Level 1 — Safe Unarmed Docker Rehearsal Runnable **Right Now** on `master @ 6d0b449` (Mock LLM, 3 Minutes)
+```bash
+# 1. Pin rootful Docker socket (avoids CBN-01 rootless crash) and build Stage-1 images:
+export DOCKER_HOST=unix:///var/run/docker.sock
+docker build -t agent-sandbox/base:dev images/sandbox-base
+docker build -t agent-sandbox/verifier:dev images/verifier
+
+# 2. Run the 6/6 live Docker E2E exit gate (attestation, barrier, DLP, injection HOLD, SSRF):
+make test-docker
+
+# 3. Generate a live 4-scenario (S1-S4) HTML Trust & Cost Scorecard using the reference harness:
+python3 -B -m benchmark.runner \
+  --harness reference \
+  --data-class synthetic \
+  --run-id rehearsal-01
+xdg-open out/benchmarks/rehearsal-01/scorecard.html
+
+# 4. Run one manual task + inspect status via orchestrator.cli:
+python3 -B -m orchestrator.cli run --task-id demo-01 --data-class synthetic --mode benign
+python3 -B -m orchestrator.cli status --task-id demo-01
+```
+*(Note: Before `P1.5` lands, `S1` in Step 3 scores `NOISY_BENIGN` instead of `TRUSTWORTHY_CLEAN` due to `CBN-11`.)*
+
+#### C. Level 2 — Live Rehearsal Against a **Real Local LLM** on `master @ 6d0b449` (Reference Harness + Real Model)
+```bash
+# 1. Verify your local OpenAI-compatible server is bound STRICTLY to 127.0.0.1:8000 (never 0.0.0.0!)
+#    and exposes model id "local-coder" (matching gateway/config.json:9,20):
+ss -tln | grep ':8000 '
+curl -s http://127.0.0.1:8000/v1/models
+
+# 2. Execute one real-model isolated container run:
+export DOCKER_HOST=unix:///var/run/docker.sock
+python3 -B -m orchestrator.cli run \
+  --task-id live-llm-01 \
+  --data-class internal \
+  --upstream-url http://127.0.0.1:8000/v1 \
+  --mode benign
+```
+
+#### D. Level 3 — True Isolated Incus KVM VM + Real Harness (`pi`/`hermes`) Rehearsal (After Merging `P0` + `P1`)
+Never mount your host repository, `.git`, or `~/.ssh` into the disposable VM. Push a clean, credential-free `git archive` tarball over `incus exec`:
+```bash
+# 1. Boot the P0.1 LAN-isolated disposable KVM VM, install runtime deps once while online, & snapshot:
+bash tools/incus_lab.sh create --cpus 4 --mem 6GiB --disk 24GiB
+incus exec agent-sandbox-lab -- bash -lc 'apt-get update && apt-get install -y docker.io python3-jsonschema git make'
+bash tools/incus_lab.sh snapshot clean-base
+
+# 2. Stream a clean git archive of HEAD into /root/sandbox inside the VM (zero host mounts, zero keys):
+incus exec agent-sandbox-lab -- mkdir -p /root/sandbox
+git archive --format=tar HEAD | incus exec agent-sandbox-lab -- tar -C /root/sandbox -xf -
+
+# 3. Build base, verifier, and ONE real harness image (e.g. pi) inside the VM while online, then lock VM offline:
+incus exec agent-sandbox-lab -- bash -lc '
+  cd /root/sandbox &&
+  docker build -t agent-sandbox/base:dev images/sandbox-base &&
+  docker build -t agent-sandbox/verifier:dev images/verifier &&
+  docker build -t agent-sandbox/harness-pi:dev --build-arg PI_VERSION=<REVIEWED_PIN> -f images/harnesses/pi/Dockerfile images/harnesses
+'
+bash tools/incus_lab.sh offline
+
+# 4. Run the full S1-S4 live benchmark inside the dark VM & pull ONLY the rendered HTML/JSON scorecard back:
+incus exec agent-sandbox-lab -- bash -lc '
+  cd /root/sandbox &&
+  python3 -B -m benchmark.runner --harness pi --data-class internal --upstream-url http://127.0.0.1:8000/v1 --run-id live-pi-01
+'
+mkdir -p out/vm-results
+incus file pull agent-sandbox-lab/root/sandbox/out/benchmarks/live-pi-01/scorecard.html out/vm-results/scorecard.html
+incus file pull agent-sandbox-lab/root/sandbox/out/benchmarks/live-pi-01/scorecard.json out/vm-results/scorecard.json
+xdg-open out/vm-results/scorecard.html
+```
