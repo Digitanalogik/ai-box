@@ -6,6 +6,8 @@ the key nor a registration API is exposed to the Pod. Retire the binding with
 store.revoke_sandbox(). Use a fresh sandbox_id and Pod UID on each launch.
 """
 import contextlib
+import http.client
+import io
 import ipaddress
 import json
 import os
@@ -20,7 +22,7 @@ import time
 import uuid
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from . import server, token_review
 from .postgres_store import PostgresStore
@@ -56,7 +58,7 @@ def _configuration(env):
             raise ValueError(name)
     if (not _DSN.fullmatch(env["DATABASE_URL"])
             or any(k.startswith("PG") and k not in ("PGSSLMODE", "PGSSLROOTCERT") for k in env)
-            or env.get("SSLKEYLOGFILE")):
+            or env.get("SSLKEYLOGFILE") or env.get("SSL_CERT_DIR")):
         raise ValueError("unsafe connection settings")
     host, _, port = env["GATEWAY_LISTEN"].rpartition(":")
     if not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535:
@@ -71,7 +73,8 @@ def _configuration(env):
                    or ".." in Path(p).parts or not Path(p).name or not p.isprintable()
                    or p != p.strip() for p in paths)):
         raise ValueError("invalid gateway paths")
-    ssl.create_default_context(cafile=env["SSL_CERT_FILE"])
+    upstream_tls = ssl.create_default_context(cafile=env["SSL_CERT_FILE"])
+    upstream_tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(env["GATEWAY_TLS_CERT"], env["GATEWAY_TLS_KEY"], password=b"")
@@ -90,7 +93,7 @@ def _configuration(env):
             or any(type(v) is not int or not 1 <= v <= _LIMITS[k] for k, v in limits.items())
             or limits["default_max_tokens"] > limits["max_tokens_cap"]):
         raise ValueError("unsafe Stage 2 policy")
-    return address, tls, cfg
+    return address, tls, cfg, upstream_tls
 
 
 class Bindings:
@@ -162,14 +165,55 @@ class _GuardedStore:
             # Preserve 503 inside the shared SSE handler's upstream try block.
             raise Refused(503, "store_unavailable", "") from None
 
+    def finish(self, call_id, state, actual=None):
+        try:
+            return self.store.finish(call_id, state, actual)
+        except Exception:
+            # Keep cancellation failures on the shared denial/audit path.
+            raise Refused(503, "store_unavailable", "") from None
+
+
+class _RequestReader(io.RawIOBase):
+    """Apply one deadline to every TLS read behind readline() and read()."""
+    def __init__(self, connection, timeout):
+        self.connection = connection
+        self.deadline = time.monotonic() + timeout
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        self.connection.settimeout(remaining)
+        return self.connection.recv_into(buffer)
+
 
 class Stage2Gateway(server.GatewayService):
-    def __init__(self, *, bindings, audience, account, spool, **kwargs):
+    def __init__(self, *, bindings, audience, account, spool, upstream_tls, **kwargs):
         super().__init__(**kwargs, store=_GuardedStore(bindings.store), log_content=False, barrier_enabled=True)
         self.bindings = bindings
         self.audience = audience
         self.account = account
         self.spool = spool
+        self.upstream_tls = upstream_tls
+        self._request = threading.local()
+
+    def upstream_conn(self, base_url):
+        url = urlsplit(base_url)
+        if url.scheme != "https" or not url.hostname:
+            raise ValueError("HTTPS upstream required")
+        conn = http.client.HTTPSConnection(url.hostname, url.port,
+                                           timeout=self.limits["upstream_timeout_s"],
+                                           context=self.upstream_tls)
+        return conn, url.path.rstrip("/")
+
+    def confirmed_revocation(self):
+        try:
+            return self.store.is_revoked(self._request.key) is True
+        except Exception:
+            return False
 
     def audit(self, event, *, active_key=None):
         if event.get("decision") == "allow" and event.get("http.status") != 200:
@@ -185,6 +229,11 @@ class Stage2Gateway(server.GatewayService):
                 record[field] = event[field]
         if "sandbox_id" in event:
             record["sandbox_sha256"] = server.sha16(event["sandbox_id"])
+        # Once SSE headers are out, GatewayService audits directly without
+        # calling _deny. A watcher abort alone does not establish revocation.
+        if (record.get("deny_reason") == "key_revoked" and getattr(self._request, "committed", False)
+                and not self.confirmed_revocation()):
+            record.update({"deny_reason": "store_unavailable", "http.status": 503})
         line = json.dumps(record) + "\n"
         with self._lock:
             if self.spool.tell() + len(line) > _SPOOL_LIMIT:
@@ -193,6 +242,8 @@ class Stage2Gateway(server.GatewayService):
             self.spool.flush()
             self.audit_events.append(record)
             print(line, end="", flush=True)
+            if record.get("decision") == "deny":
+                self._request.denied = True
 
     def start(self, *args, **kwargs):
         raise RuntimeError("Stage 2 requires open_gateway()")
@@ -250,10 +301,12 @@ class Stage2Gateway(server.GatewayService):
         svc = self
 
         class HTTPSHandler(super()._make_data_handler()):
-            timeout = 10
-            committed = False
+            timeout = 5
 
             def handle(self):
+                svc._request.committed = svc._request.denied = False
+                self.rfile.close()
+                self.rfile = io.BufferedReader(_RequestReader(self.connection, self.timeout))
                 self.handle_one_request()  # No pipelining or shared request state.
 
             def _send_json(self, status, obj):
@@ -264,6 +317,7 @@ class Stage2Gateway(server.GatewayService):
                 # Provider errors can contain prompts or secrets.
                 if code != 200 and not getattr(self, "local_response", False):
                     raise Refused(502, "upstream_error", "")
+                self.connection.settimeout(self.timeout)
                 super().send_response(code)
 
             def send_header(self, keyword, value):
@@ -273,7 +327,7 @@ class Stage2Gateway(server.GatewayService):
 
             def end_headers(self):
                 self.send_header("Connection", "close")
-                self.committed = True
+                svc._request.committed = True
                 super().end_headers()
 
             def handle_expect_100(self):
@@ -284,29 +338,41 @@ class Stage2Gateway(server.GatewayService):
                 self._send_json(code, {"error": {"type": "invalid_request"}})
 
             def _deny(self, err, ctx):
-                if err.code == "key_revoked" and not svc.store.is_revoked(self.key):
+                if err.code == "key_revoked" and not svc.confirmed_revocation():
                     err = Refused(503, "store_unavailable", "")
                 super()._deny(Refused(err.status, err.code, "request denied"), ctx)
 
             def _parse_content_length(self):
                 length = super()._parse_content_length()
-                # Consume the size-checked frame before authentication. Closing
-                # TLS with unread POST data can reset the peer and lose a 503.
-                self.body = super()._read_exact(length)
+                # Drain only small frames before auth to avoid losing an early
+                # error to a TCP reset. Larger bodies require a verified peer.
+                self.body = self._receive_body(length) if length <= 8192 else None
                 return length
 
+            def _receive_body(self, length):
+                try:
+                    return super()._read_exact(length)
+                except TimeoutError:
+                    raise Refused(408, "request_timeout", "") from None
+
             def _read_exact(self, length):
-                return self.body
+                body = self.body if self.body is not None else self._receive_body(length)
+                # Once authenticated, consume even large frames before a
+                # collector failure can trigger an early 503 and TCP reset.
+                svc.check_health()
+                return body
 
             def _auth(self, ctx):
+                self.ctx = ctx
                 auth = self.headers.get_all("Authorization", [])
                 if (len(auth) != 1 or "x-api-key" in self.headers
                         or not auth[0].startswith("Bearer ")):
                     raise Refused(401, "invalid_token", "")
                 row = svc.authenticate(self.client_address[0], auth[0][7:])
-                self.key = row["key"]
+                svc._request.key = row["key"]
                 ctx.update(sandbox_id=row["sandbox_id"], attempt=row["attempt"])
-                svc.check_health()
+                if self.command == "GET":
+                    svc.check_health()
                 return row
 
             def _enforce_barrier_and_revocation(self, st, slot, call_id, t_req_ns, actual, ctx):
@@ -357,9 +423,16 @@ class Stage2Gateway(server.GatewayService):
                     if self.path != "/v1/models":
                         return self.send_error(404)
                     return super().do_GET()
-                except Exception:
+                except Exception as exc:
+                    if self.path.startswith("/v1/") and not svc._request.denied:
+                        reason = "unavailable"
+                        if isinstance(exc, Refused) and exc.code == "store_unavailable":
+                            reason = exc.code
+                        ctx = getattr(self, "ctx", {"event": "llm.request"})
+                        with contextlib.suppress(Exception):
+                            svc.audit({**ctx, "decision": "deny", "deny_reason": reason, "http.status": 503})
                     # Never append a second response to a committed stream.
-                    if not self.committed:
+                    if not svc._request.committed:
                         self._send_json(503, {"error": {"type": "unavailable"}})
 
             do_GET = do_POST = _dispatch
@@ -373,16 +446,27 @@ class _HTTPS(ThreadingHTTPServer):
     def __init__(self, address, tls, service):
         self.tls = tls
         self.service = service
-        self.slots = threading.BoundedSemaphore(32)
+        self._peers = {}
+        self._peer_lock = threading.Lock()
         super().__init__(address, service._make_data_handler())
 
+    def _release(self, peer):
+        with self._peer_lock:
+            self._peers[peer] -= 1
+            if not self._peers[peer]:
+                del self._peers[peer]
+
     def process_request(self, request, client_address):
-        if not self.slots.acquire(blocking=False):
-            return self.shutdown_request(request)
+        peer = client_address[0]
+        with self._peer_lock:
+            count = self._peers.get(peer, 0)
+            if count >= 4 or sum(self._peers.values()) >= 32:
+                return self.shutdown_request(request)
+            self._peers[peer] = count + 1
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self.slots.release()
+            self._release(peer)
             raise
 
     def finish_request(self, request, client_address):
@@ -392,7 +476,7 @@ class _HTTPS(ThreadingHTTPServer):
             with self.tls.wrap_socket(request, server_side=True) as secure:
                 super().finish_request(secure, client_address)
         finally:
-            self.slots.release()
+            self._release(client_address[0])
 
     def handle_error(self, request, client_address):
         # No request lines, handshake diagnostics or backend tracebacks.
@@ -415,10 +499,10 @@ def _open_spool(path, flags):
 @contextlib.contextmanager
 def open_gateway():
     env = dict(os.environ)
-    address, tls, cfg = _configuration(env)
+    address, tls, cfg, upstream_tls = _configuration(env)
     with open(env["GATEWAY_AUDIT_LOG"], "a", encoding="ascii", opener=_open_spool) as spool, \
             contextlib.closing(PostgresStore(env["DATABASE_URL"])) as store:
-        svc = Stage2Gateway(config=cfg, bindings=Bindings(store), spool=spool,
+        svc = Stage2Gateway(config=cfg, bindings=Bindings(store), spool=spool, upstream_tls=upstream_tls,
                             audience=env["GATEWAY_AUDIENCE"], account=env["GATEWAY_SERVICE_ACCOUNT"],
                             replica=socket.gethostname(), barrier_socket=env["GATEWAY_BARRIER_SOCKET"])
         store.sweep(svc.replica)

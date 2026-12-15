@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 import uuid
@@ -31,6 +32,23 @@ DSN = "postgresql://gateway:dummy%23pw@postgres.agent-platform.svc.cluster.local
 MODELS = "/v1/models"
 CHAT = "/v1/chat/completions"
 PEER = "127.0.0.1"
+
+
+def certificate(directory, name):
+    ca, ca_key = directory / (name + ".crt"), directory / (name + ".key")
+    cert, key = directory / "leaf.pem", directory / "leaf.key"
+    csr, ext = directory / "leaf.csr", directory / "extensions"
+    ext.write_text(f"subjectAltName=IP:{PEER}\nbasicConstraints=critical,CA:FALSE\n")
+    req = ["openssl", "req", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"]
+    subprocess.run([*req, "-x509", "-days", "1", "-subj", "/CN=" + name,
+                    "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign",
+                    "-keyout", ca_key, "-out", ca], check=True, capture_output=True)
+    subprocess.run([*req, "-subj", "/CN=localhost", "-keyout", key, "-out", csr],
+                   check=True, capture_output=True)
+    subprocess.run(["openssl", "x509", "-req", "-in", csr, "-CA", ca, "-CAkey", ca_key,
+                    "-CAcreateserial", "-days", "1", "-extfile", ext, "-out", cert],
+                   check=True, capture_output=True)
+    return ca, cert, key
 
 
 def serve(case, listener):
@@ -80,14 +98,7 @@ class Stage2Tests(unittest.TestCase):
         cls.env = {v["name"]: v.get("value") for v in container["env"]}
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
-        directory = Path(tmp.name)
-        cert, key = directory / "cert", directory / "key"
-        subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "ec",
-                        "-pkeyopt", "ec_paramgen_curve:prime256v1", "-days", "1",
-                        "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:" + PEER,
-                        "-keyout", key, "-out", cert], check=True, capture_output=True)
-        ca = directory / "ca"
-        ca.write_bytes(cert.read_bytes())
+        ca, cert, key = certificate(Path(tmp.name), "corporate")
         cls.env.update(DATABASE_URL=DSN, GATEWAY_TLS_CERT=str(cert), GATEWAY_TLS_KEY=str(key),
                        PGSSLROOTCERT=str(ca), SSL_CERT_FILE=str(ca))
         cls.context = ssl.create_default_context(cafile=str(ca))
@@ -123,6 +134,7 @@ class Stage2Tests(unittest.TestCase):
             ("GATEWAY_LISTEN", "0.0.0.0:0"), ("GATEWAY_LISTEN", "0.0.0.0:65536"),
             ("GATEWAY_AUDIT_LOG", "../log"), ("GATEWAY_BARRIER_SOCKET", "/run/../socket"),
             ("PGSSLMODE", "prefer"), ("PGHOSTADDR", "127.0.0.1"), ("SSLKEYLOGFILE", "/tmp/log"),
+            ("SSL_CERT_DIR", "/etc/ssl/certs"),
             ("DATABASE_URL", DSN + "?sslmode=disable"), ("DATABASE_URL", DSN + "?hostaddr=127.0.0.1"),
             ("DATABASE_URL", DSN.replace("gateway:", "postgres:")), ("DATABASE_URL", "sqlite:///tmp/x"),
             *(("GATEWAY_LOG_CONTENT", value) for value in ("1", "00", "false", "0 "))]:
@@ -211,6 +223,78 @@ class Stage2Tests(unittest.TestCase):
         self.assertTrue(self.service._stop_event.is_set())
         self.assertEqual(self.stderr.getvalue(), "")
 
+    def test_upstream_only_trusts_configured_ca(self):
+        self.start()
+        url = f"https://{PEER}:{self.address[1]}/v1"
+        self.assertEqual(self.service.upstream_tls.minimum_version, ssl.TLSVersion.TLSv1_2)
+        with self.assertRaises(ValueError):
+            self.service.upstream_conn(url.replace("https:", "http:"))
+        conn, path = self.service.upstream_conn(url)
+        with contextlib.closing(conn):
+            self.assertEqual(path, "/v1")
+            conn.connect()
+
+        ca, cert, key = certificate(self.directory, "foreign")
+        digest = subprocess.check_output(["openssl", "x509", "-hash", "-noout", "-in", ca]).decode().strip()
+        (self.directory / (digest + ".0")).write_bytes(ca.read_bytes())
+        foreign = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        foreign.load_cert_chain(cert, key)
+        self.listener.tls = foreign
+        with patch.dict(os.environ, SSL_CERT_DIR=str(self.directory)):
+            # Control: OpenSSL's ambient trust now accepts this same leaf.
+            with contextlib.closing(http.client.HTTPSConnection(*self.address, timeout=2,
+                                                                context=ssl.create_default_context())) as c:
+                c.connect()
+            conn, _ = self.service.upstream_conn(url)
+            with contextlib.closing(conn), self.assertRaises(ssl.SSLCertVerificationError):
+                conn.connect()
+
+    def test_peer_quota_leaves_readiness_and_sibling_available(self):
+        self.start()
+        self.service.bindings.register(**self.registration)
+
+        def connect():
+            raw = socket.create_connection(self.address, timeout=2, source_address=("127.0.0.2", 0))
+            return self.context.wrap_socket(raw, server_hostname=PEER)
+
+        with contextlib.ExitStack() as held:
+            for _ in range(4):
+                held.enter_context(connect()).sendall(b"GET /v1/models HTTP/1.1\r\n")
+            with self.assertRaises((ssl.SSLError, ConnectionError)):
+                held.enter_context(connect())
+            self.assertEqual(self.request("/readyz", headers={})[0], 200)
+            self.assertEqual(self.request()[0], 200)
+        self.doCleanups()
+        self.assertEqual(self.listener._peers, {})
+
+    def test_total_read_deadline_and_bounded_unauthenticated_drain(self):
+        self.start()
+        self.listener.RequestHandlerClass.timeout = 0.15
+        prefix = b"POST /v1/chat/completions HTTP/1.1\r\nHost: local\r\nContent-Length: "
+        with self.context.wrap_socket(socket.create_connection(self.address, timeout=2),
+                                      server_hostname=PEER) as client:
+            client.sendall(prefix + b"1048576\r\n\r\n")
+            self.assertIn(b" 401 ", client.recv(256))
+        for partial in (prefix, prefix + b"500\r\n\r\n"):
+            with self.context.wrap_socket(socket.create_connection(self.address, timeout=2),
+                                          server_hostname=PEER) as client:
+                client.settimeout(0.025)
+                client.sendall(partial)
+                start = time.monotonic()
+                for _ in range(20):
+                    try:
+                        client.sendall(b"1")
+                        self.assertNotIn(b" 200 ", client.recv(128))
+                        break
+                    except TimeoutError:
+                        continue
+                    except (ConnectionError, ssl.SSLError):
+                        break
+                else:
+                    self.fail("connection survived continuous trickle")
+                self.assertLess(time.monotonic() - start, 0.45)
+        self.review.assert_not_called()
+
     def test_refuse_unsafe_spool_and_plaintext_start(self):
         self.audit.symlink_to(self.config_path)
         with patch.dict(os.environ, self.env, clear=True), self.assertRaises(OSError):
@@ -257,10 +341,44 @@ class Stage2Tests(unittest.TestCase):
             with patch.object(self.service.bindings, "lookup", side_effect=failures):
                 self.assertEqual(self.request(CHAT, b"{}")[0], 503)
         with patch.object(self.store, "reserve", side_effect=OSError(TOKEN)):
-            self.assertEqual(self.request(CHAT, self.body())[0], 503)
+            self.assertEqual(self.request(CHAT, self.body().ljust(65536))[0], 503)
         os.unlink(self.service.barrier_socket)
-        self.assertEqual(self.request(CHAT, self.body())[0], 503)
+        self.assertEqual(self.request(CHAT, self.body().ljust(65536))[0], 503)
         self.assertEqual(self.store.list_calls(self.sid), [])
+        records = [json.loads(line) for line in self.audit.read_text().splitlines()]
+        self.assertEqual([r["http.status"] for r in records], [503] * 4)
+        self.assertNotIn(TOKEN, self.audit.read_text())
+        self.assertNotIn(DSN, self.audit.read_text())
+
+    def test_outage_during_cancellation_preserves_audit(self):
+        self.start()
+        self.service.bindings.register(**self.registration)
+        conn = Mock()
+        response = conn.getresponse.return_value
+        response.status = 200
+        response.getheader.return_value = "application/json"
+        response.read.return_value = b"{}"
+        with patch.object(self.service, "upstream_conn", return_value=(conn, "/v1")), \
+                patch.object(self.store, "is_revoked", side_effect=OSError(DSN)), \
+                patch.object(self.store, "finish", side_effect=OSError(TOKEN)):
+            self.assertEqual(self.request(CHAT, self.body())[0], 503)
+        # Simulate a revoke indication followed by a failed confirmation.
+        with patch.object(self.service, "upstream_conn", return_value=(conn, "/v1")), \
+                patch.object(self.store, "is_revoked", side_effect=[True, OSError(DSN)]):
+            self.assertEqual(self.request(CHAT, self.body())[0], 503)
+        with patch.object(self.service, "upstream_conn", return_value=(conn, "/v1")), \
+                patch.object(self.store, "is_revoked", return_value=True):
+            self.assertEqual(self.request(CHAT, self.body())[0], 403)
+        spool = self.audit.read_text()
+        self.assertEqual(spool, self.stdout.getvalue())
+        records = [json.loads(line) for line in spool.splitlines()]
+        self.assertEqual(len(records), 3)
+        self.assertEqual(records[-1]["deny_reason"], "key_revoked")
+        for r in records[:2]:
+            self.assertEqual((r["decision"], r["http.status"], r["deny_reason"]),
+                             ("deny", 503, "store_unavailable"))
+        for secret in (DSN, PROMPT, TOKEN, self.key):
+            self.assertNotIn(secret, spool)
 
     def body(self, **fields):
         return json.dumps(dict(model="coder", messages=[{"role": "user", "content": PROMPT}], **fields))
@@ -334,6 +452,8 @@ class Stage2Tests(unittest.TestCase):
                     self.request(CHAT, self.body(stream=True))
                 self.assertEqual(raised.exception.partial, b"data: first\n\n")
                 self.assertTrue(aborted.is_set())
+                last = json.loads(self.audit.read_text().splitlines()[-1])
+                self.assertEqual((last["http.status"], last["deny_reason"]), (503, "store_unavailable"))
 
     def test_no_reflection_or_content_logging(self):
         self.start()
