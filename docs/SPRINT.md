@@ -31,9 +31,9 @@
 
 ---
 
-## Wave 2B & Parallel Tracks — Active Integration (`master` @ `55e0805`)
+## Wave 2B & Parallel Tracks — COMPLETED (`master` @ `7036c90`)
 
-All Wave 1, Wave 2A, M3 (`M3.1`–`M3.2`), and M4 (`M4.1`–`M4.2`) deliverables are merged on `master` (`55e0805`). Remaining active worktree:
+**Milestone M1 (`M1.1`–`M1.5`), M3 (`M3.1`–`M3.2`), and M4 (`M4.1`–`M4.2`) are all merged and green on `master` (`7036c90`)!**
 
 | Slice | Task Card / Scope | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Flaws / Goals Closed | Status |
 |---|---|---|---|---|---|---|---|
@@ -41,12 +41,15 @@ All Wave 1, Wave 2A, M3 (`M3.1`–`M3.2`), and M4 (`M4.1`–`M4.2`) deliverables
 | **M4.1** | [k8s-deployment.md](k8s-deployment.md) (`M4.1`) | Merged `49352b1` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `gateway/auth_sidecar.py`, `gateway/token_review.py`, `gateway/postgres_store.py`, `tests/test_auth_sidecar.py`, `tests/test_token_review.py`, `tests/test_postgres_store.py` | **F12 (#1, #3)** — UID-isolated JWT sidecar, `TokenReview`, `PostgresStore` | `DONE` |
 | **M3.1** | [harness-benchmark.md](harness-benchmark.md) (`images/harnesses/`) | Merged `5f53e30` | **Qwen4-35B-A3B** | **Gemini #1** | `images/harnesses/`, `tests/test_harness_wrappers.py` | Non-root harness wrappers (`aimo`, `hermes`, `pi`, `codex`), `registry.py`, hardened `launcher.py` | `DONE` |
 | **M4.2** | [k8s-deployment.md](k8s-deployment.md) (`M4.2`) | Merged `55e0805` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `k8s/`, `tests/test_k8s_manifests.py` | **F12 (#1–#4)** — Hardened K8s, Cilium, gVisor `seccheck` & 49-key OTel manifests | `DONE` |
-| **M1.4d + M1.5** | [M1.4-orchestrator.md](tasks/M1.4-orchestrator.md) | `m1-orchestrator` (`feat/m1-orchestrator`) | **Gemini #2** | **ChatGPT 6.3 Astra** *(Codex)* | `orchestrator/docker_driver.py`, `orchestrator/cli.py`, `tests/test_orchestrator_driver.py`, `tests/test_e2e_docker.py`, `Makefile` (`test-docker` target) | **F09 (workstation Docker)** + Stage 1 5-scenario unarmed E2E gate | `IN_PROGRESS` |
+| **M1.4d + M1.5** | [M1.4-orchestrator.md](tasks/M1.4-orchestrator.md) | Merged `7036c90` | **Gemini #2** | **ChatGPT 6.3 Astra** *(2 rounds; Lead sign-off)* | `orchestrator/{attest,cli,docker_driver}.py`, `tests/test_{e2e_docker,orchestrator_attest,orchestrator_driver}.py`, `Makefile` (`test-docker`) | **F09 (workstation Docker)** + Stage 1 6/6 live Docker unarmed E2E gate | `DONE` |
 
 ---
 
-## Next Available Actions (Astra & Qwen Free)
+## Active Pre-Wave-3 Slices (`ops` + `M4.3` Prerequisite)
 
-- **Astra (`ChatGPT 6.3 Astra`):** Cross-model adversarial review of `feat/m1-orchestrator` (read-only `codex -s read-only`) as soon as Gemini #2 hands off!
-- **Qwen (`Qwen4-35B-A3B`):** Tier-1 `make check` `<5 s` speed optimization (profile slowest tests and remove avoidable sleep/subprocess overhead without weakening security assertions).
-- **Owner (`Tatu`):** Provision Incus KVM lab VM (`sudo apt install -y incus incus-client qemu-system-x86`, `incus admin init --minimal`, `bash tools/incus_lab.sh create`) to unlock **M2.1–M2.3** (`runsc` + `seccheck`) and **M4.3** (`k3s` + `Cilium`).
+| Slice | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Goal | Status |
+|---|---|---|---|---|---|---|
+| **Ops · Tier-1 `<5 s`** | `ops-tier1-speed` (`feat/ops-tier1-speed`) | **Qwen4-35B-A3B** | **Gemini #1** | `tests/test_reference_harness.py`, `tests/test_gateway_adversarial.py`, `tests/test_observe_wal.py`, `tests/test_harness_wrappers.py` | Restore `make check` `<5 s` (`AGENTS.md` §4 #3) with zero weakened assertions | `IN_PROGRESS` |
+| **M4.3 Prep · Stage 2 Gateway** | `m4-stage2-gateway` (`feat/m4-stage2-gateway`) | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `gateway/stage2.py`, `tests/test_stage2_gateway.py` | Stage 2 HTTPS Gateway Adapter (`/readyz`, `PostgresStore`, `TokenReview`) for `k8s/30-gateway.yaml` | `IN_PROGRESS` |
+
+**Wave 3 Trigger (Owner):** Provision Incus KVM lab VM (`sudo apt install -y incus incus-client qemu-system-x86`, `incus admin init --minimal`, `bash tools/incus_lab.sh create`) to unlock **M2.1–M2.3** (`runsc` + `seccheck`) and **M4.3** (`k3s` + `Cilium`).
