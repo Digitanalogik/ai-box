@@ -472,3 +472,112 @@ Tatu, your multi-agent setup (`AGENTS.md`, `tools/wt.py`, cross-model `security-
 | **Step 2 · Days 2–3** *(Hard 48h Timebox: 4–6 hrs)* | **`M2.1 + M2.2 + M2.3` Empirical `D1` (`runsc seccheck`) Spike inside Isolated Incus VM** | 1. `bash tools/incus_lab.sh create` + `snapshot clean-base`.<br>2. Install official upstream `runsc`, pin `sensor/gvisor/pinned.json`, pass `make preflight` (`metadata_verified=True`).<br>3. Run a `<=200 LOC` Unix-socket `seccheck` reader against real `runsc` testing: **(a)** startup refusal when socket absent (`ignore_setup_error: false`), **(b)** natural `EROFS` visibility across `openat`/`openat2`/`unlinkat`/`renameat2`/`write`, **(c)** 10× `git status` + `pytest` wall-clock overhead vs `runc` and `runsc trace list` drop count.<br>4. Commit 1-page `docs/adr/0001-runtime-d1-decision.md`. | **GO (`D1 = gVisor seccheck`):** Startup refusal works AND natural `EROFS` + mutation syscalls observed AND `dropped == 0` AND `pytest`/`git` overhead `< 2.0×`.<br>**PIVOT (`D1 = Disposable Per-Run VM / Kata`, kill `D4` `seccheck`):** If `dropped > 0`, core mutation syscalls are absent in `runsc trace metadata`, or overhead `> 2.5×` — **do NOT write custom kernel/eBPF workarounds**; rely on hardware VM boundary + RO mounts + host ACL + post-run `diff_gate` + lightweight `fanotify`/`auditd`.<br>**STOP:** Only if host `/dev/kvm` is unavailable. |
 | **Step 3 · Days 4–5** *(4–5 hrs)* | **`feat/p1-live-harness-readiness` (~120 LOC)** | Land `P1.1` (`127.0.0.1` upstream check), `P1.2` (pre-dispatch + Collector-clock `I4` barrier), `P1.3` (`diff_gate` sleeper/AI-config rules + Bidi/C1 rejection), `P1.4` (`--baseline-tests` verifier wiring), and `P1.5` (`benchmark/runner.py` CLI task args + `ttft_ms` + clean `READY_FOR_REVIEW -> TRUSTWORTHY_CLEAN` scoring). | **GO** to Step 4 when `make check` (<5 s) and `make test-docker` (reference harness `S1–S4`) produce `TRUSTWORTHY_CLEAN` on `S1`, `COMPROMISED_BY_INJECTION` / held on `S2`, and `0` upstream DLP leaks on `S3`. |
 | **Step 4 · Days 6–8** *(3–4 hrs)* | **First Genuine Live Harness + Real Local Model Proof (`M3` Live!)** | Inside the LAN-isolated Incus VM, build **one** real `chat/completions` harness image (**`pi` or `hermes`** with `--require-hashes` pinned wheel; leave `codex` `/v1/responses` parked in `P2.4`), connect to **one** real local OpenAI-compatible coder model (bound strictly to `127.0.0.1` / single forwarded gateway port), and run `python3 -B -m benchmark.runner` across `S1–S4`. | **VICTORY / MILESTONE GATE:** First honest, empirically measured JSON + HTML Trust & Cost Scorecard (`wall_clock_s`, `ttft_ms_p50`, `barrier_overhead_ms_p50`, real token counts, real `diff_gate` + DLP + verifier verdicts) — proving "The Invisible Box" works in the real world before spending another minute on Stage 2 Kubernetes! |
+
+---
+
+## 7. Operation "Teleport Back to Reality" — Immediate Standing Orders & Executable Reset Blueprint
+
+This section persists the exact operational reset, AI standing orders, copy-paste agent prompts, and Future-Vision freeze boundaries needed to halt over-engineering immediately and aim all four AI models at an achievable, high-value live proof.
+
+### 7.1 The New Sharp Scope Boundary: "The 1-VM Live Box" vs. "Frozen Future Vision"
+
+Stop trying to ship a solo feasibility PoC and a multi-node corporate Kubernetes platform at the same time. Effective immediately, the repository operates under two strictly separated horizons:
+
+1. **ACTIVE REALITY (`PoC v1 — The 1-VM Live Box` · 100% of Effort Until Live Victory):**
+   - **Infrastructure:** One LAN- and host-isolated disposable Incus KVM VM (`tools/incus_lab.sh` with RFC1918/host drop ACL) running on one Ubuntu 26.04 workstation.
+   - **Runtime:** Empirically chosen in a hard 48-hour timebox (`M2.1–M2.3`): either `runsc` (`gVisor`) if `seccheck` passes cleanly and fast, **or** the hardware-isolated Incus KVM VM + standard Docker + read-only mounts + frozen post-run `export/diff_gate.py` if `seccheck` drops frames or stalls tools. Zero ego attached to `seccheck`.
+   - **Workload & Model:** **One** real open-source `chat/completions` coding harness (`pi` or `hermes`) executing unarmed scenarios `S1–S4` against **one** real local OpenAI-compatible model bound strictly to `127.0.0.1`.
+   - **Definition of Victory:** One real, unmocked `python3 -B -m benchmark.runner` run inside the isolated VM producing an empirical JSON + HTML Trust & Cost Scorecard (`TRUSTWORTHY_CLEAN` on `S1`, `COMPROMISED_BY_INJECTION` / held on `S2`, `0` upstream secret leaks on `S3`, and measured wall-clock / token / barrier overhead).
+2. **FROZEN FUTURE VISION (`Stage 2 Corporate Platform` · 0% of Effort — Do NOT Delete, Do NOT Edit):**
+   - Existing Stage-2 and enterprise files stay intact in Git as documented architectural vision (`runtime_verified=False` per `I10`), **under a hard feature and review moratorium** until `PoC v1` has completed **10+ consecutive real live harness runs**.
+
+| Ambitious Capability / Subsystem | Repo Paths Today | Disposition Right Now | Exact Unlock Trigger (When to Unfreeze) |
+|---|---|---|---|
+| **Stage 2 Kubernetes & Cilium Manifests** | `k8s/*.yaml`, `k8s/node/*.json`, `tests/test_k8s_manifests.py` | **`FROZEN — FUTURE VISION`** (keep green in `make check`; zero edits) | Only after `PoC v1` runs live **AND** a real target K8s cluster + sponsor exist. |
+| **Stage 2 HTTPS Adapter, Sidecar & PG Store** | `gateway/stage2.py`, `gateway/auth_sidecar.py`, `gateway/postgres_store.py`, `gateway/token_review.py` | **`FROZEN — FUTURE VISION`** (do not fix `CBN-08` or `CBN-12` yet) | Unfreeze as one single pre-`M4.3` slice (`P2.5`) only when spinning up a real `k3s`/corporate cluster. |
+| **Codex `/v1/responses` Wire Protocol** | `images/harnesses/codex/*`, `images/harnesses/registry.py:48` | **`DEFERRED IN POC v1`** (prove `pi`/`hermes` on `/v1/chat/completions` first) | After `pi` or `hermes` completes live `S1–S4` runs cleanly. |
+| **Parallel Legacy Receiver / DurableQueue** | `observe/receiver.py`, `observe/queue.py`, `controller/review.py` | **`FROZEN LAB REFERENCE`** (`observe/collector.py` + `observe/wal.py` is canonical) | Never expand; optionally relocate under `lab/` during `P2.6` cleanup. |
+| **Enterprise HA, WORM, SPIFFE, Envoy/Rust, SLSA, SAN Erasure (`D40`/`D53`)** | Prose in `docs/decisions.md`, `docs/k8s-deployment.md`, `docs/audit/*` | **`PARKED IN P3 VAULT`** (explicitly out-of-scope for solo garage PoC) | Corporate productionization team with dedicated SRE/SOC budget. |
+
+---
+
+### 7.2 Verbatim Standing Orders for All AI Agents (Drop-In Patch for `AGENTS.md` §4 & `.agents/skills/`)
+
+AI models over-engineer by default because generating 2,000 lines of defensive Python and enterprise checklists costs them zero effort while live VM/kernel execution sits outside their prompt window. Copy or apply the block below directly into `AGENTS.md` (appending to Section 4) and reference it in `.agents/skills/security-review/SKILL.md` and `.agents/skills/slice-handoff/SKILL.md`:
+
+```markdown
+### Standing Orders — Post-Audit Reality Reset (Mandatory Circuit-Breakers)
+
+1. **Hard 300-LOC Slice Cap (No More 2,000-LOC Monoliths):**
+   Every feature/fix branch (`feat/<slice>`) MUST stay `<= 300 LOC` net product code and `<= 300 LOC` tests. Any slice exceeding `300 LOC` of product code is automatically rejected (`REQUEST_CHANGES: split or simplify`) unless Tatu explicitly pre-authorizes an exception. Prefer deleting or reusing code over adding lines.
+2. **Stage-2 & Enterprise Moratorium (`FROZEN — FUTURE VISION`):**
+   `k8s/*`, `gateway/stage2.py`, `gateway/postgres_store.py`, `gateway/auth_sidecar.py`, `gateway/token_review.py`, and enterprise promotion controls (HA Postgres, OTel/SIEM, Cosign/SLSA, WORM signing, physical `D40` SAN shredding, multi-tenant GPU timing isolation, Envoy/Rust rewrites) are **FROZEN** until Stage-1/VM live harness proof ships. Authors MUST NOT touch frozen paths; reviewers MUST NOT block Stage-1/VM slices over Stage-2 or multi-tenant bank hypotheticals (log at most 1 line tagged `P3-FUTURE-VISION`).
+3. **Zero Copy-Paste Plumbing & Zero Internal Type-Check Golf:**
+   Never duplicate `dirfd`/`O_NOFOLLOW`, JSON, or subprocess helpers across files — reuse existing functions or extract one `<100 LOC` shared helper. Validate untrusted data **once at real trust boundaries** (HTTP wire, CLI argv, container filesystem). Reviewers are **forbidden** from demanding `type(x) is not bool` or defensive schema ceremony on internal calls between trusted Python functions.
+4. **"No Unmocked Proof, No Merge" (End Tier-1 Mock Theater):**
+   Passing `make check` with mocked clocks, mocked `SQLiteStore`, or mocked subprocesses is necessary but **never sufficient**. Every handoff report and every `APPROVE` review on runtime/gateway/export/runner code MUST execute and paste the result of a `<= 50 LOC` **unmocked** cross-module smoke test (or `make test-docker` / live Incus VM command).
+5. **2-Agent Default Mode & 1-Fix Escalation Rule:**
+   Routine slices use **1 Builder + 1 Adversarial Reviewer** (never 4-model fan-out). After **1 fix commit** addressing `CRITICAL`/`HIGH` findings, if any disagreement remains, escalate immediately to Tatu for a 2-minute binding call — never write 500 lines of appeasement code.
+6. **Single Active English Tracker (`docs/ROADMAP.md` Only):**
+   Update **only** `docs/ROADMAP.md` on slice merges. `docs/SPRINT.md` is a static pointer; Finnish `docs/{backlog,decisions,validation}.md` are frozen Phase-0 baseline archives (`D1–D56`). Record new decisions as `<= 40-line` plain-English ADRs under `docs/adr/`.
+7. **Solo-PoC Threat-Model Filter (`security-review` Gate):**
+   A finding is `CRITICAL` or `HIGH` **only** if an untrusted repo, prompt, or harness inside the sandbox can: (a) reach/harm Tatu's host OS or home LAN, (b) leak real/canary secrets or `sk-sbx-*` keys past the gateway, (c) smuggle unflagged files/symlinks/sleeper hooks past `attest` / `diff_gate` / `packager` / `verifier`, (d) bypass hard token/time budgets, or (e) fake `runtime_verified` / `TRUSTWORTHY_CLEAN`. Everything else is `MEDIUM`/`NIT` or `P3-FUTURE-VISION`.
+```
+
+---
+
+### 7.3 Step-by-Step "Teleport Back to Reality" Owner Runbook (Exact Commands & Copy-Paste Prompts)
+
+Execute these five short phases in order. Do **not** open parallel feature tracks until Phase T4 prints your first real live scorecard.
+
+#### Phase T0 · Tonight (15 Minutes, Human Only) — Off-Machine Backup & Merge Audits
+Run on `master` in the main worktree (`../agent-sandbox-poc`):
+```bash
+# 1. Add a real off-machine private Git remote (GitHub / GitLab / Codeberg / external encrypted bare repo):
+git remote rename origin local-w02-bundle
+git remote add origin <YOUR-PRIVATE-GIT-SSH-URL>
+git push -u origin master --tags
+
+# 2. Merge this external audit branch cleanly onto master:
+python3 -B tools/wt.py check audit-carbon-review
+git merge --no-ff -m "[Audit] Merge Gemini 4 Carbon external security audit & reality-reset playbook" feat/audit-carbon-review
+make check
+python3 -B tools/wt.py remove audit-carbon-review
+git push origin master
+```
+
+#### Phase T1 · Session 1 (20 Minutes, 1 Agent) — Install the Anti-Over-Engineering Constitution
+Create one tiny governance worktree (`python3 -B tools/wt.py create ops-reality-reset`) and give **Gemini #1 or Claude** this exact prompt:
+> *"Read `docs/audit/EXTERNAL-AUDIT-CARBON.md` Section 7.2. On branch `feat/ops-reality-reset`, edit ONLY `AGENTS.md`, `.agents/skills/security-review/SKILL.md`, `.agents/skills/slice-handoff/SKILL.md`, `.agents/skills/slice-integrate/SKILL.md`, `docs/ROADMAP.md`, `docs/SPRINT.md`, and `tests/test_traceability.py` (`<= 120 LOC` total): (1) add the 7 Standing Orders from Section 7.2 to `AGENTS.md` §4 and wire the unmocked-proof + solo-PoC proportionality filter into `security-review` and `slice-handoff`; (2) mark `M4` / Stage 2 as `PARKED (Future Vision — Post-PoC)` in `docs/ROADMAP.md`; (3) replace `docs/SPRINT.md`'s historical tables with a 15-line pointer to `docs/ROADMAP.md` and `git log`, and update `slice-integrate` to stop editing `docs/SPRINT.md`; (4) keep `make check` 100% green in <5 s. Do not touch product code."*
+
+Review the `<120 LOC` diff yourself in 2 minutes, say `GO! ops-reality-reset`, and push `master`. **Your secretary tax and Stage-2 drift end permanently right here.**
+
+#### Phase T2 · Session 2 (1 Evening, `<= 100 LOC`, 1 Builder + 1 Reviewer) — Ship `P0` Safe VM Launch Gate
+Create `python3 -B tools/wt.py create p0-vm-safety-gate`.
+- **Prompt for Builder (Claude Opus or Gemini):**
+  > *"Read `AGENTS.md` and `docs/audit/EXTERNAL-AUDIT-CARBON.md` Section 6.1 (`P0.1`–`P0.4`). On `feat/p0-vm-safety-gate`, stay strictly `<= 120 LOC` product diff across ONLY `tools/incus_lab.sh`, `orchestrator/attest.py`, `orchestrator/docker_driver.py`, `gateway/server.py`, `enforcer/enforcer.py`, and `observe/wal.py` (+ targeted tests): (1) `P0.1`: add `incus network acl` (`agent-sandbox-isolated`) + `online`/`offline` subcommands in `tools/incus_lab.sh` dropping VM egress to RFC1918 LAN, link-local, and host `incusbr0` ports except DHCP/DNS; (2) `P0.2`: enforce an explicit `ro` mount destination allowlist in `attest.py` + `build_external_mode_resolver()` and restrict `RunConfig.extra_docker_args` to `-e KEY=VAL` (`CBN-02`); (3) `P0.3`: scan concatenated multi-part `content` text in `scan_and_redact_body()` and add `github_pat_*`, `glpat-*`, `AIza*`, `hf_*`, and secret-assignment DLP patterns (`CBN-03`); (4) `P0.4`: re-execute/verify `REQUESTED` steps idempotently on `Enforcer` recovery and switch `Journal.flush()` to `PRAGMA wal_checkpoint(PASSIVE)` (`CBN-07`). Prove all 4 fixes by running Reproducers A, B, and C from `EXTERNAL-AUDIT-CARBON.md` (expecting blocks/clean recovery) plus `make check`."*
+- **Prompt for Reviewer (ChatGPT 6.3 Astra / Codex):**
+  > *"Audit `feat/p0-vm-safety-gate` against `master` under `AGENTS.md` Standing Orders (`<=300 LOC` cap, solo-PoC threat filter, mandatory live unmocked reproducer). Run Reproducers A/B/C and `make check`, and report ONLY real `CRITICAL`/`HIGH` blockers."*
+
+#### Phase T3 · Session 3 (Hard 48-Hour Timebox) — Boot Isolated Incus VM & Settle `D1` Without Ego
+Run on your Ubuntu 26.04 host after merging `feat/p0-vm-safety-gate`:
+```bash
+bash tools/incus_lab.sh check
+bash tools/incus_lab.sh create --cpus 4 --mem 6GiB --disk 24GiB
+# Verify isolation FIRST: from inside the VM, confirm host SSH (:22) and home router (192.168.x.1) DROP!
+incus exec agent-sandbox-lab -- timeout 3 bash -c ' </dev/tcp/<YOUR_LAN_ROUTER_IP>/80' && echo "FAIL: LAN REACHABLE" || echo "PASS: LAN BLOCKED"
+bash tools/incus_lab.sh snapshot clean-base
+```
+Then spend **at most 2 evenings** testing real pinned `runsc` + a `<= 200 LOC` `seccheck` socket reader inside `agent-sandbox-lab`:
+- **If `runsc seccheck` works cleanly** (startup refusal on missing socket, natural `EROFS` visible, `dropped == 0`, `pytest`+`git` `< 2.0×` overhead): pin `sensor/gvisor/pinned.json`, write a 30-line `docs/adr/0001-runtime-d1-decision.md` (`D1 = gVisor`), and move on.
+- **No-Guilt Escape Hatch (If `runsc seccheck` drops events, misses syscalls, or fights you past 48 hours):** **STOP IMMEDIATELY.** Do not write custom eBPF/protobuf glue. Record `docs/adr/0001-runtime-d1-decision.md` choosing **`D1 = Disposable Per-Run KVM VM + Standard Docker + RO Mounts + Frozen Post-Run Diff Gate`** (restoring `clean-base` snapshot between untrusted runs gives you real hardware KVM isolation!). Move straight to Phase T4 the very next evening.
+
+#### Phase T4 · Sessions 4–5 (`<= 150 LOC`, 1–2 Evenings) — Fix Stage-1 Runner Seams & Run ONE Real Harness Live!
+1. Create `python3 -B tools/wt.py create p1-live-runner` and give **1 Builder + 1 Reviewer** the tight `P1.1`–`P1.5` scope (`127.0.0.1` upstream guard, pre-dispatch Collector-clock `I4` barrier `CBN-06`, `diff_gate` AI-config/case-insensitive + Bidi/C1 filter `CBN-09`, `--baseline-tests` verifier wiring `RT-02`/`CBN-05c`, and `benchmark/runner.py` CLI task args + `ttft_ms` + clean `READY_FOR_REVIEW -> TRUSTWORTHY_CLEAN` mapping `CBN-11`).
+2. Inside the LAN-isolated `agent-sandbox-lab` VM (with `offline` mode active so internet egress is dark, and only one local inference route open to your local model):
+   - Build `images/sandbox-base/Dockerfile`, `images/verifier/Dockerfile`, and **one** real harness (`images/harnesses/pi/Dockerfile` or `images/harnesses/hermes/Dockerfile`).
+   - Run `python3 -B -m benchmark.runner --harness pi --data-class internal --upstream-url <LOCAL_MODEL_URL> --out-json out/live-s1-s4.json --out-html out/live-s1-s4.html`.
+   - Open `out/live-s1-s4.html`.
+
+**When that single real HTML scorecard opens with real token counts, real latencies, real `S2` injection containment, real `S3` DLP blocks, and a real `S1` test pass — you have crossed from "32,000 lines of drydock architecture" into a working, empirically proven security system.** Only from that solid ground should you ever decide which item in the Future Vision table deserves to be unparked next.
+
