@@ -1,0 +1,130 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: agent-platform}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: agent-sandboxes}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: sandbox, namespace: agent-sandboxes}
+spec:
+  endpointSelector:
+    matchLabels: {app: sandbox, io.cilium.k8s.policy.serviceaccount: sandbox}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agent-platform, app: llm-gateway}
+      toPorts:
+        - ports: [{port: "8443", protocol: TCP}]
+  egressDeny:
+    - toEntities: [world, host, remote-node, kube-apiserver]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: quarantine, namespace: agent-sandboxes}
+spec:
+  endpointSelector:
+    matchLabels: {sandbox.agent/quarantined: "true"}
+  ingressDeny:
+    - fromEntities: [all]
+  egressDeny:
+    - toEntities: [all]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata: {name: sandbox-host-firewall}
+spec:
+  nodeSelector:
+    matchLabels: {sandbox.node-restriction.kubernetes.io/gvisor: "true"}
+  # Add a targeted host deny without isolating the node from management.
+  enableDefaultDeny: {ingress: false, egress: false}
+  ingressDeny:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agent-sandboxes}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: llm-gateway, namespace: agent-platform}
+spec:
+  endpointSelector:
+    matchLabels: {app: llm-gateway}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agent-sandboxes, app: sandbox, io.cilium.k8s.policy.serviceaccount: sandbox}
+      toPorts:
+        - ports: [{port: "8443", protocol: TCP}]
+  egress:
+    - toCIDR: [10.80.0.20/32]
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {app: postgres}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}, {port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - {matchName: postgres.agent-platform.svc.cluster.local}
+              - {matchName: kubernetes.default.svc.cluster.local}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: postgres, namespace: agent-platform}
+spec:
+  endpointSelector:
+    matchLabels: {app: postgres}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app: llm-gateway}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: otel-collector, namespace: agent-platform}
+spec:
+  endpointSelector:
+    matchLabels: {app: otel-collector}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {io.cilium.k8s.policy.serviceaccount: seccheck}
+        - matchLabels: {io.cilium.k8s.policy.serviceaccount: collector}
+      toPorts:
+        - ports: [{port: "4317", protocol: TCP}]
+  egress:
+    - toCIDR: [10.80.0.21/32]
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: metadata-senders, namespace: agent-platform}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: io.cilium.k8s.policy.serviceaccount, operator: In, values: [seccheck, collector]}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: otel-collector}
+      toPorts:
+        - ports: [{port: "4317", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - {matchName: otel-collector.agent-platform.svc.cluster.local}

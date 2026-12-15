@@ -1,0 +1,122 @@
+apiVersion: v1
+kind: Service
+metadata: {name: llm-gateway, namespace: agent-platform}
+spec:
+  clusterIP: 10.43.0.80
+  selector: {app: llm-gateway}
+  ports: [{name: https, port: 443, targetPort: 8443}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: llm-gateway, namespace: agent-platform}
+data:
+  config.json: |
+    {
+      "dlp_action": "block",
+      "budget_mode": "hard",
+      "data_classes": ["internal"],
+      "logical_models": {"coder": {"internal": ["local", "local-coder"]}},
+      "upstreams": {
+        "local": {"provider": "local-openai", "base_url": "https://10.80.0.20/v1"}
+      },
+      "limits": {
+        "max_request_bytes": 1048576,
+        "max_response_bytes": 4194304,
+        "upstream_timeout_s": 120,
+        "max_inflight_per_key": 2,
+        "default_max_tokens": 1024,
+        "max_tokens_cap": 4096
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: llm-gateway, namespace: agent-platform}
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: llm-gateway}
+  template:
+    metadata:
+      labels: {app: llm-gateway}
+    spec:
+      serviceAccountName: llm-gateway
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: llm-gateway}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10010
+        runAsGroup: 10010
+        fsGroup: 10010
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: llm-gateway
+          # Requires the Stage 2 HTTPS adapter described in README.md.
+          image: registry.corp.invalid/agent/llm-gateway:m4.2
+          command: [/usr/local/bin/stage2-gateway]
+          ports: [{name: https, containerPort: 8443}]
+          readinessProbe:
+            httpGet: {scheme: HTTPS, path: /readyz, port: https}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: GATEWAY_STORE, value: gateway.postgres_store.PostgresStore}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: gateway-db, key: DATABASE_URL}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /etc/corp/ca.crt}
+            - {name: SSL_CERT_FILE, value: /etc/corp/ca.crt}
+            - {name: GATEWAY_LISTEN, value: "0.0.0.0:8443"}
+            - {name: GATEWAY_TLS_CERT, value: /etc/tls/tls.crt}
+            - {name: GATEWAY_TLS_KEY, value: /etc/tls/tls.key}
+            - {name: GATEWAY_TOKEN_VERIFIER, value: gateway.token_review.verify_token}
+            - {name: GATEWAY_AUDIENCE, value: llm-gateway.agent-platform.svc}
+            - {name: GATEWAY_SERVICE_ACCOUNT, value: "system:serviceaccount:agent-sandboxes:sandbox"}
+            - {name: GATEWAY_CONFIG, value: /etc/gateway/config.json}
+            - {name: GATEWAY_AUDIT_LOG, value: /var/log/gateway/audit.jsonl}
+            - {name: GATEWAY_LOG_CONTENT, value: "0"}
+            - {name: GATEWAY_EVIDENCE_BARRIER, value: "on"}
+            - {name: GATEWAY_BARRIER_SOCKET, value: /run/gateway/collector.sock}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "2", memory: 1Gi, ephemeral-storage: 512Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: runtime, mountPath: /run/gateway}
+            - {name: audit, mountPath: /var/log/gateway}
+            - {name: config, mountPath: /etc/gateway, readOnly: true}
+            - {name: tls, mountPath: /etc/tls, readOnly: true}
+            - {name: ca, mountPath: /etc/corp, readOnly: true}
+            - {name: reviewer, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        - name: runtime
+          emptyDir: {medium: Memory, sizeLimit: 16Mi}
+        - name: audit
+          emptyDir: {sizeLimit: 256Mi}
+        - name: config
+          configMap: {name: llm-gateway}
+        - name: tls
+          secret: {secretName: gateway-tls, defaultMode: 0400}
+        - name: ca
+          configMap: {name: corporate-ca}
+        - name: reviewer
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]

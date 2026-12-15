@@ -1,0 +1,62 @@
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata: {name: gvisor}
+handler: runsc
+scheduling:
+  nodeSelector: {sandbox.node-restriction.kubernetes.io/gvisor: "true"}
+  tolerations:
+    - {key: sandbox.agent/runtime, operator: Equal, value: gvisor, effect: NoSchedule}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: seccheck, namespace: agent-platform}
+spec:
+  selector:
+    matchLabels: {app: seccheck}
+  template:
+    metadata:
+      labels: {app: seccheck}
+    spec:
+      serviceAccountName: seccheck
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector: {sandbox.node-restriction.kubernetes.io/gvisor: "true"}
+      tolerations:
+        - {key: sandbox.agent/runtime, operator: Equal, value: gvisor, effect: NoSchedule}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10012
+        runAsGroup: 10012
+        fsGroup: 10012
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: seccheck
+          image: registry.corp.invalid/agent/seccheck:m2.2
+          command: [/usr/local/bin/seccheck-receiver]
+          args: [--socket=/run/seccheck/receiver.sock, --socket-mode=0660]
+          readinessProbe:
+            exec: {command: [/usr/local/bin/seccheck-receiver, --check=/run/seccheck/receiver.sock]}
+          env:
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "https://otel-collector.agent-platform.svc.cluster.local:4317"}
+            - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+            - {name: OTEL_EXPORTER_OTLP_CERTIFICATE, value: /etc/otel/ca.crt}
+            - {name: OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE, value: /etc/otel/tls.crt}
+            - {name: OTEL_EXPORTER_OTLP_CLIENT_KEY, value: /etc/otel/tls.key}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: socket, mountPath: /run/seccheck}
+            - {name: tls, mountPath: /etc/otel, readOnly: true}
+      volumes:
+        # Trusted node provisioning binds this directory into runsc's view.
+        - name: socket
+          emptyDir: {sizeLimit: 1Mi}
+        - name: tls
+          secret: {secretName: seccheck-client-tls, defaultMode: 0400}

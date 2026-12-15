@@ -1,0 +1,89 @@
+{
+  "trace_session": {
+    "name": "Default",
+    "ignore_missing": false,
+    "points": [
+      {
+        "name": "syscall/openat/enter",
+        "optional_fields": [
+          "fd_path"
+        ],
+        "context_fields": [
+          "time",
+          "container_id",
+          "thread_id",
+          "task_start_time"
+        ]
+      },
+      {
+        "name": "syscall/openat/exit",
+        "optional_fields": [
+          "fd_path"
+        ],
+        "context_fields": [
+          "time",
+          "container_id",
+          "thread_id",
+          "task_start_time"
+        ]
+      },
+      {
+        "name": "syscall/write/enter",
+        "optional_fields": [
+          "fd_path"
+        ],
+        "context_fields": [
+          "time",
+          "container_id",
+          "thread_id",
+          "task_start_time"
+        ]
+      },
+      {
+        "name": "syscall/write/exit",
+        "optional_fields": [
+          "fd_path"
+        ],
+        "context_fields": [
+          "time",
+          "container_id",
+          "thread_id",
+          "task_start_time"
+        ]
+      },
+      {
+        "name": "syscall/close/enter",
+        "optional_fields": [
+          "fd_path"
+        ],
+        "context_fields": [
+          "time",
+          "container_id",
+          "thread_id",
+          "task_start_time"
+        ]
+      },
+      {
+        "name": "syscall/close/exit",
+        "optional_fields": [
+          "fd_path"
+        ],
+        "context_fields": [
+          "time",
+          "container_id",
+          "thread_id",
+          "task_start_time"
+        ]
+      }
+    ],
+    "sinks": [
+      {
+        "name": "remote",
+        "ignore_setup_error": false,
+        "config": {
+          "endpoint": "/run/seccheck/receiver.sock"
+        }
+      }
+    ]
+  }
+}

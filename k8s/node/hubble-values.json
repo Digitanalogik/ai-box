@@ -1,0 +1,15 @@
+{
+  "hostFirewall": {"enabled": true},
+  "dnsProxy": {"dnsRejectResponseCode": "nameError"},
+  "hubble": {
+    "enabled": true,
+    "export": {
+      "static": {
+        "enabled": true,
+        "filePath": "/var/run/cilium/hubble/drops.log",
+        "allowList": ["{\"verdict\":[\"DROPPED\",\"ERROR\"]}"],
+        "fieldMask": ["time", "node_name", "source.namespace", "source.pod_name", "destination.namespace", "destination.pod_name", "verdict", "drop_reason_desc"]
+      }
+    }
+  }
+}
