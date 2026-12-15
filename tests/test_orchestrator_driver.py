@@ -634,6 +634,181 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
             res = orch.run(docker_driver.RunConfig(task_id="ast01-stopped", state_dir=tmp, command=noop_cmd))
             self.assertEqual(res.verdict_action, "READY_FOR_REVIEW")
 
+    def test_ast01_r2_ambiguous_or_missing_docker_state_rejected(self):
+        cid = "a" * 64
+
+        class CustomInspectDocker(FakeDockerCLI):
+            def __init__(self, payload: dict):
+                super().__init__()
+                self.payload = payload
+
+            def pause_container(self, _cid: str) -> None:
+                pass
+
+            def inspect_container(self, _cid: str) -> dict:
+                return self.payload
+
+        bad_payloads = (
+            {"State": {}},
+            {"State": {"Paused": False}},
+            {"State": {"Running": False}},
+            {"State": {"Running": 0, "Paused": 0}},
+            {"State": {"Running": "false", "Paused": "false"}},
+            {"State": {"Running": None, "Paused": False}},
+            {"State": None},
+            {},
+        )
+        for payload in bad_payloads:
+            for allow_stopped in (False, True):
+                with self.subTest(payload=payload, allow_stopped=allow_stopped):
+                    orch = _LoopbackOrchestrator(
+                        docker=CustomInspectDocker(payload), attest_fn=_pass_attest
+                    )
+                    with self.assertRaises(docker_driver.OrchestratorError):
+                        orch._ensure_frozen(cid, allow_stopped=allow_stopped)
+
+        # Explicit Running=False, Paused=False rejected before attestation, accepted before export.
+        stopped = _LoopbackOrchestrator(
+            docker=CustomInspectDocker({"State": {"Running": False, "Paused": False}}),
+            attest_fn=_pass_attest,
+        )
+        with self.assertRaises(docker_driver.OrchestratorError):
+            stopped._ensure_frozen(cid, allow_stopped=False)
+        self.assertEqual(
+            stopped._ensure_frozen(cid, allow_stopped=True)["State"]["Running"], False
+        )
+
+        # Explicit Running=True, Paused=True accepted in both phases.
+        paused = _LoopbackOrchestrator(
+            docker=CustomInspectDocker({"State": {"Running": True, "Paused": True}}),
+            attest_fn=_pass_attest,
+        )
+        self.assertTrue(paused._ensure_frozen(cid, allow_stopped=False)["State"]["Paused"])
+        self.assertTrue(paused._ensure_frozen(cid, allow_stopped=True)["State"]["Paused"])
+
+    def test_ast03_r2_publish_failure_recovers_idempotently_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "export.tar"
+            dst = Path(tmp) / "released.tar"
+            src.write_bytes(b"A")
+            sha_a = hashlib.sha256(b"A").hexdigest()
+            in_sha = "2" * 64
+
+            reg = docker_driver.ApprovalRegistryHelper(Path(tmp) / "approvals.jsonl")
+            inputs = docker_driver.approval.RunInputs(
+                task_id="ast03-r2-t1",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+            )
+            self.assertTrue(reg.register(inputs, docker_driver.approval.evaluate(inputs)).ok)
+
+            # Inject publish failure AFTER registry.approve() records RELEASED.
+            orig_publish = docker_driver._publish_staged_file
+
+            def failing_publish(_dir_fd, _tmp_name, _filename):
+                raise OSError("simulated atomic replace failure")
+
+            docker_driver._publish_staged_file = failing_publish
+            try:
+                with self.assertRaises(OSError):
+                    reg.approve(
+                        task_id="ast03-r2-t1",
+                        input_sha256=in_sha,
+                        output_sha256=sha_a,
+                        artifact_path=str(src),
+                        approved_by="tatu",
+                        dest_path=str(dst),
+                    )
+            finally:
+                docker_driver._publish_staged_file = orig_publish
+
+            self.assertEqual(reg.state_of("ast03-r2-t1"), "RELEASED")
+            self.assertFalse(dst.exists())
+
+            # Retry with wrong digest is rejected.
+            wrong = reg.approve(
+                task_id="ast03-r2-t1",
+                input_sha256=in_sha,
+                output_sha256="9" * 64,
+                artifact_path=str(src),
+                approved_by="tatu",
+                dest_path=str(dst),
+            )
+            self.assertFalse(wrong.ok)
+            self.assertEqual(wrong.reason, "no_held_export_with_these_hashes")
+            self.assertFalse(dst.exists())
+
+            # Retry with tampered source bytes is rejected without closing pending delivery.
+            src.write_bytes(b"B")
+            tampered = reg.approve(
+                task_id="ast03-r2-t1",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+                artifact_path=str(src),
+                approved_by="tatu",
+                dest_path=str(dst),
+            )
+            self.assertFalse(tampered.ok)
+            self.assertEqual(tampered.reason, "artifact_changed_since_review")
+            self.assertFalse(dst.exists())
+
+            # Retry with genuine bytes completes delivery idempotently ONCE.
+            src.write_bytes(b"A")
+            recovered = reg.approve(
+                task_id="ast03-r2-t1",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+                artifact_path=str(src),
+                approved_by="tatu",
+                dest_path=str(dst),
+            )
+            self.assertTrue(recovered.ok, recovered)
+            self.assertEqual(recovered.state, "RELEASED")
+            self.assertEqual(recovered.reason, "delivery_completed")
+            self.assertEqual(dst.read_bytes(), b"A")
+
+            # Subsequent attempt after DELIVERED is permanently blocked.
+            third = reg.approve(
+                task_id="ast03-r2-t1",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+                artifact_path=str(src),
+                approved_by="tatu",
+                dest_path=str(Path(tmp) / "duplicate.tar"),
+            )
+            self.assertFalse(third.ok)
+            self.assertEqual(third.reason, "task_already_released")
+            self.assertFalse((Path(tmp) / "duplicate.tar").exists())
+
+            # Negative control: task approved without dest_path cannot later trigger delivery.
+            inputs2 = docker_driver.approval.RunInputs(
+                task_id="ast03-r2-nodest",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+            )
+            self.assertTrue(reg.register(inputs2, docker_driver.approval.evaluate(inputs2)).ok)
+            no_dest = reg.approve(
+                task_id="ast03-r2-nodest",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+                artifact_path=str(src),
+                approved_by="tatu",
+                dest_path=None,
+            )
+            self.assertTrue(no_dest.ok)
+            late_dest = Path(tmp) / "late.tar"
+            blocked = reg.approve(
+                task_id="ast03-r2-nodest",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+                artifact_path=str(src),
+                approved_by="tatu",
+                dest_path=str(late_dest),
+            )
+            self.assertFalse(blocked.ok)
+            self.assertEqual(blocked.reason, "task_already_released")
+            self.assertFalse(late_dest.exists())
+
     def test_ast03_release_copy_detects_tamper_and_preserves_pending_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "export.tar"

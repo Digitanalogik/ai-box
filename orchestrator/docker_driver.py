@@ -29,7 +29,9 @@ Honest Stage 1 boundary (`I10`):
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+import fcntl
 import hashlib
 import http.client
 import json
@@ -702,8 +704,11 @@ class DockerCLI:
         res = self._run(["pause", cid], timeout=15.0, check=False)
         if res.returncode != 0:
             info = self.inspect_container(cid)
-            st = info.get("State") or {}
-            if st.get("Paused") is True or st.get("Running") is False:
+            st = info.get("State") if isinstance(info, dict) else None
+            if (isinstance(st, dict)
+                    and type(st.get("Paused")) is bool
+                    and type(st.get("Running")) is bool
+                    and (st["Paused"] is True or st["Running"] is False)):
                 return
             msg = (res.stderr or res.stdout or "").strip()
             raise OrchestratorError(f"docker pause failed while container still running: {msg}")
@@ -884,15 +889,21 @@ class DockerOrchestrator:
         return input_dir, workspace_dir, input_pack.sha256, before_manifest
 
     def _ensure_frozen(self, cid: str, *, allow_stopped: bool) -> dict:
-        """Pause container and verify frozen state externally via docker inspect (I3, I8)."""
+        """Pause container and verify explicit boolean Docker State externally (I3, I8, AST-01-R2)."""
         self.docker.pause_container(cid)
         info = self.docker.inspect_container(cid)
-        st = info.get("State") or {}
-        paused = st.get("Paused") is True
-        running = st.get("Running") is True
-        if paused and (running or allow_stopped):
+        st = info.get("State") if isinstance(info, dict) else None
+        if not isinstance(st, dict):
+            raise OrchestratorError(f"container {cid[:12]} missing State in docker inspect")
+        paused = st.get("Paused")
+        running = st.get("Running")
+        if type(paused) is not bool or type(running) is not bool:
+            raise OrchestratorError(
+                f"container {cid[:12]} has ambiguous docker State (running={running!r}, paused={paused!r})"
+            )
+        if paused is True and (running is True or allow_stopped):
             return info
-        if allow_stopped and not running:
+        if allow_stopped and running is False and paused is False:
             return info
         phase = "workspace inspection" if allow_stopped else "pre-key attestation"
         raise OrchestratorError(
@@ -1005,8 +1016,11 @@ class DockerOrchestrator:
                 return f"docker:netoff:{short}"
             if step == "freeze_workload":
                 info = self.docker.inspect_container(cid)
-                st = info.get("State") or {}
-                if st.get("Paused") is True or st.get("Running") is False:
+                st = info.get("State") if isinstance(info, dict) else None
+                if (isinstance(st, dict)
+                        and type(st.get("Paused")) is bool
+                        and type(st.get("Running")) is bool
+                        and (st["Paused"] is True or st["Running"] is False)):
                     return f"docker:frozen:{short}"
                 return None
             return None
@@ -1650,15 +1664,99 @@ class DockerOrchestrator:
 
 
 class ApprovalRegistryHelper:
-    """Thin wrapper managing the state directory's ApprovalRegistry and task records."""
+    """Thin wrapper managing the state directory's ApprovalRegistry and crash-safe deliveries."""
 
     def __init__(self, registry_path: Path, *, ttl_seconds: int = 86400):
         registry_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = registry_path
+        self.deliveries_path = registry_path.with_name(registry_path.stem + "_deliveries.jsonl")
         self.registry = approval.ApprovalRegistry(str(registry_path), ttl_seconds=ttl_seconds)
 
     def register(self, inputs: approval.RunInputs, verdict: approval.Verdict) -> approval.Outcome:
         return self.registry.register(inputs, verdict)
+
+    @contextmanager
+    def _delivery_locked(self):
+        fd = os.open(str(self.deliveries_path), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                raise OrchestratorError("unsafe delivery journal file")
+            os.fchmod(fd, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield fd
+        finally:
+            os.close(fd)
+
+    @staticmethod
+    def _read_delivery_rows(fd: int) -> list[dict]:
+        os.lseek(fd, 0, os.SEEK_SET)
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        rows = []
+        for line in b"".join(chunks).split(b"\n"):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                raise OrchestratorError("delivery journal corrupt") from None
+            if not isinstance(row, dict):
+                raise OrchestratorError("delivery journal corrupt")
+            rows.append(row)
+        return rows
+
+    @staticmethod
+    def _append_delivery_row(
+        fd: int,
+        *,
+        task_id: str,
+        input_sha256: str,
+        output_sha256: str,
+        state: str,
+        approved_by: str,
+    ) -> None:
+        row = {
+            "ts": time.time(),
+            "task_id": task_id,
+            "input_sha256": input_sha256,
+            "output_sha256": output_sha256,
+            "state": state,
+            "by": approved_by,
+        }
+        payload = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+        os.lseek(fd, 0, os.SEEK_END)
+        written = 0
+        while written < len(payload):
+            written += os.write(fd, payload[written:])
+        os.fsync(fd)
+
+    @staticmethod
+    def _delivery_status(rows: list[dict], task_id: str):
+        latest = None
+        for row in rows:
+            if row.get("task_id") != task_id:
+                continue
+            st = row.get("state")
+            if st == "DELIVERED":
+                return "DELIVERED"
+            latest = row
+        if latest and latest.get("state") == "DELIVERY_PENDING":
+            return ("PENDING", latest.get("input_sha256"), latest.get("output_sha256"))
+        return None
+
+    def _find_released_row(self, task_id: str) -> dict | None:
+        with self.registry._locked() as fd:
+            rows = self.registry._read(fd)
+        released = None
+        for row in rows:
+            if row.get("task_id") == task_id and row.get("state") == approval.RELEASED:
+                released = row
+        return released
 
     def approve(
         self,
@@ -1675,44 +1773,125 @@ class ApprovalRegistryHelper:
                 task_id, input_sha256, output_sha256, artifact_path, approved_by
             )
         _validate_release_dest(dest_path)
-        if not approval.SHA_RX.fullmatch(output_sha256 or ""):
-            return self.registry.approve(
-                task_id, input_sha256, output_sha256, artifact_path, approved_by
-            )
-        if self.state_of(task_id) in (approval.RELEASED, approval.REJECTED, approval.EXPIRED):
+        if (not approved_by or not isinstance(approved_by, str)
+                or not approval.SHA_RX.fullmatch(input_sha256 or "")
+                or not approval.SHA_RX.fullmatch(output_sha256 or "")):
             return self.registry.approve(
                 task_id, input_sha256, output_sha256, artifact_path, approved_by
             )
 
-        # AST-03: Copy and hash source bytes in ONE O_NOFOLLOW read pass into a private
-        # staged temp file inside the destination dirfd BEFORE recording RELEASED, so:
-        #   1. A source change/TOCTOU can never publish mismatched bytes.
-        #   2. A copy or digest failure never burns the one-time approval to RELEASED.
-        try:
-            dir_fd, tmp_name, filename, tmp_full_path = _stage_verified_copy(
-                artifact_path, dest_path, output_sha256
-            )
-        except (_ArtifactDigestMismatch, OSError):
-            return approval.Outcome(
-                False, "artifact_changed_since_review", state=self.state_of(task_id)
-            )
+        # AST-03 & AST-03-R2:
+        #   1. Copy + hash source bytes in ONE O_NOFOLLOW read pass before recording RELEASED.
+        #   2. Record durable DELIVERY_PENDING under flock before registry.approve() and
+        #      DELIVERED only after atomic _publish_staged_file() succeeds, so a publish error
+        #      or crash never permanently loses an approved export; a retry with the exact
+        #      approved (task_id, input_sha256, output_sha256) completes delivery idempotently
+        #      once and then seals DELIVERED against any further release.
+        with self._delivery_locked() as dfd:
+            d_rows = self._read_delivery_rows(dfd)
+            d_state = self._delivery_status(d_rows, task_id)
+            cur_state = self.registry.state_of(task_id)
 
-        published = False
-        try:
-            outcome = self.registry.approve(
-                task_id, input_sha256, output_sha256, tmp_full_path, approved_by
-            )
-            if outcome.ok:
+            if cur_state == approval.RELEASED:
+                if d_state == "DELIVERED" or d_state is None:
+                    return approval.Outcome(False, "task_already_released", state=approval.RELEASED)
+                _, pend_in, pend_out = d_state
+                released = self._find_released_row(task_id)
+                if (released is None
+                        or released.get("input_sha256") != input_sha256
+                        or released.get("output_sha256") != output_sha256
+                        or pend_in != input_sha256
+                        or pend_out != output_sha256
+                        or released.get("hold_category") not in approval.APPROVABLE):
+                    return approval.Outcome(
+                        False, "no_held_export_with_these_hashes", state=approval.RELEASED
+                    )
+                try:
+                    dir_fd, tmp_name, filename, _ = _stage_verified_copy(
+                        artifact_path, dest_path, output_sha256
+                    )
+                except (_ArtifactDigestMismatch, OSError):
+                    return approval.Outcome(
+                        False, "artifact_changed_since_review", state=approval.RELEASED
+                    )
+                published = False
+                try:
+                    _publish_staged_file(dir_fd, tmp_name, filename)
+                    published = True
+                finally:
+                    if not published:
+                        try:
+                            os.unlink(tmp_name, dir_fd=dir_fd)
+                        except FileNotFoundError:
+                            pass
+                    os.close(dir_fd)
+                self._append_delivery_row(
+                    dfd,
+                    task_id=task_id,
+                    input_sha256=input_sha256,
+                    output_sha256=output_sha256,
+                    state="DELIVERED",
+                    approved_by=approved_by,
+                )
+                return approval.Outcome(
+                    True, "delivery_completed", state=approval.RELEASED, recovery="manual_approval"
+                )
+
+            if cur_state in (approval.REJECTED, approval.EXPIRED):
+                return self.registry.approve(
+                    task_id, input_sha256, output_sha256, artifact_path, approved_by
+                )
+
+            try:
+                dir_fd, tmp_name, filename, tmp_full_path = _stage_verified_copy(
+                    artifact_path, dest_path, output_sha256
+                )
+            except (_ArtifactDigestMismatch, OSError):
+                return approval.Outcome(
+                    False, "artifact_changed_since_review", state=cur_state
+                )
+
+            published = False
+            try:
+                self._append_delivery_row(
+                    dfd,
+                    task_id=task_id,
+                    input_sha256=input_sha256,
+                    output_sha256=output_sha256,
+                    state="DELIVERY_PENDING",
+                    approved_by=approved_by,
+                )
+                outcome = self.registry.approve(
+                    task_id, input_sha256, output_sha256, tmp_full_path, approved_by
+                )
+                if not outcome.ok:
+                    self._append_delivery_row(
+                        dfd,
+                        task_id=task_id,
+                        input_sha256=input_sha256,
+                        output_sha256=output_sha256,
+                        state="DELIVERY_ABORTED",
+                        approved_by=approved_by,
+                    )
+                    return outcome
                 _publish_staged_file(dir_fd, tmp_name, filename)
                 published = True
-            return outcome
-        finally:
-            if not published:
-                try:
-                    os.unlink(tmp_name, dir_fd=dir_fd)
-                except FileNotFoundError:
-                    pass
-            os.close(dir_fd)
+                self._append_delivery_row(
+                    dfd,
+                    task_id=task_id,
+                    input_sha256=input_sha256,
+                    output_sha256=output_sha256,
+                    state="DELIVERED",
+                    approved_by=approved_by,
+                )
+                return outcome
+            finally:
+                if not published:
+                    try:
+                        os.unlink(tmp_name, dir_fd=dir_fd)
+                    except FileNotFoundError:
+                        pass
+                os.close(dir_fd)
 
     def reject(self, *, task_id: str, reason: str, approved_by: str) -> approval.Outcome:
         return self.registry.reject(task_id, reason, approved_by)
