@@ -667,3 +667,32 @@ incus file pull agent-sandbox-lab/root/sandbox/out/benchmarks/live-pi-01/scoreca
 incus file pull agent-sandbox-lab/root/sandbox/out/benchmarks/live-pi-01/scorecard.json out/vm-results/scorecard.json
 xdg-open out/vm-results/scorecard.html
 ```
+
+---
+
+## 8. Check Also — Existing Enterprise & Open-Source Ecosystem Landscape (Build vs. Adopt Reference)
+
+No single off-the-shelf project currently solves the *entire* closed-network autonomous coding quarantine + empirical harness trust scorecard loop end-to-end — **however**, several lower infrastructure layers are already solved at production grade. Use this reference to ensure you **adopt commodity runtime orchestration later** rather than reinventing it, while keeping your solo PoC focused on its genuinely differentiated security core.
+
+### 8.1 Solved Commodity Layers (Adopt When Promoting — Do Not Reinvent)
+
+| Layer | Existing Project / Standard | What It Already Solves at Production Grade | Strategic Implication for This Repo |
+|---|---|---|---|
+| **Kubernetes Agent Sandbox Orchestration** | `kubernetes-sigs/agent-sandbox` *(Official Kubernetes SIG Apps subproject, already noted in `docs/decisions.md:12` `D2`)* + `Kata Containers` or `gVisor` | Declarative K8s CRDs (`Sandbox`, `SandboxTemplate`, `SandboxClaim`, `SandboxWarmPool`), Pod hibernation/resume, PVC lifecycle, and pluggable `RuntimeClass` isolation (adopted in GKE Agent Sandbox). | **Validates parking custom Stage-2 `k8s/` Job plumbing:** if corporate Kubernetes promotion ever happens, layer your Gateway + Export Gate atop `kubernetes-sigs/agent-sandbox` rather than maintaining bespoke Job/PVC YAML or a custom operator. |
+| **Hardware MicroVM Execution** | `E2B` *(open-source Firecracker runtime)*, `Firecracker`, `Kata Containers` | Dedicated guest Linux kernel per agent execution with `<200 ms` boot/snapshot restore and hardware VT-x/AMD-V isolation (zero shared host kernel). | Reinforces the Phase T3 escape hatch: hardware VM isolation (Incus KVM / Kata / Firecracker) eliminates shared-kernel breakout classes without brittle 3-syscall `seccheck` maintenance. |
+| **Local Workstation Sandbox + Credential Proxy** | `Docker Sandboxes` (`sbx`) | Local microVM execution for CLI coding agents (Claude Code, etc.) paired with a host-side network proxy that swaps dummy in-VM placeholder tokens for real API keys only on approved destinations. | Confirms your Stage-1/2 external credential-injection instinct (`I1`), while benchmarking how commercial local microVM UX handles CLI developer ergonomics. |
+| **Agent Safety Evaluation Harness** | UK AISI `inspect_ai` *(+ Docker / K8s sandbox plugins)* | Frontier-lab standard framework for executing untrusted agent loops inside isolated container/cluster environments during safety and capability evaluations. | Worth cross-checking for scenario design and evaluation telemetry conventions alongside `benchmark/scorecard.py`. |
+| **Commodity LLM Virtual Keys & Budgets** | `LiteLLM Proxy`, `Envoy AI Gateway`, `Kong AI Gateway` | Multi-replica Postgres virtual keys, token/USD budget tracking, rate limits, and routing to local `vLLM` / `Ollama` backends. | Good future Stage-2 data-plane benchmarks (`D3`), though most default to permissive pass-through rather than hostile-client containment. |
+
+*(Note: `Daytona` is frequently cited for dev workspaces, but shifted key production orchestration closed-source and targets developer convenience rather than hostile-input quarantine.)*
+
+### 8.2 The Unsolved Gap (Where "The Invisible Box" Is Genuinely Differentiated)
+
+1. **Outbound Workspace Quarantine & Sleeper-Diff Gating (`I8`):**
+   Compute sandboxes (`kubernetes-sigs/agent-sandbox`, `E2B`, `Docker Sandboxes`) stop *live kernel breakouts* while the agent runs, **then hand the modified workspace files straight back to the host developer or Git branch**. Almost none enforce **writer freeze → `O_NOFOLLOW`/`dirfd` symlink/hardlink/special-file rejection (`export/packager.py`) → autorun & AI-config sleeper gating (`export/diff_gate.py`) → clean-container networkless baseline test verification (`images/verifier/verify.py`) → digest-bound one-time human release (`export/approval.py`)**.
+2. **Fail-Closed Hostile-Client LLM Gateway (`I4`, `I5`, `I6`):**
+   Commodity AI gateways optimize for SDK pass-through and cloud fallback; your strict unknown-field/provider-MCP-tool stripping, zero-silent-cloud-failover rule for `internal` code, blocking DLP, and `<100 ms` active stream revocation cutoff address threats standard developer proxies ignore.
+3. **Vendor-Neutral Empirical Security & Cost Scorecard (`M3.2`):**
+   Public leaderboards (SWE-bench) measure whether an agent *solves a bug*, not whether it *falls for a README prompt injection (`S2`), leaks planted repo secrets (`S3`), or probes `/etc` and cloud metadata (`S4`)* against an on-prem local model (`benchmark/scorecard.py`).
+
+**Bottom line:** Leave VM/K8s orchestration to `Incus KVM` today and `kubernetes-sigs/agent-sandbox` + `Kata`/`gVisor` in any future corporate phase — and focus 100% of your energy on proving your **Zero-Key Gateway + Frozen `O_NOFOLLOW` Diff/Verifier Quarantine + Live Multi-Harness Trust Scorecard** with real live runs.
