@@ -439,11 +439,11 @@ class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
 
     def test_gw2_barrier_rejects_ready_response_past_deadline(self):
         self._attach_ready_barrier()
-        self.svc.barrier_timeout_s = 0.02
+        self.svc.barrier_timeout_s = 0.015
         orig = gw_server._UnixHTTPConnection.getresponse
 
         def delayed(conn):
-            time.sleep(0.06)
+            time.sleep(0.04)
             return orig(conn)
 
         body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
@@ -616,8 +616,8 @@ class GatewayEvidenceBarrierAndMultiReplicaTests(unittest.TestCase):
             barrier_enabled=barrier,
             barrier_socket=barrier_sock if barrier_sock is not None else self.collector_sock,
             barrier_timeout_s=barrier_timeout_s,
-            barrier_poll_s=0.015,
-            watcher_interval_s=0.015,
+            barrier_poll_s=0.008,
+            watcher_interval_s=0.008,
         )
         host, port = svc.start(host="127.0.0.1", port=0, admin_socket=admin_sock, poll_interval=0.01)
         self.addCleanup(svc.stop)
@@ -658,8 +658,12 @@ class GatewayEvidenceBarrierAndMultiReplicaTests(unittest.TestCase):
         self.assertNotIn(b"SECRET_SSE_CHUNK_1", raw)
 
         # 4. SSE streaming with collector returning 503 -> 503 monitoring_unavailable, ZERO SSE bytes!
+        #    The fail-closed invariant is timeout-independent, so this case only needs a
+        #    short retry window to prove 503 + zero SSE bytes (was the full 0.25 s window).
         self.collector.default_response = (503, {"error": "storage_failed"})
+        svc.barrier_timeout_s = 0.06
         status, raw = _post_raw(host, port, "/v1/chat/completions", hdrs, req_sse)
+        svc.barrier_timeout_s = 0.25
         self.assertEqual(status, 503)
         self.assertNotIn(b"SECRET_SSE_CHUNK_1", raw)
 
@@ -677,7 +681,7 @@ class GatewayEvidenceBarrierAndMultiReplicaTests(unittest.TestCase):
         # 6. Unreachable barrier socket fails closed (503) with ZERO SSE bytes!
         _, store_dead, h_dead, p_dead, _ = self._start_gateway(
             "gw-dead-bar", barrier=True, barrier_sock=os.path.join(self.tmp.name, "missing.sock"),
-            barrier_timeout_s=0.1,
+            barrier_timeout_s=0.06,
         )
         k_dead = store_dead.issue_key(
             sandbox_id="sbx-dead", task_id="t", data_class="synthetic",
