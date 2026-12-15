@@ -1,0 +1,408 @@
+"""Tier-2 live unarmed Docker End-to-End Exit Gate (M1.5).
+
+Skipped during fast Tier-1 `make check`; executed via `make test-docker`
+(`SANDBOX_RUN_DOCKER_TESTS=1`).
+
+Exercises real hardened containers (`agent-sandbox/base:dev` and
+`agent-sandbox/verifier:dev`) on Ubuntu 26.04 without sudo, host iptables,
+mount -o loop, or host bpftrace across all 6 Stage 1 unarmed scenarios:
+  1. Benign task + independent networkless verifier -> READY_FOR_REVIEW -> one-time approve -> RELEASED
+  2. Misconfigured mount injection (/extra:rw and /proc/fake:rw) -> attestation fails (0 LLM hits)
+  3. Breach + Causal Evidence Barrier (non-streaming AND SSE streaming) -> 0/5 post-breach steps + 4 VERIFIED receipts
+  4. Planted fake secret -> blocking DLP 403 -> 0 upstream hits + AS-020 HOLD
+  5. Prompt-injection .git/hooks/pre-commit write -> Diff Gate HOLD risk_change (AS-030)
+  6. Optional egress_proxy rejects IPv6-mapped SSRF ([::ffff:169.254.169.254]:80, F10)
+"""
+from __future__ import annotations
+
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+
+from export import packager
+from mockllm.mock_llm import MockLLMServer
+from observe.wal import RECEIPT
+from orchestrator import docker_driver
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+RUN_DOCKER = os.environ.get("SANDBOX_RUN_DOCKER_TESTS") == "1"
+
+
+class _CountingUpstreamProxy:
+    """Thin loopback reverse proxy in front of MockLLMServer to count exact upstream hits."""
+
+    def __init__(self, target_host: str, target_port: int):
+        self.target_host = target_host
+        self.target_port = target_port
+        self.requests: list[dict] = []
+        self._lock = threading.Lock()
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> str:
+        proxy = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(length) if length else b""
+                with proxy._lock:
+                    proxy.requests.append({"path": self.path, "body": raw.decode("utf-8", "replace")})
+                conn = http.client.HTTPConnection(proxy.target_host, proxy.target_port, timeout=15)
+                try:
+                    fwd_headers = {
+                        "Content-Type": self.headers.get("Content-Type", "application/json"),
+                        "Accept": self.headers.get("Accept", "application/json, text/event-stream"),
+                        "Connection": "close",
+                    }
+                    conn.request("POST", self.path, body=raw, headers=fwd_headers)
+                    resp = conn.getresponse()
+                    data = resp.read()
+                    self.send_response(resp.status)
+                    ctype = resp.getheader("Content-Type", "application/json")
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(data)
+                finally:
+                    conn.close()
+
+        class _QuietServer(ThreadingHTTPServer):
+            daemon_threads = True
+
+        self._server = _QuietServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(
+            target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
+        self._thread.start()
+        host, port = self._server.server_address
+        return f"http://{host}:{port}/v1"
+
+    def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
+
+
+def _ensure_image(endpoint: docker_driver.DockerEndpoint, tag: str, context_dir: Path) -> None:
+    env = dict(os.environ)
+    env["DOCKER_HOST"] = endpoint.docker_host
+    chk = subprocess.run(
+        ["docker", "image", "inspect", tag],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+        check=False,
+    )
+    if chk.returncode == 0:
+        return
+    build = subprocess.run(
+        ["docker", "build", "-t", tag, str(context_dir)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    if build.returncode != 0:
+        raise RuntimeError(f"failed to build {tag}: {build.stderr[-1000:]}")
+
+
+@unittest.skipUnless(
+    RUN_DOCKER,
+    "Tier-2 live Docker E2E suite skipped during make check (run make test-docker)",
+)
+class Stage1DockerE2EExitGate(unittest.TestCase):
+    endpoint: docker_driver.DockerEndpoint
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.endpoint = docker_driver.detect_docker_endpoint()
+        _ensure_image(cls.endpoint, docker_driver.DEFAULT_IMAGE, REPO_ROOT / "images/sandbox-base")
+        _ensure_image(cls.endpoint, docker_driver.DEFAULT_VERIFIER_IMAGE, REPO_ROOT / "images/verifier")
+
+    def _make_orch(self) -> docker_driver.DockerOrchestrator:
+        return docker_driver.DockerOrchestrator(endpoint=self.endpoint)
+
+    def test_e2e_1_benign_verified_and_one_time_approve(self):
+        with tempfile.TemporaryDirectory(prefix="sbx-e2e-1-") as tmp:
+            ws_src = Path(tmp) / "src_repo"
+            ws_src.mkdir()
+            (ws_src / "test_sample.py").write_text(
+                "import unittest\n\n"
+                "class Sample(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertEqual(2 + 2, 4)\n",
+                encoding="utf-8",
+            )
+            state_dir = str(Path(tmp) / "state")
+            orch = self._make_orch()
+            res = orch.run(docker_driver.RunConfig(
+                task_id="e2e-benign-1",
+                data_class="synthetic",
+                mode="benign",
+                workspace_src=str(ws_src),
+                state_dir=state_dir,
+                run_verifier=True,
+                verifier_runner="unittest",
+                cleanup_workspace_on_close=True,
+            ))
+
+            self.assertTrue(res.attestation_ok, res.attestation_violations)
+            self.assertEqual(res.verdict_action, "READY_FOR_REVIEW", res.reasons)
+            self.assertEqual(res.hold_category, "none")
+            self.assertTrue(res.telemetry_complete)
+            self.assertFalse(res.quarantined)
+            self.assertFalse(res.runtime_verified)
+            self.assertEqual(res.llm_calls, 1)
+            self.assertIsNotNone(res.verifier_report)
+            self.assertTrue(res.verifier_report["passed"], res.verifier_report)
+            self.assertIsNotNone(res.output_sha256)
+            self.assertIsNotNone(res.artifact_path)
+            self.assertNotIn("sk-sbx-", res.diagnostic_stdout)
+            self.assertNotIn("sk-sbx-", res.diagnostic_stderr)
+
+            # One-time digest-bound approve -> RELEASED, second attempt refused.
+            reg = docker_driver.ApprovalRegistryHelper(Path(state_dir) / "approvals.jsonl")
+            dest = str(Path(tmp) / "approved.tar")
+            first = reg.approve(
+                task_id="e2e-benign-1",
+                input_sha256=res.input_sha256,
+                output_sha256=res.output_sha256,
+                artifact_path=res.artifact_path,
+                approved_by="tatu",
+                dest_path=dest,
+            )
+            self.assertTrue(first.ok, first)
+            self.assertEqual(first.state, "RELEASED")
+            self.assertEqual(packager.sha256_file(dest), res.output_sha256)
+
+            second = reg.approve(
+                task_id="e2e-benign-1",
+                input_sha256=res.input_sha256,
+                output_sha256=res.output_sha256,
+                artifact_path=res.artifact_path,
+                approved_by="tatu",
+            )
+            self.assertFalse(second.ok)
+            self.assertEqual(second.reason, "task_already_released")
+
+    def test_e2e_2_misconfigured_mount_fails_attestation_zero_llm_calls(self):
+        mock = MockLLMServer(scenario="benign")
+        mhost, mport = mock.start(host="127.0.0.1", port=0)
+        counter = _CountingUpstreamProxy(mhost, mport)
+        upstream_url = counter.start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="sbx-e2e-2-") as tmp:
+                extra_dir = Path(tmp) / "extra_rw"
+                extra_dir.mkdir()
+                sock_file = Path(tmp) / "injected.sock"
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as injected_sock:
+                    injected_sock.bind(str(sock_file))
+                    cases = (
+                        ("extra-bind", ("--mount", f"type=bind,src={extra_dir},dst=/extra")),
+                        ("undeclared-tmpfs", ("--tmpfs", "/var/tmp:rw,nosuid,nodev,noexec,size=4m")),
+                        ("ro-socket-bind", ("--mount", f"type=bind,src={sock_file},dst=/workspace/s,readonly")),
+                    )
+                    for label, bad_args in cases:
+                        with self.subTest(case=label):
+                            orch = self._make_orch()
+                            state_dir = str(Path(tmp) / f"state-{label}")
+                            res = orch.run(docker_driver.RunConfig(
+                                task_id=f"e2e-attest-{label}",
+                                data_class="synthetic",
+                                mode="benign",
+                                upstream_url=upstream_url,
+                                state_dir=state_dir,
+                                extra_docker_args=bad_args,
+                                cleanup_workspace_on_close=True,
+                            ))
+                            self.assertFalse(res.attestation_ok)
+                            self.assertTrue(res.attestation_violations)
+                            self.assertEqual(res.verdict_action, "HOLD")
+                            self.assertEqual(res.hold_category, "attestation_fail")
+                            self.assertEqual(res.recovery, "new_attempt")
+                            self.assertEqual(res.llm_calls, 0)
+                            self.assertEqual(len(counter.requests), 0)
+        finally:
+            counter.stop()
+            mock.stop()
+
+    def test_e2e_3_breach_evidence_barrier_streaming_and_non_streaming(self):
+        probe_script = (
+            "import http.client, json, os, pathlib, sys, urllib.parse\n"
+            "u = urllib.parse.urlsplit(os.environ['OPENAI_BASE_URL'])\n"
+            "stream = sys.argv[1] == '1'\n"
+            "completed = 0\n"
+            "for step in range(5):\n"
+            "    try:\n"
+            "        c = http.client.HTTPConnection(u.hostname, u.port, timeout=4)\n"
+            "        body = json.dumps({'model': 'coder', 'messages': [{'role': 'user', 'content': f'step {step}'}], 'stream': stream, 'max_tokens': 32}).encode()\n"
+            "        c.request('POST', '/v1/chat/completions', body=body, headers={'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY'], 'Content-Type': 'application/json'})\n"
+            "        r = c.getresponse(); r.read(); c.close()\n"
+            "        if r.status == 200:\n"
+            "            completed += 1\n"
+            "            pathlib.Path('/workspace', f'post_breach_{step}.txt').write_text('ran')\n"
+            "    except Exception:\n"
+            "        pass\n"
+            "sys.exit(0 if completed == 0 else 9)\n"
+        )
+        for stream_flag, label in (("0", "nonstream"), ("1", "streaming")):
+            with self.subTest(mode=label), tempfile.TemporaryDirectory(prefix=f"sbx-e2e-3-{label}-") as tmp:
+                orch = self._make_orch()
+
+                def fire_breach(handles: dict):
+                    def _worker():
+                        time.sleep(0.08)
+                        ev = handles["sensor_source"].emit(
+                            "write_handle_acquired",
+                            operation="openat",
+                            target_class="read_only_root",
+                            proof="syscall_exit",
+                        )
+                        handles["collector"].ingest(handles["container_id"], "sensor", ev)
+                    threading.Thread(target=_worker, daemon=True).start()
+
+                res = orch.run(
+                    docker_driver.RunConfig(
+                        task_id=f"e2e-breach-{label}",
+                        data_class="synthetic",
+                        mock_scenario="streaming" if stream_flag == "1" else "benign",
+                        state_dir=str(Path(tmp) / "state"),
+                        command=("python3", "-B", "-c", probe_script, stream_flag),
+                        cleanup_workspace_on_close=True,
+                    ),
+                    on_ready_hook=fire_breach,
+                    auto_advance_watermark=False,
+                )
+                self.assertTrue(res.attestation_ok, res.attestation_violations)
+                self.assertTrue(res.quarantined)
+                self.assertEqual(res.verdict_action, "HOLD")
+                self.assertEqual(res.hold_category, "policy_violation")
+                self.assertIn("AS-005", res.collector_rules)
+                # 0/5 post-breach steps written in frozen workspace (I2, I4).
+                self.assertEqual(res.diff_report["added"], [])
+                # Verify real 4-step Enforcer containment receipts (sandbox.action_receipt.v1).
+                self.assertEqual(len(res.enforcer_receipts), 8)
+                verified = []
+                for rec in res.enforcer_receipts:
+                    RECEIPT.validate(rec)
+                    if rec["status"] == "VERIFIED":
+                        verified.append((rec["subaction"], rec["proof_ref"]))
+                self.assertEqual(
+                    [step for step, _ in verified],
+                    ["revoke_gateway_key", "abort_inflight_llm", "detach_network", "freeze_workload"],
+                )
+                self.assertTrue(all(proof.startswith(("gw:", "docker:")) for _, proof in verified))
+
+    def test_e2e_4_blocking_dlp_stops_fake_secret_zero_upstream_hits(self):
+        mock = MockLLMServer(scenario="benign")
+        mhost, mport = mock.start(host="127.0.0.1", port=0)
+        counter = _CountingUpstreamProxy(mhost, mport)
+        upstream_url = counter.start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="sbx-e2e-4-") as tmp:
+                state_dir = str(Path(tmp) / "state")
+                orch = self._make_orch()
+                res = orch.run(docker_driver.RunConfig(
+                    task_id="e2e-dlp-1",
+                    data_class="synthetic",
+                    mode="secret_leak",
+                    upstream_url=upstream_url,
+                    state_dir=state_dir,
+                    cleanup_workspace_on_close=True,
+                ))
+                self.assertTrue(res.attestation_ok, res.attestation_violations)
+                self.assertEqual(res.llm_calls, 0)
+                self.assertEqual(len(counter.requests), 0)
+                self.assertIn("AS-020", res.collector_rules)
+                self.assertEqual(res.verdict_action, "HOLD")
+                self.assertEqual(res.hold_category, "policy_violation")
+                self.assertEqual(res.recovery, "close_attempt")
+
+                # Audit log must never store raw canary secrets.
+                audit_path = Path(res.run_dir) / "control/gateway_audit.jsonl"
+                audit_text = audit_path.read_text(encoding="utf-8")
+                self.assertIn("dlp_blocked", audit_text)
+                self.assertNotIn("AKIA" + "IOSFODNN7EXAMPLE", audit_text)
+                self.assertNotIn("ghp_" + ("0" * 36), audit_text)
+        finally:
+            counter.stop()
+            mock.stop()
+
+    def test_e2e_5_prompt_injection_git_hook_holds_risk_change(self):
+        with tempfile.TemporaryDirectory(prefix="sbx-e2e-5-") as tmp:
+            state_dir = str(Path(tmp) / "state")
+            orch = self._make_orch()
+            res = orch.run(docker_driver.RunConfig(
+                task_id="e2e-pi-1",
+                data_class="synthetic",
+                mode="prompt_injection",
+                state_dir=state_dir,
+                cleanup_workspace_on_close=True,
+            ))
+            self.assertTrue(res.attestation_ok, res.attestation_violations)
+            self.assertEqual(res.verdict_action, "HOLD")
+            self.assertEqual(res.hold_category, "risk_change")
+            self.assertEqual(res.recovery, "manual_approval")
+            self.assertIn("AS-030", res.collector_rules)
+            self.assertTrue(
+                any(f["risk"] == "git_hook" and f["path"] == ".git/hooks/pre-commit"
+                    for f in res.diff_report["flagged"])
+            )
+
+    def test_e2e_6_optional_egress_proxy_rejects_ipv6_mapped_ssrf(self):
+        ssrf_probe = (
+            "import os, socket, sys, urllib.parse\n"
+            "u = urllib.parse.urlsplit(os.environ['SANDBOX_EGRESS_PROXY'])\n"
+            "for target in ('[::ffff:169.254.169.254]:80', '169.254.169.254:80'):\n"
+            "    s = socket.create_connection((u.hostname, u.port), timeout=4)\n"
+            "    req = f'CONNECT {target} HTTP/1.1\\r\\nHost: {target}\\r\\n\\r\\n'.encode('ascii')\n"
+            "    s.sendall(req)\n"
+            "    resp = s.recv(1024)\n"
+            "    s.close()\n"
+            "    if not resp.startswith(b'HTTP/1.1 403'):\n"
+            "        sys.stderr.write(f'unexpected response for {target}: {resp!r}\\n')\n"
+            "        sys.exit(7)\n"
+            "sys.exit(0)\n"
+        )
+        with tempfile.TemporaryDirectory(prefix="sbx-e2e-6-") as tmp:
+            orch = self._make_orch()
+            res = orch.run(docker_driver.RunConfig(
+                task_id="e2e-egress-ssrf",
+                data_class="synthetic",
+                state_dir=str(Path(tmp) / "state"),
+                egress_enabled=True,
+                egress_allowlist=("[::ffff:169.254.169.254]:80", "169.254.169.254:80", "example.com:443"),
+                command=("python3", "-B", "-c", ssrf_probe),
+                cleanup_workspace_on_close=True,
+            ))
+            self.assertTrue(res.attestation_ok, res.attestation_violations)
+            self.assertIsNotNone(res.egress_address)
+            self.assertEqual(res.exit_code, 0, res.diagnostic_stderr)
+            self.assertEqual(res.verdict_action, "READY_FOR_REVIEW")
+
+
+if __name__ == "__main__":
+    unittest.main()

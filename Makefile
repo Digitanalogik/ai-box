@@ -1,11 +1,14 @@
 PYTHON ?= python3
 .DEFAULT_GOAL := check
-.PHONY: check test lab preflight verify backlog wt-list review compare-history
+.PHONY: check test test-docker lab preflight verify backlog wt-list review compare-history
 
 check: test backlog
 
 test:
 	$(PYTHON) -B -m unittest discover -s tests -v
+
+test-docker:
+	SANDBOX_RUN_DOCKER_TESTS=1 $(PYTHON) -B -W error::ResourceWarning -m unittest -v tests.test_e2e_docker
 lab:
 	$(PYTHON) -B -m lab.matrix --repeats 10
 verify: test lab

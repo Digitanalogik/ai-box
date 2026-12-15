@@ -66,6 +66,94 @@ def _path(raw):
     return path
 
 
+_DOCKER_RO_ETC_FILES = frozenset({
+    "/etc/hostname",
+    "/etc/hosts",
+    "/etc/resolv.conf",
+})
+
+_OCI_MASKED_PROC_FILES = frozenset({
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+})
+
+_OCI_DEV_MAX_MIB = 64
+
+
+def _check_tmpfs_size(options, max_mib, bad_reason, size_reason):
+    sizes = [item[5:] for item in options if item.startswith("size=")]
+    _require(len(sizes) == 1 and re.fullmatch("[1-9][0-9]*[kKmM]?", sizes[0]), bad_reason)
+    value = sizes[0].lower()
+    scale = {"k": 1024, "m": 1024**2}.get(value[-1], 1)
+    _require(int(value.rstrip("km")) * scale <= max_mib * 1024**2, size_reason)
+
+
+def _is_docker_ro_etc(root, target, flags):
+    return (
+        flags[0] == "ro"
+        and target in _DOCKER_RO_ETC_FILES
+        and root.endswith("/" + target.rsplit("/", 1)[-1])
+    )
+
+
+def _is_oci_virtual_rw(target, root, fs, source, flags, options, mode):
+    flag_set = set(flags)
+    if target == "/proc":
+        return (
+            root == "/" and fs == "proc" and source == "proc"
+            and {"nosuid", "nodev", "noexec"} <= flag_set
+            and not {"suid", "dev", "exec"} & flag_set
+            and stat.S_ISDIR(mode)
+        )
+    if target == "/dev":
+        if not (
+            root == "/" and fs == "tmpfs" and source == "tmpfs"
+            and "nosuid" in flag_set and "suid" not in flag_set
+            and stat.S_ISDIR(mode)
+        ):
+            return False
+        _check_tmpfs_size(options, _OCI_DEV_MAX_MIB, "unsafe dev", "oversized dev")
+        return True
+    if target == "/dev/pts":
+        return (
+            root == "/" and fs == "devpts" and source == "devpts"
+            and {"nosuid", "noexec"} <= flag_set
+            and not {"suid", "exec"} & flag_set
+            and stat.S_ISDIR(mode)
+        )
+    if target == "/dev/mqueue":
+        return (
+            root == "/" and fs == "mqueue" and source == "mqueue"
+            and {"nosuid", "nodev", "noexec"} <= flag_set
+            and not {"suid", "dev", "exec"} & flag_set
+            and stat.S_ISDIR(mode)
+        )
+    return False
+
+
+def _is_oci_devnull_mask(target, root, fs, source, dev_id, dev_fs_id, flags, mode):
+    flag_set = set(flags)
+    return (
+        target in _OCI_MASKED_PROC_FILES
+        and root == "/null"
+        and fs == "tmpfs"
+        and source == "tmpfs"
+        and dev_fs_id is not None
+        and dev_id == dev_fs_id
+        and "nosuid" in flag_set
+        and "suid" not in flag_set
+        and stat.S_ISCHR(mode)
+    )
+
+
 def _mounts(raw):
     seen = set()
     ids = set()
@@ -78,6 +166,7 @@ def _mounts(raw):
                  and re.fullmatch(r"[1-9][0-9]* [0-9]+ [0-9]+:[0-9]+", " ".join(fields[:3]))
                  and fields[0] not in ids, "invalid mountinfo")
         ids.add(fields[0])
+        dev_id = fields[2]
         root, target = map(_path, fields[3:5])
         fs, source, options = fields[-3:]
         if source.startswith("/"):
@@ -90,33 +179,50 @@ def _mounts(raw):
         _require(target not in seen, "stacked mount")
         seen.add(target)
         for path in (root, target, source):
-            _require(not re.match(r"^/(?:etc|(?:var/)?run)(?:/|$)", path)
-                     and not re.search(r"(?:docker|containerd)\.sock(?:/|$)", path),
-                     "sensitive mount")
-            if flags[0] == "rw":
-                _require(not re.match(r"^/(?:proc|sys|dev)(?:/|$)", path), "writable system mount")
-        yield target, fs, flags, superflags
+            _require(not re.search(r"(?:docker|containerd)\.sock(?:/|$)", path), "sensitive mount")
+        for path in (root, source):
+            _require(not re.match(r"^/(?:etc|(?:var/)?run)(?:/|$)", path), "sensitive mount")
+        if re.match(r"^/(?:etc|(?:var/)?run)(?:/|$)", target):
+            _require(_is_docker_ro_etc(root, target, flags), "sensitive mount")
+        if flags[0] == "rw":
+            for path in (root, source):
+                _require(not re.match(r"^/(?:proc|sys)(?:/|$)", path), "writable system mount")
+            _require(not re.match(r"^/dev(?:/|$)", root), "writable system mount")
+            if re.match(r"^/(?:proc|sys|dev)(?:/|$)", target):
+                allowed_sys_target = (
+                    target in {"/proc", "/dev", "/dev/pts", "/dev/mqueue"}
+                    or (target in _OCI_MASKED_PROC_FILES and root == "/null")
+                )
+                _require(allowed_sys_target, "writable system mount")
+        yield target, fs, flags, superflags, dev_id, root, source
     _require("/" in seen, "missing root")
 
 
 def _check_mounts(s, spec):
-    for path, fs, flags, options in _mounts(s.mountinfo):
+    parsed = list(_mounts(s.mountinfo))
+    dev_fs_id = None
+    for path, fs, flags, options, dev_id, root, source in parsed:
+        if path == "/dev" and root == "/" and fs == "tmpfs" and source == "tmpfs":
+            dev_fs_id = dev_id
+    for path, fs, flags, options, dev_id, root, source in parsed:
         mode = s.modes[path]
         _require(not stat.S_ISSOCK(mode), "socket mount")
+        if _is_oci_devnull_mask(path, root, fs, source, dev_id, dev_fs_id, flags, mode):
+            continue
         _require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), "special mount")
+        if path in _DOCKER_RO_ETC_FILES:
+            _require(flags[0] == "ro" and stat.S_ISREG(mode), "sensitive mount")
+            continue
         if flags[0] == "ro":
+            continue
+        if _is_oci_virtual_rw(path, root, fs, source, flags, options, mode):
             continue
         _require(path in spec.writable and stat.S_ISDIR(mode), "unexpected writable mount")
         if path == "/tmp":
-            sizes = [item[5:] for item in options if item.startswith("size=")]
             _require(fs == "tmpfs" and {"noexec", "nosuid", "nodev"} <= set(flags)
-                     and not {"exec", "suid", "dev"}.intersection(flags)
-                     and len(sizes) == 1 and re.fullmatch("[1-9][0-9]*[kKmM]?", sizes[0]),
+                     and not {"exec", "suid", "dev"}.intersection(flags),
                      "unsafe tmp")
-            value = sizes[0].lower()
-            scale = {"k": 1024, "m": 1024**2}.get(value[-1], 1)
-            _require(int(value.rstrip("km")) * scale <= spec.tmp_mib * 1024**2,
-                     "oversized tmp")
+            _check_tmpfs_size(options, spec.tmp_mib, "unsafe tmp", "oversized tmp")
 
 
 def _status(s, spec):
@@ -225,10 +331,13 @@ def _mode(root, path):
             fd = _open(stack, fd, part, os.O_PATH | os.O_NOFOLLOW)
         info = os.fstat(fd)
         _require(not stat.S_ISREG(info.st_mode) or info.st_nlink == 1, "linked mount")
+        if stat.S_ISCHR(info.st_mode):
+            _require((os.major(info.st_rdev), os.minor(info.st_rdev)) == (1, 3),
+                     "unsafe char device")
         return info.st_mode
 
 
-def attest_pid(pid: int, spec: AttestationSpec) -> AttestationResult:
+def attest_pid(pid: int, spec: AttestationSpec, *, mode_resolver=None) -> AttestationResult:
     try:
         _require(type(pid) is int and pid > 0, "invalid PID")
         with ExitStack() as stack:
@@ -236,10 +345,24 @@ def attest_pid(pid: int, spec: AttestationSpec) -> AttestationResult:
             directory = _open(stack, proc, str(pid))
             start = _start(directory, pid)
             net = _open(stack, directory, "net")
-            # Only follow the kernel's root magic link on the pinned proc PID.
-            root = _open(stack, directory, "root", os.O_PATH | os.O_DIRECTORY)
             mounts = _read(directory, "mountinfo")
-            modes = {path: _mode(root, path) for path, *_ in _mounts(mounts)}
+            try:
+                parsed = list(_mounts(mounts))
+            except ValueError:
+                parsed = None
+            modes = {}
+            if parsed is not None:
+                try:
+                    # Only follow the kernel's root magic link on the pinned proc PID.
+                    root = _open(stack, directory, "root", os.O_PATH | os.O_DIRECTORY)
+                    modes = {entry[0]: _mode(root, entry[0]) for entry in parsed}
+                except PermissionError:
+                    if mode_resolver is None:
+                        raise
+                    modes = mode_resolver(parsed)
+                    _require(type(modes) is dict and all(
+                        type(k) is str and type(v) is int for k, v in modes.items()
+                    ), "invalid external modes")
             snapshot = ProcSnapshot(mounts, _read(directory, "status"), _read(net, "route"),
                                     _read(net, "ipv6_route"), _read(net, "dev"), modes, start)
             current = _open(stack, proc, str(pid))

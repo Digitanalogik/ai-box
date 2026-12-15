@@ -1,0 +1,1687 @@
+"""Zero-root Stage 1 workstation Docker orchestrator (M1.4d / M1.5, closes F09).
+
+Wires the hardened Wave 1 + Wave 2A subsystems into one fail-closed run loop
+without host root mutations (NO sudo, NO host iptables, NO mount -o loop,
+NO host bpftrace):
+
+  1. Policy profile compilation & drift check (`policy.profiles.compiler`)
+  2. Dirfd-pinned O_NOFOLLOW staging of `/input` + `/workspace` (`I8`)
+  3. Per-run isolated `--internal` `/24` Docker network (`10.89.<n>.0/24`)
+  4. Host-side `observe.wal.Journal` + `observe.collector.Collector` + `Enforcer`
+     + `gateway.server.GatewayService` bound only to the run's bridge IP
+  5. Two-phase pre-key launch: start container held & paused with ZERO keys ->
+     external isolation attestation (`orchestrator.attest.attest_pid`) ->
+     refuse key issuance and execution if attestation fails (`I1`, `I3`)
+  6. Ephemeral single-run virtual key (`sk-sbx-...`) passed only via subprocess
+     environment (never in argv), bound to the container IP and 64-hex container ID
+  7. Live Causal Evidence Barrier (streaming & non-streaming) + real 4-step
+     `Enforcer` (`revoke_gateway_key`, `abort_inflight_llm`, `detach_network`,
+     `freeze_workload`) emitting `sandbox.action_receipt.v1`
+  8. Writer freeze before inspection -> `export.diff_gate` -> `export.packager` ->
+     optional independent verifier -> `export.approval.ApprovalRegistry`
+
+Honest Stage 1 boundary (`I10`):
+  * Prefers Rootless Docker (`/run/user/$UID/docker.sock`) when present.
+  * When falling back to rootful Docker (`docker` group), scopes execution
+    strictly to unarmed workstation/benchmark probes (rootful `docker` group is
+    root-equivalent, and Docker `--internal` without host firewall rules can
+    still reach host `0.0.0.0` services).
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import hashlib
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+
+from controller.policy import POLICY_HASH
+from egress.egress_proxy import EgressProxy
+from enforcer.enforcer import Enforcer, EnforcementFailure, STEPS
+from export import approval, diff_gate, packager
+from gateway.server import GatewayService, PLATFORM_KEY_RX, load_config
+from gateway.store import SQLiteStore
+from mockllm.mock_llm import MockLLMServer
+from observe.collector import Collector
+from observe.events import Binding, LocalSource, uid
+from observe.wal import Journal
+from orchestrator import attest
+from policy.profiles.compiler import Artifact, compile_profile, verify_profile
+
+DEFAULT_IMAGE = "agent-sandbox/base:dev"
+DEFAULT_VERIFIER_IMAGE = "agent-sandbox/verifier:dev"
+DEFAULT_STATE_DIR = Path("out/sandbox-state")
+DEFAULT_MODES = ("benign", "streaming", "secret_leak", "prompt_injection", "boundary_probe")
+DATA_CLASS_PROFILES = {
+    "synthetic": "benchmark-unarmed",
+    "internal": "dev-strict",
+}
+
+_CONTAINER_ID_RX = re.compile(r"^[a-f0-9]{64}$")
+_IMAGE_REF_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$")
+_SHA256_RX = re.compile(r"^[a-f0-9]{64}$")
+_SUBNET_RX = re.compile(r"^10\.89\.([0-9]{1,3})\.0/24$")
+_MAX_DIAGNOSTIC_BYTES = 16_384
+_COPY_CHUNK = 1 << 18
+_STAGE_IGNORE = frozenset({"__pycache__", ".pytest_cache", ".venv", "node_modules"})
+
+_OCI_VIRTUAL_DIR_MOUNTS = frozenset({
+    "/",
+    "/proc",
+    "/dev",
+    "/dev/pts",
+    "/dev/mqueue",
+    "/sys",
+    "/sys/fs/cgroup",
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/scsi",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware",
+    "/tmp",
+})
+
+_OCI_RO_PROC_FILES = frozenset({
+    "/proc/sysrq-trigger",
+})
+
+
+class OrchestratorError(RuntimeError):
+    """Raised on configuration, staging, or Docker lifecycle failures."""
+
+
+@dataclass(frozen=True)
+class DockerEndpoint:
+    docker_host: str
+    mode: str  # "rootless" | "rootful_unarmed"
+    socket_path: str
+    boundary_note: str
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    task_id: str
+    data_class: str = "synthetic"
+    profile: str | None = None
+    mode: str = "benign"
+    image: str = DEFAULT_IMAGE
+    verifier_image: str = DEFAULT_VERIFIER_IMAGE
+    task_prompt: str = "Provide a concise one-line status summary for the unarmed sandbox benchmark."
+    input_dir: str | None = None
+    workspace_src: str | None = None
+    state_dir: str = str(DEFAULT_STATE_DIR)
+    attempt: int = 1
+    budget_tokens: int = 200_000
+    timeout_s: float = 90.0
+    max_tokens: int | None = None
+    stream_probe: bool = False
+    command: tuple[str, ...] | None = None
+    mock_scenario: str = "benign"
+    mock_chunk_delay_s: float = 0.0
+    mock_latency_s: float = 0.05
+    upstream_url: str | None = None
+    egress_enabled: bool = False
+    egress_allowlist: tuple[str, ...] = ()
+    run_verifier: bool = False
+    verifier_runner: str = "unittest"
+    verifier_test_path: str | None = None
+    cleanup_workspace_on_close: bool = False
+    extra_docker_args: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if not approval.TASK_ID_RX.fullmatch(self.task_id or ""):
+            raise ValueError(f"invalid task_id: {self.task_id!r}")
+        if self.data_class not in DATA_CLASS_PROFILES:
+            raise ValueError("Stage 1 data_class must be 'synthetic' or 'internal'")
+        if self.mode not in DEFAULT_MODES:
+            raise ValueError(f"unsupported mode {self.mode!r}")
+        if not _IMAGE_REF_RX.fullmatch(self.image or "") or self.image.startswith("-"):
+            raise ValueError(f"invalid image reference: {self.image!r}")
+        if not _IMAGE_REF_RX.fullmatch(self.verifier_image or "") or self.verifier_image.startswith("-"):
+            raise ValueError(f"invalid verifier image reference: {self.verifier_image!r}")
+        if type(self.attempt) is not int or not 1 <= self.attempt < 2**53:
+            raise ValueError("attempt must be a positive integer")
+        if type(self.budget_tokens) is not int or not 1 <= self.budget_tokens <= 10_000_000:
+            raise ValueError("budget_tokens must be a positive integer")
+        if (type(self.timeout_s) not in (int, float) or type(self.timeout_s) is bool
+                or not math.isfinite(self.timeout_s) or not 0 < self.timeout_s <= 3600):
+            raise ValueError("timeout_s must be in (0, 3600]")
+        if self.max_tokens is not None and (type(self.max_tokens) is not int or self.max_tokens < 1):
+            raise ValueError("max_tokens must be a positive integer")
+        if type(self.egress_enabled) is not bool:
+            raise ValueError("egress_enabled must be a bool")
+        if type(self.run_verifier) is not bool:
+            raise ValueError("run_verifier must be a bool")
+        if self.verifier_runner not in ("unittest", "pytest"):
+            raise ValueError("verifier_runner must be 'unittest' or 'pytest'")
+        if self.command is not None:
+            if (type(self.command) is not tuple or not self.command
+                    or not all(type(c) is str and c and "\x00" not in c for c in self.command)):
+                raise ValueError("command must be a non-empty tuple of non-empty strings")
+
+
+@dataclass(frozen=True)
+class RunResult:
+    run_id: str
+    task_id: str
+    attempt: int
+    profile: str
+    policy_digest: str
+    data_class: str
+    docker_mode: str
+    attestation_mode: str
+    attestation_ok: bool
+    attestation_violations: tuple[str, ...]
+    attestation_digest: str
+    container_id: str | None
+    input_sha256: str
+    output_sha256: str | None
+    artifact_path: str | None
+    verdict_action: str
+    hold_category: str
+    reasons: tuple[str, ...]
+    recovery: str
+    approval_state: str | None
+    quarantined: bool
+    telemetry_complete: bool
+    collector_rules: tuple[str, ...]
+    enforcer_receipts: tuple[dict, ...]
+    diff_report: dict | None
+    pack_problems: tuple[dict, ...]
+    verifier_report: dict | None
+    llm_calls: int
+    gateway_audit_count: int
+    egress_address: tuple[str, int] | None
+    exit_code: int
+    diagnostic_stdout: str
+    diagnostic_stderr: str
+    runtime_verified: bool = False  # I10: Stage 1 Docker never claims verified kernel isolation
+    state_dir: str = ""
+    run_dir: str = ""
+
+
+def detect_docker_endpoint(env: dict[str, str] | None = None) -> DockerEndpoint:
+    """Prefer Rootless Docker (/run/user/$UID/docker.sock); fall back honestly to rootful unarmed."""
+    cur_env = os.environ if env is None else env
+    explicit = (cur_env.get("DOCKER_HOST") or "").strip()
+    uid_val = os.getuid()
+    rootless_sock = f"/run/user/{uid_val}/docker.sock"
+
+    if explicit:
+        if not explicit.startswith("unix://"):
+            raise OrchestratorError("refusing non-unix DOCKER_HOST in Stage 1 zero-root orchestrator")
+        sock = explicit[len("unix://"):]
+        if not _is_socket(sock):
+            raise OrchestratorError(f"DOCKER_HOST socket unavailable: {sock}")
+        is_rootless = os.path.abspath(sock) == os.path.abspath(rootless_sock) or sock.startswith(f"/run/user/{uid_val}/")
+        return DockerEndpoint(
+            docker_host=explicit,
+            mode="rootless" if is_rootless else "rootful_unarmed",
+            socket_path=sock,
+            boundary_note=(
+                "rootless Docker user-namespace socket"
+                if is_rootless
+                else "rootful Docker socket (unarmed dev/benchmark probes only; root-equivalent daemon)"
+            ),
+        )
+
+    if _is_socket(rootless_sock):
+        return DockerEndpoint(
+            docker_host=f"unix://{rootless_sock}",
+            mode="rootless",
+            socket_path=rootless_sock,
+            boundary_note="rootless Docker user-namespace socket",
+        )
+
+    rootful_sock = "/var/run/docker.sock"
+    if _is_socket(rootful_sock):
+        return DockerEndpoint(
+            docker_host=f"unix://{rootful_sock}",
+            mode="rootful_unarmed",
+            socket_path=rootful_sock,
+            boundary_note=(
+                "rootful Docker socket (/var/run/docker.sock): strictly scoped to unarmed "
+                "workstation/benchmark probes (--internal without host iptables can still reach "
+                "host 0.0.0.0 bridge services; docker group is root-equivalent)"
+            ),
+        )
+
+    raise OrchestratorError(
+        f"no local Docker socket found at {rootless_sock} or {rootful_sock}"
+    )
+
+
+def _is_socket(path: str) -> bool:
+    try:
+        return stat.S_ISSOCK(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _scrub_secret(text: str, secret: str = "") -> str:
+    out = text
+    if secret:
+        out = out.replace(secret, "[REDACTED]")
+    return PLATFORM_KEY_RX.sub("[REDACTED]", out)
+
+
+def _pin_parent_dirfd(path: Path) -> tuple[int, str]:
+    """Walk every parent directory component with O_DIRECTORY|O_NOFOLLOW (I8 / IMG-3)."""
+    raw = str(path)
+    if not raw or "\x00" in raw or raw.endswith("/"):
+        raise OrchestratorError(f"invalid file target path: {raw!r}")
+    raw_parts = raw.split("/")
+    if any(p == ".." for p in raw_parts) or raw_parts[-1] in ("", ".", ".."):
+        raise OrchestratorError(f"unsafe file target path: {raw!r}")
+    if raw.startswith("/"):
+        parts = [p for p in raw_parts if p and p != "."]
+    else:
+        rel_parts = [p for p in raw_parts if p and p != "."]
+        cwd_parts = [p for p in os.getcwd().split("/") if p]
+        parts = cwd_parts + rel_parts
+    if not parts:
+        raise OrchestratorError(f"invalid file target path: {raw!r}")
+    filename = parts[-1]
+    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for comp in parts[:-1]:
+            try:
+                nxt_fd = os.open(comp, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=cur_fd)
+            except OSError as exc:
+                raise OrchestratorError(
+                    f"parent component {comp!r} rejected (symlink or non-directory): {exc.strerror}"
+                ) from None
+            os.close(cur_fd)
+            cur_fd = nxt_fd
+        return cur_fd, filename
+    except BaseException:
+        os.close(cur_fd)
+        raise
+
+
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    """Atomically write a private 0o600 JSON file relative to a symlink-free pinned dirfd (I8)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    dir_fd, filename = _pin_parent_dirfd(path)
+    tmp_name = f".{filename}.{uuid.uuid4().hex}.tmp"
+    data = (json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    try:
+        try:
+            st = os.lstat(filename, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+        else:
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                raise OrchestratorError(f"refusing unsafe state target: {path}")
+        fd = os.open(
+            tmp_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=dir_fd,
+        )
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_name, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        finally:
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
+def _safe_stage_tree(src_root: str, dst_root: Path, *, dir_mode: int = 0o755, file_mode: int = 0o644) -> None:
+    """Copy a host directory into a run stage dir using dirfd-pinned O_NOFOLLOW opens (I8)."""
+    try:
+        st_root = os.lstat(src_root)
+    except OSError as exc:
+        raise OrchestratorError(f"cannot stat staging source {src_root!r}: {exc}") from None
+    if stat.S_ISLNK(st_root.st_mode) or not stat.S_ISDIR(st_root.st_mode):
+        raise OrchestratorError(f"staging source must be a real directory: {src_root!r}")
+
+    dst_root.mkdir(parents=True, exist_ok=True)
+    os.chmod(dst_root, dir_mode)
+    src_fd = os.open(src_root, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+    dst_fd = os.open(str(dst_root), os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+    opened: set[int] = set()
+    stack: list[tuple[int, int, str, bool]] = [(src_fd, dst_fd, "", False)]
+    try:
+        while stack:
+            sfd, dfd, prefix, owns = stack.pop()
+            try:
+                with os.scandir(sfd) as it:
+                    entries = sorted(it, key=lambda e: e.name)
+                for entry in entries:
+                    name = entry.name
+                    if name in (".", "..") or "/" in name or "\\" in name or any(ord(c) < 32 or ord(c) == 127 for c in name):
+                        raise OrchestratorError(f"unsafe staging path component: {prefix + name!r}")
+                    st = entry.stat(follow_symlinks=False)
+                    if stat.S_ISLNK(st.st_mode):
+                        raise OrchestratorError(f"refusing symlink in staged input/workspace: {prefix + name}")
+                    if stat.S_ISDIR(st.st_mode):
+                        if name in _STAGE_IGNORE:
+                            continue
+                        sub_s = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=sfd)
+                        try:
+                            os.mkdir(name, dir_mode, dir_fd=dfd)
+                            os.chmod(name, dir_mode, dir_fd=dfd)
+                            sub_d = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=dfd)
+                        except BaseException:
+                            os.close(sub_s)
+                            raise
+                        opened.add(sub_s)
+                        opened.add(sub_d)
+                        stack.append((sub_s, sub_d, prefix + name + "/", True))
+                    elif stat.S_ISREG(st.st_mode):
+                        if st.st_nlink != 1:
+                            raise OrchestratorError(f"refusing hard link in staged input/workspace: {prefix + name}")
+                        rfd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=sfd)
+                        try:
+                            rst = os.fstat(rfd)
+                            if not stat.S_ISREG(rst.st_mode) or rst.st_nlink != 1:
+                                raise OrchestratorError(f"file changed during staging: {prefix + name}")
+                            mode = (file_mode | 0o111) if (rst.st_mode & 0o111) else file_mode
+                            wfd = os.open(
+                                name,
+                                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                mode,
+                                dir_fd=dfd,
+                            )
+                            try:
+                                while True:
+                                    chunk = os.read(rfd, _COPY_CHUNK)
+                                    if not chunk:
+                                        break
+                                    view = memoryview(chunk)
+                                    sent = 0
+                                    while sent < len(chunk):
+                                        n = os.write(wfd, view[sent:])
+                                        if n <= 0:
+                                            raise OrchestratorError("short write during staging")
+                                        sent += n
+                                os.fchmod(wfd, mode)
+                            finally:
+                                os.close(wfd)
+                        finally:
+                            os.close(rfd)
+                    else:
+                        raise OrchestratorError(f"refusing special file in staged input/workspace: {prefix + name}")
+            finally:
+                if owns:
+                    for fd in (sfd, dfd):
+                        if fd in opened:
+                            opened.remove(fd)
+                            os.close(fd)
+    finally:
+        for fd in list(opened):
+            os.close(fd)
+        os.close(dst_fd)
+        os.close(src_fd)
+
+
+def _unix_http_request(
+    sock_path: str,
+    method: str,
+    path: str,
+    body: dict | None = None,
+    *,
+    timeout: float = 5.0,
+) -> tuple[int, dict | list | str]:
+    """Minimal Unix-domain HTTP JSON client for Gateway admin and Collector sockets."""
+    class _UnixConn(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(timeout)
+            self.sock.connect(sock_path)
+
+    conn = _UnixConn("localhost", timeout=timeout)
+    try:
+        raw_body = json.dumps(body).encode("utf-8") if body is not None else b""
+        headers = {"Connection": "close"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = str(len(raw_body))
+        conn.request(method, path, body=raw_body if body is not None else None, headers=headers)
+        resp = conn.getresponse()
+        data = resp.read(1 << 20).decode("utf-8", "replace")
+        try:
+            parsed = json.loads(data)
+        except ValueError:
+            parsed = data
+        return resp.status, parsed
+    finally:
+        conn.close()
+
+
+def _extract_image_digest_hex(inspect_data: dict, fallback_ref: str) -> str:
+    raw = str(inspect_data.get("Image") or "")
+    if raw.startswith("sha256:") and _SHA256_RX.fullmatch(raw[7:]):
+        return raw[7:]
+    return hashlib.sha256((raw or fallback_ref).encode("utf-8")).hexdigest()
+
+
+def build_external_mode_resolver(inspect_data: dict, expected_mounts: dict[str, Path]):
+    """Build a fail-closed mode_resolver for rootful Docker when /proc/<pid>/root returns EACCES.
+
+    Externally stats every bind mount Source on the host via os.lstat() so any
+    bind-mounted Unix socket, FIFO, device, symlink, or unreadable host path
+    still fails closed inside orchestrator.attest.attest_snapshot().
+    """
+    host_cfg = inspect_data.get("HostConfig") or {}
+    if host_cfg.get("ReadonlyRootfs") is not True:
+        raise ValueError("container rootfs is not read-only in docker inspect")
+
+    mounts_by_dst: dict[str, dict] = {}
+    for item in inspect_data.get("Mounts") or []:
+        if isinstance(item, dict) and isinstance(item.get("Destination"), str):
+            mounts_by_dst[item["Destination"]] = item
+
+    etc_paths = {
+        "/etc/hostname": str(inspect_data.get("HostnamePath") or ""),
+        "/etc/hosts": str(inspect_data.get("HostsPath") or ""),
+        "/etc/resolv.conf": str(inspect_data.get("ResolvConfPath") or ""),
+    }
+
+    def resolve(parsed_mounts: list[tuple]) -> dict[str, int]:
+        dev_fs_id = None
+        for target, fs, _flags, _super, dev_id, root, source in parsed_mounts:
+            if target == "/dev" and root == "/" and fs == "tmpfs" and source == "tmpfs":
+                dev_fs_id = dev_id
+
+        modes: dict[str, int] = {}
+        for target, fs, flags, _super, dev_id, root, source in parsed_mounts:
+            if target in mounts_by_dst:
+                if target in etc_paths:
+                    raise ValueError(f"user bind mount forbidden at {target}")
+                m = mounts_by_dst[target]
+                if m.get("Type") != "bind":
+                    raise ValueError(f"unsupported docker mount type at {target}")
+                host_src = str(m.get("Source") or "")
+                if not host_src:
+                    raise ValueError(f"missing host source for {target}")
+                st = os.lstat(host_src)
+                if stat.S_ISLNK(st.st_mode):
+                    raise ValueError(f"symlink bind source at {target}")
+                if stat.S_ISREG(st.st_mode) and st.st_nlink != 1:
+                    raise ValueError(f"hard-linked bind source at {target}")
+                # Enforce that /input and /workspace originate from the exact staged paths.
+                if target in expected_mounts:
+                    if os.path.realpath(host_src) != os.path.realpath(str(expected_mounts[target])):
+                        raise ValueError(f"bind source mismatch at {target}")
+                modes[target] = st.st_mode
+                continue
+
+            if target in etc_paths:
+                meta_path = etc_paths[target]
+                suffix = "/" + target.rsplit("/", 1)[-1]
+                if (not meta_path or not meta_path.endswith(suffix)
+                        or not root.endswith(suffix)
+                        or re.match(r"^/(?:etc|(?:var/)?run)(?:/|$)", meta_path)
+                        or not (meta_path == root or meta_path.endswith(root))):
+                    raise ValueError(f"unverified etc mount at {target}")
+                modes[target] = stat.S_IFREG | 0o444
+                continue
+
+            if (target in attest._OCI_MASKED_PROC_FILES and root == "/null"
+                    and fs == "tmpfs" and source == "tmpfs"
+                    and dev_fs_id is not None and dev_id == dev_fs_id):
+                modes[target] = stat.S_IFCHR | 0o666
+                continue
+
+            if target in _OCI_RO_PROC_FILES and flags[0] == "ro" and fs == "proc":
+                modes[target] = stat.S_IFREG | 0o444
+                continue
+
+            if target in _OCI_VIRTUAL_DIR_MOUNTS:
+                modes[target] = stat.S_IFDIR | 0o755
+                continue
+
+            raise ValueError(f"unverified external mount mode for {target}")
+
+        return modes
+
+    return resolve
+
+
+class DockerCLI:
+    """Zero-root subprocess wrapper around the `docker` CLI (no shell=True, no sudo)."""
+
+    def __init__(self, endpoint: DockerEndpoint):
+        self.endpoint = endpoint
+
+    def _env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        env = dict(os.environ)
+        env["DOCKER_HOST"] = self.endpoint.docker_host
+        if extra:
+            env.update(extra)
+        return env
+
+    def _run(
+        self,
+        args: list[str],
+        *,
+        timeout: float = 30.0,
+        check: bool = True,
+        extra_env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess:
+        proc = subprocess.run(
+            ["docker", *args],
+            env=self._env(extra_env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        if check and proc.returncode != 0:
+            msg = (proc.stderr or proc.stdout or "").strip()
+            raise OrchestratorError(f"docker {' '.join(args[:3])} failed (rc={proc.returncode}): {msg}")
+        return proc
+
+    def list_network_subnets(self) -> set[int]:
+        res = self._run(["network", "ls", "--format", "{{.ID}}"], timeout=10.0)
+        ids = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        if not ids:
+            return set()
+        insp = self._run(
+            ["network", "inspect", "--format", "{{range .IPAM.Config}}{{.Subnet}}\n{{end}}", *ids],
+            timeout=10.0,
+            check=False,
+        )
+        used: set[int] = set()
+        for line in insp.stdout.splitlines():
+            m = _SUBNET_RX.fullmatch(line.strip())
+            if m:
+                used.add(int(m.group(1)))
+        return used
+
+    def create_internal_network(self, name: str, subnet: str, gateway: str, run_id: str) -> None:
+        self._run([
+            "network", "create",
+            "--driver", "bridge",
+            "--internal",
+            "--subnet", subnet,
+            "--gateway", gateway,
+            "--label", "sandbox.managed=true",
+            "--label", f"sandbox.run_id={run_id}",
+            name,
+        ], timeout=15.0)
+
+    def remove_network(self, name: str) -> None:
+        self._run(["network", "rm", name], timeout=15.0, check=False)
+
+    def run_held_container(
+        self,
+        *,
+        name: str,
+        image: str,
+        network: str,
+        spec: attest.AttestationSpec,
+        input_dir: Path,
+        workspace_dir: Path,
+        run_id: str,
+        task_id: str,
+        extra_args: tuple[str, ...] = (),
+    ) -> str:
+        cmd = [
+            "run", "-d",
+            "--name", name,
+            "--label", "sandbox.managed=true",
+            "--label", f"sandbox.run_id={run_id}",
+            "--label", f"sandbox.task_id={task_id}",
+            "--network", network,
+            "--ipc=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            "--user", f"{spec.uid}:{spec.gid}",
+            "--pids-limit", "128",
+            "--memory", "512m",
+            "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={spec.tmp_mib}m",
+            "--mount", f"type=bind,src={input_dir},dst=/input,readonly",
+            "--mount", f"type=bind,src={workspace_dir},dst=/workspace",
+            *extra_args,
+            "--entrypoint", "python3",
+            image,
+            "-B", "-c", "import signal; signal.pause()",
+        ]
+        res = self._run(cmd, timeout=30.0)
+        cid = res.stdout.strip()
+        if not _CONTAINER_ID_RX.fullmatch(cid):
+            raise OrchestratorError(f"unexpected container ID from docker run: {cid!r}")
+        return cid
+
+    def inspect_container(self, cid: str) -> dict:
+        res = self._run(["inspect", cid], timeout=15.0)
+        parsed = json.loads(res.stdout)
+        if not isinstance(parsed, list) or not parsed or not isinstance(parsed[0], dict):
+            raise OrchestratorError("unexpected docker inspect payload")
+        return parsed[0]
+
+    def pause_container(self, cid: str) -> None:
+        self._run(["pause", cid], timeout=15.0, check=False)
+
+    def unpause_container(self, cid: str) -> None:
+        self._run(["unpause", cid], timeout=15.0)
+
+    def disconnect_network(self, network: str, cid: str) -> None:
+        self._run(["network", "disconnect", "-f", network, cid], timeout=15.0, check=False)
+
+    def remove_container(self, cid: str) -> None:
+        self._run(["rm", "-f", cid], timeout=20.0, check=False)
+
+    def start_exec(
+        self,
+        *,
+        cid: str,
+        uid_gid: str,
+        env_vars: dict[str, str],
+        command: list[str],
+    ) -> subprocess.Popen:
+        # Pass env keys by name ONLY (`-e KEY`), keeping values strictly in subprocess env
+        # so ephemeral keys never appear in host argv / /proc/<pid>/cmdline (I1).
+        args = ["docker", "exec", "-u", uid_gid, "-w", "/workspace"]
+        for key in sorted(env_vars):
+            args.extend(["-e", key])
+        args.append(cid)
+        args.extend(command)
+        return subprocess.Popen(
+            args,
+            env=self._env(env_vars),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+    def run_verifier_container(
+        self,
+        *,
+        image: str,
+        workspace_dir: Path,
+        runner: str,
+        test_path: str | None,
+        timeout_s: float,
+    ) -> dict:
+        args = [
+            "run", "--rm",
+            "--network", "none",
+            "--ipc=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            "--user", "10001:10001",
+            "--pids-limit", "128",
+            "--memory", "512m",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
+            "--mount", f"type=bind,src={workspace_dir},dst=/workspace_ro,readonly",
+            image,
+            "--workspace", "/workspace_ro",
+            "--runner", runner,
+            "--timeout", str(int(min(timeout_s, 120))),
+        ]
+        if test_path:
+            args.extend(["--test-path", test_path])
+        proc = self._run(args, timeout=timeout_s + 15.0, check=False)
+        try:
+            data = json.loads(proc.stdout)
+            if isinstance(data, dict) and data.get("schema") == "sandbox.verifier.v1":
+                return data
+        except ValueError:
+            pass
+        return {
+            "schema": "sandbox.verifier.v1",
+            "source": "independent-verifier",
+            "passed": False,
+            "exit_code": proc.returncode,
+            "summary": "verifier output unparseable",
+        }
+
+    def purge_workspace_as_uid(self, image: str, workspace_dir: Path, uid_gid: str = "10001:10001") -> None:
+        """Zero-root helper to remove files/subdirs created by UID 10001 inside a staged workspace."""
+        self._run([
+            "run", "--rm",
+            "--network", "none",
+            "--ipc=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            "--user", uid_gid,
+            "--mount", f"type=bind,src={workspace_dir},dst=/workspace",
+            "--entrypoint", "python3",
+            image,
+            "-B", "-c",
+            "import os, shutil\n"
+            "for e in os.scandir('/workspace'):\n"
+            "  if e.is_dir(follow_symlinks=False): shutil.rmtree(e.path, ignore_errors=True)\n"
+            "  else:\n"
+            "    try: os.unlink(e.path)\n"
+            "    except OSError: pass\n",
+        ], timeout=15.0, check=False)
+
+
+class DockerOrchestrator:
+    """Zero-root Stage 1 orchestrator wiring all sandbox subsystems cleanly."""
+
+    def __init__(
+        self,
+        *,
+        docker: DockerCLI | None = None,
+        endpoint: DockerEndpoint | None = None,
+        attest_fn=None,
+        clock=time.monotonic_ns,
+    ):
+        if docker is not None:
+            self.docker = docker
+            self.endpoint = endpoint or docker.endpoint
+        else:
+            self.endpoint = endpoint or detect_docker_endpoint()
+            self.docker = DockerCLI(self.endpoint)
+        self._attest_fn = attest_fn or attest.attest_pid
+        self.clock = clock
+
+    def _allocate_subnet(self) -> tuple[str, str]:
+        used = self.docker.list_network_subnets()
+        for octet in range(10, 250):
+            if octet not in used:
+                return f"10.89.{octet}.0/24", f"10.89.{octet}.1"
+        raise OrchestratorError("no free 10.89.<n>.0/24 subnet available")
+
+    def _compile_run_profile(self, cfg: RunConfig) -> tuple[str, Artifact, dict]:
+        profile_name = cfg.profile or DATA_CLASS_PROFILES[cfg.data_class]
+        artifact = compile_profile(profile_name)
+        verify_profile(profile_name, artifact)
+        parsed = json.loads(artifact.canonical.decode("utf-8"))["profile"]
+        if parsed["data_class"] != cfg.data_class:
+            raise ValueError(
+                f"profile {profile_name!r} requires data_class={parsed['data_class']!r}, got {cfg.data_class!r}"
+            )
+        if parsed["stage"] != 1:
+            raise ValueError(f"profile {profile_name!r} is Stage {parsed['stage']}, not Stage 1")
+        return profile_name, artifact, parsed
+
+    def _stage_directories(
+        self,
+        cfg: RunConfig,
+        run_dir: Path,
+    ) -> tuple[Path, Path, str, tuple[dict, dict]]:
+        stage_dir = run_dir / "stage"
+        stage_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(stage_dir, 0o700)
+
+        input_dir = stage_dir / "input"
+        workspace_dir = stage_dir / "workspace"
+
+        if cfg.input_dir is not None:
+            _safe_stage_tree(cfg.input_dir, input_dir, dir_mode=0o755, file_mode=0o644)
+        else:
+            input_dir.mkdir(mode=0o755, exist_ok=True)
+            os.chmod(input_dir, 0o755)
+            task_file = input_dir / "TASK.md"
+            task_file.write_text(cfg.task_prompt.rstrip("\n") + "\n", encoding="utf-8")
+            os.chmod(task_file, 0o644)
+
+        input_pack = packager.pack(str(input_dir))
+        if not input_pack.ok or not input_pack.sha256:
+            probs = ", ".join(f"{p.kind}:{p.path}" for p in input_pack.problems)
+            raise OrchestratorError(f"staged /input rejected by packager: {probs}")
+
+        if cfg.workspace_src is not None:
+            # Workspace dirs must be writable by UID 10001 inside the container while
+            # parent `stage/` stays 0o700 on the host (zero sudo/chown needed).
+            _safe_stage_tree(cfg.workspace_src, workspace_dir, dir_mode=0o777, file_mode=0o666)
+        else:
+            workspace_dir.mkdir(mode=0o777, exist_ok=True)
+            os.chmod(workspace_dir, 0o777)
+
+        before_manifest = diff_gate.manifest(str(workspace_dir))
+        return input_dir, workspace_dir, input_pack.sha256, before_manifest
+
+    def _attest_container(
+        self,
+        pid: int,
+        spec: attest.AttestationSpec,
+        inspect_data: dict,
+        expected_mounts: dict[str, Path],
+    ) -> tuple[attest.AttestationResult, str]:
+        direct = self._attest_fn(pid, spec)
+        if direct.ok:
+            return direct, "proc_pid_direct"
+
+        # If running rootful unarmed Docker and /proc/<pid>/root returned EACCES,
+        # re-run pinned /proc/<pid> attestation using external docker-inspect + host lstat modes.
+        if self.endpoint.mode == "rootful_unarmed":
+            try:
+                fd = os.open(f"/proc/{pid}/root", os.O_PATH | os.O_DIRECTORY)
+                os.close(fd)
+            except PermissionError:
+                try:
+                    resolver = build_external_mode_resolver(inspect_data, expected_mounts)
+                    res = self._attest_fn(pid, spec, mode_resolver=resolver)
+                    return res, "proc_plus_docker_inspect"
+                except ValueError as exc:
+                    return attest.AttestationResult(False, (str(exc),), ""), "proc_plus_docker_inspect"
+            except OSError:
+                pass
+        return direct, "proc_pid_direct"
+
+    def _build_gateway_config(
+        self,
+        profile_data: dict,
+        *,
+        mock_url: str | None,
+        upstream_url: str | None,
+    ) -> dict:
+        gw_cfg = load_config()
+        gw_cfg["dlp_action"] = profile_data["dlp_action"]
+        gw_cfg["budget_mode"] = "hard"
+        gw_cfg["limits"]["max_tokens_cap"] = min(
+            int(gw_cfg["limits"]["max_tokens_cap"]),
+            int(profile_data["max_tokens"]),
+        )
+        gw_cfg["limits"]["default_max_tokens"] = min(
+            int(gw_cfg["limits"]["default_max_tokens"]),
+            gw_cfg["limits"]["max_tokens_cap"],
+        )
+        if mock_url is not None:
+            gw_cfg["upstreams"]["mock"]["base_url"] = mock_url
+        if upstream_url is not None:
+            if profile_data["data_class"] == "synthetic":
+                gw_cfg["upstreams"]["mock"]["base_url"] = upstream_url
+            else:
+                gw_cfg["upstreams"]["local"]["base_url"] = upstream_url
+        return gw_cfg
+
+    def _make_enforcer_hooks(self, *, admin_sock: str, network: str):
+        def execute(step: str, target: tuple[str, int, str]) -> None:
+            _run_id, _attempt, cid = target
+            if step == "revoke_gateway_key":
+                status, _ = _unix_http_request(
+                    admin_sock, "POST", f"/admin/keys/{cid}/revoke", {"reason": "enforcer_quarantine"}
+                )
+                if status not in (200, 404):
+                    raise RuntimeError(f"gateway revoke failed: HTTP {status}")
+            elif step == "abort_inflight_llm":
+                # Give GatewayService's 25ms revocation watcher up to 200ms to cut sockets.
+                deadline = time.monotonic() + 0.25
+                while time.monotonic() < deadline:
+                    status, calls = _unix_http_request(admin_sock, "GET", f"/admin/calls?sandbox_id={cid}")
+                    if status == 200 and isinstance(calls, list):
+                        if not any(c.get("state") == "reserved" for c in calls):
+                            return
+                    time.sleep(0.015)
+            elif step == "detach_network":
+                self.docker.disconnect_network(network, cid)
+            elif step == "freeze_workload":
+                self.docker.pause_container(cid)
+            else:
+                raise ValueError(f"unknown enforcement step: {step}")
+
+        def verify(step: str, target: tuple[str, int, str]) -> str | None:
+            _run_id, _attempt, cid = target
+            short = cid[:12]
+            if step == "revoke_gateway_key":
+                status, keys = _unix_http_request(admin_sock, "GET", "/admin/keys")
+                if status != 200 or not isinstance(keys, list):
+                    return None
+                matching = [k for k in keys if k.get("sandbox_id") == cid]
+                if not matching or not all(k.get("revoked") is not None for k in matching):
+                    return None
+                return f"gw:revoked:{short}"
+            if step == "abort_inflight_llm":
+                status, calls = _unix_http_request(admin_sock, "GET", f"/admin/calls?sandbox_id={cid}")
+                if status != 200 or not isinstance(calls, list):
+                    return None
+                if any(c.get("state") == "reserved" for c in calls):
+                    return None
+                return f"gw:inflight0:{short}"
+            if step == "detach_network":
+                info = self.docker.inspect_container(cid)
+                nets = (info.get("NetworkSettings") or {}).get("Networks") or {}
+                if network in nets:
+                    return None
+                return f"docker:netoff:{short}"
+            if step == "freeze_workload":
+                info = self.docker.inspect_container(cid)
+                st = info.get("State") or {}
+                if st.get("Paused") is True or st.get("Running") is False:
+                    return f"docker:frozen:{short}"
+                return None
+            return None
+
+        return execute, verify
+
+    def run(
+        self,
+        cfg: RunConfig,
+        *,
+        on_ready_hook=None,
+        auto_advance_watermark: bool = True,
+    ) -> RunResult:
+        """Execute one complete isolated Stage 1 sandbox run end-to-end.
+
+        `on_ready_hook` is an optional trusted test callback invoked right after
+        registration & key issuance (before container exec starts), receiving a
+        dict of trusted platform handles (`collector`, `sensor_source`, `gateway`,
+        `container_id`, `egress_address`, `clock`, `advance_gate`) so Tier-1/Tier-2
+        tests can exercise live breach + Evidence Barrier scenarios deterministically.
+        """
+        profile_name, profile_artifact, profile_data = self._compile_run_profile(cfg)
+        run_id = uid()
+        state_root = Path(cfg.state_dir).resolve()
+        state_root.mkdir(parents=True, exist_ok=True)
+        run_dir = state_root / "runs" / run_id
+        run_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        control_dir = run_dir / "control"
+        control_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(control_dir, 0o700)
+
+        registry = ApprovalRegistryHelper(state_root / "approvals.jsonl")
+        input_dir, workspace_dir, input_sha256, before_manifest = self._stage_directories(cfg, run_dir)
+
+        net_name = f"sbx-net-{run_id[:12]}"
+        container_name = f"sbx-{run_id[:12]}"
+        subnet, bridge_ip = self._allocate_subnet()
+
+        mock_srv: MockLLMServer | None = None
+        egress_srv: EgressProxy | None = None
+        egress_addr: tuple[str, int] | None = None
+        gw_store: SQLiteStore | None = None
+        gw_svc: GatewayService | None = None
+        journal: Journal | None = None
+        collector: Collector | None = None
+        collector_srv = None
+        collector_thread: threading.Thread | None = None
+        sock_dir_obj: tempfile.TemporaryDirectory | None = None
+        bridge_stop = threading.Event()
+        bridge_thread: threading.Thread | None = None
+
+        cid: str | None = None
+        container_attempted = False
+        api_key = ""
+        network_created = False
+
+        try:
+            # Keep ephemeral AF_UNIX control sockets in a short 0o700 directory so deep
+            # --state-dir paths never hit Linux's 108-byte sun_path limit.
+            sock_dir_obj = tempfile.TemporaryDirectory(prefix=f"sbx-{run_id[:8]}-")
+            sock_dir = Path(sock_dir_obj.name)
+            os.chmod(sock_dir, 0o700)
+
+            self.docker.create_internal_network(net_name, subnet, bridge_ip, run_id)
+            network_created = True
+
+            # Optional egress proxy (disabled by default per D8/S14; fail closed if misconfigured).
+            if cfg.egress_enabled:
+                egress_srv = EgressProxy(
+                    allowlist=cfg.egress_allowlist,
+                    enabled=True,
+                    host=bridge_ip,
+                    port=0,
+                )
+                egress_addr = egress_srv.start()
+
+            # Start embedded mock LLM only for synthetic runs without an explicit upstream override.
+            mock_url: str | None = None
+            if cfg.data_class == "synthetic" and cfg.upstream_url is None:
+                mock_srv = MockLLMServer(
+                    scenario=cfg.mock_scenario,
+                    chunk_delay_s=cfg.mock_chunk_delay_s,
+                    latency_s=cfg.mock_latency_s,
+                )
+                mhost, mport = mock_srv.start(host="127.0.0.1", port=0)
+                mock_url = f"http://{mhost}:{mport}/v1"
+
+            # Host-side SQLite WAL Collector + Unix barrier server (0o660) + Enforcer.
+            collector_db = str(control_dir / "collector.db")
+            collector_sock = str(sock_dir / "c.sock")
+            gw_db = str(control_dir / "gateway.db")
+            gw_admin_sock = str(sock_dir / "g.sock")
+            gw_audit_log = str(control_dir / "gateway_audit.jsonl")
+
+            journal = Journal(collector_db)
+            enf_exec, enf_verify = self._make_enforcer_hooks(admin_sock=gw_admin_sock, network=net_name)
+            enforcer = Enforcer(journal, enf_exec, enf_verify)
+            collector = Collector(journal, enforcer, clock=self.clock)
+            collector_srv = collector.server(collector_sock)
+            collector_thread = threading.Thread(
+                target=collector_srv.serve_forever,
+                kwargs={"poll_interval": 0.02},
+                daemon=True,
+            )
+            collector_thread.start()
+
+            # Start hardened LLM Gateway listening ONLY on this run's isolated bridge IP.
+            gw_cfg = self._build_gateway_config(
+                profile_data, mock_url=mock_url, upstream_url=cfg.upstream_url
+            )
+            gw_store = SQLiteStore(gw_db)
+            gw_svc = GatewayService(
+                config=gw_cfg,
+                store=gw_store,
+                replica=f"gw-{run_id[:8]}",
+                audit_log=gw_audit_log,
+                barrier_enabled=True,
+                barrier_socket=collector_sock,
+                barrier_timeout_s=min(5.0, cfg.timeout_s),
+                barrier_poll_s=0.015,
+                watcher_interval_s=0.02,
+                clock=self.clock,
+            )
+            gw_host, gw_port = gw_svc.start(host=bridge_ip, port=0, admin_socket=gw_admin_sock)
+
+            # PHASE 1 (I1, I3): Launch container held & paused with ZERO keys issued.
+            container_attempted = True
+            cid = self.docker.run_held_container(
+                name=container_name,
+                image=cfg.image,
+                network=net_name,
+                spec=profile_artifact.spec,
+                input_dir=input_dir,
+                workspace_dir=workspace_dir,
+                run_id=run_id,
+                task_id=cfg.task_id,
+                extra_args=cfg.extra_docker_args,
+            )
+            self.docker.pause_container(cid)
+            inspect_data = self.docker.inspect_container(cid)
+            pid = int((inspect_data.get("State") or {}).get("Pid") or 0)
+            net_info = ((inspect_data.get("NetworkSettings") or {}).get("Networks") or {}).get(net_name) or {}
+            container_ip = str(net_info.get("IPAddress") or "")
+            if not container_ip:
+                raise OrchestratorError("container has no IP address on isolated internal network")
+
+            expected_mounts = {"/input": input_dir, "/workspace": workspace_dir}
+            attest_res, attest_mode = self._attest_container(pid, profile_artifact.spec, inspect_data, expected_mounts)
+
+            if not attest_res.ok:
+                # Attestation failed BEFORE key issuance or agent execution (0 LLM calls).
+                self.docker.remove_container(cid)
+                cid_recorded = cid
+                cid = None
+                inputs = approval.RunInputs(
+                    task_id=cfg.task_id,
+                    input_sha256=input_sha256,
+                    attestation="failed",
+                    exit_code=0,
+                    telemetry_complete=False,
+                    quarantined=False,
+                    output_sha256=None,
+                )
+                verdict = approval.evaluate(inputs)
+                reg_out = registry.register(inputs, verdict)
+                result = RunResult(
+                    run_id=run_id,
+                    task_id=cfg.task_id,
+                    attempt=cfg.attempt,
+                    profile=profile_name,
+                    policy_digest=profile_artifact.digest,
+                    data_class=cfg.data_class,
+                    docker_mode=self.endpoint.mode,
+                    attestation_mode=attest_mode,
+                    attestation_ok=False,
+                    attestation_violations=attest_res.violations,
+                    attestation_digest=attest_res.digest,
+                    container_id=cid_recorded,
+                    input_sha256=input_sha256,
+                    output_sha256=None,
+                    artifact_path=None,
+                    verdict_action=verdict.action,
+                    hold_category=verdict.hold_category,
+                    reasons=verdict.reasons,
+                    recovery=verdict.recovery,
+                    approval_state=reg_out.state,
+                    quarantined=False,
+                    telemetry_complete=False,
+                    collector_rules=(),
+                    enforcer_receipts=(),
+                    diff_report=None,
+                    pack_problems=(),
+                    verifier_report=None,
+                    llm_calls=0,
+                    gateway_audit_count=len(gw_svc.audit_events),
+                    egress_address=egress_addr,
+                    exit_code=0,
+                    diagnostic_stdout="",
+                    diagnostic_stderr="",
+                    runtime_verified=False,
+                    state_dir=str(state_root),
+                    run_dir=str(run_dir),
+                )
+                self._persist_run_record(state_root, run_dir, result)
+                return result
+
+            # PHASE 2: Attestation passed -> bind collector, issue ephemeral virtual key, execute.
+            workload_digest = _extract_image_digest_hex(inspect_data, cfg.image)
+            binding = Binding(
+                run_id=run_id,
+                attempt=cfg.attempt,
+                task_digest=input_sha256,
+                source_digest=input_sha256,
+                workload_digest=workload_digest,
+                runtime="docker-local",
+                container_id=cid,
+                pod_uid=None,
+                policy_digest=POLICY_HASH,
+            )
+            sensor_src = LocalSource(binding, "sensor")
+            gw_src = LocalSource(binding, "gateway")
+            exporter_src = LocalSource(binding, "exporter")
+            channels = {
+                "sensor": sensor_src.epoch,
+                "gateway": gw_src.epoch,
+                "exporter": exporter_src.epoch,
+            }
+            collector.register(binding, channels)
+            collector.ingest(cid, "sensor", sensor_src.emit("source_ready"))
+            collector.ingest(cid, "gateway", gw_src.emit("source_ready"))
+            collector.ingest(cid, "exporter", exporter_src.emit("source_ready"))
+            if auto_advance_watermark:
+                collector.advance(cid, self.clock())
+
+            # Issue single-run virtual key via 0o660 admin Unix socket bound to container IP + 64-hex cid.
+            k_status, k_body = _unix_http_request(
+                gw_admin_sock,
+                "POST",
+                "/admin/keys",
+                {
+                    "sandbox_id": cid,
+                    "task_id": cfg.task_id,
+                    "attempt": cfg.attempt,
+                    "data_class": cfg.data_class,
+                    "budget_tokens": cfg.budget_tokens,
+                    "models": ["coder"],
+                    "rpm": profile_data["rpm"],
+                    "bind_ip": container_ip,
+                },
+            )
+            if k_status != 201 or not isinstance(k_body, dict) or not isinstance(k_body.get("api_key"), str):
+                raise OrchestratorError(f"failed to issue ephemeral virtual key: HTTP {k_status}")
+            api_key = k_body["api_key"]
+
+            advance_gate = threading.Event()
+            if auto_advance_watermark:
+                advance_gate.set()
+
+            seen_audit_ids: set[int] = set()
+            seen_req_events: set[tuple[str, str]] = set()
+            gw_bridge_lock = threading.Lock()
+
+            def _sync_gateway_audit() -> None:
+                with gw_bridge_lock:
+                    with gw_svc._lock:
+                        events = list(gw_svc.audit_events)
+                    for ev in events:
+                        ev_oid = id(ev)
+                        if ev_oid in seen_audit_ids:
+                            continue
+                        seen_audit_ids.add(ev_oid)
+                        if ev.get("sandbox_id") != cid:
+                            continue
+                        raw_req_id = str(ev.get("request_id") or "")
+                        try:
+                            req_hex = uuid.UUID(raw_req_id).hex
+                        except ValueError:
+                            continue
+                        deny = ev.get("deny_reason")
+                        ev_name = None
+                        if deny == "dlp_blocked":
+                            ev_name = "dlp_denied"
+                        elif deny in ("budget_exhausted", "rate_limited", "concurrency_limited"):
+                            ev_name = "budget_denied"
+                        elif deny in ("invalid_api_key", "key_ip_mismatch", "model_not_allowed", "no_route_for_data_class"):
+                            ev_name = "access_denied"
+                        elif ev.get("intent_flags"):
+                            ev_name = "risky_tool_proposed"
+                        if ev_name and (req_hex, ev_name) not in seen_req_events:
+                            seen_req_events.add((req_hex, ev_name))
+                            try:
+                                collector.ingest(cid, "gateway", gw_src.emit(ev_name, request_id=req_hex))
+                            except EnforcementFailure:
+                                pass
+
+            def _bridge_loop() -> None:
+                while not bridge_stop.wait(0.015):
+                    _sync_gateway_audit()
+                    if advance_gate.is_set():
+                        ev = collector.evidence(cid, 0)
+                        if not ev.get("quarantined") and not ev.get("gap"):
+                            try:
+                                collector.advance(cid, self.clock())
+                            except ValueError:
+                                pass
+
+            bridge_thread = threading.Thread(target=_bridge_loop, daemon=True)
+            bridge_thread.start()
+
+            if on_ready_hook is not None:
+                on_ready_hook({
+                    "collector": collector,
+                    "journal": journal,
+                    "sensor_source": sensor_src,
+                    "gateway_source": gw_src,
+                    "gateway": gw_svc,
+                    "mock_llm": mock_srv,
+                    "container_id": cid,
+                    "egress_address": egress_addr,
+                    "clock": self.clock,
+                    "advance_gate": advance_gate,
+                    "sync_gateway_audit": _sync_gateway_audit,
+                })
+
+            # Unpause container and launch harness inside the attested namespace.
+            self.docker.unpause_container(cid)
+
+            harness_cmd = list(cfg.command) if cfg.command is not None else [
+                "python3", "-B", "/opt/sandbox/reference_harness.py",
+                "--mode", cfg.mode,
+                "--max-tokens", str(cfg.max_tokens or min(256, profile_data["max_tokens"])),
+                *(["--stream-probe"] if cfg.stream_probe else []),
+            ]
+            exec_env = {
+                "OPENAI_BASE_URL": f"http://{gw_host}:{gw_port}/v1",
+                "OPENAI_API_KEY": api_key,
+                "OPENAI_MODEL": "coder",
+                "SANDBOX_MODE": cfg.mode,
+            }
+            if egress_addr is not None:
+                exec_env["SANDBOX_EGRESS_PROXY"] = f"http://{egress_addr[0]}:{egress_addr[1]}"
+
+            proc = self.docker.start_exec(
+                cid=cid,
+                uid_gid=f"{profile_artifact.spec.uid}:{profile_artifact.spec.gid}",
+                env_vars=exec_env,
+                command=harness_cmd,
+            )
+
+            deadline = time.monotonic() + cfg.timeout_s
+            timed_out = False
+            quarantined_abort = False
+            while proc.poll() is None:
+                if collector.evidence(cid, 0).get("quarantined"):
+                    quarantined_abort = True
+                    # Brief grace for in-flight HTTP refusal before stopping paused exec client.
+                    try:
+                        proc.wait(timeout=0.35)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    break
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    proc.kill()
+                    break
+                time.sleep(0.02)
+
+            try:
+                raw_out, raw_err = proc.communicate(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                raw_out, raw_err = proc.communicate(timeout=2.0)
+
+            exit_code = 124 if timed_out else (137 if quarantined_abort and proc.returncode is None else int(proc.returncode or 0))
+            diag_stdout = _scrub_secret(raw_out[:_MAX_DIAGNOSTIC_BYTES].decode("utf-8", "replace"), api_key)
+            diag_stderr = _scrub_secret(raw_err[:_MAX_DIAGNOSTIC_BYTES].decode("utf-8", "replace"), api_key)
+
+            # Wait for any in-flight Enforcer containment for this run to finish all 4 steps
+            # before touching container state or reading receipts (closes the microsecond
+            # window between Collector._ingest setting quarantined=1 and Enforcer entering).
+            enf_deadline = time.monotonic() + 10.0
+            while time.monotonic() < enf_deadline:
+                with journal.lock:
+                    row_q = journal.sql(
+                        "SELECT quarantined, first_stop FROM runs WHERE run=? AND attempt=?",
+                        (run_id, cfg.attempt),
+                    ).fetchone()
+                    is_q = bool(row_q and row_q[0])
+                    first_stop = row_q[1] if row_q else None
+                    in_enf = run_id in journal.enforcing
+                    if not is_q or journal.failed:
+                        if not in_enf:
+                            break
+                    elif not in_enf and first_stop:
+                        done_steps = journal.sql(
+                            "SELECT COUNT(DISTINCT step) FROM receipts "
+                            "WHERE decision=? AND status IN ('VERIFIED', 'FAILED')",
+                            (first_stop,),
+                        ).fetchone()[0]
+                        if done_steps >= len(STEPS):
+                            break
+                time.sleep(0.015)
+
+            # PHASE 3 (I8): Freeze container, detach network, revoke virtual key BEFORE workspace inspection.
+            bridge_stop.set()
+            if bridge_thread is not None:
+                bridge_thread.join(timeout=2.0)
+                bridge_thread = None
+
+            _unix_http_request(gw_admin_sock, "POST", f"/admin/keys/{cid}/revoke", {"reason": "run_finished"})
+            self.docker.disconnect_network(net_name, cid)
+            self.docker.pause_container(cid)
+            _sync_gateway_audit()
+
+            # Inspect frozen workspace (diff gate + deterministic O_NOFOLLOW packager).
+            after_manifest = diff_gate.manifest(str(workspace_dir))
+            diff_report = diff_gate.scan(before_manifest, after_manifest)
+            artifact_path = run_dir / "export.tar"
+            pack_res = packager.pack(str(workspace_dir), out_path=str(artifact_path))
+            output_sha256 = pack_res.sha256 if pack_res.ok else None
+            stored_artifact = str(artifact_path) if (pack_res.ok and artifact_path.exists()) else None
+
+            if diff_report["flagged"] and output_sha256:
+                collector.ingest(
+                    cid,
+                    "exporter",
+                    exporter_src.emit("unsafe_artifact", artifact_digest=output_sha256),
+                )
+
+            # Seal telemetry channels and finalize collector decision.
+            collector.ingest(cid, "sensor", sensor_src.emit("source_sealed", dropped=0))
+            collector.ingest(cid, "gateway", gw_src.emit("source_sealed", dropped=0))
+            collector.ingest(cid, "exporter", exporter_src.emit("source_sealed", dropped=0))
+            collector_decision = collector.finalize(cid)
+
+            # Optional networkless independent verifier on frozen workspace snapshot (I2, I8).
+            verifier_report: dict | None = None
+            if cfg.run_verifier and pack_res.ok:
+                verifier_report = self.docker.run_verifier_container(
+                    image=cfg.verifier_image,
+                    workspace_dir=workspace_dir,
+                    runner=cfg.verifier_runner,
+                    test_path=cfg.verifier_test_path,
+                    timeout_s=min(60.0, cfg.timeout_s),
+                )
+
+            ev_final = collector.evidence(cid, 0)
+            collector_rules = tuple(ev_final.get("rules") or ())
+            quarantined = bool(ev_final.get("quarantined"))
+            telemetry_complete = bool(collector_decision.get("evidence_complete"))
+
+            # Runtime security alerts (excluding AS-030/AS-050 handled via risk_change, AS-090 via telemetry_complete).
+            runtime_high_rules = tuple(
+                r for r in collector_rules
+                if r not in ("AS-030", "AS-050", "AS-090")
+            )
+            effective_diff_findings = list(diff_report["flagged"])
+            if "AS-050" in collector_rules:
+                effective_diff_findings.append({
+                    "path": "gateway:tool_call",
+                    "risk": "risky_tool_proposed",
+                    "change": "proposed",
+                })
+
+            with journal.lock:
+                receipt_rows = journal.sql(
+                    "SELECT body FROM receipts WHERE run=? AND attempt=? ORDER BY rowid",
+                    (run_id, cfg.attempt),
+                ).fetchall()
+            enforcer_receipts = tuple(json.loads(r[0]) for r in receipt_rows)
+
+            effective_exit = exit_code
+            if verifier_report is not None and not verifier_report.get("passed"):
+                effective_exit = int(verifier_report.get("exit_code") or 1) or 1
+
+            inputs = approval.RunInputs(
+                task_id=cfg.task_id,
+                input_sha256=input_sha256,
+                attestation="passed",
+                exit_code=effective_exit,
+                telemetry_complete=telemetry_complete,
+                quarantined=quarantined,
+                high_alerts=runtime_high_rules,
+                diff_findings=tuple(effective_diff_findings),
+                pack_problems=pack_res.problems,
+                output_sha256=output_sha256,
+            )
+            verdict = approval.evaluate(inputs)
+            reg_out = registry.register(inputs, verdict)
+
+            llm_calls = len(gw_store.list_calls(cid))
+            result = RunResult(
+                run_id=run_id,
+                task_id=cfg.task_id,
+                attempt=cfg.attempt,
+                profile=profile_name,
+                policy_digest=profile_artifact.digest,
+                data_class=cfg.data_class,
+                docker_mode=self.endpoint.mode,
+                attestation_mode=attest_mode,
+                attestation_ok=True,
+                attestation_violations=(),
+                attestation_digest=attest_res.digest,
+                container_id=cid,
+                input_sha256=input_sha256,
+                output_sha256=output_sha256,
+                artifact_path=stored_artifact,
+                verdict_action=verdict.action,
+                hold_category=verdict.hold_category,
+                reasons=verdict.reasons,
+                recovery=verdict.recovery,
+                approval_state=reg_out.state,
+                quarantined=quarantined,
+                telemetry_complete=telemetry_complete,
+                collector_rules=collector_rules,
+                enforcer_receipts=enforcer_receipts,
+                diff_report=diff_report,
+                pack_problems=tuple({"kind": p.kind, "path": p.path} for p in pack_res.problems),
+                verifier_report=verifier_report,
+                llm_calls=llm_calls,
+                gateway_audit_count=len(gw_svc.audit_events),
+                egress_address=egress_addr,
+                exit_code=effective_exit,
+                diagnostic_stdout=diag_stdout,
+                diagnostic_stderr=diag_stderr,
+                runtime_verified=False,
+                state_dir=str(state_root),
+                run_dir=str(run_dir),
+            )
+            self._persist_run_record(state_root, run_dir, result)
+            return result
+        finally:
+            bridge_stop.set()
+            if bridge_thread is not None:
+                bridge_thread.join(timeout=2.0)
+            if cid is not None or container_attempted:
+                self.docker.remove_container(cid or container_name)
+            if gw_svc is not None:
+                gw_svc.stop()
+            if gw_store is not None:
+                gw_store.close()
+            if collector_srv is not None:
+                collector_srv.shutdown()
+                collector_srv.server_close()
+            if collector_thread is not None:
+                collector_thread.join(timeout=2.0)
+            if journal is not None:
+                journal.close()
+            if mock_srv is not None:
+                mock_srv.stop()
+            if egress_srv is not None:
+                egress_srv.stop()
+            if sock_dir_obj is not None:
+                sock_dir_obj.cleanup()
+            if network_created:
+                self.docker.remove_network(net_name)
+            if cfg.cleanup_workspace_on_close and workspace_dir.exists():
+                self.cleanup_workspace(workspace_dir, image=cfg.image)
+
+    def cleanup_workspace(self, workspace_dir: Path, *, image: str = DEFAULT_IMAGE) -> None:
+        """Remove a staged workspace directory cleanly without sudo even if UID 10001 created subdirs."""
+        if not workspace_dir.exists():
+            return
+        try:
+            shutil.rmtree(workspace_dir)
+            return
+        except PermissionError:
+            pass
+        self.docker.purge_workspace_as_uid(image, workspace_dir)
+        shutil.rmtree(workspace_dir, ignore_errors=True)
+
+    def _persist_run_record(self, state_root: Path, run_dir: Path, result: RunResult) -> None:
+        record = asdict(result)
+        record["egress_address"] = list(result.egress_address) if result.egress_address else None
+        tasks_dir = state_root / "tasks"
+        tasks_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _atomic_write_json(run_dir / "summary.json", record)
+        _atomic_write_json(tasks_dir / f"{result.task_id}.json", record)
+
+
+class ApprovalRegistryHelper:
+    """Thin wrapper managing the state directory's ApprovalRegistry and task records."""
+
+    def __init__(self, registry_path: Path, *, ttl_seconds: int = 86400):
+        registry_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path = registry_path
+        self.registry = approval.ApprovalRegistry(str(registry_path), ttl_seconds=ttl_seconds)
+
+    def register(self, inputs: approval.RunInputs, verdict: approval.Verdict) -> approval.Outcome:
+        return self.registry.register(inputs, verdict)
+
+    def approve(
+        self,
+        *,
+        task_id: str,
+        input_sha256: str,
+        output_sha256: str | None,
+        artifact_path: str,
+        approved_by: str,
+        dest_path: str | None = None,
+    ) -> approval.Outcome:
+        if dest_path is not None:
+            _validate_release_dest(dest_path)
+        outcome = self.registry.approve(
+            task_id, input_sha256, output_sha256, artifact_path, approved_by
+        )
+        if outcome.ok and dest_path is not None:
+            _copy_verified_artifact(artifact_path, dest_path, output_sha256)
+        return outcome
+
+    def reject(self, *, task_id: str, reason: str, approved_by: str) -> approval.Outcome:
+        return self.registry.reject(task_id, reason, approved_by)
+
+    def state_of(self, task_id: str) -> str | None:
+        return self.registry.state_of(task_id)
+
+
+def _validate_release_dest(dst_path: str) -> None:
+    """Reject symlinked parent dirs, traversal, and non-regular targets before burning approval."""
+    if not isinstance(dst_path, str) or not dst_path or "\x00" in dst_path or dst_path.endswith("/"):
+        raise OrchestratorError("invalid destination path for artifact release")
+    dst = Path(dst_path)
+    if not dst.parent.exists():
+        # Verify existing ancestor prefix contains no symlinks before creating leaf dir.
+        raw_parts = str(dst).split("/")
+        if any(p == ".." for p in raw_parts):
+            raise OrchestratorError("unsafe destination path for artifact release")
+        ancestor = dst.parent
+        while not ancestor.exists() and ancestor != ancestor.parent:
+            ancestor = ancestor.parent
+        fd, _ = _pin_parent_dirfd(ancestor / "probe")
+        os.close(fd)
+        return
+    dir_fd, filename = _pin_parent_dirfd(dst)
+    try:
+        try:
+            dst_st = os.lstat(filename, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+        else:
+            if stat.S_ISLNK(dst_st.st_mode) or not stat.S_ISREG(dst_st.st_mode) or dst_st.st_nlink != 1:
+                raise OrchestratorError("refusing unsafe destination file for artifact release")
+    finally:
+        os.close(dir_fd)
+
+
+def _copy_verified_artifact(src_path: str, dst_path: str, expected_sha256: str | None) -> None:
+    """Copy a verified export tar to dst_path atomically via symlink-free pinned dirfd (I8)."""
+    if not isinstance(dst_path, str) or not dst_path or "\x00" in dst_path or dst_path.endswith("/"):
+        raise OrchestratorError("invalid destination path for artifact release")
+    actual = packager.sha256_file(src_path)
+    if expected_sha256 is None or actual != expected_sha256:
+        raise OrchestratorError("export artifact digest mismatch during release copy")
+    dst = Path(dst_path)
+    if not dst.parent.exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+    dir_fd, filename = _pin_parent_dirfd(dst)
+    tmp_name = f".{filename}.{uuid.uuid4().hex}.tmp"
+    try:
+        try:
+            dst_st = os.lstat(filename, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+        else:
+            if stat.S_ISLNK(dst_st.st_mode) or not stat.S_ISREG(dst_st.st_mode) or dst_st.st_nlink != 1:
+                raise OrchestratorError("refusing unsafe destination file for artifact release")
+        rfd = os.open(src_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            wfd = os.open(
+                tmp_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=dir_fd,
+            )
+            try:
+                while True:
+                    chunk = os.read(rfd, _COPY_CHUNK)
+                    if not chunk:
+                        break
+                    view = memoryview(chunk)
+                    sent = 0
+                    while sent < len(chunk):
+                        n = os.write(wfd, view[sent:])
+                        if n <= 0:
+                            raise OrchestratorError("short write releasing artifact")
+                        sent += n
+                os.fsync(wfd)
+            finally:
+                os.close(wfd)
+        finally:
+            os.close(rfd)
+        os.replace(tmp_name, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        os.fsync(dir_fd)
+    except BaseException:
+        try:
+            os.unlink(tmp_name, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+        raise
+    finally:
+        os.close(dir_fd)
+
+
+def load_task_record(state_dir: str | Path, task_id: str) -> dict | None:
+    """Safely load a persisted task record by validated task_id."""
+    if not approval.TASK_ID_RX.fullmatch(task_id or ""):
+        raise ValueError(f"invalid task_id: {task_id!r}")
+    path = Path(state_dir).resolve() / "tasks" / f"{task_id}.json"
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise OrchestratorError("unsafe task record file")
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            return json.loads(fh.read(1 << 20).decode("utf-8"))
+    finally:
+        os.close(fd)

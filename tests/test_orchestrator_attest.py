@@ -122,3 +122,100 @@ class Attest(unittest.TestCase):
                 (base / "empty").touch()
                 route.symlink_to(base / "empty")
                 self.assertFalse(attest.attest_pid(42, SPEC).ok)
+
+    def test_att5_live_docker_oci_mounts(self):
+        oci_mounts = "\n".join([
+            "1 0 0:1 / / ro,relatime - overlay overlay rw",
+            "2 1 0:127 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw",
+            "3 1 0:138 / /dev rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
+            "4 3 0:139 / /dev/pts rw,nosuid,noexec,relatime - devpts devpts rw,gid=5,mode=620",
+            "5 1 0:140 / /sys ro,nosuid,nodev,noexec,relatime - sysfs sysfs ro",
+            "6 5 0:30 /system.slice/docker-x.scope /sys/fs/cgroup ro,nosuid,nodev,noexec - cgroup2 cgroup rw",
+            "7 3 0:122 / /dev/mqueue rw,nosuid,nodev,noexec,relatime - mqueue mqueue rw",
+            "8 1 259:2 /srv/runs/r1/input /input ro,nosuid,nodev - ext4 /dev/nvme0n1p2 rw",
+            "9 1 0:141 / /tmp rw,nosuid,nodev,noexec,relatime - tmpfs tmpfs rw,size=32768k",
+            "10 1 259:2 /srv/runs/r1/workspace /workspace rw,nosuid,nodev - ext4 /dev/nvme0n1p2 rw",
+            "11 1 259:2 /var/lib/docker/containers/abc/hostname /etc/hostname ro,relatime - ext4 /dev/nvme0n1p2 rw",
+            "12 1 259:2 /var/lib/docker/containers/abc/hosts /etc/hosts ro,relatime - ext4 /dev/nvme0n1p2 rw",
+            "13 1 259:2 /var/lib/docker/containers/abc/resolv.conf /etc/resolv.conf ro,relatime - ext4 /dev/nvme0n1p2 rw",
+            "14 2 0:127 /sysrq-trigger /proc/sysrq-trigger ro,nosuid,nodev,noexec - proc proc rw",
+            "15 2 0:138 /null /proc/kcore rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
+            "16 2 0:138 /null /proc/keys rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
+        ]) + "\n"
+        modes = {
+            "/": stat.S_IFDIR, "/proc": stat.S_IFDIR, "/dev": stat.S_IFDIR,
+            "/dev/pts": stat.S_IFDIR, "/sys": stat.S_IFDIR, "/sys/fs/cgroup": stat.S_IFDIR,
+            "/dev/mqueue": stat.S_IFDIR, "/input": stat.S_IFDIR, "/tmp": stat.S_IFDIR,
+            "/workspace": stat.S_IFDIR, "/etc/hostname": stat.S_IFREG,
+            "/etc/hosts": stat.S_IFREG, "/etc/resolv.conf": stat.S_IFREG,
+            "/proc/sysrq-trigger": stat.S_IFREG, "/proc/kcore": stat.S_IFCHR,
+            "/proc/keys": stat.S_IFCHR,
+        }
+        res = attest.attest_snapshot(replace(GOOD, mountinfo=oci_mounts, modes=modes), SPEC)
+        self.assertTrue(res.ok, res.violations)
+
+        # Reject /proc/kcore with wrong dev_id, wrong root, or non-S_IFCHR mode
+        self.reject(mountinfo=oci_mounts.replace("15 2 0:138 /null /proc/kcore", "15 2 0:999 /null /proc/kcore"), modes=modes)
+        self.reject(mountinfo=oci_mounts.replace("15 2 0:138 /null /proc/kcore", "15 2 0:138 / /proc/kcore"), modes=modes)
+        self.reject(mountinfo=oci_mounts, modes={**modes, "/proc/kcore": stat.S_IFDIR})
+        self.reject(mountinfo=oci_mounts, modes={**modes, "/proc/kcore": stat.S_IFSOCK})
+
+        # Reject non-allowlisted /proc paths even with /null + S_IFCHR
+        for bad_proc in ("/proc/fake", "/proc/sysrq-trigger"):
+            bad = oci_mounts + f"17 2 0:138 /null {bad_proc} rw,nosuid - tmpfs tmpfs rw,size=65536k\n"
+            if bad_proc == "/proc/sysrq-trigger":
+                bad = oci_mounts.replace(
+                    "14 2 0:127 /sysrq-trigger /proc/sysrq-trigger ro,nosuid,nodev,noexec - proc proc rw",
+                    "14 2 0:138 /null /proc/sysrq-trigger rw,nosuid - tmpfs tmpfs rw,size=65536k",
+                )
+            self.reject(mountinfo=bad, modes={**modes, bad_proc: stat.S_IFCHR})
+
+        # Reject /dev/shm (must run with --ipc=none) and oversized/unsafe /dev or /proc
+        self.reject(mountinfo=oci_mounts + "18 3 0:150 / /dev/shm rw,nosuid,nodev,noexec - tmpfs shm rw,size=65536k\n",
+                    modes={**modes, "/dev/shm": stat.S_IFDIR})
+        self.reject(mountinfo=oci_mounts.replace("size=65536k,mode=755", "size=65537k,mode=755", 1), modes=modes)
+        self.reject(mountinfo=oci_mounts.replace("rw,nosuid,nodev,noexec,relatime - proc", "rw,nosuid,nodev,relatime - proc"),
+                    modes=modes)
+
+        # Reject unsafe /etc/* mounts (rw, host /etc root, mismatched filename, directory/socket, /etc/passwd)
+        self.reject(mountinfo=oci_mounts.replace("/etc/hosts ro,", "/etc/hosts rw,"), modes=modes)
+        self.reject(mountinfo=oci_mounts.replace("/var/lib/docker/containers/abc/hosts", "/etc/hosts"), modes=modes)
+        self.reject(mountinfo=oci_mounts.replace("/var/lib/docker/containers/abc/hosts", "/var/lib/docker/containers/abc/other"),
+                    modes=modes)
+        self.reject(mountinfo=oci_mounts, modes={**modes, "/etc/hosts": stat.S_IFDIR})
+        self.reject(mountinfo=oci_mounts, modes={**modes, "/etc/hosts": stat.S_IFSOCK})
+        self.reject(mountinfo=oci_mounts + "19 1 259:2 /var/lib/x/passwd /etc/passwd ro - ext4 /dev/nvme0n1p2 rw\n",
+                    modes={**modes, "/etc/passwd": stat.S_IFREG})
+
+        # Reject rw bind from /dev subpath onto /workspace
+        self.reject(mountinfo=oci_mounts.replace("/srv/runs/r1/workspace /workspace", "/dev/shm /workspace"), modes=modes)
+
+    def test_attest_pid_mode_resolver_fallback(self):
+        original = attest._open
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "42"
+            (base / "net").mkdir(parents=True)
+            (base / "root/tmp").mkdir(parents=True)
+            for name, value in {"mountinfo": ROOT + TMP, "status": STATUS, "net/dev": DEV,
+                                "net/route": HEADER, "net/ipv6_route": "",
+                                "stat": "42 (a ) b) S " + "0 " * 18 + "51"}.items():
+                (base / name).write_text(value)
+
+            def fixture_eacces(stack, parent, name, flags=attest._DIR):
+                if name == "root":
+                    raise PermissionError("simulated rootful EACCES on /proc/<pid>/root")
+                return original(stack, parent, tmp if name == "/proc" else name, flags)
+
+            with patch.object(attest, "_open", fixture_eacces):
+                # Without mode_resolver, EACCES fails closed.
+                self.assertFalse(attest.attest_pid(42, SPEC).ok)
+                # With mode_resolver, full pinned /proc reads + starttime verification succeed.
+                res = attest.attest_pid(
+                    42, SPEC, mode_resolver=lambda parsed: {entry[0]: stat.S_IFDIR for entry in parsed}
+                )
+                self.assertTrue(res.ok, res.violations)
+                # Bad modes from resolver still fail closed.
+                bad = attest.attest_pid(
+                    42, SPEC, mode_resolver=lambda parsed: {entry[0]: stat.S_IFSOCK for entry in parsed}
+                )
+                self.assertFalse(bad.ok)
