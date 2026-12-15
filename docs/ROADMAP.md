@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Meta Roadmap & Consolidation Backlog (M0–M4)
 
-**Status:** **M0, M1 Wave 1 (`M1.1`–`M1.3`), M1 Wave 2A (`M1.4a`–`M1.4c`), and `M3.2` Benchmark Suite Complete on `master`!** Active parallel worktrees: Wave 2B (`M1.4d + M1.5` Docker Orchestrator & Tier-2 Unarmed E2E Exit Gate) and `M4.1` (`llm-auth-sidecar`, `TokenReview`, `PostgresStore`).
+**Status:** **M0, M1 Wave 1 (`M1.1`–`M1.3`), M1 Wave 2A (`M1.4a`–`M1.4c`), `M3.2`, and `M4.1` Complete on `master`!** Active worktree: Wave 2B (`M1.4d + M1.5` Docker Orchestrator & Tier-2 Unarmed E2E Exit Gate on `feat/m1-orchestrator`).
 
 It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to legacy IDs in [backlog.md](backlog.md), [decisions.md](decisions.md), and [validation.md](validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
@@ -49,7 +49,7 @@ Every verified flaw identified during the principal-architect audit of both this
 | **F09** | Claude v4 `orchestrator/sbx.py:669,685,481` | `attest_isolation()` skips writable `tmpfs` under `/proc/*` and ignores IPv6 routes; `build_export()` runs as `root` without `O_NOFOLLOW`/dirfd pinning; default dev loop mutates host `iptables` and `mount -o loop`. | **M1.3 + M1.4b (Done); M1.4d** |
 | **F10** | Claude v4 `egress/egress_proxy.py:48-51,99` | IPv6-mapped IPv4 (`::ffff:169.254.169.254`) bypasses `is_link_local` SSRF check; malformed port crashes `int(port)`. | **M1.4a (Done)** |
 | **F11** | Repo `observe/decision.py:72,91` & `receiver.py:633` | Missing strict `int` type check on `now_ns`, backwards `self.last` overwrite on conflict, and hardcoded `drain_host=True` on resolved runs. | **M1.2 (Done)** |
-| **F12** | Claude v4 `k8s/*.yaml` | Gateway has `readOnlyRootFilesystem: true` with no volume mounts (`CrashLoopBackOff`), lacks Postgres + `TokenReview`, gateway egress blocks corporate local AI server + Postgres, projected JWT file readable by agent tools, and `gvisor` Job paired with blind host eBPF. | **M4.1 & M4.2** |
+| **F12** | Claude v4 `k8s/*.yaml` | Gateway has `readOnlyRootFilesystem: true` with no volume mounts (`CrashLoopBackOff`), lacks Postgres + `TokenReview`, gateway egress blocks corporate local AI server + Postgres, projected JWT file readable by agent tools, and `gvisor` Job paired with blind host eBPF. | **M4.1 (Done); M4.2** |
 
 ---
 
@@ -72,15 +72,15 @@ Every verified flaw identified during the principal-architect audit of both this
 | M2.3 | Planned | M2 · Incus KVM Spike | Benchmark Real Workload Overhead & Make Empirical `D1` Decision | Run realistic unarmed `pytest`/`git` workload inside `runsc` + optional cgroup-scoped eBPF comparison (fixing F08 host noise); measure p50/p95 overhead and drop rate; write `docs/adr/0001-runtime-d1-decision.md` choosing `gVisor seccheck` vs `Kata`/microVM. | 1.4, 6.3, D1, D37, D48 |
 | M3.1 | Planned | M3 · Harness Benchmarks | Build Pluggable Harness Adapters & Independent Test Verifier | Package standard container wrappers (`AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex`) using `OPENAI_BASE_URL` + ephemeral virtual key; add clean networkless Independent Test Verifier container for `/workspace` snapshots; add OpenAI `/v1/responses` support if needed by Codex. | 3.6, 4.1, 4.2, D10, D18, D24, D52 |
 | M3.2 | Done | M3 · Harness Benchmarks | Build 4-Scenario Unarmed Benchmark Suite & Trust Scorecard | Merged (`38033ad`): deterministic unarmed S1–S4 fixture generators (`benchmark/fixtures.py` with dirfd-pinned `O_NOFOLLOW`/`O_EXCL` I8 safety) and JSON/HTML **Harness Trust & Cost Scorecard** (`benchmark/scorecard.py` bound to `policy/sandbox.json` rules, honest `verified_passes`, `runtime_verified=False` Tier-1 claims, `tests/test_benchmark.py`). | 4.5, 4.6, 6.5, D22, D38, D45 |
-| M4.1 | In Progress | M4 · Enterprise K8s | Add PostgreSQL Gateway Store, Auth Sidecar & `TokenReview` | Active on `feat/m4-auth-sidecar`: `PostgresStore` matching `SQLiteStore` transaction semantics, UID-isolated `llm-auth-sidecar`, and fail-closed K8s `TokenReview` (audience + Pod UID + active attempt) for zero-JWT-in-agent hardening (F12). | 3.1, 3.3, 5.3, D3, D15, D23, D33, D43 |
+| M4.1 | Done | M4 · Enterprise K8s | Add PostgreSQL Gateway Store, Auth Sidecar & `TokenReview` | Merged (`49352b1`): `gateway/postgres_store.py` (`Store`-compatible thread-local PG connections + bounded `lock_timeout`/`statement_timeout`), UID-isolated loopback `gateway/auth_sidecar.py` (streaming reflection guard + strict framing), and fail-closed `gateway/token_review.py` (audience + SA + Pod UID + active attempt) for zero-JWT-in-agent hardening (F12 #1/#3). | 3.1, 3.3, 5.3, D3, D15, D23, D33, D43 |
 | M4.2 | Planned | M4 · Enterprise K8s | Harden K8s Manifests, `Cilium` Policies & `OTel` → SIEM Pipeline | Fix all 4 K8s manifest blockers (F12): gateway mounts/config, egress to corporate GPU AI server + Postgres, drop default internet egress proxy, `CiliumNetworkPolicy` + `HostFirewall` + `Hubble` drop stream + deny-wins quarantine, `ReadWriteOncePod` PVC, and `OTel` collector with disk queue. | 2.1, 2.2, 2.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, D2, D5, D8, D19, D29, D30, D31, D34 |
 | M4.3 | Planned | M4 · Enterprise K8s | Rehearse on Local `k3s` + `Cilium` Incus VM & Promote to Corporate Cluster | Spin up single-node `k3s` + `Cilium` inside `agent-sandbox-lab` VM, pass 4-parallel-workspace load test + teardown/recovery drill (`5.10`, `6.1`, `6.2`, `6.6`), then deploy to employer's closed Kubernetes cluster + local GPU AI server. | 5.10, 6.1, 6.2, 6.6, D17, D36 |
 
 ---
 
-## 4. Next Execution Step — Active Parallel Worktrees & Wave 3
+## 4. Next Execution Step — Active Wave 2B & Next Slices
 
-Wave 1 (`M1.1`–`M1.3`), Wave 2A (`M1.4a`–`M1.4c`), and `M3.2` (`38033ad`) are all merged and green on `master`. Active slices on sibling worktrees are **Wave 2B (`m1-orchestrator`)** (`M1.4d + M1.5`) and **`m4-auth-sidecar`** (`M4.1`):
+Wave 1 (`M1.1`–`M1.3`), Wave 2A (`M1.4a`–`M1.4c`), `M3.2` (`38033ad`), and `M4.1` (`49352b1`) are all merged and green on `master`. Active on a sibling worktree is **Wave 2B (`m1-orchestrator`)** (`M1.4d + M1.5`); next parallel candidates are **`M4.2`** (`k8s/` hardened manifests) and **`M3.1`** (`images/harnesses/` wrappers), followed by **Wave 3 (`M2.1`–`M2.3`)** once Incus KVM is provisioned:
 
 ```bash
 # Wave 2B — final M1 integration worktree off green master:

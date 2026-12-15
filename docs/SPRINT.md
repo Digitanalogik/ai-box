@@ -31,18 +31,19 @@
 
 ---
 
-## Wave 2B & Parallel Tracks — Active Integration (`master` @ `38033ad`)
+## Wave 2B & Parallel Tracks — Active Integration (`master` @ `49352b1`)
 
-All Wave 1, Wave 2A, and `M3.2` benchmark deliverables are merged on `master` (`38033ad`). Active worktrees run on strictly disjoint paths:
+All Wave 1, Wave 2A, `M3.2`, and `M4.1` deliverables are merged on `master` (`49352b1`). Active worktree runs on strictly disjoint paths:
 
 | Slice | Task Card / Scope | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Flaws / Goals Closed | Status |
 |---|---|---|---|---|---|---|---|
 | **M3.2** | [harness-benchmark.md](harness-benchmark.md) (`benchmark/`) | Merged `38033ad` | **Qwen4-35B-A3B** | **Gemini #1** | `benchmark/` (`__init__.py`, `fixtures.py`, `scorecard.py`), `tests/test_benchmark.py` | 4-scenario unarmed fixtures (S1–S4) + JSON/HTML Trust & Cost Scorecard | `DONE` |
+| **M4.1** | [k8s-deployment.md](k8s-deployment.md) (`M4.1`) | Merged `49352b1` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `gateway/auth_sidecar.py`, `gateway/token_review.py`, `gateway/postgres_store.py`, `tests/test_auth_sidecar.py`, `tests/test_token_review.py`, `tests/test_postgres_store.py` | **F12 (#1, #3)** — UID-isolated JWT sidecar, `TokenReview`, `PostgresStore` | `DONE` |
 | **M1.4d + M1.5** | [M1.4-orchestrator.md](tasks/M1.4-orchestrator.md) | `m1-orchestrator` (`feat/m1-orchestrator`) | **Gemini #2** | **ChatGPT 6.3 Astra** *(Codex)* | `orchestrator/docker_driver.py`, `orchestrator/cli.py`, `tests/test_orchestrator_driver.py`, `tests/test_e2e_docker.py`, `Makefile` (`test-docker` target) | **F09 (workstation Docker)** + Stage 1 5-scenario unarmed E2E gate | `IN_PROGRESS` |
-| **M4.1** | [k8s-deployment.md](k8s-deployment.md) (`M4.1`) | `m4-auth-sidecar` (`feat/m4-auth-sidecar`) | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `gateway/auth_sidecar.py`, `gateway/token_review.py`, `gateway/postgres_store.py`, `tests/test_auth_sidecar.py`, `tests/test_token_review.py`, `tests/test_postgres_store.py` | **F12 (#1, #3)** — UID-isolated JWT sidecar, `TokenReview`, `PostgresStore` | `IN_PROGRESS` |
 
 ---
 
-## Next Available Slice for Qwen (Once Ready)
+## Next Available Slices (Astra & Qwen Free)
 
-- **M4.2 prep (`k8s/` manifests)** or **M3.1 harness wrapper Dockerfiles (`images/harnesses/`)** after `m1-orchestrator` and `m4-auth-sidecar` land on `master`.
+- **Astra (`ChatGPT 6.3 Astra`):** Standing by to review `feat/m1-orchestrator` once Gemini #2 hands off; can also take **M4.2** (`k8s/` hardened K8s + Cilium + OTel manifests closing remaining `F12` blockers).
+- **Qwen (`Qwen4-35B-A3B`):** Can take **M3.1** pluggable harness wrapper Dockerfiles & configs (`images/harnesses/{aimo,hermes,pi,codex}` + static security tests) or Tier-1 test speed optimization (`make check` back under `<5 s`).
