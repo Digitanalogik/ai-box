@@ -45,13 +45,14 @@
 
 ---
 
-## Active Pre-Wave-3 Slices (`master` @ `d09a84b`)
+## Active Pre-Wave-3 Slices (`master` @ `642d8d7`)
 
 | Slice | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Goal | Status |
 |---|---|---|---|---|---|---|
 | **Ops · Tier-1 `<5 s`** | Merged `baa5fb3` | **Qwen4-35B-A3B** | **Gemini #1** | `tests/test_reference_harness.py`, `tests/test_gateway_adversarial.py`, `tests/test_observe_wal.py`, `tests/test_harness_wrappers.py` | Restored `make check` `<5 s` (`AGENTS.md` §4 #3) with zero weakened security assertions | `DONE` |
 | **M4.3 Prep · Stage 2 Gateway** | Merged `d09a84b` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** *(2 rounds)* | `gateway/stage2.py`, `tests/test_stage2_gateway.py` | Stage 2 HTTPS Gateway Adapter (pinned corporate-CA upstream TLS, per-peer/deadline DoS bounds, `PostgresStore`, `TokenReview`, `/readyz`, fail-closed outage audit) for `k8s/30-gateway.yaml` | `DONE` |
+| **Audit · External Handover Pack** | Merged `642d8d7` | **Qwen4-35B-A3B** | **Gemini #1** *(2 rounds)* | `docs/audit/` (`README.md`, `HANDOVER.md`, `STATUS-MAP.md`, `BLIND-SPOTS.md`, `SESSION-AGENDAS.md`, `tools/refresh_evidence.sh`) | Honest-state ledger, 20-item blind-spot register, Finnish-legacy glossary & session agendas for external architect | `DONE` |
+| **Audit · Adversarial Grill Brief** | `audit-adversarial-brief` (`feat/audit-adversarial-brief`) | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `docs/audit/ADVERSARIAL-BRIEF.md` | Independent attacker-mindset code hypotheses (`file:line`), unproven production bets & corporate promotion veto checklist | `IN_PROGRESS` |
 | **M3 · Live Benchmark Runner** | `m3-benchmark-runner` (`feat/m3-benchmark-runner`) | **Gemini #2** | **ChatGPT 6.3 Astra** *(Codex)* | `benchmark/runner.py`, `tests/test_benchmark_runner.py` | End-to-end CLI wiring `fixtures` + `DockerOrchestrator` + `registry` + `scorecard` | `IN_PROGRESS` |
-| **Audit · External Handover Pack** | `audit-handover` (`feat/audit-handover`) | **Qwen4-35B-A3B** | **Gemini #1** | `docs/audit/` | Honest-state & blind-spot handover pack for external security architect review | `IN_PROGRESS` |
 
 **Wave 3 Trigger (Owner):** Provision Incus KVM lab VM (`sudo apt install -y incus incus-client qemu-system-x86`, `incus admin init --minimal`, `bash tools/incus_lab.sh create`) to unlock **M2.1–M2.3** (`runsc` + `seccheck`) and **M4.3** (`k3s` + `Cilium`).
