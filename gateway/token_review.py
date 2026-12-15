@@ -1,8 +1,10 @@
 """Gateway-side verification. All expected identity fields come from the controller."""
 import http.client
 import json
+import os
 import re
 import ssl
+import stat
 from pathlib import Path
 from typing import Callable
 
@@ -14,11 +16,17 @@ SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
 def read_token(path):
     # Kubernetes rotates projected files via symlinks in a trusted, read-only mount.
-    with open(path, "rb") as source:
+    with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NONBLOCK)) as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("projected token must be a regular file")
         token = source.read(16385).decode("ascii")
     if len(token) > 16384 or not JWT.fullmatch(token):
         raise ValueError("invalid projected token")
     return token
+
+
+def _invalid_constant(value):
+    raise ValueError("invalid JSON constant")
 
 
 def _unique(items):
@@ -42,7 +50,7 @@ def _review(spec):
             body = response.read(65537)
             if len(body) > 65536 or response.length:
                 return None
-            return json.loads(body, object_pairs_hook=_unique)
+            return json.loads(body, object_pairs_hook=_unique, parse_constant=_invalid_constant)
     finally:
         conn.close()
 

@@ -1,12 +1,13 @@
 """Set M41_TEST_DSN only for a disposable PostgreSQL database."""
 import inspect
 import os
+import threading
 import time
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 from gateway.postgres_store import PostgresStore, _rows
 from gateway.store import Refused, Store
@@ -24,10 +25,69 @@ class PostgresTests(unittest.TestCase):
         row = _rows(Mock(description=[column]))((Decimal(77),))
         self.assertIs(type(row["used"]), int)
         self.assertEqual(row[0], 77)
+        for column in (False, 0.0):
+            with self.assertRaises(KeyError):
+                row[column]
+
+    def test_connections_and_timeouts(self):
+        driver = Mock()
+        dbs = [MagicMock(closed=False, broken=False) for _ in range(3)]
+        driver.connect.side_effect = dbs
+        with patch.dict("sys.modules", psycopg=driver):
+            store = PostgresStore("unused")
+        self.addCleanup(store.close)
+        self.assertIs(store._conn().db, dbs[0])
+        dbs[0].closed = True
+        self.assertIs(store._conn().db, dbs[1])
+        dbs[1].broken = True
+        self.assertIs(store._conn().db, dbs[2])
+        store.close()
+        for db in dbs:
+            db.execute.assert_has_calls([
+                call("SET lock_timeout = '5000ms'"),
+                call("SET statement_timeout = '15000ms'"),
+                call("SET idle_in_transaction_session_timeout = '30000ms'")])
+            db.close.assert_called_once()
+        with self.assertRaises(RuntimeError):
+            store._conn()
+
+    def test_revocation_read_during_blocked_writer(self):
+        blocked, release = threading.Event(), threading.Event()
+
+        def execute(sql, params=None):
+            if sql.startswith("LOCK TABLE"):
+                blocked.set()
+                if not release.wait(3):
+                    raise TimeoutError
+            return Mock(rowcount=1)
+
+        driver = Mock()
+        main, writer, reader = [MagicMock(closed=False, broken=False) for _ in range(3)]
+        writer.execute.side_effect = execute
+        reader.execute.return_value.fetchall.return_value = [("revoked",)]
+        driver.connect.side_effect = [main, writer, reader]
+        with patch.dict("sys.modules", psycopg=driver):
+            store = PostgresStore("unused")
+        self.addCleanup(store.close)
+        with ThreadPoolExecutor(2) as pool:
+            write = pool.submit(store.sweep, "replica")
+            try:
+                self.assertTrue(blocked.wait(1))
+                read = pool.submit(store.revoked_among, ["revoked"])
+                self.assertEqual(read.result(timeout=1), {"revoked"})
+                self.assertFalse(write.done())
+                self.assertIn("SELECT key FROM keys", reader.execute.call_args.args[0])
+            finally:
+                release.set()
+            self.assertEqual(write.result(), 1)
+            store.close()
+            for db in (main, writer, reader):
+                db.close.assert_called_once()
 
     def test_transaction_scope_and_parameters(self):
         driver = Mock()
         db = driver.connect.return_value
+        db.closed = db.broken = False
         db.transaction.return_value = MagicMock()
         with patch.dict("sys.modules", psycopg=driver):
             store = PostgresStore("unused")

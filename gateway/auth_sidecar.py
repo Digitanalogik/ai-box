@@ -100,7 +100,11 @@ class _Handler(socketserver.StreamRequestHandler):
                 "Accept": "application/json, text/event-stream", "Connection": "close"})
             with conn.getresponse() as response:
                 status = HTTPStatus(response.status)
-                if (status < 200 or 300 <= status < 400 or response.getheader("Content-Encoding")
+                for name in ("Content-Length", "Transfer-Encoding", "Content-Type", "Content-Encoding"):
+                    if len(response.headers.get_all(name, [])) > 1:
+                        raise ValueError
+                if (status in (204, 205) or (not response.chunked and response.length is None)
+                        or status < 200 or 300 <= status < 400 or response.getheader("Content-Encoding")
                         or (response.getheader("Transfer-Encoding") is not None and not response.chunked)
                         or (response.chunked and response.getheader("Content-Length") is not None)):
                     raise ValueError
@@ -124,9 +128,16 @@ class AuthSidecar(socketserver.ThreadingTCPServer):
 
     def __init__(self, gateway_host, *, gateway_port=443, port=8080, agent_uid=10001,
                  token_path="/var/run/agent-identity/token", cafile=None):
-        if (type(agent_uid) is not int or agent_uid <= 0 or os.geteuid() in (0, agent_uid)
-                or os.getuid() != os.geteuid()):
+        uids = os.getresuid() if hasattr(os, "getresuid") else (os.getuid(), os.geteuid())
+        if (type(agent_uid) is not int or agent_uid <= 0 or len(set(uids)) != 1
+                or uids[0] in (0, agent_uid)):
             raise PermissionError("dedicated non-root sidecar UID required")
+        if not isinstance(gateway_host, str) or not gateway_host.strip():
+            raise ValueError("gateway_host must be a non-empty string")
+        if type(gateway_port) is not int or not 1 <= gateway_port <= 65535:
+            raise ValueError("invalid gateway port")
+        if type(port) is not int or not 0 <= port <= 65535:
+            raise ValueError("invalid listener port")
         self._slots = threading.BoundedSemaphore(32)
         self.token_path = token_path
         self.host = gateway_host

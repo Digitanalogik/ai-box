@@ -1,5 +1,8 @@
 import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from gateway import token_review as tr
@@ -62,6 +65,25 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["spec"]["audiences"], ["gateway"])
         response.read.return_value = b'{"status":{},' + response.read.return_value[1:]
         self.assertFalse(self.verify())
+        for constant in (b"NaN", b"Infinity", b"-Infinity"):
+            response.read.return_value = b'{"x":' + constant + b',' + json.dumps(self.result).encode()[1:]
+            self.assertFalse(self.verify())
+        conn.close.reset_mock()
         response.status = 302
         self.assertFalse(self.verify())
-        self.assertEqual(conn.close.call_count, 3)
+        conn.close.assert_called_once()
+
+    def test_regular_projected_file_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            token = Path(directory) / "token"
+            os.mkfifo(token)
+            with self.assertRaises(ValueError):
+                tr.read_token(token)
+            token.unlink()
+            for version in ("first", "next"):
+                target = Path(directory) / version
+                target.write_text(version + ".test.jwt")
+                link = Path(directory) / "new"
+                link.symlink_to(target)
+                link.replace(token)
+                self.assertEqual(tr.read_token(token), version + ".test.jwt")
