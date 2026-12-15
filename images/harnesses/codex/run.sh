@@ -8,4 +8,4 @@ exec python3 -B /opt/sandbox/harnesses/launcher.py \
     --harness codex \
     --binary /usr/local/bin/codex \
     --workspace /workspace \
-    "$@"
+    -- "$@"

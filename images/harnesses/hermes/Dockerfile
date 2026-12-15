@@ -5,9 +5,9 @@
 FROM agent-sandbox/base:dev
 
 # Release owner supplies the reviewed, pinned harness version at build time
-# (D18); the build fails closed when the pin is missing.
+# (D18); the build fails closed unless the pin is a strict numeric version.
 ARG HERMES_VERSION
-RUN test -n "${HERMES_VERSION}" || { echo "HERMES_VERSION build arg is required (D18 pin)" >&2; exit 1; }
+RUN echo "${HERMES_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "HERMES_VERSION must be a strict numeric version pin (D18)" >&2; exit 1; }
 
 USER root
 RUN set -eux; \

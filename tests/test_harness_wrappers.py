@@ -27,7 +27,7 @@ PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent",
                 "pi": "pi-agent"}
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 
-FORBIDDEN_TOOLS = re.compile(r"\b(sudo|curl|wget|nc|ncat|netcat|ssh|scp|dnsutils)\b", re.I)
+FORBIDDEN_TOOLS = re.compile(r"\b(sudo|curl|wget|nc|ncat|netcat|ssh|scp|dnsutils|su)\b", re.I)
 SECRET_TOKENS = re.compile(
     r"(sk-sbx-|sk-ant-|sk-proj-|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|"
     r"BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY|OPENAI_API_KEY\s*=|ANTHROPIC_API_KEY\s*=)"
@@ -46,11 +46,23 @@ def _load_module(name, path):
 registry = _load_module("m31_harness_registry", HARNESSES_DIR / "registry.py")
 
 
+def _strict_guard_line(var):
+    """The exact fail-closed strict-numeric version guard line (WRP-4)."""
+    return ('RUN echo "${' + var + '_VERSION}" | grep -Eq ' + chr(39)
+            + r"^[0-9]+\.[0-9]+\.[0-9]+$" + chr(39)
+            + ' || { echo "' + var
+            + '_VERSION must be a strict numeric version pin (D18)" >&2; exit 1; }')
+
+
 def lint_dockerfile(text, harness_id):
     """Return a list of security-contract violations for one wrapper Dockerfile."""
     problems = []
     upper = harness_id.upper()
-    lines = [ln.strip() for ln in text.splitlines()]
+    # WRP-5: strip # comment lines so commented-out directives cannot satisfy
+    # or spoof the lint. Security scans below intentionally stay full-text.
+    directive_text = "\n".join(ln for ln in text.splitlines()
+                               if not ln.strip().startswith("#"))
+    lines = [ln.strip() for ln in directive_text.splitlines()]
     from_lines = [ln for ln in lines if ln.startswith("FROM ")]
     if len(from_lines) != 1 or from_lines[0] != f"FROM {registry.BASE_IMAGE}":
         problems.append("from")
@@ -65,30 +77,35 @@ def lint_dockerfile(text, harness_id):
         for ln in user_lines:
             if not re.match(r"^USER (root|10001(:10001)?)$", ln):
                 problems.append("user-allowlist")
-    if f"ARG {upper}_VERSION" not in text:
+    if f"ARG {upper}_VERSION" not in directive_text:
         problems.append("version-arg-missing")
-    if f'test -n "${{{upper}_VERSION}}"' not in text:
+    if _strict_guard_line(upper) not in directive_text:
         problems.append("version-guard-missing")
     pkg = PIP_PACKAGES.get(harness_id)
     if pkg is not None:
-        if f'"{pkg}==${{{upper}_VERSION}}"' not in text:
+        if f'"{pkg}==${{{upper}_VERSION}}"' not in directive_text:
             problems.append("pin-missing")
-        if "--no-cache-dir" not in text:
+        if "--no-cache-dir" not in directive_text:
             problems.append("pip-cache")
-    elif f'"@openai/codex@${{{upper}_VERSION}}"' not in text:
+    elif f'"@openai/codex@${{{upper}_VERSION}}"' not in directive_text:
         problems.append("pin-missing")
-    if harness_id == "codex" and "--ignore-scripts" not in text:
-        problems.append("npm-scripts")
+    if harness_id == "codex":
+        if "--ignore-scripts" not in directive_text:
+            problems.append("npm-scripts")
+        # WRP-4: root-owned 0555 regular shim, npm cache cleaned, SUID re-strip.
+        for frag in ("readlink -f /usr/local/bin/codex", "/root/.npm", "perm /6000"):
+            if frag not in directive_text:
+                problems.append("codex-shim-missing")
     for key, value in registry.get(harness_id)["env"].items():
-        if f"{key}={value}" not in text:
+        if f"{key}={value}" not in directive_text:
             problems.append(f"env-missing:{key}")
-    if "WORKDIR /workspace" not in text:
+    if "WORKDIR /workspace" not in directive_text:
         problems.append("workdir")
-    if f'ENTRYPOINT ["/opt/sandbox/harnesses/{harness_id}/run.sh"]' not in text:
+    if f'ENTRYPOINT ["/opt/sandbox/harnesses/{harness_id}/run.sh"]' not in directive_text:
         problems.append("entrypoint")
-    if "CMD []" not in text:
+    if "CMD []" not in directive_text:
         problems.append("cmd")
-    if "chmod 0555" not in text:
+    if "chmod 0555" not in directive_text:
         problems.append("immutable-launcher")
     if FORBIDDEN_TOOLS.search(text):
         problems.append("forbidden-tools")
@@ -110,6 +127,9 @@ def lint_run_sh(text, harness_id):
         problems.append("binary-path")
     if "exec python3 -B /opt/sandbox/harnesses/launcher.py" not in text:
         problems.append("exec-launcher")
+    # WRP-1: the argument separator keeps harness flags away from launcher argparse.
+    if '-- "$@"' not in text:
+        problems.append("arg-separator")
     if FORBIDDEN_TOOLS.search(text):
         problems.append("forbidden-tools")
     if SECRET_TOKENS.search(text):
@@ -168,6 +188,31 @@ class DockerfileSecurityTests(unittest.TestCase):
             with self.subTest(hostile=name):
                 self.assertNotEqual(lint_dockerfile(text, "aimo"), [])
 
+    def test_lint_rejects_loose_version_guard_and_broken_codex_shim(self):
+        # WRP-4: only the strict numeric guard satisfies the lint; the codex
+        # shim fragments (readlink -f, /root/.npm, SUID re-strip) are required.
+        strict = _strict_guard_line("AIMO")
+        loose = ('RUN test -n "${AIMO_VERSION}" || { echo "AIMO_VERSION build arg is '
+                 'required (D18 pin)" >&2; exit 1; }')
+        real = (HARNESSES_DIR / "aimo" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn(strict, real)
+        self.assertIn("version-guard-missing",
+                      lint_dockerfile(real.replace(strict, loose), "aimo"))
+
+        codex = (HARNESSES_DIR / "codex" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("readlink -f /usr/local/bin/codex", codex)
+        tampered = codex.replace("readlink -f /usr/local/bin/codex", "true")
+        self.assertIn("codex-shim-missing", lint_dockerfile(tampered, "codex"))
+
+    def test_lint_ignores_commented_out_directives(self):
+        # WRP-5: comments can neither satisfy nor spoof directive checks.
+        base = f"FROM {registry.BASE_IMAGE}\n"
+        problems = lint_dockerfile(base + "# USER 10001:10001\n", "aimo")
+        self.assertIn("user-missing", problems)
+        # A commented :latest mention is still flagged (full-text scan).
+        self.assertIn("latest-tag",
+                      lint_dockerfile(base + "USER 10001:10001\n# image :latest\n", "aimo"))
+
     def test_launcher_scripts_pass_the_security_lint(self):
         for harness_id in HARNESS_IDS:
             path = HARNESSES_DIR / harness_id / "run.sh"
@@ -177,12 +222,13 @@ class DockerfileSecurityTests(unittest.TestCase):
 
     def test_launcher_lint_rejects_adversarial_scripts(self):
         good = ("#!/bin/sh\nset -eu\nexec python3 -B /opt/sandbox/harnesses/launcher.py "
-                f"--harness aimo --binary {registry.HARNESS_BINARIES['aimo']} \"$@\"\n")
+                f"--harness aimo --binary {registry.HARNESS_BINARIES['aimo']} -- \"$@\"\n")
         self.assertEqual(lint_run_sh(good, "aimo"), [])
         hostile = {
             "no-shebang": good.replace("#!/bin/sh\n", ""),
             "no-strict-mode": good.replace("set -eu\n", ""),
             "wrong-harness": good.replace("--harness aimo", "--harness codex"),
+            "no-arg-separator": good.replace('-- "$@"', '"$@"'),
             "transfer-tool": good + "wget https://example.invalid\n",
         }
         for name, text in hostile.items():
@@ -283,7 +329,11 @@ class RegistryValidationTests(unittest.TestCase):
 
     BAD_URLS = (None, "", "   ", 5, True, "file:///etc/passwd", "ftp://h/v1",
                 "http://user:pass@h/v1", "http://h/v1?x=1", "http://h/v1#frag",
-                "http:///v1", "http://h:99999/v1", "not-a-url")
+                "http:///v1", "http://h:99999/v1", "not-a-url",
+                # WRP-2: control characters, whitespace, empty markers, port 0.
+                "http://h/v1\r\nX-Inject: 1", "http://h/v1\n", "http://h/v\x001",
+                "http://h/v\x7f1", "http://h /v1", " http://h/v1", "http://h/v1 ",
+                "http://h/\tv1", "http://h:0/v1", "http://h/v1?", "http://h/v1#")
 
     def test_malformed_base_urls_are_rejected_without_leaking_the_key(self):
         for bad in self.BAD_URLS:
@@ -335,10 +385,10 @@ class LauncherFunctionalTests(unittest.TestCase):
         self.home = self.root / "sub" / "home"
 
     def _run(self, args, *, key=TEST_KEY, model="coder",
-             base_url="http://127.0.0.1:9/v1"):
+             base_url="http://127.0.0.1:9/v1", home=None):
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-            "HOME": str(self.home),
+            "HOME": str(home) if home is not None else str(self.home),
             "OPENAI_BASE_URL": base_url,
             "OPENAI_API_KEY": key,
         }
@@ -350,9 +400,18 @@ class LauncherFunctionalTests(unittest.TestCase):
 
     def _fake_binary(self, name="fake-harness"):
         binary = self.root / name
+        # Arg-aware stand-in: dumps env next to the --dump path and records
+        # argv verbatim in "<dump>.args" so forwarding can be asserted (WRP-1).
         binary.write_text(
-            "#!/bin/sh\nout=\"$2\"\n"
-            "{ printenv OPENAI_MODEL; printenv OPENAI_BASE_URL; } > \"$out\"\nexit 0\n",
+            "#!/bin/sh\n"
+            'out=""; prev=""\n'
+            'for a in "$@"; do\n'
+            '  if [ "$prev" = "--dump" ]; then out="$a"; fi\n'
+            '  prev="$a"\n'
+            "done\n"
+            '{ printenv OPENAI_MODEL; printenv OPENAI_BASE_URL; } > "$out"\n'
+            "printf '%s\\n' \"$@\" > \"$out.args\"\n"
+            "exit 0\n",
             encoding="utf-8")
         binary.chmod(0o755)
         return binary
@@ -396,7 +455,8 @@ class LauncherFunctionalTests(unittest.TestCase):
         proc = self._run(["--harness", "../aimo", "--binary", "/nonexistent/x",
                           "--workspace", str(self.workspace)])
         self.assertEqual(proc.returncode, 2)
-        self.assertNotIn(TEST_KEY, proc.stdout + proc.stderr)
+        # WRP-3: usage errors route through the tagged, redacted channel.
+        self._assert_tagged(proc, "usage_error")
 
     def test_missing_and_symlinked_workspace_are_rejected(self):
         binary = str(self._fake_binary())
@@ -451,6 +511,107 @@ class LauncherFunctionalTests(unittest.TestCase):
         self.assertEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
         self.assertEqual(dump2.read_text(encoding="utf-8").splitlines()[0], "coder")
 
+    def test_duplicate_pinned_options_fail_closed(self):
+        # WRP-1: a later duplicate must never overwrite the pinned options.
+        binary = str(self._fake_binary())
+        ws2 = self.root / "workspace2"
+        ws2.mkdir()
+        cases = (
+            ["--harness", "aimo", "--harness", "codex", "--binary", binary,
+             "--workspace", str(self.workspace)],
+            ["--harness", "pi", "--binary", "/nonexistent/a", "--binary", binary,
+             "--workspace", str(self.workspace)],
+            ["--harness", "pi", "--binary", binary,
+             "--workspace", str(self.workspace), "--workspace", str(ws2)],
+        )
+        for args in cases:
+            with self.subTest(args=" ".join(args)):
+                proc = self._run(args)
+                self.assertEqual(proc.returncode, 2)
+                self._assert_tagged(proc, "usage_error")
+
+    def test_harness_flags_after_separator_are_forwarded_verbatim(self):
+        # WRP-1: harness flags ride past the launcher untouched via -- "$@".
+        binary = self._fake_binary()
+        dump = self.root / "fwd-dump.txt"
+        proc = self._run(["--harness", "aimo", "--binary", str(binary),
+                          "--workspace", str(self.workspace), "--",
+                          "--approval-mode", "full-auto", "--dump", str(dump)])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(dump.read_text(encoding="utf-8").splitlines(),
+                         ["coder", "http://127.0.0.1:9/v1"])
+        self.assertEqual(
+            (self.root / (dump.name + ".args")).read_text(encoding="utf-8").splitlines(),
+            ["--approval-mode", "full-auto", "--dump", str(dump)])
+
+    def test_control_char_and_malformed_base_urls_are_rejected_at_preflight(self):
+        # WRP-2 (NUL cannot cross a subprocess env; registry tests cover it).
+        binary = str(self._fake_binary())
+        bad_urls = ("http://127.0.0.1:9/v1\r\nX-Inject: 1", "http://127.0.0.1:9/v1\n",
+                    "http://127.0.0.1:9 /v1", "http://127.0.0.1:9\t/v1",
+                    "http://127.0.0.1:9\x7f/v1", "http://127.0.0.1:0/v1",
+                    "http://127.0.0.1:9/v1?", "http://127.0.0.1:9/v1#frag")
+        for bad in bad_urls:
+            with self.subTest(bad=repr(bad)):
+                proc = self._run(["--harness", "pi", "--binary", binary,
+                                  "--workspace", str(self.workspace)], base_url=bad)
+                self.assertEqual(proc.returncode, 2)
+                self._assert_tagged(proc, "invalid_base_url")
+
+    def test_base_url_is_normalized_before_execve(self):
+        # WRP-2: the validated, normalized URL is what the harness inherits.
+        binary = self._fake_binary()
+        dump = self.root / "norm-dump.txt"
+        proc = self._run(["--harness", "hermes", "--binary", str(binary),
+                          "--workspace", str(self.workspace), "--",
+                          "--dump", str(dump)], base_url="http://127.0.0.1:9/v1//")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(dump.read_text(encoding="utf-8").splitlines(),
+                         ["coder", "http://127.0.0.1:9/v1"])
+
+    def test_workspace_traversal_and_ambiguous_paths_are_rejected(self):
+        # WRP-3: strict absolute-path segment validation.
+        binary = str(self._fake_binary())
+        for ws in (str(self.workspace) + "/", "//" + str(self.workspace),
+                   str(self.root) + "/sub/../workspace",
+                   str(self.root) + "/./workspace"):
+            with self.subTest(ws=ws):
+                proc = self._run(["--harness", "pi", "--binary", binary,
+                                  "--workspace", ws])
+                self.assertEqual(proc.returncode, 4)
+                self._assert_tagged(proc, "invalid_workspace")
+
+    def test_symlinked_or_traversed_home_is_refused_before_exec(self):
+        # WRP-3 (I8): dirfd-pinned O_NOFOLLOW walk refuses symlink/.. HOME.
+        binary = str(self._fake_binary())
+        outside = self.root / "outside-home"
+        outside.mkdir()
+        link = self.root / "home-link"
+        os.symlink(str(outside), str(link))
+        proc = self._run(["--harness", "aimo", "--binary", binary,
+                          "--workspace", str(self.workspace), "--", "--dump",
+                          str(self.root / "never.txt")], home=str(link / "home"))
+        self.assertEqual(proc.returncode, 5)
+        self._assert_tagged(proc, "invalid_home")
+        self.assertEqual(os.listdir(outside), [])
+
+        proc = self._run(["--harness", "aimo", "--binary", binary,
+                          "--workspace", str(self.workspace)],
+                         home=str(self.root / "sub" / ".." / "evil-home"))
+        self.assertEqual(proc.returncode, 5)
+        self._assert_tagged(proc, "invalid_home")
+        self.assertFalse((self.root / "evil-home").exists())
+
+    def test_usage_errors_route_through_tagged_redacted_channel(self):
+        # WRP-3: CLI/usage errors must not leak raw argv (sk-sbx-*) anywhere.
+        proc = self._run(["--harness", "aimo", "--binary", "/nonexistent/x",
+                          "--workspace", str(self.workspace),
+                          "--extra-flag", TEST_KEY])
+        self.assertEqual(proc.returncode, 2)
+        self._assert_tagged(proc, "usage_error")
+        self.assertNotIn(TEST_KEY, proc.stdout + proc.stderr)
+        self.assertNotIn("sk-sbx-", proc.stdout + proc.stderr)
+
 
 class WrapperHygieneTests(unittest.TestCase):
     """Zero baked secrets, zero DLP hits, zero forbidden tools (I1, D52)."""
@@ -488,3 +649,10 @@ class WrapperHygieneTests(unittest.TestCase):
                        "self-reported", "diagnostic_only", "runtime_verified=False",
                        "D18", "D53", "I10"):
             self.assertIn(needle, readme)
+
+    def test_all_wrapper_files_end_with_a_trailing_newline(self):
+        # WRP-5: every committed file ends with a newline (POSIX hygiene).
+        for path in wrapper_files() + [Path(__file__).resolve()]:
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                self.assertTrue(text.endswith("\n"), f"{path} missing trailing newline")

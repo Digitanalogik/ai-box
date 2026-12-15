@@ -7,4 +7,4 @@ exec python3 -B /opt/sandbox/harnesses/launcher.py \
     --harness aimo \
     --binary /usr/local/bin/aimo-orchestrator \
     --workspace /workspace \
-    "$@"
+    -- "$@"

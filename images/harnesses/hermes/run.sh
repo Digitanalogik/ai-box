@@ -7,4 +7,4 @@ exec python3 -B /opt/sandbox/harnesses/launcher.py \
     --harness hermes \
     --binary /usr/local/bin/hermes \
     --workspace /workspace \
-    "$@"
+    -- "$@"

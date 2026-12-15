@@ -7,17 +7,25 @@
 FROM agent-sandbox/base:dev
 
 # Release owner supplies the reviewed, pinned Codex release at build time
-# (D18); the build fails closed when the pin is missing.
+# (D18); the build fails closed unless the pin is a strict numeric version.
 ARG CODEX_VERSION
-RUN test -n "${CODEX_VERSION}" || { echo "CODEX_VERSION build arg is required (D18 pin)" >&2; exit 1; }
+RUN echo "${CODEX_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "CODEX_VERSION must be a strict numeric version pin (D18)" >&2; exit 1; }
 
 USER root
+# npm -g installs a symlink; replace it with a root-owned 0555 regular shim
+# (WRP-4) so the entrypoint cannot be re-pointed via a writable symlink, and
+# re-strip SUID/SGID bits introduced by the apt layer (D52).
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends nodejs npm; \
     npm install -g --ignore-scripts "@openai/codex@${CODEX_VERSION}"; \
-    apt-get clean; \
-    rm -rf /var/lib/apt/lists/* /root/.cache /tmp/*
+    codex_target="$(readlink -f /usr/local/bin/codex)"; \
+    rm -f /usr/local/bin/codex; \
+    printf '#!/bin/sh\nexec node %s "$@"\n' "${codex_target}" > /usr/local/bin/codex; \
+    chown root:root /usr/local/bin/codex; \
+    chmod 0555 /usr/local/bin/codex; \
+    rm -rf /root/.npm /var/lib/apt/lists/* /root/.cache /tmp/*; \
+    find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 COPY --chown=root:root launcher.py /opt/sandbox/harnesses/launcher.py
 COPY --chown=root:root codex/run.sh /opt/sandbox/harnesses/codex/run.sh
 RUN chmod 0555 /opt/sandbox/harnesses/launcher.py /opt/sandbox/harnesses/codex/run.sh

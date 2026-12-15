@@ -5,9 +5,9 @@
 FROM agent-sandbox/base:dev
 
 # Release owner supplies the reviewed, pinned harness version at build time
-# (D18); the build fails closed when the pin is missing.
+# (D18); the build fails closed unless the pin is a strict numeric version.
 ARG PI_VERSION
-RUN test -n "${PI_VERSION}" || { echo "PI_VERSION build arg is required (D18 pin)" >&2; exit 1; }
+RUN echo "${PI_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "PI_VERSION must be a strict numeric version pin (D18)" >&2; exit 1; }
 
 USER root
 RUN set -eux; \

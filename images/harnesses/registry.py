@@ -122,22 +122,26 @@ def all_specs():
 
 
 def _validate_base_url(base_url):
-    if type(base_url) is not str or not base_url.strip():
+    if type(base_url) is not str or not base_url:
         raise ValueError("OPENAI_BASE_URL must be a non-empty string")
-    parsed = urllib.parse.urlsplit(base_url.strip())
+    if any(ord(c) < 0x20 or ord(c) == 0x7F or c.isspace() for c in base_url):
+        raise ValueError("OPENAI_BASE_URL must not contain whitespace or control characters")
+    if any(c in "?#" for c in base_url):
+        raise ValueError("OPENAI_BASE_URL must not contain query or fragment markers")
+    parsed = urllib.parse.urlsplit(base_url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError("OPENAI_BASE_URL scheme must be http or https")
     if parsed.username is not None or parsed.password is not None:
         raise ValueError("OPENAI_BASE_URL must not contain embedded credentials")
-    if parsed.query or parsed.fragment:
-        raise ValueError("OPENAI_BASE_URL must not contain query or fragment")
     if not parsed.hostname:
         raise ValueError("OPENAI_BASE_URL missing hostname")
     try:
-        parsed.port
+        port = parsed.port
     except ValueError:
         raise ValueError("OPENAI_BASE_URL has an invalid port") from None
-    return base_url.strip().rstrip("/")
+    if port == 0:
+        raise ValueError("OPENAI_BASE_URL must not use port 0")
+    return base_url.rstrip("/")
 
 
 def _validate_api_key(api_key):

@@ -7,4 +7,4 @@ exec python3 -B /opt/sandbox/harnesses/launcher.py \
     --harness pi \
     --binary /usr/local/bin/pi \
     --workspace /workspace \
-    "$@"
+    -- "$@"
