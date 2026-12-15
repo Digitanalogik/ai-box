@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Meta Roadmap & Consolidation Backlog (M0–M4)
 
-**Status:** **M0, M1 (`M1.1`–`M1.5` + Live Docker E2E Exit Gate), M3 (`M3.1`–`M3.2` + Live Benchmark Runner `8a7df3b`), M4 (`M4.1`–`M4.2` + Stage 2 HTTPS Gateway `d09a84b`), and Full 4-Perspective Audit Pack (`642d8d7`, `8f6ac2a`, `32b81ad`, `bd66307`) Complete on `master`!** Zero open code worktrees; ready for Flagship Audit (Claude Fable 5.2) & Wave 3 Incus KVM (`M2.1`–`M2.3`, `M4.3`).
+**Status:** **M0, M1 (`M1.1`–`M1.5` + Live Docker E2E Exit Gate), M3 (`M3.1`–`M3.2` + Live Benchmark Runner `8a7df3b`), M4 (`M4.1`–`M4.2` + Stage 2 HTTPS Gateway `d09a84b`), 4-Perspective Audit Pack, and Claude Fable 5.2 Flagship Audit (`883e34a`) Complete on `master`!** Active worktree: `audit-carbon-review` (Gemini 4 Carbon); next execution frontier is **VM-first Live Rehearsal & Wave 3 (`M2.1`–`M2.3`)**.
 
 It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to legacy IDs in [backlog.md](backlog.md), [decisions.md](decisions.md), and [validation.md](validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
@@ -80,7 +80,7 @@ Every verified flaw identified during the principal-architect audit of both this
 
 ## 4. Next Execution Step — Active Prep Slices & Wave 3 (`M2` / `M4.3`)
 
-**M0, M1 (`M1.1`–`M1.5`, `7036c90`), M3 (`M3.1` `5f53e30`, `M3.2` `38033ad`, Runner `8a7df3b`), M4 (`M4.1` `49352b1`, `M4.2` `55e0805`, Stage 2 Gateway `d09a84b`), and Full 4-Perspective Audit Pack (`642d8d7`, `8f6ac2a`, `32b81ad`, `bd66307`)** are all merged and green on `master` (closing `F01`–`F07` and `F09`–`F12`). Zero open code worktrees remain; next milestone is **Flagship Audit + Wave 3 (`M2.1`–`M2.3` & `M4.3`)** inside the disposable Incus KVM lab VM:
+**M0, M1 (`M1.1`–`M1.5`, `7036c90`), M3 (`M3.1` `5f53e30`, `M3.2` `38033ad`, Runner `8a7df3b`), M4 (`M4.1` `49352b1`, `M4.2` `55e0805`, Stage 2 Gateway `d09a84b`), 4-Perspective Audit Pack, and Claude Fable 5.2 Flagship Audit (`883e34a`)** are all merged and green on `master` (closing `F01`–`F07` and `F09`–`F12`). Zero open code worktrees remain; next milestone is **VM-First Live Rehearsal & Wave 3 (`M2.1`–`M2.3`)** inside the disposable Incus KVM lab VM:
 
 ```bash
 # Active parallel worktrees off green master:

@@ -20,7 +20,8 @@ the findings can flow directly into a re-ordered roadmap/backlog.
 2. `ADVERSARIAL-BRIEF.md` *(ChatGPT 6.3 Astra / Codex xhigh)* — 148 verified `file:line` anchors across 54 files, 10 assurance challenges, unproven production bets, 15 grill questions, and 8 corporate promotion vetoes.
 3. `REDTEAM-PERSPECTIVE-QWEN.md` *(Qwen4-uncensored — **treat as raw unverified red-team leads**)* — unfiltered in-box attacker leads (`RT-01..RT-20`); contains both genuine seam finds and known factual slips flagged during cross-review — verify claims directly against source code.
 4. `PERSPECTIVE-GEMINI.md` *(Gemini #2 — 317 verified `file:line` anchors across 49 files)* — end-to-end cross-subsystem seam audit, 5 unmodeled threat classes, 7 highest-regret architectural bets, and unknown-unknowns tabletop drills.
-5. `tools/refresh_evidence.sh` — read-only script that re-prints the pinned facts above.
+5. `EXTERNAL-AUDIT-FABLE.md` *(Claude Fable 5.2 — flagship cold audit & retrospective, merged `883e34a`)* — empirically proven unknown unknowns (`FBL-01`..`FBL-10`), P0–P3 tiered backlog, Return-to-Reality standing orders, and draft live VM rehearsal runbook.
+6. `tools/refresh_evidence.sh` — read-only script that re-prints the pinned facts above.
 
 ## Engagement scope (owner-confirmed, 15.12.2026)
 
