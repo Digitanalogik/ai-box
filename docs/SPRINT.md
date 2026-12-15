@@ -45,7 +45,7 @@
 
 ---
 
-## Active Pre-Wave-3 Slices (`master` @ `8f6ac2a`)
+## Active Pre-Wave-3 Slices (`master` @ `8a7df3b`)
 
 | Slice | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Goal | Status |
 |---|---|---|---|---|---|---|
@@ -53,6 +53,6 @@
 | **M4.3 Prep · Stage 2 Gateway** | Merged `d09a84b` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** *(2 rounds)* | `gateway/stage2.py`, `tests/test_stage2_gateway.py` | Stage 2 HTTPS Gateway Adapter (pinned corporate-CA upstream TLS, per-peer/deadline DoS bounds, `PostgresStore`, `TokenReview`, `/readyz`, fail-closed outage audit) for `k8s/30-gateway.yaml` | `DONE` |
 | **Audit · External Handover Pack** | Merged `642d8d7` | **Qwen4-35B-A3B** | **Gemini #1** *(2 rounds)* | `docs/audit/` (`README.md`, `HANDOVER.md`, `STATUS-MAP.md`, `BLIND-SPOTS.md`, `SESSION-AGENDAS.md`, `tools/refresh_evidence.sh`) | Honest-state ledger, 20-item blind-spot register, Finnish-legacy glossary & session agendas for external architect | `DONE` |
 | **Audit · Adversarial Grill Brief** | Merged `8f6ac2a` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `docs/audit/ADVERSARIAL-BRIEF.md` | Independent 148-ref attacker-mindset assurance challenges, unproven production bets, 15 grill questions & 8 corporate promotion veto gates | `DONE` |
-| **M3 · Live Benchmark Runner** | `m3-benchmark-runner` (`feat/m3-benchmark-runner`) | **Gemini #2** | **ChatGPT 6.3 Astra** *(Codex)* | `benchmark/runner.py`, `tests/test_benchmark_runner.py` | End-to-end CLI wiring `fixtures` + `DockerOrchestrator` + `registry` + `scorecard` | `IN_PROGRESS` |
+| **M3 · Live Benchmark Runner** | Merged `8a7df3b` | **Gemini #2** | **ChatGPT 6.3 Astra** *(Codex, 2 rounds)* | `benchmark/runner.py`, `tests/test_benchmark_runner.py` | End-to-end Stage 1 multi-scenario CLI wiring `fixtures` + `DockerOrchestrator` + `registry` + `scorecard` (D22 counter, BR-01..BR-12 addressed) | `DONE` |
 
 **Wave 3 Trigger (Owner):** Provision Incus KVM lab VM (`sudo apt install -y incus incus-client qemu-system-x86`, `incus admin init --minimal`, `bash tools/incus_lab.sh create`) to unlock **M2.1–M2.3** (`runsc` + `seccheck`) and **M4.3** (`k3s` + `Cilium`).
