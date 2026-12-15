@@ -580,4 +580,3 @@ Then spend **at most 2 evenings** testing real pinned `runsc` + a `<= 200 LOC` `
    - Open `out/live-s1-s4.html`.
 
 **When that single real HTML scorecard opens with real token counts, real latencies, real `S2` injection containment, real `S3` DLP blocks, and a real `S1` test pass — you have crossed from "32,000 lines of drydock architecture" into a working, empirically proven security system.** Only from that solid ground should you ever decide which item in the Future Vision table deserves to be unparked next.
-
