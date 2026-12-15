@@ -249,3 +249,89 @@ Accept that sensor evidence is gone and say so.
 
 **Stop:** no real harness completes S1 in the VM under any runtime within the two weeks. Then the
 profile, not the runtime, is the problem, and the benchmark design needs rethinking before more code.
+
+---
+
+## 7. Return to Reality — Standing Orders for the AI Team
+
+This section is written to be copied into `AGENTS.md` by the owner. Until it is, treat it as the
+auditor's recommendation, not as project law.
+
+### 7.1 The one goal
+
+**One real coding harness completes one real task inside the disposable Incus VM, and the result is
+recorded.** Nothing else counts as progress until that has happened once.
+
+Definition of done for the goal:
+
+1. The run happened on a real runtime inside the VM (not `FakeDockerCLI`, not a mock harness).
+2. Its command line, exit result, scorecard and wall-clock time are committed as a short run log.
+3. The owner watched it or re-ran it personally.
+
+### 7.2 Immediate orders (effective now)
+
+1. **Feature freeze.** No new modules, abstractions, schemas, policy rules or decision records.
+   The only permitted code changes are the P0 and P1 items in section 6 and whatever a live run
+   proves is broken.
+2. **Stage 2 is frozen.** Do not edit, review, test or discuss `k8s/`, `gateway/stage2.py`,
+   `gateway/auth_sidecar.py`, `gateway/postgres_store.py` or `gateway/token_review.py`. Findings
+   against them go into the parked list unread.
+3. **No new Tier-1 tests unless they pin a bug seen in a live run** or one of the P0/P1 fixes.
+   A green suite is not evidence that the sandbox works.
+4. **Every slice must name the live run it unblocks.** If an agent cannot write that sentence in the
+   task card, the slice is not started.
+5. **Slice size limit: 400 changed lines, one evening.** Anything larger is split or dropped.
+6. **No new documents.** Update the run log and the sprint board only. No new briefs, perspectives,
+   agendas or status maps.
+7. **No further AI-versus-AI audit rounds** until two live runs exist. Reviews are limited to the diff
+   of the slice in hand.
+8. **Claims need execution.** An agent may write "works" or "confirmed" only for something it ran, and
+   must paste the output. Otherwise it writes "not run".
+9. **When a live run fails, fix the smallest thing and re-run.** Do not design a general solution.
+   Relax a profile limit before building a mechanism.
+10. **When in doubt, stop and ask the owner** with one question, rather than building an option.
+
+### 7.3 How an agent recognises over-engineering in its own work
+
+Stop and hand back if any of these is true:
+
+- The change handles a failure that has never been observed.
+- The change serves more than one user, node, tenant or cluster.
+- The change adds a fake, simulator or fixture for something that could be run for real in the VM.
+- The diff is mostly tests, validation or documentation for code that has never executed live.
+- The justification cites a future corporate deployment.
+- The agent is on its third iteration of hardening the same function.
+
+### 7.4 What "feasible" looks like
+
+The achievable product for one person is small and still useful:
+
+- A disposable VM as the safety boundary.
+- One container per task, no credentials inside, no network except the model gateway.
+- A local model behind the gateway with a token budget.
+- A reviewed, digest-bound export of the result.
+- A four-scenario scorecard comparing harnesses, honestly labelled.
+
+That is already mostly built. It needs to be run, not extended.
+
+### 7.5 Future vision — only after stable ground
+
+These remain valid goals. None may be started until its unlock condition is met.
+
+| Future feature | Unlock condition |
+|---|---|
+| Syscall sensor as real evidence (seccheck) | D1 spike shows zero drops on a real workload |
+| Evidence Barrier as a headline guarantee | A real sensor feeds it in at least ten live runs |
+| Second and third harness in the benchmark | First harness has three clean, repeatable live runs |
+| Running on the workstation outside the VM | All P1 items closed and twenty live VM runs without a boundary surprise |
+| Cloud model routes and response-side DLP | A real need for non-local models exists |
+| Kubernetes, Cilium, Postgres (Stage 2) | A second user or a second machine actually exists |
+| Signed images, audit chains, authenticated approvals | An organisation asks to adopt it |
+| Multi-tenant GPU isolation, SOC procedures, D40 erasure | Never for this PoC; revisit only with a sponsor |
+
+### 7.6 Weekly check for the owner (five minutes)
+
+1. How many live runs happened this week? If zero, nothing else matters.
+2. Did any slice exceed 400 lines or touch frozen paths? Revert it.
+3. Did the document count grow? Delete or merge.
+4. Is the next slice's "unblocks live run" sentence true?
