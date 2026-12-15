@@ -9,7 +9,7 @@ This testing model keeps your daily-driver Ubuntu 26.04 workstation completely c
 | Tier | Command / Scope | Privileges / Host Changes | What It Verifies |
 |---|---|---|---|
 | **Tier 1 · Unprivileged Fast Suite** | `make check` | None (pure Python, temp dirs) | All 3 JSON Schemas (`audit_event`, `decision`, `action_receipt`), gateway rebuilder/budget/DLP/barrier, SQLite WAL collector & enforcer, diff/export gate (`O_NOFOLLOW`), preflight parser, worktree helper, traceability. Runs in <5 s. |
-| **Tier 2 · Unarmed Workstation Docker Suite** | `make test-docker` *(M1.5)* | Rootless Docker (`/run/user/$UID/docker.sock`) preferred, or `docker` group for **unarmed synthetic probes only** — **NO `iptables`, NO `mount -o loop`, NO `bpftrace`, NO `sudo`** | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or local `AIMO`/`llama.cpp`, `/proc` attestation, unarmed synthetic probes (read-only write attempts, fake secret exfil, README prompt injection). Note: Docker `--internal` blocks internet routing but does **not** block host `0.0.0.0` services on the bridge gateway IP without host firewall rules, and rootful `docker` group is root-equivalent — reserve **untrusted/hostile** workloads strictly for Tier 3 Incus KVM or Stage 2 Corporate K8s + Cilium HostFirewall. |
+| **Tier 2 · Unarmed Docker Suite (VM-First)** | `make test-docker` *(M1.5)* | **Supported in PoC v1:** rootful Docker (`DOCKER_HOST=unix:///var/run/docker.sock`) inside the LAN-isolated Incus KVM VM (`tools/incus_lab.sh`), or host `docker` group for **unarmed synthetic probes only** (`mode="rootless"` is **unsupported** in PoC v1 per `FBL-03`/`CBN-01`) — **NO `iptables`, NO `mount -o loop`, NO `bpftrace`, NO `sudo`** | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or local `AIMO`/`llama.cpp`, `/proc` attestation, unarmed synthetic probes (read-only write attempts, fake secret exfil, README prompt injection). Note: Docker `--internal` blocks internet routing but does **not** block host `0.0.0.0` services on the bridge gateway IP without host firewall rules, and rootful `docker` group is root-equivalent — reserve **untrusted/hostile** workloads strictly for Tier 3 LAN-isolated Incus KVM (`tools/incus_lab.sh`) or Stage 2 Corporate K8s + Cilium HostFirewall. |
 | **Tier 3 · Disposable Incus KVM Lab VM** | `tools/incus_lab.sh` *(M2 & M4)* | Root **inside the disposable VM only** (host `/dev/kvm`) | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket drop-rate benchmark, optional cgroup-scoped eBPF, host firewall rules, and single-node `k3s` + `Cilium` enterprise rehearsal. |
 
 ---
@@ -35,6 +35,11 @@ incus admin init --minimal
 
 # Verify host readiness without creating anything:
 bash tools/incus_lab.sh check
+
+# Note (if Docker is installed on the same Ubuntu host): Docker sets iptables `-P FORWARD DROP`.
+# To allow `tools/incus_lab.sh online` package installs (while Incus ACLs still block host/LAN):
+# sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
+# sudo iptables -I DOCKER-USER -o incusbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 ```
 
 ---

@@ -1,3 +1,5 @@
+> **STATUS: FROZEN FUTURE VISION (`AGENTS.md` §4 #1).** Stage-2 Kubernetes paths (`k8s/`, `gateway/stage2.py`, `gateway/postgres_store.py`, `gateway/auth_sidecar.py`, `gateway/token_review.py`) are frozen until `PoC v1` completes `>= 10` live VM runs and a target cluster exists. Do NOT edit Stage-2 files.
+
 # Enterprise Kubernetes Promotion Guide (Stage 1 → Stage 2)
 
 This guide defines how the personal workstation prototype (**Stage 1**) promotes cleanly — with the **exact same policy compiler, 3 audit schemas, hardened gateway, and export gate** — onto a closed corporate Kubernetes cluster with an internal local GPU inference server (**Stage 2**).
