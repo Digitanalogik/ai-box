@@ -34,32 +34,27 @@ ACL_NAME="agent-sandbox-isolated"
 # (RFC1918/link-local in every standard Incus setup), and cloud metadata.
 BLOCKED_RANGES="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fe80::/10 fc00::/7"
 
-acl_rule() {  # acl_rule <action> <protocol|""> <destination> [ports]
-  local action="$1" proto="$2" dest="$3" ports="${4:-}"
-  local args=(network acl rule add "$ACL_NAME" --direction egress
-              --action "$action" --destination "$dest")
-  [[ -n "$proto" ]] && args+=(--protocol "$proto")
-  [[ -n "$ports" ]] && args+=(--destination-port "$ports")
-  incus "${args[@]}" >/dev/null
+acl_rule() {  # acl_rule <action> <destination CIDR> — Incus 6.0 positional syntax
+  incus network acl rule add "$ACL_NAME" egress "action=$1" "destination=$2" >/dev/null
 }
 
-# Rule order matters under first-match evaluation: DHCP/DNS allows first, then
-# host/LAN rejects, then the mode rule. The live M2.1 probe is the acceptance gate.
+# Documented Incus semantics (doc/howto/network_acls): rule list order is irrelevant —
+# Incus auto-orders by action (drop > reject > allow), unmatched traffic is rejected by
+# default, and host baseline services (bridge DHCP/DNS) precede ACL rules and cannot be
+# blocked. Rejects therefore carve the blocked ranges out of the online allow-all. The
+# live M2.1 probe remains the acceptance gate for host/LAN isolation.
 acl_build_rules() {  # acl_build_rules <online|offline>; ACL must already exist
-  acl_rule allow udp 0.0.0.0/0 53,67,68,546,547
-  acl_rule allow udp ::/0 546,547
-  acl_rule allow tcp 0.0.0.0/0 53
   local range
-  for range in $BLOCKED_RANGES; do
-    acl_rule reject "" "$range"
-  done
-  if [[ "$1" == "online" ]]; then
-    acl_rule allow "" 0.0.0.0/0
-    acl_rule allow "" ::/0
-  else
-    acl_rule drop "" 0.0.0.0/0
-    acl_rule drop "" ::/0
+  if [[ "$1" == "offline" ]]; then
+    acl_rule drop 0.0.0.0/0
+    acl_rule drop ::/0
+    return
   fi
+  for range in $BLOCKED_RANGES; do
+    acl_rule reject "$range"
+  done
+  acl_rule allow 0.0.0.0/0
+  acl_rule allow ::/0
 }
 
 acl_reset() {  # acl_reset <online|offline>: idempotent detach -> recreate -> attach
