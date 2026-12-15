@@ -28,14 +28,14 @@ require_owned_vm() {
   [[ "$val" == "$MARKER_VAL" ]] || die "REFUSED: '$VM_NAME' is missing ownership marker $MARKER_KEY=$MARKER_VAL"
 }
 
-# P0.1/CBN-04: LAN/host isolation ACL for the lab VM NIC.
-ACL_NAME="agent-sandbox-isolated"
+# P0.1/CBN-04: LAN/host isolation for the lab VM NIC. VM-02: two named, idempotent
+# ACLs (no delete/recreate churn); Incus 6.0.5 device set/override handled by set_nic_acl.
 # Ranges the VM must never reach: home LAN (RFC1918), the host incusbr0 gateway
 # (RFC1918/link-local in every standard Incus setup), and cloud metadata.
 BLOCKED_RANGES="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fe80::/10 fc00::/7"
 
-acl_rule() {  # acl_rule <action> <destination CIDR> — Incus 6.0 positional syntax
-  incus network acl rule add "$ACL_NAME" egress "action=$1" "destination=$2" >/dev/null
+acl_rule() {  # acl_rule <acl> <action> <destination CIDR> — Incus 6.0 positional syntax
+  incus network acl rule add "$1" egress "action=$2" "destination=$3" >/dev/null
 }
 
 # Documented Incus semantics (doc/howto/network_acls): rule list order is irrelevant —
@@ -43,35 +43,42 @@ acl_rule() {  # acl_rule <action> <destination CIDR> — Incus 6.0 positional sy
 # default, and host baseline services (bridge DHCP/DNS) precede ACL rules and cannot be
 # blocked. Rejects therefore carve the blocked ranges out of the online allow-all. The
 # live M2.1 probe remains the acceptance gate for host/LAN isolation.
-acl_build_rules() {  # acl_build_rules <online|offline>; ACL must already exist
-  local range
-  if [[ "$1" == "offline" ]]; then
-    acl_rule drop 0.0.0.0/0
-    acl_rule drop ::/0
+acl_build_rules() {  # acl_build_rules <acl> <online|offline>
+  local acl="$1" range
+  if [[ "$2" == "offline" ]]; then
+    acl_rule "$acl" drop 0.0.0.0/0
+    acl_rule "$acl" drop ::/0
     return
   fi
   for range in $BLOCKED_RANGES; do
-    acl_rule reject "$range"
+    acl_rule "$acl" reject "$range"
   done
-  acl_rule allow 0.0.0.0/0
-  acl_rule allow ::/0
+  acl_rule "$acl" allow 0.0.0.0/0
+  acl_rule "$acl" allow ::/0
 }
 
-acl_reset() {  # acl_reset <online|offline>: idempotent detach -> recreate -> attach
-  incus config device override "$VM_NAME" eth0 security.acls= >/dev/null 2>&1 || true
-  if incus network acl show "$ACL_NAME" >/dev/null 2>&1; then
-    incus network acl delete "$ACL_NAME" >/dev/null
+ensure_acl() {  # ensure_acl <online|offline>: idempotent named-ACL create + rules
+  local acl="agent-sandbox-$1"
+  if ! incus network acl show "$acl" >/dev/null 2>&1; then
+    incus network acl create "$acl" >/dev/null
+    acl_build_rules "$acl" "$1"
   fi
-  incus network acl create "$ACL_NAME" >/dev/null
-  acl_build_rules "$1"
-  incus config device override "$VM_NAME" eth0 security.acls="$ACL_NAME" >/dev/null
-  incus config set "$VM_NAME" user.agent_sandbox_net="$1"
+}
+
+set_nic_acl() {
+  if incus config device list "$VM_NAME" | grep -qx 'eth0'; then
+    incus config device set "$VM_NAME" eth0 "security.acls=$1" >/dev/null
+  else
+    incus config device override "$VM_NAME" eth0 "security.acls=$1" >/dev/null
+  fi
 }
 
 cmd_set_net() {
   require_incus
   require_owned_vm
-  acl_reset "$1"
+  ensure_acl "$1"
+  set_nic_acl "agent-sandbox-$1"
+  incus config set "$VM_NAME" user.agent_sandbox_net="$1"
   echo "Internet egress: ${1^^} (RFC1918/link-local/host remain blocked)."
 }
 
@@ -118,18 +125,20 @@ cmd_create() {
   if vm_exists; then
     die "VM '$VM_NAME' already exists; use 'status', 'shell', 'restore', or 'destroy'"
   fi
+  ensure_acl offline
   echo "Launching disposable KVM VM '$VM_NAME' ($image, ${cpus} vCPU, ${mem} RAM, ${disk} root)..."
   incus launch "$image" "$VM_NAME" --vm \
     -c "limits.cpu=${cpus}" \
     -c "limits.memory=${mem}" \
     -c "${MARKER_KEY}=${MARKER_VAL}" \
-    -d "root,size=${disk}"
+    -d "root,size=${disk}" \
+    -d "eth0,security.acls=agent-sandbox-offline"
 
   echo "Waiting for incus-agent inside '$VM_NAME'..."
   for _ in $(seq 1 60); do
     if incus exec "$VM_NAME" -- true >/dev/null 2>&1; then
       echo "VM '$VM_NAME' is ready."
-      acl_reset offline  # dark by default; 'online' re-enables public internet egress
+      incus config set "$VM_NAME" user.agent_sandbox_net=offline  # dark from packet 0
       echo "Recommended next step: bash tools/incus_lab.sh snapshot clean-base"
       return 0
     fi
