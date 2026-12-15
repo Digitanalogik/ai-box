@@ -31,26 +31,18 @@
 
 ---
 
-## Wave 2B — Final M1 Integration & Live Ubuntu Docker Exit Gate (**READY NEXT**)
+## Wave 2B & Parallel Tracks — Active Integration (`master` @ `38033ad`)
 
-All Wave 1 and Wave 2A dependencies are merged on `master` (`32c11fc`). Wave 2B wires every subsystem together and passes the live Stage 1 unarmed Docker exit gate:
+All Wave 1, Wave 2A, and `M3.2` benchmark deliverables are merged on `master` (`38033ad`). Active worktrees run on strictly disjoint paths:
 
-| Slice | Task Card | Worktree / Branch | Suggested Author | Adversarial Reviewer | Owned Write Paths | Flaws / Goals Closed | Status |
+| Slice | Task Card / Scope | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Flaws / Goals Closed | Status |
 |---|---|---|---|---|---|---|---|
-| **M1.4d + M1.5** | [M1.4-orchestrator.md](tasks/M1.4-orchestrator.md) | `m1-orchestrator` (`feat/m1-orchestrator`) | **Gemini #2** *(or Claude Opus 5.5)* | **ChatGPT 6.3 Astra** *(Codex)* | `orchestrator/docker_driver.py`, `orchestrator/cli.py`, `tests/test_orchestrator_driver.py`, `tests/test_e2e_docker.py`, `Makefile` (`test-docker` target) | **F09 (workstation Docker)** + Stage 1 5-scenario unarmed E2E gate | `READY` |
-
-*(Optional parallel prep while `m1-orchestrator` runs: **Qwen** can start **M3.2** synthetic 4-scenario unarmed benchmark fixture repos & scorecard scaffold in a disjoint `benchmark/` worktree once M1.4d begins.)*
+| **M3.2** | [harness-benchmark.md](harness-benchmark.md) (`benchmark/`) | Merged `38033ad` | **Qwen4-35B-A3B** | **Gemini #1** | `benchmark/` (`__init__.py`, `fixtures.py`, `scorecard.py`), `tests/test_benchmark.py` | 4-scenario unarmed fixtures (S1–S4) + JSON/HTML Trust & Cost Scorecard | `DONE` |
+| **M1.4d + M1.5** | [M1.4-orchestrator.md](tasks/M1.4-orchestrator.md) | `m1-orchestrator` (`feat/m1-orchestrator`) | **Gemini #2** | **ChatGPT 6.3 Astra** *(Codex)* | `orchestrator/docker_driver.py`, `orchestrator/cli.py`, `tests/test_orchestrator_driver.py`, `tests/test_e2e_docker.py`, `Makefile` (`test-docker` target) | **F09 (workstation Docker)** + Stage 1 5-scenario unarmed E2E gate | `IN_PROGRESS` |
+| **M4.1** | [k8s-deployment.md](k8s-deployment.md) (`M4.1`) | `m4-auth-sidecar` (`feat/m4-auth-sidecar`) | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `gateway/auth_sidecar.py`, `gateway/token_review.py`, `gateway/postgres_store.py`, `tests/test_auth_sidecar.py`, `tests/test_token_review.py`, `tests/test_postgres_store.py` | **F12 (#1, #3)** — UID-isolated JWT sidecar, `TokenReview`, `PostgresStore` | `IN_PROGRESS` |
 
 ---
 
-## Owner Command to Launch Wave 2B Tomorrow
+## Next Available Slice for Qwen (Once Ready)
 
-```bash
-# Run from the main repo root on green master:
-python3 -B tools/wt.py create m1-orchestrator
-python3 -B tools/wt.py list
-```
-
-### Copy-Paste Launch Prompt (`m1-orchestrator`)
-
-> Read `AGENTS.md`, `SECURITY.md`, and `docs/tasks/M1.4-orchestrator.md`. Verify your worktree (`feat/m1-orchestrator`) and branch, wire the merged Wave 1 + Wave 2A subsystems into `orchestrator/docker_driver.py`, `orchestrator/cli.py`, Tier-1 unit tests (`tests/test_orchestrator_driver.py`), and Tier-2 unarmed Docker E2E tests (`tests/test_e2e_docker.py` + `Makefile` `test-docker` target), pass `make check` (`<5 s`), commit with prefix `[M1 orchestrator]`, and deliver the `.agents/skills/slice-handoff/SKILL.md` report. Stop for cross-model review by Astra.
+- **M4.2 prep (`k8s/` manifests)** or **M3.1 harness wrapper Dockerfiles (`images/harnesses/`)** after `m1-orchestrator` and `m4-auth-sidecar` land on `master`.

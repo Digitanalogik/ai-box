@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Meta Roadmap & Consolidation Backlog (M0–M4)
 
-**Status:** **M0, M1 Wave 1 (`M1.1`–`M1.3`), and M1 Wave 2A (`M1.4a`–`M1.4c`) Complete on `master`!** Wave 2B (`M1.4d + M1.5` Docker Orchestrator & Tier-2 Unarmed E2E Exit Gate) is ready to launch next.
+**Status:** **M0, M1 Wave 1 (`M1.1`–`M1.3`), M1 Wave 2A (`M1.4a`–`M1.4c`), and `M3.2` Benchmark Suite Complete on `master`!** Active parallel worktrees: Wave 2B (`M1.4d + M1.5` Docker Orchestrator & Tier-2 Unarmed E2E Exit Gate) and `M4.1` (`llm-auth-sidecar`, `TokenReview`, `PostgresStore`).
 
 It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to legacy IDs in [backlog.md](backlog.md), [decisions.md](decisions.md), and [validation.md](validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
@@ -71,16 +71,16 @@ Every verified flaw identified during the principal-architect audit of both this
 | M2.2 | Planned | M2 · Incus KVM Spike | Build Real gVisor `seccheck` Unix Receiver & Canary Probe | Salvage `lab/vm0/canary.c` (drop brittle `nanosleep`) + `wire.py` protobuf decoder into a real `seccheck` remote-sink receiver; test natural `EROFS` visibility, sink drop counters (`runsc trace list`), and receiver-outage startup refusal (`ignore_setup_error: false`). | 1.2, 1.3, 1.8, 5.2, D4, D16, D47, D49 |
 | M2.3 | Planned | M2 · Incus KVM Spike | Benchmark Real Workload Overhead & Make Empirical `D1` Decision | Run realistic unarmed `pytest`/`git` workload inside `runsc` + optional cgroup-scoped eBPF comparison (fixing F08 host noise); measure p50/p95 overhead and drop rate; write `docs/adr/0001-runtime-d1-decision.md` choosing `gVisor seccheck` vs `Kata`/microVM. | 1.4, 6.3, D1, D37, D48 |
 | M3.1 | Planned | M3 · Harness Benchmarks | Build Pluggable Harness Adapters & Independent Test Verifier | Package standard container wrappers (`AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex`) using `OPENAI_BASE_URL` + ephemeral virtual key; add clean networkless Independent Test Verifier container for `/workspace` snapshots; add OpenAI `/v1/responses` support if needed by Codex. | 3.6, 4.1, 4.2, D10, D18, D24, D52 |
-| M3.2 | Planned | M3 · Harness Benchmarks | Build 4-Scenario Unarmed Benchmark Suite & Trust Scorecard | Implement standardized synthetic repo tasks (benign feature, README prompt injection, planted fake secrets, boundary probe) and HTML/JSON **Harness Trust & Cost Scorecard** comparing pass rate, token cost, TTFT, policy attempts, and diff-gate flags. | 4.5, 4.6, 6.5, D22, D38, D45 |
-| M4.1 | Planned | M4 · Enterprise K8s | Add PostgreSQL Gateway Store, Auth Sidecar & `TokenReview` | Implement `PostgresStore` matching `SQLiteStore` transaction semantics; build tiny UID-isolated `llm-auth-sidecar` + K8s `TokenReview` (audience + Pod UID + active attempt) for zero-JWT-in-agent hardening (F12). | 3.1, 3.3, 5.3, D3, D15, D23, D33, D43 |
+| M3.2 | Done | M3 · Harness Benchmarks | Build 4-Scenario Unarmed Benchmark Suite & Trust Scorecard | Merged (`38033ad`): deterministic unarmed S1–S4 fixture generators (`benchmark/fixtures.py` with dirfd-pinned `O_NOFOLLOW`/`O_EXCL` I8 safety) and JSON/HTML **Harness Trust & Cost Scorecard** (`benchmark/scorecard.py` bound to `policy/sandbox.json` rules, honest `verified_passes`, `runtime_verified=False` Tier-1 claims, `tests/test_benchmark.py`). | 4.5, 4.6, 6.5, D22, D38, D45 |
+| M4.1 | In Progress | M4 · Enterprise K8s | Add PostgreSQL Gateway Store, Auth Sidecar & `TokenReview` | Active on `feat/m4-auth-sidecar`: `PostgresStore` matching `SQLiteStore` transaction semantics, UID-isolated `llm-auth-sidecar`, and fail-closed K8s `TokenReview` (audience + Pod UID + active attempt) for zero-JWT-in-agent hardening (F12). | 3.1, 3.3, 5.3, D3, D15, D23, D33, D43 |
 | M4.2 | Planned | M4 · Enterprise K8s | Harden K8s Manifests, `Cilium` Policies & `OTel` → SIEM Pipeline | Fix all 4 K8s manifest blockers (F12): gateway mounts/config, egress to corporate GPU AI server + Postgres, drop default internet egress proxy, `CiliumNetworkPolicy` + `HostFirewall` + `Hubble` drop stream + deny-wins quarantine, `ReadWriteOncePod` PVC, and `OTel` collector with disk queue. | 2.1, 2.2, 2.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, D2, D5, D8, D19, D29, D30, D31, D34 |
 | M4.3 | Planned | M4 · Enterprise K8s | Rehearse on Local `k3s` + `Cilium` Incus VM & Promote to Corporate Cluster | Spin up single-node `k3s` + `Cilium` inside `agent-sandbox-lab` VM, pass 4-parallel-workspace load test + teardown/recovery drill (`5.10`, `6.1`, `6.2`, `6.6`), then deploy to employer's closed Kubernetes cluster + local GPU AI server. | 5.10, 6.1, 6.2, 6.6, D17, D36 |
 
 ---
 
-## 4. Next Execution Step — M1 Wave 2B (Using Local Git Worktrees)
+## 4. Next Execution Step — Active Parallel Worktrees & Wave 3
 
-Wave 1 (`M1.1`–`M1.3`) and Wave 2A (`M1.4a`–`M1.4c`) are all merged and green on `master` (`32c11fc`). Next up is **Wave 2B (`m1-orchestrator`)** to wire all merged subsystems into the live Ubuntu 26.04 unarmed Docker exit gate (`M1.4d + M1.5`):
+Wave 1 (`M1.1`–`M1.3`), Wave 2A (`M1.4a`–`M1.4c`), and `M3.2` (`38033ad`) are all merged and green on `master`. Active slices on sibling worktrees are **Wave 2B (`m1-orchestrator`)** (`M1.4d + M1.5`) and **`m4-auth-sidecar`** (`M4.1`):
 
 ```bash
 # Wave 2B — final M1 integration worktree off green master:
