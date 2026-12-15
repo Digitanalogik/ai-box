@@ -71,7 +71,25 @@ class Enforcement(Fixture):
             self.emit("forbidden_privilege_granted")
         with self.assertRaisesRegex(EnforcementFailure, "AS-101"):
             self.c.recover()
-        self.assertEqual(len(self.calls), 4)
+        # P0.4/CBN-07a: REQUESTED-only states re-execute (4 more calls) instead of skipping.
+        self.assertEqual(len(self.calls), 8)
+
+    def test_crash_mid_request_recovers_and_verifies(self):
+        # P0.4: once the disk fault clears, recover() re-executes and records VERIFIED
+        # for every step (incl. freeze_workload) instead of leaving containment undone.
+        self.c.enforce = Enforcer(self.store, self.execute, self.verify)
+        self.store.sql("""CREATE TRIGGER fail_second BEFORE INSERT ON receipts
+            WHEN NEW.status='VERIFIED' BEGIN SELECT RAISE(FAIL,'disk'); END""")
+        with self.assertRaisesRegex(EnforcementFailure, "AS-101"):
+            self.emit("forbidden_privilege_granted")
+        self.store.sql("DROP TRIGGER fail_second")
+        self.c.recover()
+        self.assertEqual(len(self.calls), 8)
+        self.assertEqual(self.store.sql(
+            "SELECT count(*) FROM receipts WHERE status='VERIFIED'").fetchone()[0], 4)
+        self.assertEqual(self.store.sql(
+            "SELECT count(*) FROM receipts WHERE status='VERIFIED' AND step='freeze_workload'"
+        ).fetchone()[0], 1)
 
 
     def test_restart_before_dispatch(self):

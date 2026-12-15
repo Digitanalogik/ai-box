@@ -223,6 +223,7 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
                         ("extra-bind", ("--mount", f"type=bind,src={extra_dir},dst=/extra")),
                         ("undeclared-tmpfs", ("--tmpfs", "/var/tmp:rw,nosuid,nodev,noexec,size=4m")),
                         ("ro-socket-bind", ("--mount", f"type=bind,src={sock_file},dst=/workspace/s,readonly")),
+                        ("ro-host-bind", ("--mount", f"type=bind,src={extra_dir},dst=/mnt/host_ro,readonly")),
                     )
                     for label, bad_args in cases:
                         with self.subTest(case=label):
@@ -236,6 +237,7 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
                                 state_dir=state_dir,
                                 extra_docker_args=bad_args,
                                 cleanup_workspace_on_close=True,
+                                _allow_unsafe_test_docker_args=True,
                             ))
                             self.assertFalse(res.attestation_ok)
                             self.assertTrue(res.attestation_violations)

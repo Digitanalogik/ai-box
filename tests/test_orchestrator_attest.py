@@ -48,11 +48,19 @@ class Attest(unittest.TestCase):
                                 modes={**GOOD.modes, row[4]: stat.S_IFDIR})
 
     def test_escaped_socket(self):
-        line = r"3 1 0:3 / /workspace/in\040put ro - ext4 /dev/x rw"
-        s = replace(GOOD, mountinfo=ROOT + line,
+        # P0.2: escapes still decode strictly; :ro mounts outside the allowlist fail closed.
+        self.assertEqual(attest._path(r"/workspace/in\040put"), "/workspace/in put")
+        self.reject(mountinfo=ROOT + r"3 1 0:3 / /workspace/in\040put ro - ext4 /dev/x rw",
                     modes={**GOOD.modes, "/workspace/in put": stat.S_IFREG})
-        self.assertTrue(attest.attest_snapshot(s, SPEC).ok)
-        self.reject(mountinfo=s.mountinfo, modes={**s.modes, "/workspace/in put": stat.S_IFSOCK})
+        self.reject(mountinfo=ROOT + "3 1 0:3 / /input ro - ext4 /dev/x rw",
+                    modes={**GOOD.modes, "/input": stat.S_IFSOCK})
+
+    def test_readonly_mount_allowlist(self):
+        # P0.2/CBN-02 gate: :ro host binds (e.g. ~/.ssh smuggling) fail closed pre-key.
+        for path in ("/mnt/host_ssh", "/opt/keys", "/srv/drop"):
+            with self.subTest(path=path):
+                self.reject(mountinfo=ROOT + f"3 1 0:3 / {path} ro - ext4 /dev/x rw",
+                            modes={**GOOD.modes, path: stat.S_IFREG})
 
     def test_status(self):
         for key in ("CapEff", "CapPrm", "CapInh", "CapAmb"):

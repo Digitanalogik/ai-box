@@ -40,8 +40,14 @@ CONTENT_LENGTH_RX = re.compile(r"^[0-9]{1,10}$")
 
 DLP_PATTERNS = (
     ("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("aws_secret_access_key", re.compile(
+        r"(?i)\b(?:aws_secret_access_key|secret_access_key)\s*[:=]\s*['\"]?[A-Za-z0-9/+=]{32,}")),
     ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----")),
     ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
+    ("github_fine_grained_pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+    ("gitlab_pat", re.compile(r"\bglpat-[A-Za-z0-9_\-]{20,}\b")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}")),
+    ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
     ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b")),
     ("provider_api_key", re.compile(r"\bsk-(?:ant-|proj-|live-|or-v1-)[A-Za-z0-9_\-]{20,}\b")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
@@ -521,6 +527,42 @@ def scan_and_redact_body(
     findings: list[dict] = []
     redacted_count = 0
 
+    def redact_split_content(content):
+        """Re-scan joined multi-part text so split secrets cannot bypass I1/I6 (CBN-03)."""
+        nonlocal redacted_count
+        idx = [i for i, p in enumerate(content)
+               if type(p) is dict and type(p.get("text")) is str]
+        if len(idx) < 2:
+            return
+        dirty = set()
+        for joiner in ("", " "):
+            live = [content[i]["text"] for i in idx]
+            joined = joiner.join(live)
+            spans = [(m.start(), m.end(), name)
+                     for name, rx in DLP_PATTERNS for m in rx.finditer(joined)]
+            pos = joined.find(active_key) if active_key else -1
+            while pos != -1:
+                spans.append((pos, pos + len(active_key), "platform_key"))
+                pos = joined.find(active_key, pos + 1)
+            bounds, off = [], 0
+            for text in live:
+                bounds.append((off, off + len(text)))
+                off += len(text) + len(joiner)
+            for start, end, name in spans:
+                if any(lo <= start and end <= hi for lo, hi in bounds):
+                    continue  # single-part hit: already recorded by the per-part walk
+                for k, (lo, hi) in enumerate(bounds):
+                    if lo < end and start < hi:
+                        dirty.add(idx[k])
+                item = {"type": name}
+                if log_content:
+                    item["preview"] = joined[start:start + 6] + "…"
+                findings.append(item)
+        for i in sorted(dirty):
+            if content[i]["text"] != "[REDACTED]":
+                content[i]["text"] = "[REDACTED]"
+                redacted_count += 1
+
     def walk(node):
         nonlocal redacted_count
         if type(node) is str:
@@ -545,7 +587,11 @@ def scan_and_redact_body(
         if type(node) is list:
             return [walk(item) for item in node]
         if type(node) is dict:
-            return {walk(k): walk(v) for k, v in node.items()}
+            cleaned = {walk(k): walk(v) for k, v in node.items()}
+            content = cleaned.get("content")
+            if type(content) is list and len(content) > 1:
+                redact_split_content(content)
+            return cleaned
         return node
 
     return walk(obj), findings, redacted_count

@@ -104,6 +104,20 @@ _OCI_MASKED_PROC_FILES = frozenset({
     "/proc/timer_stats",
 })
 
+# P0.2/CBN-02: the only :ro destinations a trusted OCI launch may present (I3).
+_ALLOWED_RO_TARGETS = (
+    frozenset({"/", "/input", "/sys", "/sys/fs/cgroup"})
+    | _DOCKER_RO_ETC_FILES | _OCI_REQUIRED_RO_PROC | _OCI_MASKED_PROC_FILES
+)
+
+# Runtime-managed virtual filesystems: ro mounts here are kernel-generated and cannot
+# smuggle host files, so the bind allowlist only gates ro mounts on real filesystems.
+_VIRTUAL_RO_FS = frozenset({
+    "sysfs", "proc", "tmpfs", "cgroup", "cgroup2", "devtmpfs", "devpts", "mqueue",
+    "binfmt_misc", "ramfs", "tracefs", "debugfs", "securityfs", "pstore", "efivarfs",
+    "configfs", "fusectl", "bpf", "hugetlbfs", "autofs",
+})
+
 _OCI_DEV_MAX_MIB = 64
 
 
@@ -250,6 +264,9 @@ def _check_mounts(s, spec):
                 seen_ro_proc.add(path)
             elif path in _OCI_MASKED_PROC_FILES and fs == "tmpfs" and source == "tmpfs":
                 seen_masked_proc.add(path)
+            else:
+                _require(fs in _VIRTUAL_RO_FS or path in _ALLOWED_RO_TARGETS,
+                         f"unexpected readonly mount at {path}")
             continue
         if _is_oci_virtual_rw(path, root, fs, source, flags, options, mode):
             if path == "/proc":
