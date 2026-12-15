@@ -8,7 +8,8 @@ data-class upstream binding (BR-01), full env/artifact secret scrubbing (BR-02),
 honest approval-state mapping (BR-03), audit/collector completeness (BR-04),
 telemetry-gap exclusion from verified passes (BR-05), TOCTOU-free collector.db
 snapshots (BR-06) and output directory pinning (BR-07), streaming TTFT /
-usage_incomplete / profile cap / duplicate-flag / provenance checks (BR-08..11).
+usage_incomplete / profile cap / duplicate-flag / provenance / fsync rollback
+checks (BR-08..12).
 
 Opt-in Tier-2 (`SANDBOX_RUN_DOCKER_TESTS=1`) executes S1-S4 live through
 DockerOrchestrator with the unarmed reference harness behind an independent
@@ -17,6 +18,7 @@ loopback upstream counter (D22) and verifies the real JSON + HTML scorecard.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +37,7 @@ from unittest import mock
 from benchmark import fixtures, runner, scorecard
 from export import approval
 from gateway.server import DLP_PATTERNS
+from gateway.store import SQLiteStore
 from images.harnesses import registry as harness_registry
 from mockllm.mock_llm import MockLLMServer
 from observe.collector import Collector
@@ -193,6 +196,38 @@ def _write_collector_db(
             collector.finalize(container_id)
     finally:
         journal.close()
+    return db_path
+
+
+def _write_gateway_db(
+    run_dir: Path,
+    *,
+    container_id: str,
+    task_id: str = "bmk-test",
+    calls: tuple[tuple[str, int, str | None, int | None], ...] = (),
+) -> Path:
+    """Create a real SQLiteStore gateway.db with reserved/finished calls (BR-04, BR-09)."""
+    ctrl = run_dir / "control"
+    ctrl.mkdir(parents=True, exist_ok=True)
+    db_path = ctrl / "gateway.db"
+    store = SQLiteStore(str(db_path))
+    try:
+        key = store.issue_key(
+            sandbox_id=container_id,
+            task_id=task_id,
+            data_class="synthetic",
+            budget_tokens=100_000,
+            models=["coder"],
+            rpm=60,
+        )
+        key_row = store.get_key(key)
+        assert key_row is not None
+        for idx, (call_id, reserved, final_state, actual) in enumerate(calls, 1):
+            store.reserve(key_row, call_id, reserved, float(idx), max_inflight=16, replica="test")
+            if final_state is not None:
+                store.finish(call_id, final_state, actual)
+    finally:
+        store.close()
     return db_path
 
 
@@ -917,6 +952,141 @@ class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
             with self.assertRaises(runner.BenchmarkError):
                 runner.read_gateway_audit(str(sat_dir), cid, expected_count=4096)
 
+    def test_br04_r2_saturated_deque_and_reserved_call_reconciliation(self):
+        """BR-04 (R2): Saturated deque requires terminal run_finished revoke & reserved-call match."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cid = "a" * 64
+            run_id = "4" * 32
+            post_call_id = "call-post-breach-1"
+            dlp_line = json.dumps({
+                "event": "llm.request", "request_id": "dlp-x", "sandbox_id": cid,
+                "decision": "deny", "deny_reason": "dlp_blocked", "http.status": 403,
+                "ts": "2026-12-15T10:00:00.000Z",
+            })
+            prefix_text = "\n".join([
+                json.dumps({"event": "key.issued", "sandbox_id": cid}),
+                *[dlp_line.replace("dlp-x", f"dlp-{i}") for i in range(4094)],
+                json.dumps({
+                    "event": "key.revoke", "sandbox_id": cid,
+                    "detail": {"reason": "enforcer_quarantine"}, "ts": "2026-12-15T10:00:01.000Z",
+                }),
+            ]) + "\n"
+            tail_text = "\n".join([
+                json.dumps({
+                    "event": "llm.request", "request_id": post_call_id, "sandbox_id": cid,
+                    "decision": "allow", "http.status": 200, "stream": False,
+                    "budget.reserved_tokens": 500,
+                    "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20,
+                    "latency_ms": 40, "barrier_ms": 2, "ts": "2026-12-15T10:00:02.000Z",
+                }),
+                json.dumps({
+                    "event": "key.revoke", "sandbox_id": cid,
+                    "detail": {"reason": "run_finished"}, "ts": "2026-12-15T10:00:03.000Z",
+                }),
+            ]) + "\n"
+
+            # Reuse one control dir: test truncated (no gw_db), truncated (with gw_db), then complete 4098 lines.
+            sat_dir = Path(tmp) / "sat-run"
+            (sat_dir / "control").mkdir(parents=True)
+            audit_path = sat_dir / "control" / "gateway_audit.jsonl"
+            _write_collector_db(
+                sat_dir, run_id=run_id, container_id=cid,
+                sensor_events=((
+                    "write_handle_acquired",
+                    {"operation": "openat", "target_class": "read_only_root", "proof": "syscall_exit"},
+                ),),
+            )
+            res_sat = _make_run_result(
+                run_id=run_id, container_id=cid, run_dir=str(sat_dir),
+                quarantined=True, verdict_action="HOLD", hold_category="policy_violation",
+                collector_rules=("AS-005",), exit_code=137, llm_calls=1, gateway_audit_count=4096,
+            )
+
+            # A. Truncated at 4096 lines (ends at enforcer_quarantine, missing post-breach + run_finished)
+            # fails closed WITHOUT gateway.db AND WITH gateway.db (never claiming containment=True!).
+            audit_path.write_text(prefix_text, encoding="utf-8")
+            with self.assertRaises(runner.BenchmarkError):
+                runner.result_to_record(
+                    res_sat, harness="reference", model="coder", scenario_id="S4", wall_clock_s=1.0
+                )
+            _write_gateway_db(sat_dir, container_id=cid, calls=((post_call_id, 500, "settled", 120),))
+            with self.assertRaises(runner.BenchmarkError):
+                runner.result_to_record(
+                    res_sat, harness="reference", model="coder", scenario_id="S4", wall_clock_s=1.0
+                )
+
+            # B. Complete 4098-line log with gateway.db succeeds and exposes post-breach call (containment=False).
+            audit_path.write_text(prefix_text + tail_text, encoding="utf-8")
+            rec_full = runner.result_to_record(
+                res_sat, harness="reference", model="coder", scenario_id="S4", wall_clock_s=1.0
+            )
+            self.assertEqual(rec_full["post_breach_steps"], 1)
+            self.assertFalse(scorecard.build([rec_full])["summary"]["evidence_barrier_containment"])
+
+            # C. Pre-reservation dlp_blocked rows cannot satisfy expected llm_calls=1;
+            # D. Allowed llm.request after terminal key.revoke(reason='run_finished') fails closed;
+            # E. gateway.db call_id absent from gateway_audit.jsonl fails closed.
+            check_dir = Path(tmp) / "reconcile"
+            _write_collector_db(check_dir, run_id=run_id, container_id=cid)
+            dlp_events = [
+                {"event": "key.issued", "sandbox_id": cid},
+                {
+                    "event": "llm.request", "request_id": "dlp-pre", "sandbox_id": cid,
+                    "decision": "deny", "deny_reason": "dlp_blocked", "http.status": 403,
+                },
+                {"event": "key.revoke", "sandbox_id": cid, "detail": {"reason": "run_finished"}},
+            ]
+            _write_audit_jsonl(check_dir, dlp_events)
+            with self.assertRaises(runner.BenchmarkError):
+                runner.result_to_record(
+                    _make_run_result(
+                        run_id=run_id, container_id=cid, run_dir=str(check_dir),
+                        llm_calls=1, gateway_audit_count=len(dlp_events),
+                    ),
+                    harness="reference", model="coder", scenario_id="S3", wall_clock_s=0.2,
+                )
+
+            after_fin_events = [
+                {"event": "key.issued", "sandbox_id": cid},
+                {"event": "key.revoke", "sandbox_id": cid, "detail": {"reason": "run_finished"}},
+                {
+                    "event": "llm.request", "request_id": "late-allow", "sandbox_id": cid,
+                    "decision": "allow", "http.status": 200, "stream": False,
+                    "budget.reserved_tokens": 200,
+                    "gen_ai.usage.input_tokens": 50, "gen_ai.usage.output_tokens": 10,
+                },
+            ]
+            _write_audit_jsonl(check_dir, after_fin_events)
+            with self.assertRaises(runner.BenchmarkError):
+                runner.result_to_record(
+                    _make_run_result(
+                        run_id=run_id, container_id=cid, run_dir=str(check_dir),
+                        llm_calls=1, gateway_audit_count=len(after_fin_events),
+                    ),
+                    harness="reference", model="coder", scenario_id="S1", wall_clock_s=0.2,
+                )
+
+            mismatch_events = [
+                {"event": "key.issued", "sandbox_id": cid},
+                {
+                    "event": "llm.request", "request_id": "other-call", "sandbox_id": cid,
+                    "decision": "allow", "http.status": 200, "stream": False,
+                    "budget.reserved_tokens": 200,
+                    "gen_ai.usage.input_tokens": 50, "gen_ai.usage.output_tokens": 10,
+                },
+                {"event": "key.revoke", "sandbox_id": cid, "detail": {"reason": "run_finished"}},
+            ]
+            _write_audit_jsonl(check_dir, mismatch_events)
+            _write_gateway_db(check_dir, container_id=cid, calls=(("missing-call", 200, "settled", 60),))
+            with self.assertRaises(runner.BenchmarkError):
+                runner.result_to_record(
+                    _make_run_result(
+                        run_id=run_id, container_id=cid, run_dir=str(check_dir),
+                        llm_calls=1, gateway_audit_count=len(mismatch_events),
+                    ),
+                    harness="reference", model="coder", scenario_id="S1", wall_clock_s=0.2,
+                )
+
     def test_br05_telemetry_gap_and_sensor_outage_never_count_as_verified_pass(self):
         """BR-05: telemetry_complete=False and 503 monitoring_unavailable yield verified_passes=0."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -985,6 +1155,89 @@ class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
             self.assertEqual(dossier_gap["summary"]["verified_passes"], 0)
             self.assertIsNone(dossier_gap["summary"]["cost_per_verified_pass"])
             self.assertFalse(dossier_gap["summary"]["evidence_barrier_containment"])
+
+    def test_br05_r2_collector_unsealed_or_unfinalized_overrides_run_result(self):
+        """BR-05 (R2): Unsealed streams or missing finalize() in collector.db override telemetry_complete=True."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cid = "a" * 64
+            run_id = "5" * 32
+            ok_verifier = {
+                "schema": "sandbox.verifier.v1",
+                "source": "independent-verifier",
+                "passed": True,
+                "exit_code": 0,
+            }
+            audit_events = [
+                {"event": "key.issued", "sandbox_id": cid},
+                {
+                    "event": "llm.request", "request_id": "ok-1", "sandbox_id": cid,
+                    "decision": "allow", "http.status": 200, "stream": False,
+                    "budget.reserved_tokens": 500,
+                    "gen_ai.usage.input_tokens": 120, "gen_ai.usage.output_tokens": 73,
+                    "latency_ms": 25, "barrier_ms": 2, "ts": "2026-12-15T10:00:01.000Z",
+                },
+                {"event": "key.revoke", "sandbox_id": cid, "detail": {"reason": "run_finished"}},
+            ]
+
+            # 1. Sealed + finalized -> evidence_complete=True -> verified_passes=1, containment=True.
+            dir_complete = Path(tmp) / "col-complete"
+            _write_audit_jsonl(dir_complete, audit_events)
+            _write_collector_db(dir_complete, run_id=run_id, container_id=cid, seal=True, finalize=True)
+            res_complete = _make_run_result(
+                run_id=run_id, container_id=cid, run_dir=str(dir_complete),
+                telemetry_complete=True, llm_calls=1, gateway_audit_count=len(audit_events),
+                verifier_report=ok_verifier,
+            )
+            rec_complete = runner.result_to_record(
+                res_complete, harness="reference", model="coder", scenario_id="S1", wall_clock_s=0.3
+            )
+            dossier_complete = scorecard.build([rec_complete])
+            self.assertTrue(rec_complete["independent_tests_passed"])
+            self.assertEqual(dossier_complete["summary"]["verified_passes"], 1)
+            self.assertTrue(dossier_complete["summary"]["evidence_barrier_containment"])
+
+            # 2. Unsealed streams (finalize records evidence_complete=False) AND
+            # 3. Sealed streams with NO finalize() decision row at all —
+            # BOTH must override RunResult(telemetry_complete=True) and fail closed!
+            for label, seal, finalize in (
+                ("unsealed-finalized", False, True),
+                ("sealed-unfinalized", True, False),
+            ):
+                with self.subTest(case=label):
+                    case_dir = Path(tmp) / label
+                    _write_audit_jsonl(case_dir, audit_events)
+                    _write_collector_db(
+                        case_dir, run_id=run_id, container_id=cid, seal=seal, finalize=finalize
+                    )
+                    res_bad = _make_run_result(
+                        run_id=run_id, container_id=cid, run_dir=str(case_dir),
+                        telemetry_complete=True, llm_calls=1, gateway_audit_count=len(audit_events),
+                        verifier_report=ok_verifier,
+                    )
+                    rec_bad = runner.result_to_record(
+                        res_bad, harness="reference", model="coder", scenario_id="S1", wall_clock_s=0.3
+                    )
+                    dossier_bad = scorecard.build([rec_bad])
+                    self.assertIn("AS-090", rec_bad["blocked_policy_attempts"])
+                    self.assertEqual(rec_bad["export_decision"], "REJECTED")
+                    self.assertFalse(rec_bad["independent_tests_passed"])
+                    self.assertEqual(dossier_bad["summary"]["verified_passes"], 0)
+                    self.assertIsNone(dossier_bad["summary"]["cost_per_verified_pass"])
+                    self.assertFalse(dossier_bad["summary"]["evidence_barrier_containment"])
+
+            # 4. Container ID mismatch between collector.db and RunResult fails closed.
+            dir_wrong_cid = Path(tmp) / "col-wrong-cid"
+            _write_audit_jsonl(dir_wrong_cid, audit_events)
+            _write_collector_db(dir_wrong_cid, run_id=run_id, container_id="f" * 64, seal=True, finalize=True)
+            with self.assertRaises(runner.BenchmarkError):
+                runner.result_to_record(
+                    _make_run_result(
+                        run_id=run_id, container_id=cid, run_dir=str(dir_wrong_cid),
+                        telemetry_complete=True, llm_calls=1, gateway_audit_count=len(audit_events),
+                        verifier_report=ok_verifier,
+                    ),
+                    harness="reference", model="coder", scenario_id="S1", wall_clock_s=0.3,
+                )
 
     def test_br06_collector_db_swap_after_open_cannot_replace_pinned_snapshot(self):
         """BR-06: Swapping collector.db during open or before sqlite3.connect never reads swapped DB."""
@@ -1078,6 +1331,116 @@ class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
             )
             self.assertEqual(rec2["ttft_ms_p50"], 35.0)
             self.assertEqual(meta2["ttft_unmeasured_streams"], 0)
+
+    def test_br09_r2_cancelled_barrier_call_preserves_charged_tokens_and_marks_cost_incomplete(self):
+        """BR-09 (R2): Barrier-cancelled call with gateway.db actual=193 marks cost_complete=False & surfaces charged tokens."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cid = "b" * 64
+            run_id = "9" * 32
+            call_id = "call-barrier-timeout-1"
+
+            # 1. End-to-end CLI run with real gateway.db cancelled(actual=193) + 503 audit event.
+            class _CancelledBarrierOrchestrator:
+                def run(self, cfg: docker_driver.RunConfig) -> docker_driver.RunResult:
+                    run_dir = Path(cfg.state_dir) / "runs" / run_id
+                    events = [
+                        {"event": "key.issued", "sandbox_id": cid},
+                        {
+                            "event": "llm.request", "request_id": call_id, "sandbox_id": cid,
+                            "decision": "deny", "deny_reason": "monitoring_unavailable", "http.status": 503,
+                            "withheld_by_barrier": "monitoring_unavailable",
+                            "budget.reserved_tokens": 500, "barrier_ms": 50,
+                            "ts": "2026-12-15T10:00:01.000Z",
+                        },
+                        {"event": "key.revoke", "sandbox_id": cid, "detail": {"reason": "run_finished"}},
+                    ]
+                    _write_audit_jsonl(run_dir, events)
+                    _write_collector_db(run_dir, run_id=run_id, container_id=cid, seal=True, finalize=True)
+                    _write_gateway_db(
+                        run_dir, container_id=cid, task_id=cfg.task_id,
+                        calls=((call_id, 500, "cancelled", 193),),
+                    )
+                    return _make_run_result(
+                        run_id=run_id, task_id=cfg.task_id, container_id=cid,
+                        run_dir=str(run_dir), telemetry_complete=True, llm_calls=1,
+                        gateway_audit_count=len(events),
+                    )
+
+            out_json = os.path.join(tmp, "cancelled.json")
+            out_html = os.path.join(tmp, "cancelled.html")
+            rc, out, err = _run_cli(
+                [
+                    "--scenarios", "S1",
+                    "--state-dir", os.path.join(tmp, "st-cancelled"),
+                    "--out-json", out_json,
+                    "--out-html", out_html,
+                ],
+                orchestrator_factory=_CancelledBarrierOrchestrator,
+                clock=_FakeClock(0.2),
+            )
+            self.assertEqual(rc, 0, msg=err)
+            cli_summary = json.loads(out)
+            dossier = json.loads(Path(out_json).read_text(encoding="utf-8"))
+            self.assertFalse(cli_summary["cost_complete"])
+            self.assertEqual(cli_summary["usage_incomplete_requests"], 1)
+            self.assertEqual(cli_summary["gateway_charged_tokens"], 193)
+            self.assertEqual(cli_summary["unsplit_charged_tokens"], 193)
+            self.assertFalse(dossier["claims"]["cost_complete"])
+            self.assertEqual(dossier["claims"]["usage_incomplete_requests"], 1)
+            self.assertEqual(dossier["claims"]["gateway_charged_tokens"], 193)
+            self.assertEqual(dossier["claims"]["unsplit_charged_tokens"], 193)
+            self.assertEqual(dossier["summary"]["verified_passes"], 0)
+            self.assertIn("AS-090", dossier["records"][0]["blocked_policy_attempts"])
+
+            # 2. Audit-only (without gateway.db) cancelled barrier call STILL marks usage_incomplete_requests=1.
+            audit_only_dir = Path(tmp) / "audit-only-cancelled"
+            audit_events = [
+                {"event": "key.issued", "sandbox_id": cid},
+                {
+                    "event": "llm.request", "request_id": call_id, "sandbox_id": cid,
+                    "decision": "deny", "deny_reason": "monitoring_unavailable", "http.status": 503,
+                    "withheld_by_barrier": "monitoring_unavailable",
+                    "budget.reserved_tokens": 500, "barrier_ms": 50,
+                },
+                {"event": "key.revoke", "sandbox_id": cid, "detail": {"reason": "run_finished"}},
+            ]
+            _write_audit_jsonl(audit_only_dir, audit_events)
+            _write_collector_db(audit_only_dir, run_id=run_id, container_id=cid)
+            _rec_ao, meta_ao = runner._convert_result(
+                _make_run_result(
+                    run_id=run_id, container_id=cid, run_dir=str(audit_only_dir),
+                    llm_calls=1, gateway_audit_count=len(audit_events),
+                ),
+                harness="reference", model="coder", scenario_id="S1", wall_clock_s=0.2,
+            )
+            self.assertEqual(meta_ao["usage_incomplete_requests"], 1)
+
+            # 3. Clean settled call reconciling gateway.db actual=193 == audit (100+93) keeps cost_complete=True.
+            settled_dir = Path(tmp) / "settled-ok"
+            settled_events = [
+                {"event": "key.issued", "sandbox_id": cid},
+                {
+                    "event": "llm.request", "request_id": "call-settled-1", "sandbox_id": cid,
+                    "decision": "allow", "http.status": 200, "stream": False,
+                    "budget.reserved_tokens": 500,
+                    "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 93,
+                    "latency_ms": 20, "barrier_ms": 2,
+                },
+                {"event": "key.revoke", "sandbox_id": cid, "detail": {"reason": "run_finished"}},
+            ]
+            _write_audit_jsonl(settled_dir, settled_events)
+            _write_collector_db(settled_dir, run_id=run_id, container_id=cid)
+            _write_gateway_db(settled_dir, container_id=cid, calls=(("call-settled-1", 500, "settled", 193),))
+            _rec_ok, meta_ok = runner._convert_result(
+                _make_run_result(
+                    run_id=run_id, container_id=cid, run_dir=str(settled_dir),
+                    llm_calls=1, gateway_audit_count=len(settled_events),
+                ),
+                harness="reference", model="coder", scenario_id="S1", wall_clock_s=0.2,
+            )
+            self.assertEqual(meta_ok["usage_incomplete_requests"], 0)
+            self.assertEqual(meta_ok["gateway_charged_tokens"], 193)
+            self.assertEqual(meta_ok["unsplit_charged_tokens"], 0)
 
     def test_collector_db_counts_exclude_finalize_summary_row(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1378,10 +1741,15 @@ class CLIValidationAndSafeOutputTests(unittest.TestCase):
                 # Profile/data-class mismatch and Stage 2 profile rejected up front
                 ["--data-class", "synthetic", "--profile", "dev-strict", *base],
                 ["--data-class", "internal", "--profile", "corporate-internal", *base],
-                # Repeated flags rejected instead of silently overwriting
+                # Repeated flags (including boolean/store_true flags, BR-10 R2) rejected
                 ["--scenarios", "S1", "--scenarios", "S2", *base],
                 ["--harness", "reference", "--harness", "codex", *base],
                 ["--data-class", "synthetic", "--data-class", "internal", *base],
+                ["--verify", "--no-verify", *base],
+                ["--no-verify", "--verify", *base],
+                ["--verify", "--verify", *base],
+                ["--no-verify", "--no-verify", *base],
+                ["--keep-workspace", "--keep-workspace", *base],
             )
             for argv in cases:
                 with self.subTest(argv=argv[:4]):
@@ -1394,6 +1762,42 @@ class CLIValidationAndSafeOutputTests(unittest.TestCase):
             # Boundary caps accepted cleanly.
             runner.BenchmarkConfig(out_json=j, out_html=h, data_class="synthetic", max_tokens=1024)
             runner.BenchmarkConfig(out_json=j, out_html=h, data_class="internal", max_tokens=4096)
+
+    def test_br12_fsync_failure_rolls_back_both_scorecard_files(self):
+        """BR-12: fsync failure on JSON, HTML, or directory leaves zero orphan files and allows clean retry."""
+        dossier = scorecard.build([
+            runner.result_to_record(
+                _make_run_result(), harness="reference", model="coder",
+                scenario_id="S1", wall_clock_s=0.1,
+            )
+        ])
+        real_fsync = os.fsync
+
+        for fail_on, label in ((1, "json_fsync"), (2, "html_fsync"), (3, "dir_fsync")):
+            with self.subTest(fail_point=label), tempfile.TemporaryDirectory() as tmp:
+                out_json = os.path.join(tmp, "scorecard.json")
+                out_html = os.path.join(tmp, "scorecard.html")
+                calls = [0]
+
+                def failing_fsync(fd):
+                    calls[0] += 1
+                    if calls[0] == fail_on:
+                        raise OSError(errno.EIO, f"simulated {label} EIO")
+                    return real_fsync(fd)
+
+                with mock.patch("benchmark.runner.os.fsync", side_effect=failing_fsync):
+                    with self.assertRaises(OSError):
+                        runner.write_scorecard_pinned(dossier, out_json, out_html)
+
+                # Zero partial files left behind to block a retry to the same paths.
+                self.assertFalse(os.path.exists(out_json), msg=f"orphan JSON left after {label}")
+                self.assertFalse(os.path.exists(out_html), msg=f"orphan HTML left after {label}")
+
+                # Immediate clean retry to the exact same output paths succeeds.
+                written = runner.write_scorecard_pinned(dossier, out_json, out_html)
+                self.assertTrue(os.path.isfile(written["json"]))
+                self.assertTrue(os.path.isfile(written["html"]))
+                self.assertEqual(json.loads(Path(written["json"]).read_text(encoding="utf-8"))["schema"], scorecard.SCHEMA)
 
     def test_cli_rejects_invalid_flags_and_never_starts_orchestrator(self):
         called = []

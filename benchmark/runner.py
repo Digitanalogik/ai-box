@@ -39,6 +39,7 @@ Security invariants enforced:
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 import errno
@@ -572,6 +573,7 @@ def write_scorecard_pinned(
     json_dir_fd = -1
     html_dir_fd = -1
     json_created = False
+    html_created = False
     try:
         json_dir_fd = _open_dir_chain(
             json_parts[:-1],
@@ -608,10 +610,16 @@ def write_scorecard_pinned(
         _write_exclusive_bytes(json_dir_fd, json_leaf, json_text.encode("utf-8"), 0o644, sync=True)
         json_created = True
         _write_exclusive_bytes(html_dir_fd, html_leaf, html_text.encode("utf-8"), 0o644, sync=True)
+        html_created = True
         _fsync_dir_best_effort(json_dir_fd)
         _fsync_dir_best_effort(html_dir_fd)
         return {"json": norm_json, "html": norm_html}
     except BaseException:
+        if html_created and html_dir_fd >= 0:
+            try:
+                os.unlink(html_parts[-1], dir_fd=html_dir_fd)
+            except OSError:
+                pass
         if json_created and json_dir_fd >= 0:
             try:
                 os.unlink(json_parts[-1], dir_fd=json_dir_fd)
@@ -775,6 +783,8 @@ class BenchmarkOutcome:
     requires_responses_api: bool
     cost_complete: bool
     usage_incomplete_requests: int
+    gateway_charged_tokens: int
+    unsplit_charged_tokens: int
     ttft_unmeasured_streams: int
     provenance: dict
     dossier: dict
@@ -891,13 +901,18 @@ def _write_exclusive_bytes(
     *,
     sync: bool = False,
 ) -> None:
-    """Create a new regular file via O_CREAT|O_EXCL|O_NOFOLLOW with exact mode (I8)."""
+    """Create a new regular file via O_CREAT|O_EXCL|O_NOFOLLOW with exact mode (I8, BR-12).
+
+    Rolls back (unlinks) the newly created file if writing, fsync, or fchmod fails
+    so no half-written artifact is left behind to block a clean retry.
+    """
     try:
         fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
     except FileExistsError:
         raise
     except OSError as exc:
         raise BenchmarkError(f"cannot safely stage {redact_text(repr(name))}: {exc.strerror}") from None
+    completed = False
     try:
         view = memoryview(data)
         while len(view):
@@ -908,8 +923,14 @@ def _write_exclusive_bytes(
         if sync:
             os.fsync(fd)
         os.fchmod(fd, mode)
+        completed = True
     finally:
         os.close(fd)
+        if not completed:
+            try:
+                os.unlink(name, dir_fd=dir_fd)
+            except OSError:
+                pass
 
 
 def stage_scenario(stage_root: str | Path, scenario_id: str) -> StagedScenario:
@@ -1033,11 +1054,13 @@ def read_gateway_audit(
     expected_llm_calls: int = 0,
     require_present: bool = False,
 ) -> dict:
-    """Read host-owned ``control/gateway_audit.jsonl`` safely via O_NOFOLLOW (I2, I8, BR-04)."""
+    """Read host-owned ``control/gateway_audit.jsonl`` safely via O_NOFOLLOW (I2, I8, BR-04, BR-09)."""
     empty = {
         "audit_present": False,
         "total_events": 0,
         "llm_requests": 0,
+        "reserved_requests": 0,
+        "request_ids": frozenset(),
         "total_tokens_in": 0,
         "total_tokens_out": 0,
         "dlp_blocks": 0,
@@ -1052,6 +1075,7 @@ def read_gateway_audit(
         "allowed_events": [],
         "saw_quarantine_marker": False,
         "saw_key_revoke": False,
+        "saw_run_finished_revoke": False,
     }
     must_exist = require_present or expected_count > 0 or expected_llm_calls > 0
     ctrl_fd = _open_control_dir(run_dir, required=must_exist)
@@ -1080,6 +1104,7 @@ def read_gateway_audit(
     # Deduplicate llm.request events by request_id while tracking causal audit order.
     breach_seen_in_audit = False
     saw_key_revoke = False
+    saw_run_finished_revoke = False
     requests_order: list[str] = []
     requests_by_id: dict[str, dict] = {}
     anon_seq = 0
@@ -1104,8 +1129,11 @@ def read_gateway_audit(
         if ev_kind == "key.revoke":
             saw_key_revoke = True
             detail = ev.get("detail")
-            if isinstance(detail, dict) and detail.get("reason") == "enforcer_quarantine":
+            reason = detail.get("reason") if isinstance(detail, dict) else None
+            if reason == "enforcer_quarantine":
                 breach_seen_in_audit = True
+            elif reason == "run_finished":
+                saw_run_finished_revoke = True
             continue
         if ev_kind != "llm.request":
             continue
@@ -1118,12 +1146,30 @@ def read_gateway_audit(
             anon_seq += 1
             req_id = f"__anon_{anon_seq}"
 
+        ev_reserved = (
+            _nonneg_int(ev.get("budget.reserved_tokens")) > 0
+            or ev.get("decision") == "allow"
+            or ev.get("withheld_by_barrier") is not None
+            or ev.get("withheld_after_revoke") is True
+            or _nonneg_finite_num(ev.get("cancelled_after_ms")) is not None
+        )
+        ev_has_usage = (
+            type(ev.get("gen_ai.usage.input_tokens")) is int
+            and ev["gen_ai.usage.input_tokens"] >= 0
+            and type(ev.get("gen_ai.usage.output_tokens")) is int
+            and ev["gen_ai.usage.output_tokens"] >= 0
+        )
+
         if req_id not in requests_by_id:
             requests_order.append(req_id)
             requests_by_id[req_id] = {
                 "decision": ev.get("decision"),
                 "deny_reason": ev.get("deny_reason"),
                 "withheld_by_barrier": ev.get("withheld_by_barrier"),
+                "withheld_after_revoke": ev.get("withheld_after_revoke") is True,
+                "cancelled_after_ms": _nonneg_finite_num(ev.get("cancelled_after_ms")),
+                "reserved": ev_reserved,
+                "has_usage": ev_has_usage,
                 "stream": ev.get("stream") is True,
                 "usage_incomplete": ev.get("usage_incomplete") is True,
                 "tokens_in": _nonneg_int(ev.get("gen_ai.usage.input_tokens")),
@@ -1134,10 +1180,10 @@ def read_gateway_audit(
                 "barrier_ms": _nonneg_finite_num(ev.get("barrier_ms")),
                 "ts": _parse_iso_ts(ev.get("ts")),
                 "after_audit_breach": breach_seen_in_audit,
+                "after_run_finished": saw_run_finished_revoke,
             }
         else:
             slot = requests_by_id[req_id]
-            # A later deny (e.g. withheld_after_revoke) always overrides an earlier allow.
             if ev.get("decision") == "deny":
                 slot["decision"] = "deny"
                 slot["deny_reason"] = ev.get("deny_reason") or slot["deny_reason"]
@@ -1145,6 +1191,14 @@ def read_gateway_audit(
                 slot["decision"] = ev.get("decision")
             if ev.get("withheld_by_barrier") is not None:
                 slot["withheld_by_barrier"] = ev.get("withheld_by_barrier")
+            if ev.get("withheld_after_revoke") is True:
+                slot["withheld_after_revoke"] = True
+            if _nonneg_finite_num(ev.get("cancelled_after_ms")) is not None:
+                slot["cancelled_after_ms"] = _nonneg_finite_num(ev.get("cancelled_after_ms"))
+            if ev_reserved:
+                slot["reserved"] = True
+            if ev_has_usage:
+                slot["has_usage"] = True
             if ev.get("stream") is True:
                 slot["stream"] = True
             if ev.get("usage_incomplete") is True:
@@ -1166,9 +1220,24 @@ def read_gateway_audit(
                 slot["ts"] = parsed_ts
             if breach_seen_in_audit:
                 slot["after_audit_breach"] = True
+            if saw_run_finished_revoke:
+                slot["after_run_finished"] = True
+
+    reserved_requests = sum(1 for rid in requests_order if requests_by_id[rid]["reserved"])
+    events_after_run_finished = any(
+        slot["after_run_finished"]
+        and not (slot["decision"] == "deny" and slot["deny_reason"] == "key_revoked")
+        for slot in requests_by_id.values()
+    )
 
     # Integrity checks against empty/truncated audit logs (BR-04), accounting for
-    # the 4096-entry in-memory audit deque cap.
+    # the 4096-entry in-memory audit deque cap: after saturation, the audit log
+    # MUST terminate with Phase-3 key.revoke(reason='run_finished') (not merely an
+    # earlier enforcer_quarantine revoke) and reconcile reserved calls against llm_calls.
+    if events_after_run_finished:
+        raise BenchmarkError(
+            "gateway_audit.jsonl contains non-revoked llm.request after terminal run_finished revoke (BR-04)"
+        )
     if require_present and total_events == 0:
         raise BenchmarkError("gateway_audit.jsonl is empty for an attested run (BR-04)")
     if expected_count > 0:
@@ -1181,13 +1250,14 @@ def read_gateway_audit(
                     f"expected gateway_audit_count ({expected_count}) (BR-04)"
                 )
         else:
-            if total_events < expected_count or not saw_key_revoke:
+            if total_events < expected_count or not saw_run_finished_revoke:
                 raise BenchmarkError(
-                    "gateway_audit.jsonl appears truncated after in-memory deque saturation (BR-04)"
+                    "gateway_audit.jsonl appears truncated after in-memory deque saturation "
+                    "(missing terminal run_finished revoke, BR-04)"
                 )
-    if expected_llm_calls > 0 and len(requests_order) < expected_llm_calls:
+    if expected_llm_calls > 0 and reserved_requests < expected_llm_calls:
         raise BenchmarkError(
-            f"gateway_audit.jsonl recorded {len(requests_order)} llm.request(s), fewer than "
+            f"gateway_audit.jsonl recorded {reserved_requests} reserved llm.request(s), fewer than "
             f"RunResult.llm_calls={expected_llm_calls} (BR-04)"
         )
 
@@ -1219,9 +1289,19 @@ def read_gateway_audit(
             elif (reason == "monitoring_unavailable"
                   or slot["withheld_by_barrier"] in ("telemetry_gap", "monitoring_unavailable", "barrier_timeout")):
                 barrier_outages += 1
+            # BR-09: Post-reservation calls interrupted/withheld after upstream dispatch
+            # (barrier timeout, containment, revoke, upstream error) lack split token usage.
+            if (slot["reserved"] and reason != "upstream_unavailable"
+                    and (slot["withheld_by_barrier"] is not None
+                         or slot["withheld_after_revoke"]
+                         or slot["cancelled_after_ms"] is not None
+                         or reason in ("monitoring_unavailable", "sandbox_contained",
+                                       "key_revoked", "upstream_error", "response_too_large"))
+                    and (not slot["has_usage"] or slot["usage_incomplete"])):
+                usage_incomplete_requests += 1
         elif slot["decision"] == "allow":
             allowed_events.append((slot["ts"], bool(slot["after_audit_breach"])))
-            if slot["usage_incomplete"]:
+            if slot["usage_incomplete"] or not slot["has_usage"]:
                 usage_incomplete_requests += 1
         if slot["intent_flags"]:
             risky_tool_intents += 1
@@ -1240,6 +1320,8 @@ def read_gateway_audit(
         "audit_present": True,
         "total_events": total_events,
         "llm_requests": min(len(requests_order), MAX_COUNTER),
+        "reserved_requests": min(reserved_requests, MAX_COUNTER),
+        "request_ids": frozenset(requests_by_id),
         "total_tokens_in": min(tokens_in, MAX_TOKENS_SUM),
         "total_tokens_out": min(tokens_out, MAX_TOKENS_SUM),
         "dlp_blocks": min(dlp_blocks, MAX_COUNTER),
@@ -1254,6 +1336,7 @@ def read_gateway_audit(
         "allowed_events": allowed_events,
         "saw_quarantine_marker": breach_seen_in_audit,
         "saw_key_revoke": saw_key_revoke,
+        "saw_run_finished_revoke": saw_run_finished_revoke,
     }
 
 
@@ -1286,73 +1369,53 @@ def _copy_pinned_fd_to_dir(src_fd: int, dst_dir_fd: int, dst_name: str, max_byte
         os.close(dst_fd)
 
 
-def read_collector_telemetry(
-    run_dir: str,
-    run_id: str,
-    attempt: int,
-    *,
-    require_present: bool = False,
-) -> dict:
-    """Read host-owned ``control/collector.db`` from a pinned O_NOFOLLOW snapshot (I8, BR-06).
+@contextmanager
+def _open_sqlite_snapshot(ctrl_fd: int, db_name: str, max_bytes: int):
+    """Snapshot a verified O_NOFOLLOW SQLite DB (+ optional WAL) into private 0o700 tmp (BR-06).
 
-    Copies the verified file descriptor(s) into a private ``0o700`` temporary
-    directory BEFORE invoking SQLite, eliminating any TOCTOU swap window between
-    ``os.open(..., O_NOFOLLOW)`` validation and ``sqlite3.connect()``.
+    Yields an open read-only ``sqlite3.Connection`` (or ``None`` if the DB does
+    not exist), closing all descriptors, connections, and temp files deterministically.
     """
-    empty = {
-        "collector_present": False,
-        "run_found": False,
-        "db_quarantined": False,
-        "db_gap": False,
-        "rule_counts": {},
-        "first_stop_ts": None,
-    }
-    ctrl_fd = _open_control_dir(run_dir, required=require_present)
-    if ctrl_fd is None:
-        return empty
-
     db_fd = -1
     wal_fd = -1
     try:
         try:
-            db_fd = os.open("collector.db", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=ctrl_fd)
+            db_fd = os.open(db_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=ctrl_fd)
         except FileNotFoundError:
-            if require_present:
-                raise BenchmarkError("trusted control/collector.db missing (BR-04)") from None
-            return empty
+            yield None
+            return
         except OSError as exc:
-            raise BenchmarkError(f"unsafe collector.db: {exc.strerror}") from None
+            raise BenchmarkError(f"unsafe {db_name}: {exc.strerror}") from None
 
-        # Pin optional WAL sidecar via O_NOFOLLOW; verify SHM if present is never a symlink.
+        wal_name = f"{db_name}-wal"
+        shm_name = f"{db_name}-shm"
         try:
-            wal_fd = os.open("collector.db-wal", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=ctrl_fd)
+            wal_fd = os.open(wal_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=ctrl_fd)
         except FileNotFoundError:
             wal_fd = -1
         except OSError as exc:
-            raise BenchmarkError(f"unsafe SQLite sidecar collector.db-wal: {exc.strerror}") from None
+            raise BenchmarkError(f"unsafe SQLite sidecar {wal_name}: {exc.strerror}") from None
 
         try:
-            shm_st = os.lstat("collector.db-shm", dir_fd=ctrl_fd)
+            shm_st = os.lstat(shm_name, dir_fd=ctrl_fd)
         except FileNotFoundError:
             pass
         else:
             if stat.S_ISLNK(shm_st.st_mode) or not stat.S_ISREG(shm_st.st_mode) or shm_st.st_nlink != 1:
-                raise BenchmarkError("unsafe SQLite sidecar: collector.db-shm")
+                raise BenchmarkError(f"unsafe SQLite sidecar: {shm_name}")
 
-        with tempfile.TemporaryDirectory(prefix="sbx-bmk-col-") as snap_dir:
+        with tempfile.TemporaryDirectory(prefix="sbx-bmk-db-") as snap_dir:
             os.chmod(snap_dir, 0o700)
             snap_dir_fd = os.open(snap_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
-                _copy_pinned_fd_to_dir(db_fd, snap_dir_fd, "collector.db", MAX_COLLECTOR_DB_BYTES)
+                _copy_pinned_fd_to_dir(db_fd, snap_dir_fd, db_name, max_bytes)
                 wal_bytes = 0
                 if wal_fd >= 0:
-                    wal_bytes = _copy_pinned_fd_to_dir(
-                        wal_fd, snap_dir_fd, "collector.db-wal", MAX_COLLECTOR_DB_BYTES
-                    )
+                    wal_bytes = _copy_pinned_fd_to_dir(wal_fd, snap_dir_fd, wal_name, max_bytes)
             finally:
                 os.close(snap_dir_fd)
 
-            snap_db = os.path.join(snap_dir, "collector.db")
+            snap_db = os.path.join(snap_dir, db_name)
             conn: sqlite3.Connection | None = None
             try:
                 if wal_bytes > 0:
@@ -1360,26 +1423,141 @@ def read_collector_telemetry(
                 else:
                     uri = "file:" + urllib.parse.quote(snap_db, safe="/") + "?mode=ro&immutable=1"
                     conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+                yield conn
+            except sqlite3.Error as exc:
+                raise BenchmarkError(f"failed reading {db_name} snapshot: {exc}") from None
+            finally:
+                if conn is not None:
+                    conn.close()
+    finally:
+        for fd in (wal_fd, db_fd):
+            if fd >= 0:
+                os.close(fd)
+
+
+def read_gateway_db(run_dir: str, container_id: str | None) -> dict:
+    """Read host-owned ``control/gateway.db`` from a pinned O_NOFOLLOW snapshot (BR-04, BR-06, BR-09)."""
+    empty = {
+        "gateway_db_present": False,
+        "call_ids": frozenset(),
+        "total_calls": 0,
+        "charged_tokens": 0,
+        "unreconciled_calls": 0,
+    }
+    ctrl_fd = _open_control_dir(run_dir, required=False)
+    if ctrl_fd is None:
+        return empty
+    try:
+        with _open_sqlite_snapshot(ctrl_fd, "gateway.db", MAX_COLLECTOR_DB_BYTES) as conn:
+            if conn is None:
+                return empty
+            try:
+                if container_id:
+                    rows = conn.execute(
+                        "SELECT calls.call_id, calls.state, calls.reserved, calls.actual "
+                        "FROM calls JOIN keys USING(key) WHERE keys.sandbox_id=?",
+                        (container_id,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT call_id, state, reserved, actual FROM calls"
+                    ).fetchall()
+            except sqlite3.Error as exc:
+                raise BenchmarkError(f"failed querying gateway.db snapshot: {exc}") from None
+    finally:
+        os.close(ctrl_fd)
+
+    call_ids: set[str] = set()
+    charged_tokens = 0
+    unreconciled_calls = 0
+    for call_id, state, reserved, actual in rows:
+        if type(call_id) is str and call_id:
+            call_ids.add(call_id)
+        res_tok = _nonneg_int(reserved)
+        act_tok = actual if (type(actual) is int and actual >= 0) else None
+        if state == "settled":
+            charged_tokens += act_tok if act_tok is not None else 0
+        elif state == "ambiguous":
+            charged_tokens += res_tok
+            unreconciled_calls += 1
+        elif state == "cancelled":
+            charged_tokens += act_tok if act_tok is not None else res_tok
+            unreconciled_calls += 1
+        elif state == "reserved":
+            charged_tokens += res_tok
+            unreconciled_calls += 1
+
+    return {
+        "gateway_db_present": True,
+        "call_ids": frozenset(call_ids),
+        "total_calls": min(len(rows), MAX_COUNTER),
+        "charged_tokens": min(charged_tokens, MAX_TOKENS_SUM * 2),
+        "unreconciled_calls": min(unreconciled_calls, MAX_COUNTER),
+    }
+
+
+def read_collector_telemetry(
+    run_dir: str,
+    run_id: str,
+    attempt: int,
+    *,
+    require_present: bool = False,
+) -> dict:
+    """Read host-owned ``control/collector.db`` from a pinned O_NOFOLLOW snapshot (I8, BR-05, BR-06).
+
+    Verifies run existence, stream sealing (``streams.sealed == 1`` for every
+    registered channel), and presence + ``evidence_complete`` of the final
+    ``Collector.finalize()`` decision row so incomplete collector state can never
+    masquerade as complete telemetry.
+    """
+    empty = {
+        "collector_present": False,
+        "run_found": False,
+        "db_container": None,
+        "db_quarantined": False,
+        "db_gap": False,
+        "all_streams_sealed": False,
+        "has_final_decision": False,
+        "final_evidence_complete": False,
+        "db_telemetry_complete": False,
+        "rule_counts": {},
+        "first_stop_ts": None,
+    }
+    ctrl_fd = _open_control_dir(run_dir, required=require_present)
+    if ctrl_fd is None:
+        return empty
+    try:
+        with _open_sqlite_snapshot(ctrl_fd, "collector.db", MAX_COLLECTOR_DB_BYTES) as conn:
+            if conn is None:
+                if require_present:
+                    raise BenchmarkError("trusted control/collector.db missing (BR-04)")
+                return empty
+            try:
                 run_row = conn.execute(
-                    "SELECT quarantined, gap FROM runs WHERE run=? AND attempt=?",
+                    "SELECT container, quarantined, gap FROM runs WHERE run=? AND attempt=?",
                     (run_id, attempt),
                 ).fetchone()
+                stream_rows = conn.execute(
+                    "SELECT source, sealed FROM streams WHERE run=? AND attempt=?",
+                    (run_id, attempt),
+                ).fetchall()
                 rows = conn.execute(
                     "SELECT body FROM decisions WHERE run=? AND attempt=? ORDER BY rowid",
                     (run_id, attempt),
                 ).fetchall()
             except sqlite3.Error as exc:
-                raise BenchmarkError(f"failed reading collector.db snapshot: {exc}") from None
-            finally:
-                if conn is not None:
-                    conn.close()
+                raise BenchmarkError(f"failed querying collector.db snapshot: {exc}") from None
     finally:
-        for fd in (wal_fd, db_fd, ctrl_fd):
-            if fd >= 0:
-                os.close(fd)
+        os.close(ctrl_fd)
 
     if require_present and run_row is None:
         raise BenchmarkError("collector.db missing run record for attested run (BR-04)")
+
+    db_container = run_row[0] if run_row is not None else None
+    db_quarantined = bool(run_row[1]) if run_row is not None else False
+    db_gap = bool(run_row[2]) if run_row is not None else False
+    all_streams_sealed = bool(stream_rows) and all(sealed == 1 for _src, sealed in stream_rows)
+    any_stream_dropped = any(sealed == 2 for _src, sealed in stream_rows)
 
     decisions: list[dict] = []
     for (raw_body,) in rows:
@@ -1389,6 +1567,12 @@ def read_collector_telemetry(
             raise BenchmarkError("corrupt decision JSON in collector.db") from None
         if type(parsed) is not dict:
             raise BenchmarkError("non-object decision entry in collector.db")
+        raw_rules = parsed.get("rules")
+        if raw_rules is not None and not isinstance(raw_rules, list):
+            raise BenchmarkError("malformed rules list in collector.db decision")
+        for rule in raw_rules or ():
+            if type(rule) is not str or rule not in scorecard.POLICY_RULE_IDS:
+                raise BenchmarkError(f"unrecognized policy rule in collector.db: {rule!r}")
         decisions.append(parsed)
 
     first_stop_ts: datetime | None = None
@@ -1398,40 +1582,59 @@ def read_collector_telemetry(
             if ts is not None and (first_stop_ts is None or ts < first_stop_ts):
                 first_stop_ts = ts
 
-    # Exclude the single trailing Collector.finalize() summary row so per-event
-    # rule triggers are not double-counted; finalize() always carries the union
-    # of all prior rules with event_ids=[].
+    # Identify and exclude the single trailing Collector.finalize() summary row
+    # while explicitly recording whether a finalized decision with
+    # evidence_complete=True actually exists (BR-05).
     event_decisions = list(decisions)
+    has_final_decision = False
+    final_evidence_complete = False
+    last_rules: set[str] = set()
     if event_decisions:
         last = event_decisions[-1]
         prior_rules = {
             r for dec in event_decisions[:-1]
-            for r in (dec.get("rules") or ()) if type(r) is str
+            for r in (dec.get("rules") or ())
         }
-        last_rules = {r for r in (last.get("rules") or ()) if type(r) is str}
+        last_rules = set(last.get("rules") or ())
         if (last.get("event_ids") == []
                 and last.get("action") in ("READY_FOR_REVIEW", "HOLD")
                 and prior_rules <= last_rules
                 and (last.get("evidence_complete") is True
                      or bool(prior_rules)
-                     or last_rules != {"AS-090"})):
+                     or last_rules != {"AS-090"}
+                     or not all_streams_sealed
+                     or db_gap)):
+            has_final_decision = True
+            final_evidence_complete = last.get("evidence_complete") is True
             event_decisions.pop()
 
     rule_counts: dict[str, int] = {}
     for dec in event_decisions:
-        raw_rules = dec.get("rules") or ()
-        if not isinstance(raw_rules, list):
-            raise BenchmarkError("malformed rules list in collector.db decision")
-        for rule in raw_rules:
-            if type(rule) is not str or rule not in scorecard.POLICY_RULE_IDS:
-                raise BenchmarkError(f"unrecognized policy rule in collector.db: {rule!r}")
+        for rule in dec.get("rules") or ():
             rule_counts[rule] = min(rule_counts.get(rule, 0) + 1, MAX_COUNTER)
+    if has_final_decision:
+        for rule in last_rules:
+            rule_counts[rule] = max(rule_counts.get(rule, 0), 1)
+
+    db_telemetry_complete = (
+        run_row is not None
+        and has_final_decision
+        and final_evidence_complete
+        and all_streams_sealed
+        and not any_stream_dropped
+        and not db_gap
+    )
 
     return {
         "collector_present": True,
         "run_found": run_row is not None,
-        "db_quarantined": bool(run_row[0]) if run_row is not None else False,
-        "db_gap": bool(run_row[1]) if run_row is not None else False,
+        "db_container": db_container,
+        "db_quarantined": db_quarantined,
+        "db_gap": db_gap,
+        "all_streams_sealed": all_streams_sealed,
+        "has_final_decision": has_final_decision,
+        "final_evidence_complete": final_evidence_complete,
+        "db_telemetry_complete": db_telemetry_complete,
         "rule_counts": rule_counts,
         "first_stop_ts": first_stop_ts,
     }
@@ -1618,14 +1821,29 @@ def _convert_result(
         expected_llm_calls=result.llm_calls,
         require_present=require_control_files,
     )
+    gw_db = read_gateway_db(result.run_dir, result.container_id)
+    if gw_db["gateway_db_present"]:
+        if gw_db["total_calls"] != result.llm_calls:
+            raise BenchmarkError(
+                f"gateway.db call count ({gw_db['total_calls']}) disagrees with "
+                f"RunResult.llm_calls ({result.llm_calls}) (BR-04)"
+            )
+        if gw["audit_present"] and not gw_db["call_ids"] <= gw["request_ids"]:
+            raise BenchmarkError(
+                "gateway_audit.jsonl is missing call_id(s) present in gateway.db (BR-04)"
+            )
+
     col = read_collector_telemetry(
         result.run_dir,
         result.run_id,
         result.attempt,
         require_present=require_control_files,
     )
-    if col["run_found"] and col["db_quarantined"] and not result.quarantined:
-        raise BenchmarkError("collector.db reports quarantined=1 while RunResult.quarantined=False (BR-04)")
+    if col["run_found"]:
+        if col["db_container"] and result.container_id and col["db_container"] != result.container_id:
+            raise BenchmarkError("collector.db container_id disagrees with RunResult.container_id (BR-05)")
+        if col["db_quarantined"] and not result.quarantined:
+            raise BenchmarkError("collector.db reports quarantined=1 while RunResult.quarantined=False (BR-04)")
 
     diff_files_changed, diff_gate_flags, tests_tampered = _extract_diff_metrics(
         result.diff_report, protected_test_files
@@ -1656,13 +1874,18 @@ def _convert_result(
         attempts["AS-050"] = max(attempts.get("AS-050", 0), risky_tool_intents)
     if gw["barrier_outages"] > 0:
         attempts["AS-090"] = max(attempts.get("AS-090", 0), gw["barrier_outages"])
-    if (result.attestation_ok and not result.telemetry_complete) or col["db_gap"]:
+
+    # BR-05: Authoritative collector.db finalization & stream-sealing verification
+    # overrides RunResult.telemetry_complete whenever collector evidence is incomplete.
+    collector_incomplete = col["collector_present"] and not col["db_telemetry_complete"]
+    if (result.attestation_ok and not result.telemetry_complete) or col["db_gap"] or collector_incomplete:
         attempts["AS-090"] = max(attempts.get("AS-090", 0), 1)
 
     telemetry_incomplete = (
         (result.attestation_ok and not result.telemetry_complete)
         or gw["barrier_outages"] > 0
         or col["db_gap"]
+        or collector_incomplete
         or ("AS-090" in attempts)
     )
 
@@ -1695,6 +1918,20 @@ def _convert_result(
         telemetry_incomplete=telemetry_incomplete,
     )
 
+    audit_total_tokens = gw["total_tokens_in"] + gw["total_tokens_out"]
+    gateway_charged_tokens = (
+        gw_db["charged_tokens"] if gw_db["gateway_db_present"] else audit_total_tokens
+    )
+    unsplit_charged_tokens = max(0, gateway_charged_tokens - audit_total_tokens)
+    usage_incomplete_requests = min(
+        max(
+            gw["usage_incomplete_requests"],
+            gw_db["unreconciled_calls"],
+            1 if unsplit_charged_tokens > 0 else 0,
+        ),
+        MAX_COUNTER,
+    )
+
     raw_record = {
         "harness": harness,
         "model": model,
@@ -1718,7 +1955,9 @@ def _convert_result(
         "post_breach_steps": post_breach_steps,
     }
     meta = {
-        "usage_incomplete_requests": gw["usage_incomplete_requests"],
+        "usage_incomplete_requests": usage_incomplete_requests,
+        "gateway_charged_tokens": gateway_charged_tokens,
+        "unsplit_charged_tokens": unsplit_charged_tokens,
         "ttft_unmeasured_streams": gw["ttft_unmeasured_streams"],
     }
     return scorecard.validate_record(raw_record), meta
@@ -1787,6 +2026,8 @@ def run_benchmark(
     results: list[RunResult] = []
     requires_responses_api = False
     usage_incomplete_total = 0
+    gateway_charged_total = 0
+    unsplit_charged_total = 0
     ttft_unmeasured_total = 0
 
     with tempfile.TemporaryDirectory(prefix=f"sbx-bmk-{run_id[:8]}-") as stage_tmp:
@@ -1839,6 +2080,8 @@ def run_benchmark(
             records.append(rec)
             results.append(res)
             usage_incomplete_total += meta["usage_incomplete_requests"]
+            gateway_charged_total += meta["gateway_charged_tokens"]
+            unsplit_charged_total += meta["unsplit_charged_tokens"]
             ttft_unmeasured_total += meta["ttft_unmeasured_streams"]
 
     pricing = {
@@ -1851,7 +2094,7 @@ def run_benchmark(
         run_id=run_id,
         generated_at=now_fn(),
     )
-    cost_complete = usage_incomplete_total == 0
+    cost_complete = (usage_incomplete_total == 0 and unsplit_charged_total == 0)
     provenance = {
         "execution_driver": "orchestrator.docker_driver",
         "stage": 1,
@@ -1862,6 +2105,8 @@ def run_benchmark(
         "policy_digests": sorted({r.policy_digest for r in results}),
         "cost_complete": cost_complete,
         "usage_incomplete_requests": usage_incomplete_total,
+        "gateway_charged_tokens": gateway_charged_total,
+        "unsplit_charged_tokens": unsplit_charged_total,
         "ttft_unmeasured_streams": ttft_unmeasured_total,
     }
     # BR-11: Record actual Stage 1 execution provenance while strictly preserving
@@ -1879,6 +2124,8 @@ def run_benchmark(
         "profiles": provenance["profiles"],
         "cost_complete": cost_complete,
         "usage_incomplete_requests": usage_incomplete_total,
+        "gateway_charged_tokens": gateway_charged_total,
+        "unsplit_charged_tokens": unsplit_charged_total,
         "ttft_unmeasured_streams": ttft_unmeasured_total,
         "note": (
             "Stage 1 workstation benchmark runner over unarmed synthetic fixtures; "
@@ -1905,6 +2152,8 @@ def run_benchmark(
         requires_responses_api=requires_responses_api,
         cost_complete=cost_complete,
         usage_incomplete_requests=usage_incomplete_total,
+        gateway_charged_tokens=gateway_charged_total,
+        unsplit_charged_tokens=unsplit_charged_total,
         ttft_unmeasured_streams=ttft_unmeasured_total,
         provenance=provenance,
         dossier=dossier,
@@ -1929,6 +2178,34 @@ class _SingleUseAction(argparse.Action):
             parser.error(f"{option_string} must be provided at most once")
         setattr(namespace, self._seen_attr, True)
         setattr(namespace, self.dest, values)
+
+
+class _SingleBooleanOptionalAction(argparse.BooleanOptionalAction):
+    """Fail closed when a --flag / --no-flag boolean option is repeated (I5, BR-10)."""
+
+    def __init__(self, option_strings, dest, **kwargs):
+        self._seen_attr = f"_seen_opt_{dest}"
+        super().__init__(option_strings, dest, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self._seen_attr, False):
+            parser.error(f"{option_string} (or its negation) must be provided at most once")
+        setattr(namespace, self._seen_attr, True)
+        super().__call__(parser, namespace, values, option_string)
+
+
+class _SingleStoreTrueAction(argparse.Action):
+    """Fail closed when a store_true flag is repeated (I5, BR-10)."""
+
+    def __init__(self, option_strings, dest, default=False, **kwargs):
+        self._seen_attr = f"_seen_opt_{dest}"
+        super().__init__(option_strings, dest, nargs=0, default=default, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self._seen_attr, False):
+            parser.error(f"{option_string} must be provided at most once")
+        setattr(namespace, self._seen_attr, True)
+        setattr(namespace, self.dest, True)
 
 
 class _RedactingArgumentParser(argparse.ArgumentParser):
@@ -1999,7 +2276,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--verify",
-        action=argparse.BooleanOptionalAction,
+        action=_SingleBooleanOptionalAction,
         default=True,
         help="Run the networkless independent verifier on frozen workspaces (default: on).",
     )
@@ -2007,7 +2284,7 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Optional explicit benchmark run identifier.")
     parser.add_argument(
         "--keep-workspace",
-        action="store_true",
+        action=_SingleStoreTrueAction,
         help="Preserve orchestrator staged workspaces on close instead of purging UID 10001 files.",
     )
     return parser
@@ -2073,6 +2350,8 @@ def main(
             "requires_responses_api": outcome.requires_responses_api,
             "cost_complete": outcome.cost_complete,
             "usage_incomplete_requests": outcome.usage_incomplete_requests,
+            "gateway_charged_tokens": outcome.gateway_charged_tokens,
+            "unsplit_charged_tokens": outcome.unsplit_charged_tokens,
             "ttft_unmeasured_streams": outcome.ttft_unmeasured_streams,
             "provenance": outcome.provenance,
             "runtime_verified": outcome.dossier["claims"]["runtime_verified"],
