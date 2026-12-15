@@ -45,7 +45,7 @@
 
 ---
 
-## Active Pre-Wave-3 Slices (`master` @ `32b81ad`)
+## Active Pre-Wave-3 Slices (`master` @ `bd66307`)
 
 | Slice | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Goal | Status |
 |---|---|---|---|---|---|---|
@@ -55,6 +55,7 @@
 | **Audit · Adversarial Grill Brief** | Merged `8f6ac2a` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `docs/audit/ADVERSARIAL-BRIEF.md` | Independent 148-ref attacker-mindset assurance challenges, unproven production bets, 15 grill questions & 8 corporate promotion veto gates | `DONE` |
 | **M3 · Live Benchmark Runner** | Merged `8a7df3b` | **Gemini #2** | **ChatGPT 6.3 Astra** *(Codex, 2 rounds)* | `benchmark/runner.py`, `tests/test_benchmark_runner.py` | End-to-end Stage 1 multi-scenario CLI wiring `fixtures` + `DockerOrchestrator` + `registry` + `scorecard` (D22 counter, BR-01..BR-12 addressed) | `DONE` |
 | **Audit · Red-Team Perspective** | Merged `32b81ad` | **Qwen4-35B-A3B** *(uncensored)* | **Astra + Gemini #1** *(Lead `GO!`)* | `docs/audit/REDTEAM-PERSPECTIVE-QWEN.md` | Unfiltered red-team lead list (RT-01..RT-20; raw leads to verify against code during flagship audit) | `DONE` |
-| **Audit · Gemini Perspective** | `audit-perspective-gemini` (`feat/audit-perspective-gemini`) | **Gemini #2** | **Gemini #1 / Astra** | `docs/audit/PERSPECTIVE-GEMINI.md` | Cross-subsystem seam analysis, threat-model gaps & unknown-unknowns discovery playbook | `IN_PROGRESS` |
+| **Audit · Gemini Perspective** | Merged `bd66307` | **Gemini #2** | **Gemini #1** *(317/317 refs verified)* | `docs/audit/PERSPECTIVE-GEMINI.md` | Cross-subsystem seam analysis, 5 unmodeled threat classes, 7 highest-regret bets & unknown-unknowns discovery playbook | `DONE` |
+| **Audit · Flagship External Review** | `audit-fable-review` (`feat/audit-fable-review`) | **Claude Fable 5.2** | **Tatu (Owner)** | `docs/audit/EXTERNAL-AUDIT-FABLE.md` | Cold 50/50 security architecture audit + solo-PoC retrospective & prioritized refinement backlog | `READY` |
 
 **Wave 3 Trigger (Owner):** Provision Incus KVM lab VM (`sudo apt install -y incus incus-client qemu-system-x86`, `incus admin init --minimal`, `bash tools/incus_lab.sh create`) to unlock **M2.1–M2.3** (`runsc` + `seccheck`) and **M4.3** (`k3s` + `Cilium`).

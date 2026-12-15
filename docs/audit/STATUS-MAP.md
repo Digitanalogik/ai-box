@@ -70,7 +70,7 @@
 | Branch @ SHA | Content | Review state | Status |
 |---|---|---|---|
 | `feat/m4-stage2-gateway` @ `4f7a6b6` | `gateway/stage2.py` (541 ln) + `tests/test_stage2_gateway.py` (484 ln); HTTPS + controller-bound TokenReview + fail-closed evidence checks | Round-1 `REQUEST_CHANGES` (S2G-1..S2G-3) addressed; Round-2 (Gemini #1) passed; merged as `d09a84b`, branch deleted | MERGED (code on master @ `8e5a4e9` — re-audit there) |
-| `feat/m3-benchmark-runner` @ `5f94d19` | `benchmark/runner.py` (1436 ln) + `tests/test_benchmark_runner.py` (1105 ln); Stage-1 multi-scenario CLI wiring fixtures+orchestrator+registry+scorecard | Handoff not yet delivered; Astra review pending | IN-REVIEW |
+| `feat/m3-benchmark-runner` @ `03d8c39` | `benchmark/runner.py` (2372 ln) + `tests/test_benchmark_runner.py` (2117 ln); Stage-1 multi-scenario CLI wiring fixtures+orchestrator+registry+scorecard (D22 counter) | Astra 2-round review (BR-01..BR-12 addressed); merged as `8a7df3b`, branch deleted | MERGED (code on master @ `bd66307` — audit there) |
 
 > Use **three-dot** diffs (`git diff master...feat/...`). Two-dot diffs show phantom deletions of
 > files added on master after the branch point.
@@ -86,12 +86,13 @@
 | Host-state v2 | Crash-safe admission with owner marker | VERIFIED-TIER1 | No external recovery reference; single-writer trusted-dir assumption |
 | `docs/results/integration.json` | 177/177 etc. | STALE | Measured at `d751179`; current suite = 518 at `8e5a4e9` |
 
-## E. The 7 Tier-1 skips (exactly what never runs by default)
+## E. The 8 Tier-1 skips (exactly what never runs by default)
 
 | Skip | Gate | What is unproven without it |
 |---|---|---|
 | 6 × `tests/test_e2e_docker.py::Stage1DockerE2EExitGate` | `SANDBOX_RUN_DOCKER_TESTS=1` via `make test-docker` | Live container E2E: benign+approve, mount attestation, barrier stream/non-stream, DLP, prompt-injection HOLD, SSRF block |
+| 1 × `tests/test_benchmark_runner.py::BenchmarkRunnerLiveDockerTests` | `SANDBOX_RUN_DOCKER_TESTS=1` | Live Docker multi-scenario benchmark runner execution |
 | 1 × `tests/test_postgres_store.py::test_two_replicas` | `M41_TEST_DSN` | Concurrent two-replica budget semantics against real PostgreSQL |
 
 Note: `tests/test_export_gate.py` has 2 root-conditional skips (`os.geteuid()==0`) that run for
-normal users — they are not part of the 7.
+normal users — they are not part of the 8.

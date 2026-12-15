@@ -80,7 +80,7 @@ Tunnisteet viittaavat [päätösrekisteriin](decisions.md). Kontrollikohtaiset v
 |---|---|---|---|---|---|
 | 4.1 | Avoin | Toistettava peruskuva | Hyväksytyt lähteet, riippuvuuslukitus, SBOM, digest, allekirjoitus, alkuperä ja palautus. | P1 | D18, D28, D52, D53 |
 | 4.2 | Avoin | Yksi hallittu harness ja oikea malli | Korjaa synteettinen tehtävä. Rajaa työkalut, polut, tuotokset, päivitykset ja laajennukset. | P1 | D10, D27 |
-| 4.3 | Osittain | Muutostarkastus ja hyväksyntä | Muistimallissa hylkäys ja kertakäyttö toimivat. Toteuta pysyvä, riippumaton skannaus ja valtuutettu vienti. | P1 | D7, D11, D25, D26, D30, D38 |
+| 4.3 | Osittain | Muutostarkastus ja hyväksyntä | Paikallinen `flock`-JSONL-hyväksyntäloki, kertakäyttö ja toimitusloki toimivat; erillinen riippumaton skannaus ja valtuutettu vientipalvelu puuttuvat. | P1 | D7, D11, D25, D26, D30, D38 |
 | 4.4 | Avoin | Todisteiden elinkaari | Varmista tilannekuva ennen siivousta. Testaa vanhentuminen, poisto ja erikseen hyväksytty säilytys. | P1 | D9, D30, D40 |
 | 4.5 | Muutettu | A1–A12 yksittäisinä kontrollikokeina | Tulosta matriisi estosta, havainnosta, kohdistuksesta, seurauksesta ja viennistä. Säilytä myös suorittamattomat rivit. | P1 | D22, D38, D45 |
 | 4.6 | Avoin | Vaaraton kehitystehtävä | Riippumattomat testit läpäistään. Ei vääriä hälytyksiä, omavaltaista julkaisua tai tietojen sekoittumista. | P1 | D10, D51 |

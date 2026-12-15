@@ -13,7 +13,7 @@ Laboratoriossa luotetaan käyttöjärjestelmään, kääntäjään, tähän tark
 | Epäluotettava ohje, riippuvuus tai agentti | Vähäiset oikeudet, rajattu kopio, erillinen runtime | Oikea agentti ja toimitusketjun tarkistukset puuttuvat. |
 | Virheellinen luottamus lokiin | Oma lähdekanava ja sidottu yritys | Paikallinen ohjelmaraja ei autentikoi etälähdettä. |
 | Kadonnut havainto tai viive | Puuttuva näyttö lukitsee tuloksen | Tuotantokelpoinen puskuri ja vahti puuttuvat. |
-| Vaarallinen muutos tuloksessa | Tuonnin, ajon, tarkastuksen ja viennin erottelu | Vain hyväksynnän muistimalli on toteutettu. |
+| Vaarallinen muutos tuloksessa | Tuonnin, ajon, tarkastuksen ja viennin erottelu | Hyväksyntäloki on pysyvä (`flock` + JSONL), mutta erillinen hyväksymispalvelu ja oikeuseriytys puuttuvat. |
 | Verkon tai mallin kautta vuotava tieto | Etukäteen rajattu aineisto ja palvelukohtainen lupa | Syötteiden semanttista turvallisuutta ei voi päätellä pelkistä tunnisteosumista. |
 | Vaarantunut luotettu solmu tai valvontapalvelu | Eri hallintaoikeudet, ulkoinen säilö ja ristiintarkistus | Täysin vaarantunut lähde voi jättää tapahtuman luomatta. Tämä koe ei todista sen eheyttä. |
 

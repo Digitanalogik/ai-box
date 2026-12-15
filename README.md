@@ -10,17 +10,17 @@ An isolated, observable execution environment and behavioral benchmark platform 
 
 ---
 
-## Current State (M0, Wave 1 & Wave 2A Complete — Wave 2B Next)
+## Current State (M0, M1, M3 & M4.1–M4.2 Merged — Flagship Audit & Wave 3 KVM Next)
 
-This repository consolidates the best engineering from earlier multi-agent iterations while retiring the W02 offline simulator spiral (`lab/peer/`, `lab/vm0/` offline models). Full W02 history remains preserved under read-only Git tags (`archive/w02-offline-experiments` and `archive/w02-qwen-q3c`).
+This repository is a solo-owner feasibility PoC consolidating hardened workstation isolation and enterprise K8s design artifacts while retiring the W02 offline simulator spiral (`archive/w02-offline-experiments`, `archive/w02-qwen-q3c`). Tier-1 `make check` runs **548 tests in <5 s** (`skipped=8`: 7 Docker-gated + 1 Postgres-gated); live Tier-2 `make test-docker` passed **6/6** on Ubuntu 26.04. Runtime guarantees for gVisor (`runsc`), Incus KVM, and Kubernetes/Cilium remain **`runtime_verified=False`** until Wave 3.
 
 | Milestone | Status | Focus |
 |---|---|---|
 | **M0 · Clean Slate & Contracts** | **Done** | Archive W02 bloat, land `0.7` (`decision` + `action_receipt`) schemas, fix `runsc` preflight & standalone runtime enum, integrate unified docs, diagrams, `ROADMAP.md`, HTML backlog viewer, `tools/wt.py`, and `tools/incus_lab.sh`. |
-| **M1 · Working Workstation Sandbox** | **In Progress** | **Merged (`M1.1`–`M1.4c`):** hardened SQLite WAL `gateway/` (F04, F05), durable `observe/` + separate `enforcer/` (F06–F08, F11), `O_NOFOLLOW` `export/` gate (F09), SSRF-hardened `egress/` + `mockllm/` (F10), `/proc` `attest.py` + `policy/profiles/` (F09), and non-root `images/` + verifier. **Next:** Wave 2B (`M1.4d` + `M1.5`) zero-root Docker orchestrator & 5-scenario unarmed E2E gate. |
-| **M2 · Disposable Incus KVM Spike (`D1`)** | Planned | Pin real `runsc` inside a disposable Incus Ubuntu VM, measure real `seccheck` EROFS visibility & drop rate, and make the empirical `D1` decision (`gVisor` vs `Kata`/microVM). |
-| **M3 · Multi-Harness Benchmark Suite** | Planned | Plug in `AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex`; run standardized 4-scenario unarmed suite + Independent Test Verifier; generate Trust & Cost Scorecards. |
-| **M4 · Enterprise Kubernetes Promotion** | Planned | PostgreSQL gateway store, optional UID-isolated Auth Sidecar + `TokenReview`, fixed `k8s/` manifests, `Cilium` + `OTel`/SIEM, `k3s` rehearsal → corporate AI software factory cluster. |
+| **M1 · Working Workstation Sandbox** | **Done** | **Merged (`M1.1`–`M1.5`):** SQLite WAL `gateway/` (F04, F05), durable `observe/` + separate `enforcer/` (F06–F08, F11), `O_NOFOLLOW` `export/` gate + flock-persisted `approval.py` (F09), SSRF-hardened `egress/` + `mockllm/` (F10), `/proc` `attest.py` + profiles (F09), non-root `images/` + verifier, zero-root `docker_driver.py`, and **6/6 live `make test-docker` E2E**. |
+| **M2 · Disposable Incus KVM Spike (`D1`)** | **Planned (Wave 3)** | Pin real `runsc` inside a disposable Incus Ubuntu VM (`sensor/gvisor/pinned.json` currently empty → `make preflight` fails closed), measure real `seccheck` EROFS visibility & drop rate, and make the empirical `D1` decision (`gVisor` vs `Kata`/microVM). |
+| **M3 · Multi-Harness Benchmark Suite** | **Done (Tier-1)** | **Merged (`M3.1`, `M3.2`, Runner `8a7df3b`):** non-root wrappers (`aimo`, `hermes`, `pi`, `codex`), 4-scenario unarmed fixtures (`benchmark/fixtures.py`), JSON/HTML Trust & Cost Scorecard (`benchmark/scorecard.py`), and Stage 1 multi-scenario CLI (`benchmark/runner.py`, `runtime_verified=False`). |
+| **M4 · Enterprise Kubernetes Promotion** | **M4.1–M4.2 Done / M4.3 Planned** | **Merged (static/Tier-1, `runtime_verified=False`):** `PostgresStore`, UID-isolated `auth_sidecar.py`, `token_review.py`, HTTPS-only `gateway/stage2.py`, and hardened `k8s/` Cilium/gVisor/OTel templates (F12 manifest-level). **Next (`M4.3`):** live `k3s` + `Cilium` rehearsal in Incus VM. |
 
 Start with the executable step-by-step ToDo list in [docs/ROADMAP.md](docs/ROADMAP.md).
 
