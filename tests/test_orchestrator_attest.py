@@ -124,7 +124,8 @@ class Attest(unittest.TestCase):
                 self.assertFalse(attest.attest_pid(42, SPEC).ok)
 
     def test_att5_live_docker_oci_mounts(self):
-        oci_mounts = "\n".join([
+        cid = "a" * 64
+        oci_lines = [
             "1 0 0:1 / / ro,relatime - overlay overlay rw",
             "2 1 0:127 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw",
             "3 1 0:138 / /dev rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
@@ -135,56 +136,80 @@ class Attest(unittest.TestCase):
             "8 1 259:2 /srv/runs/r1/input /input ro,nosuid,nodev - ext4 /dev/nvme0n1p2 rw",
             "9 1 0:141 / /tmp rw,nosuid,nodev,noexec,relatime - tmpfs tmpfs rw,size=32768k",
             "10 1 259:2 /srv/runs/r1/workspace /workspace rw,nosuid,nodev - ext4 /dev/nvme0n1p2 rw",
-            "11 1 259:2 /var/lib/docker/containers/abc/hostname /etc/hostname ro,relatime - ext4 /dev/nvme0n1p2 rw",
-            "12 1 259:2 /var/lib/docker/containers/abc/hosts /etc/hosts ro,relatime - ext4 /dev/nvme0n1p2 rw",
-            "13 1 259:2 /var/lib/docker/containers/abc/resolv.conf /etc/resolv.conf ro,relatime - ext4 /dev/nvme0n1p2 rw",
-            "14 2 0:127 /sysrq-trigger /proc/sysrq-trigger ro,nosuid,nodev,noexec - proc proc rw",
-            "15 2 0:138 /null /proc/kcore rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
-            "16 2 0:138 /null /proc/keys rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
-        ]) + "\n"
+            f"11 1 259:2 /var/lib/docker/containers/{cid}/hostname /etc/hostname ro,relatime - ext4 /dev/nvme0n1p2 rw",
+            f"12 1 259:2 /var/lib/docker/containers/{cid}/hosts /etc/hosts ro,relatime - ext4 /dev/nvme0n1p2 rw",
+            f"13 1 259:2 /var/lib/docker/containers/{cid}/resolv.conf /etc/resolv.conf ro,relatime - ext4 /dev/nvme0n1p2 rw",
+            "14 2 0:127 /bus /proc/bus ro,nosuid,nodev,noexec - proc proc rw",
+            "15 2 0:127 /fs /proc/fs ro,nosuid,nodev,noexec - proc proc rw",
+            "16 2 0:127 /irq /proc/irq ro,nosuid,nodev,noexec - proc proc rw",
+            "17 2 0:127 /sys /proc/sys ro,nosuid,nodev,noexec - proc proc rw",
+            "18 2 0:127 /sysrq-trigger /proc/sysrq-trigger ro,nosuid,nodev,noexec - proc proc rw",
+            "19 2 0:138 /null /proc/interrupts rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
+            "20 2 0:138 /null /proc/kcore rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
+            "21 2 0:138 /null /proc/keys rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
+            "22 2 0:138 /null /proc/timer_list rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755",
+        ]
+        oci_mounts = "\n".join(oci_lines) + "\n"
         modes = {
             "/": stat.S_IFDIR, "/proc": stat.S_IFDIR, "/dev": stat.S_IFDIR,
             "/dev/pts": stat.S_IFDIR, "/sys": stat.S_IFDIR, "/sys/fs/cgroup": stat.S_IFDIR,
             "/dev/mqueue": stat.S_IFDIR, "/input": stat.S_IFDIR, "/tmp": stat.S_IFDIR,
             "/workspace": stat.S_IFDIR, "/etc/hostname": stat.S_IFREG,
             "/etc/hosts": stat.S_IFREG, "/etc/resolv.conf": stat.S_IFREG,
-            "/proc/sysrq-trigger": stat.S_IFREG, "/proc/kcore": stat.S_IFCHR,
-            "/proc/keys": stat.S_IFCHR,
+            "/proc/bus": stat.S_IFDIR, "/proc/fs": stat.S_IFDIR, "/proc/irq": stat.S_IFDIR,
+            "/proc/sys": stat.S_IFDIR, "/proc/sysrq-trigger": stat.S_IFREG,
+            "/proc/interrupts": stat.S_IFCHR, "/proc/kcore": stat.S_IFCHR,
+            "/proc/keys": stat.S_IFCHR, "/proc/timer_list": stat.S_IFCHR,
         }
         res = attest.attest_snapshot(replace(GOOD, mountinfo=oci_mounts, modes=modes), SPEC)
         self.assertTrue(res.ok, res.violations)
 
+        # AST-02: Writable /proc with NO protective submounts must fail closed.
+        bare_proc = ROOT + TMP + "3 1 0:127 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw\n"
+        self.reject(mountinfo=bare_proc, modes={**GOOD.modes, "/proc": stat.S_IFDIR})
+
+        # AST-02: Dropping any single required ro or masked /proc submount must fail closed.
+        for required_path in (
+            "/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger",
+            "/proc/interrupts", "/proc/kcore", "/proc/keys", "/proc/timer_list",
+        ):
+            with self.subTest(missing=required_path):
+                trimmed = "\n".join(ln for ln in oci_lines if f" {required_path} " not in ln) + "\n"
+                self.reject(mountinfo=trimmed, modes=modes)
+
         # Reject /proc/kcore with wrong dev_id, wrong root, or non-S_IFCHR mode
-        self.reject(mountinfo=oci_mounts.replace("15 2 0:138 /null /proc/kcore", "15 2 0:999 /null /proc/kcore"), modes=modes)
-        self.reject(mountinfo=oci_mounts.replace("15 2 0:138 /null /proc/kcore", "15 2 0:138 / /proc/kcore"), modes=modes)
+        self.reject(mountinfo=oci_mounts.replace("20 2 0:138 /null /proc/kcore", "20 2 0:999 /null /proc/kcore"), modes=modes)
+        self.reject(mountinfo=oci_mounts.replace("20 2 0:138 /null /proc/kcore", "20 2 0:138 / /proc/kcore"), modes=modes)
         self.reject(mountinfo=oci_mounts, modes={**modes, "/proc/kcore": stat.S_IFDIR})
         self.reject(mountinfo=oci_mounts, modes={**modes, "/proc/kcore": stat.S_IFSOCK})
 
         # Reject non-allowlisted /proc paths even with /null + S_IFCHR
         for bad_proc in ("/proc/fake", "/proc/sysrq-trigger"):
-            bad = oci_mounts + f"17 2 0:138 /null {bad_proc} rw,nosuid - tmpfs tmpfs rw,size=65536k\n"
+            bad = oci_mounts + f"23 2 0:138 /null {bad_proc} rw,nosuid - tmpfs tmpfs rw,size=65536k\n"
             if bad_proc == "/proc/sysrq-trigger":
                 bad = oci_mounts.replace(
-                    "14 2 0:127 /sysrq-trigger /proc/sysrq-trigger ro,nosuid,nodev,noexec - proc proc rw",
-                    "14 2 0:138 /null /proc/sysrq-trigger rw,nosuid - tmpfs tmpfs rw,size=65536k",
+                    "18 2 0:127 /sysrq-trigger /proc/sysrq-trigger ro,nosuid,nodev,noexec - proc proc rw",
+                    "18 2 0:138 /null /proc/sysrq-trigger rw,nosuid - tmpfs tmpfs rw,size=65536k",
                 )
             self.reject(mountinfo=bad, modes={**modes, bad_proc: stat.S_IFCHR})
 
         # Reject /dev/shm (must run with --ipc=none) and oversized/unsafe /dev or /proc
-        self.reject(mountinfo=oci_mounts + "18 3 0:150 / /dev/shm rw,nosuid,nodev,noexec - tmpfs shm rw,size=65536k\n",
+        self.reject(mountinfo=oci_mounts + "24 3 0:150 / /dev/shm rw,nosuid,nodev,noexec - tmpfs shm rw,size=65536k\n",
                     modes={**modes, "/dev/shm": stat.S_IFDIR})
         self.reject(mountinfo=oci_mounts.replace("size=65536k,mode=755", "size=65537k,mode=755", 1), modes=modes)
         self.reject(mountinfo=oci_mounts.replace("rw,nosuid,nodev,noexec,relatime - proc", "rw,nosuid,nodev,relatime - proc"),
                     modes=modes)
 
-        # Reject unsafe /etc/* mounts (rw, host /etc root, mismatched filename, directory/socket, /etc/passwd)
+        # AST-02: Reject arbitrary /fixture/hosts, short container IDs, rw, host /etc root, mismatched filename, dir/socket, /etc/passwd
+        self.reject(mountinfo=oci_mounts.replace(f"/var/lib/docker/containers/{cid}/hosts", "/fixture/hosts"), modes=modes)
+        self.reject(mountinfo=oci_mounts.replace(f"/var/lib/docker/containers/{cid}/hosts", "/var/lib/docker/containers/abc/hosts"), modes=modes)
         self.reject(mountinfo=oci_mounts.replace("/etc/hosts ro,", "/etc/hosts rw,"), modes=modes)
-        self.reject(mountinfo=oci_mounts.replace("/var/lib/docker/containers/abc/hosts", "/etc/hosts"), modes=modes)
-        self.reject(mountinfo=oci_mounts.replace("/var/lib/docker/containers/abc/hosts", "/var/lib/docker/containers/abc/other"),
+        self.reject(mountinfo=oci_mounts.replace(f"/var/lib/docker/containers/{cid}/hosts", "/etc/hosts"), modes=modes)
+        self.reject(mountinfo=oci_mounts.replace(f"/var/lib/docker/containers/{cid}/hosts", f"/var/lib/docker/containers/{cid}/other"),
                     modes=modes)
         self.reject(mountinfo=oci_mounts, modes={**modes, "/etc/hosts": stat.S_IFDIR})
         self.reject(mountinfo=oci_mounts, modes={**modes, "/etc/hosts": stat.S_IFSOCK})
-        self.reject(mountinfo=oci_mounts + "19 1 259:2 /var/lib/x/passwd /etc/passwd ro - ext4 /dev/nvme0n1p2 rw\n",
+        self.reject(mountinfo=oci_mounts + "25 1 259:2 /var/lib/x/passwd /etc/passwd ro - ext4 /dev/nvme0n1p2 rw\n",
                     modes={**modes, "/etc/passwd": stat.S_IFREG})
 
         # Reject rw bind from /dev subpath onto /workspace

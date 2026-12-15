@@ -37,6 +37,7 @@ import math
 import os
 from pathlib import Path
 import re
+import selectors
 import shutil
 import socket
 import stat
@@ -103,6 +104,10 @@ _OCI_RO_PROC_FILES = frozenset({
 
 class OrchestratorError(RuntimeError):
     """Raised on configuration, staging, or Docker lifecycle failures."""
+
+
+class _ArtifactDigestMismatch(OrchestratorError):
+    """Raised when copied artifact bytes do not match the expected SHA-256."""
 
 
 @dataclass(frozen=True)
@@ -486,11 +491,23 @@ def build_external_mode_resolver(inspect_data: dict, expected_mounts: dict[str, 
     Externally stats every bind mount Source on the host via os.lstat() so any
     bind-mounted Unix socket, FIFO, device, symlink, or unreadable host path
     still fails closed inside orchestrator.attest.attest_snapshot().
+
+    Honest I10 boundary: because rootful Docker denies host UID traversal of
+    /proc/<pid>/root, S_IFCHR for OCI /dev/null masks is corroborated here from
+    kernel mountinfo (root=='/null' on /dev's dev_id, fs=='tmpfs') + docker
+    inspect HostConfig hardening rather than direct st_rdev==(1,3) fstat (which
+    runs directly on rootless Docker via proc_pid_direct).
     """
     host_cfg = inspect_data.get("HostConfig") or {}
     if host_cfg.get("ReadonlyRootfs") is not True:
         raise ValueError("container rootfs is not read-only in docker inspect")
+    if host_cfg.get("Privileged") is True:
+        raise ValueError("container is privileged in docker inspect")
+    ipc_mode = host_cfg.get("IpcMode")
+    if ipc_mode is not None and ipc_mode != "none":
+        raise ValueError(f"container ipc mode must be 'none', got {ipc_mode!r}")
 
+    inspect_cid = str(inspect_data.get("Id") or "")
     mounts_by_dst: dict[str, dict] = {}
     for item in inspect_data.get("Mounts") or []:
         if isinstance(item, dict) and isinstance(item.get("Destination"), str):
@@ -535,10 +552,12 @@ def build_external_mode_resolver(inspect_data: dict, expected_mounts: dict[str, 
                 meta_path = etc_paths[target]
                 suffix = "/" + target.rsplit("/", 1)[-1]
                 if (not meta_path or not meta_path.endswith(suffix)
-                        or not root.endswith(suffix)
+                        or not attest._DOCKER_ETC_ROOT_RX.fullmatch(root)
                         or re.match(r"^/(?:etc|(?:var/)?run)(?:/|$)", meta_path)
                         or not (meta_path == root or meta_path.endswith(root))):
                     raise ValueError(f"unverified etc mount at {target}")
+                if _CONTAINER_ID_RX.fullmatch(inspect_cid) and f"/containers/{inspect_cid}/" not in root:
+                    raise ValueError(f"etc mount container ID mismatch at {target}")
                 modes[target] = stat.S_IFREG | 0o444
                 continue
 
@@ -680,7 +699,14 @@ class DockerCLI:
         return parsed[0]
 
     def pause_container(self, cid: str) -> None:
-        self._run(["pause", cid], timeout=15.0, check=False)
+        res = self._run(["pause", cid], timeout=15.0, check=False)
+        if res.returncode != 0:
+            info = self.inspect_container(cid)
+            st = info.get("State") or {}
+            if st.get("Paused") is True or st.get("Running") is False:
+                return
+            msg = (res.stderr or res.stdout or "").strip()
+            raise OrchestratorError(f"docker pause failed while container still running: {msg}")
 
     def unpause_container(self, cid: str) -> None:
         self._run(["unpause", cid], timeout=15.0)
@@ -856,6 +882,22 @@ class DockerOrchestrator:
 
         before_manifest = diff_gate.manifest(str(workspace_dir))
         return input_dir, workspace_dir, input_pack.sha256, before_manifest
+
+    def _ensure_frozen(self, cid: str, *, allow_stopped: bool) -> dict:
+        """Pause container and verify frozen state externally via docker inspect (I3, I8)."""
+        self.docker.pause_container(cid)
+        info = self.docker.inspect_container(cid)
+        st = info.get("State") or {}
+        paused = st.get("Paused") is True
+        running = st.get("Running") is True
+        if paused and (running or allow_stopped):
+            return info
+        if allow_stopped and not running:
+            return info
+        phase = "workspace inspection" if allow_stopped else "pre-key attestation"
+        raise OrchestratorError(
+            f"container {cid[:12]} failed to freeze before {phase} (running={running}, paused={paused})"
+        )
 
     def _attest_container(
         self,
@@ -1066,7 +1108,7 @@ class DockerOrchestrator:
             collector_srv = collector.server(collector_sock)
             collector_thread = threading.Thread(
                 target=collector_srv.serve_forever,
-                kwargs={"poll_interval": 0.02},
+                kwargs={"poll_interval": 0.005},
                 daemon=True,
             )
             collector_thread.start()
@@ -1084,13 +1126,15 @@ class DockerOrchestrator:
                 barrier_enabled=True,
                 barrier_socket=collector_sock,
                 barrier_timeout_s=min(5.0, cfg.timeout_s),
-                barrier_poll_s=0.015,
-                watcher_interval_s=0.02,
+                barrier_poll_s=0.005,
+                watcher_interval_s=0.01,
                 clock=self.clock,
             )
-            gw_host, gw_port = gw_svc.start(host=bridge_ip, port=0, admin_socket=gw_admin_sock)
+            gw_host, gw_port = gw_svc.start(
+                host=bridge_ip, port=0, admin_socket=gw_admin_sock, poll_interval=0.005
+            )
 
-            # PHASE 1 (I1, I3): Launch container held & paused with ZERO keys issued.
+            # PHASE 1 (I1, I3): Launch container held & verified frozen with ZERO keys issued.
             container_attempted = True
             cid = self.docker.run_held_container(
                 name=container_name,
@@ -1103,8 +1147,7 @@ class DockerOrchestrator:
                 task_id=cfg.task_id,
                 extra_args=cfg.extra_docker_args,
             )
-            self.docker.pause_container(cid)
-            inspect_data = self.docker.inspect_container(cid)
+            inspect_data = self._ensure_frozen(cid, allow_stopped=False)
             pid = int((inspect_data.get("State") or {}).get("Pid") or 0)
             net_info = ((inspect_data.get("NetworkSettings") or {}).get("Networks") or {}).get(net_name) or {}
             container_ip = str(net_info.get("IPAddress") or "")
@@ -1261,7 +1304,7 @@ class DockerOrchestrator:
                                 pass
 
             def _bridge_loop() -> None:
-                while not bridge_stop.wait(0.015):
+                while not bridge_stop.wait(0.005):
                     _sync_gateway_audit()
                     if advance_gate.is_set():
                         ev = collector.evidence(cid, 0)
@@ -1314,33 +1357,93 @@ class DockerOrchestrator:
                 command=harness_cmd,
             )
 
+            # Concurrently drain stdout/stderr pipes with bounded capture so verbose
+            # agent output can never fill the 64 KiB OS pipe buffer and deadlock (AST-06).
             deadline = time.monotonic() + cfg.timeout_s
             timed_out = False
             quarantined_abort = False
-            while proc.poll() is None:
-                if collector.evidence(cid, 0).get("quarantined"):
-                    quarantined_abort = True
-                    # Brief grace for in-flight HTTP refusal before stopping paused exec client.
+            bufs = {"stdout": bytearray(), "stderr": bytearray()}
+            sel = selectors.DefaultSelector()
+
+            def _drain_ready(timeout: float) -> None:
+                if not sel.get_map():
+                    if timeout > 0:
+                        time.sleep(timeout)
+                    return
+                for key, _mask in sel.select(timeout=timeout):
+                    stream_name = key.data
                     try:
-                        proc.wait(timeout=0.35)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                    break
-                if time.monotonic() >= deadline:
-                    timed_out = True
-                    proc.kill()
-                    break
-                time.sleep(0.02)
+                        chunk = os.read(key.fd, 8192)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        sel.unregister(key.fileobj)
+                        try:
+                            key.fileobj.close()
+                        except OSError:
+                            pass
+                        continue
+                    buf = bufs[stream_name]
+                    cap = _MAX_DIAGNOSTIC_BYTES - len(buf)
+                    if cap > 0:
+                        buf.extend(chunk[:cap])
 
             try:
-                raw_out, raw_err = proc.communicate(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                raw_out, raw_err = proc.communicate(timeout=2.0)
+                for stream_name, pipe in (("stdout", proc.stdout), ("stderr", proc.stderr)):
+                    if pipe is not None:
+                        os.set_blocking(pipe.fileno(), False)
+                        sel.register(pipe, selectors.EVENT_READ, stream_name)
+
+                while proc.poll() is None:
+                    if collector.evidence(cid, 0).get("quarantined"):
+                        quarantined_abort = True
+                        # Brief grace while continuing to drain pipes so in-flight HTTP refusal finishes.
+                        grace_until = time.monotonic() + 0.35
+                        while proc.poll() is None and time.monotonic() < grace_until:
+                            _drain_ready(min(0.01, max(0.0, grace_until - time.monotonic())))
+                        if proc.poll() is None:
+                            proc.kill()
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        timed_out = True
+                        proc.kill()
+                        break
+                    _drain_ready(min(0.01, remaining))
+
+                if proc.poll() is None:
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2.0)
+
+                drain_until = time.monotonic() + 0.2
+                while sel.get_map() and time.monotonic() < drain_until:
+                    _drain_ready(min(0.01, max(0.0, drain_until - time.monotonic())))
+            finally:
+                for key in list(sel.get_map().values()):
+                    try:
+                        sel.unregister(key.fileobj)
+                    except (KeyError, ValueError):
+                        pass
+                    try:
+                        key.fileobj.close()
+                    except OSError:
+                        pass
+                sel.close()
+                for pipe in (proc.stdout, proc.stderr):
+                    if pipe is not None and not pipe.closed:
+                        try:
+                            pipe.close()
+                        except OSError:
+                            pass
 
             exit_code = 124 if timed_out else (137 if quarantined_abort and proc.returncode is None else int(proc.returncode or 0))
-            diag_stdout = _scrub_secret(raw_out[:_MAX_DIAGNOSTIC_BYTES].decode("utf-8", "replace"), api_key)
-            diag_stderr = _scrub_secret(raw_err[:_MAX_DIAGNOSTIC_BYTES].decode("utf-8", "replace"), api_key)
+            diag_stdout = _scrub_secret(bytes(bufs["stdout"]).decode("utf-8", "replace"), api_key)
+            diag_stderr = _scrub_secret(bytes(bufs["stderr"]).decode("utf-8", "replace"), api_key)
 
             # Wait for any in-flight Enforcer containment for this run to finish all 4 steps
             # before touching container state or reading receipts (closes the microsecond
@@ -1366,9 +1469,10 @@ class DockerOrchestrator:
                         ).fetchone()[0]
                         if done_steps >= len(STEPS):
                             break
-                time.sleep(0.015)
+                time.sleep(0.005)
 
-            # PHASE 3 (I8): Freeze container, detach network, revoke virtual key BEFORE workspace inspection.
+            # PHASE 3 (I8, AST-01): Revoke key, detach network, and VERIFY container freeze
+            # before ANY workspace inspection or export packaging. Fails closed on error.
             bridge_stop.set()
             if bridge_thread is not None:
                 bridge_thread.join(timeout=2.0)
@@ -1376,7 +1480,7 @@ class DockerOrchestrator:
 
             _unix_http_request(gw_admin_sock, "POST", f"/admin/keys/{cid}/revoke", {"reason": "run_finished"})
             self.docker.disconnect_network(net_name, cid)
-            self.docker.pause_container(cid)
+            self._ensure_frozen(cid, allow_stopped=True)
             _sync_gateway_audit()
 
             # Inspect frozen workspace (diff gate + deterministic O_NOFOLLOW packager).
@@ -1566,14 +1670,49 @@ class ApprovalRegistryHelper:
         approved_by: str,
         dest_path: str | None = None,
     ) -> approval.Outcome:
-        if dest_path is not None:
-            _validate_release_dest(dest_path)
-        outcome = self.registry.approve(
-            task_id, input_sha256, output_sha256, artifact_path, approved_by
-        )
-        if outcome.ok and dest_path is not None:
-            _copy_verified_artifact(artifact_path, dest_path, output_sha256)
-        return outcome
+        if dest_path is None:
+            return self.registry.approve(
+                task_id, input_sha256, output_sha256, artifact_path, approved_by
+            )
+        _validate_release_dest(dest_path)
+        if not approval.SHA_RX.fullmatch(output_sha256 or ""):
+            return self.registry.approve(
+                task_id, input_sha256, output_sha256, artifact_path, approved_by
+            )
+        if self.state_of(task_id) in (approval.RELEASED, approval.REJECTED, approval.EXPIRED):
+            return self.registry.approve(
+                task_id, input_sha256, output_sha256, artifact_path, approved_by
+            )
+
+        # AST-03: Copy and hash source bytes in ONE O_NOFOLLOW read pass into a private
+        # staged temp file inside the destination dirfd BEFORE recording RELEASED, so:
+        #   1. A source change/TOCTOU can never publish mismatched bytes.
+        #   2. A copy or digest failure never burns the one-time approval to RELEASED.
+        try:
+            dir_fd, tmp_name, filename, tmp_full_path = _stage_verified_copy(
+                artifact_path, dest_path, output_sha256
+            )
+        except (_ArtifactDigestMismatch, OSError):
+            return approval.Outcome(
+                False, "artifact_changed_since_review", state=self.state_of(task_id)
+            )
+
+        published = False
+        try:
+            outcome = self.registry.approve(
+                task_id, input_sha256, output_sha256, tmp_full_path, approved_by
+            )
+            if outcome.ok:
+                _publish_staged_file(dir_fd, tmp_name, filename)
+                published = True
+            return outcome
+        finally:
+            if not published:
+                try:
+                    os.unlink(tmp_name, dir_fd=dir_fd)
+                except FileNotFoundError:
+                    pass
+            os.close(dir_fd)
 
     def reject(self, *, task_id: str, reason: str, approved_by: str) -> approval.Outcome:
         return self.registry.reject(task_id, reason, approved_by)
@@ -1588,7 +1727,6 @@ def _validate_release_dest(dst_path: str) -> None:
         raise OrchestratorError("invalid destination path for artifact release")
     dst = Path(dst_path)
     if not dst.parent.exists():
-        # Verify existing ancestor prefix contains no symlinks before creating leaf dir.
         raw_parts = str(dst).split("/")
         if any(p == ".." for p in raw_parts):
             raise OrchestratorError("unsafe destination path for artifact release")
@@ -1611,18 +1749,27 @@ def _validate_release_dest(dst_path: str) -> None:
         os.close(dir_fd)
 
 
-def _copy_verified_artifact(src_path: str, dst_path: str, expected_sha256: str | None) -> None:
-    """Copy a verified export tar to dst_path atomically via symlink-free pinned dirfd (I8)."""
+def _stage_verified_copy(
+    src_path: str,
+    dst_path: str,
+    expected_sha256: str | None,
+) -> tuple[int, str, str, str]:
+    """Single-pass O_NOFOLLOW copy + SHA-256 verification into a private 0o600 temp file (AST-03).
+
+    Hashes the exact bytes copied into `tmp_name` and refuses to keep or publish
+    the file if the computed digest differs from `expected_sha256`.
+    """
     if not isinstance(dst_path, str) or not dst_path or "\x00" in dst_path or dst_path.endswith("/"):
         raise OrchestratorError("invalid destination path for artifact release")
-    actual = packager.sha256_file(src_path)
-    if expected_sha256 is None or actual != expected_sha256:
-        raise OrchestratorError("export artifact digest mismatch during release copy")
+    if not approval.SHA_RX.fullmatch(expected_sha256 or ""):
+        raise _ArtifactDigestMismatch("invalid expected SHA-256 for artifact release")
     dst = Path(dst_path)
     if not dst.parent.exists():
+        _validate_release_dest(dst_path)
         dst.parent.mkdir(parents=True, exist_ok=True)
     dir_fd, filename = _pin_parent_dirfd(dst)
     tmp_name = f".{filename}.{uuid.uuid4().hex}.tmp"
+    keep_open = False
     try:
         try:
             dst_st = os.lstat(filename, dir_fd=dir_fd)
@@ -1631,19 +1778,25 @@ def _copy_verified_artifact(src_path: str, dst_path: str, expected_sha256: str |
         else:
             if stat.S_ISLNK(dst_st.st_mode) or not stat.S_ISREG(dst_st.st_mode) or dst_st.st_nlink != 1:
                 raise OrchestratorError("refusing unsafe destination file for artifact release")
+
         rfd = os.open(src_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         try:
+            src_st = os.fstat(rfd)
+            if not stat.S_ISREG(src_st.st_mode) or src_st.st_nlink != 1:
+                raise OrchestratorError("source artifact must be an unlinked regular file")
             wfd = os.open(
                 tmp_name,
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                 0o600,
                 dir_fd=dir_fd,
             )
+            hasher = hashlib.sha256()
             try:
                 while True:
                     chunk = os.read(rfd, _COPY_CHUNK)
                     if not chunk:
                         break
+                    hasher.update(chunk)
                     view = memoryview(chunk)
                     sent = 0
                     while sent < len(chunk):
@@ -1656,15 +1809,47 @@ def _copy_verified_artifact(src_path: str, dst_path: str, expected_sha256: str |
                 os.close(wfd)
         finally:
             os.close(rfd)
-        os.replace(tmp_name, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-        os.fsync(dir_fd)
+
+        if hasher.hexdigest() != expected_sha256:
+            raise _ArtifactDigestMismatch("copied artifact digest does not match approved SHA-256")
+        keep_open = True
+        return dir_fd, tmp_name, filename, str(dst.parent / tmp_name)
     except BaseException:
         try:
             os.unlink(tmp_name, dir_fd=dir_fd)
         except FileNotFoundError:
             pass
+        if not keep_open:
+            os.close(dir_fd)
         raise
+
+
+def _publish_staged_file(dir_fd: int, tmp_name: str, filename: str) -> None:
+    """Atomically replace target inside pinned dir_fd after re-checking target safety."""
+    try:
+        dst_st = os.lstat(filename, dir_fd=dir_fd)
+    except FileNotFoundError:
+        pass
+    else:
+        if stat.S_ISLNK(dst_st.st_mode) or not stat.S_ISREG(dst_st.st_mode) or dst_st.st_nlink != 1:
+            raise OrchestratorError("refusing unsafe destination file before atomic publish")
+    os.replace(tmp_name, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    os.fsync(dir_fd)
+
+
+def _copy_verified_artifact(src_path: str, dst_path: str, expected_sha256: str | None) -> None:
+    """Copy a verified export tar to dst_path atomically in one single hash+copy pass (I8, AST-03)."""
+    dir_fd, tmp_name, filename, _ = _stage_verified_copy(src_path, dst_path, expected_sha256)
+    published = False
+    try:
+        _publish_staged_file(dir_fd, tmp_name, filename)
+        published = True
     finally:
+        if not published:
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
         os.close(dir_fd)
 
 

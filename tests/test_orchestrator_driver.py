@@ -7,6 +7,7 @@ EgressProxy, and images/sandbox-base/reference_harness.py via a fake DockerCLI.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -17,7 +18,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 
 from egress.egress_proxy import EgressConfigError
@@ -72,14 +72,14 @@ class FakeDockerCLI:
             "Image": "sha256:" + ("a" * 64),
             "State": {"Pid": os.getpid(), "Paused": False, "Running": True},
             "NetworkSettings": {"Networks": {network: {"IPAddress": "127.0.0.1"}}},
-            "HostConfig": {"ReadonlyRootfs": True},
+            "HostConfig": {"ReadonlyRootfs": True, "Privileged": False, "IpcMode": "none"},
             "Mounts": [
                 {"Type": "bind", "Source": str(input_dir), "Destination": "/input", "RW": False},
                 {"Type": "bind", "Source": str(workspace_dir), "Destination": "/workspace", "RW": True},
             ],
-            "HostnamePath": "/var/lib/docker/containers/fake/hostname",
-            "HostsPath": "/var/lib/docker/containers/fake/hosts",
-            "ResolvConfPath": "/var/lib/docker/containers/fake/resolv.conf",
+            "HostnamePath": f"/var/lib/docker/containers/{cid}/hostname",
+            "HostsPath": f"/var/lib/docker/containers/{cid}/hosts",
+            "ResolvConfPath": f"/var/lib/docker/containers/{cid}/resolv.conf",
             "_input_dir": str(input_dir),
             "_workspace_dir": str(workspace_dir),
             "_extra_args": extra_args,
@@ -176,6 +176,122 @@ def _run_cli(argv: list[str], *, orchestrator_factory=None) -> tuple[int, str, s
     return rc, out_buf.getvalue(), err_buf.getvalue()
 
 
+def _make_synced_barrier_hook(probe_state: dict, *, wait_timeout_s: float = 1.5):
+    """Synchronize breach ingestion to an observed in-flight Evidence Barrier wait (AST-04)."""
+    barrier_entered = threading.Event()
+    breach_ingested = threading.Event()
+    probe_state.update(
+        barrier_entered=barrier_entered,
+        breach_ingested=breach_ingested,
+        entered_before_breach=[],
+        barrier_results=[],
+        gateway_events=[],
+    )
+
+    def hook(handles: dict):
+        gw = handles["gateway"]
+        cid = handles["container_id"]
+        orig_wait = gw.barrier_wait
+
+        def observed_barrier_wait(sandbox_id, t_req_ns, *, abort_check=None):
+            if sandbox_id == cid:
+                probe_state["entered_before_breach"].append(not breach_ingested.is_set())
+                barrier_entered.set()
+            res = orig_wait(sandbox_id, t_req_ns, abort_check=abort_check)
+            if sandbox_id == cid:
+                probe_state["barrier_results"].append(res)
+            return res
+
+        gw.barrier_wait = observed_barrier_wait
+        probe_state["gateway"] = gw
+
+        def _fire_when_in_barrier():
+            if not barrier_entered.wait(timeout=wait_timeout_s):
+                return
+            breach_ingested.set()
+            ev = handles["sensor_source"].emit(
+                "write_handle_acquired",
+                operation="openat",
+                target_class="read_only_root",
+                proof="syscall_exit",
+            )
+            handles["collector"].ingest(cid, "sensor", ev)
+
+        t = threading.Thread(target=_fire_when_in_barrier, daemon=True)
+        probe_state["thread"] = t
+        t.start()
+
+    return hook
+
+
+def _assert_evidence_barrier_enforced(
+    tc: unittest.TestCase,
+    res: docker_driver.RunResult,
+    probe_state: dict,
+    *,
+    expected_stream: bool,
+) -> None:
+    """Assert all 5 AST-04 Causal Evidence Barrier conditions (fails if no HTTP occurred)."""
+    t = probe_state.get("thread")
+    if t is not None:
+        t.join(timeout=2.0)
+
+    # 1 & 2: Request reached Gateway and parked on Evidence Barrier BEFORE breach fired.
+    tc.assertTrue(
+        probe_state["barrier_entered"].is_set(),
+        "Evidence Barrier was never entered (no in-flight HTTP request observed)",
+    )
+    tc.assertTrue(
+        probe_state["entered_before_breach"] and probe_state["entered_before_breach"][0],
+        "Request did not wait on Evidence Barrier prior to breach ingestion",
+    )
+    # 3: Breach was recorded and barrier withheld Byte 1 before releasing response.
+    tc.assertTrue(probe_state["breach_ingested"].is_set(), "Breach was never triggered")
+    tc.assertTrue(
+        any(ok is False and why in ("contained", "revoked") for ok, why in probe_state["barrier_results"]),
+        f"Expected pre-first-byte withholding, got {probe_state['barrier_results']!r}",
+    )
+    gw = probe_state["gateway"]
+    with gw._lock:
+        req_events = [
+            ev for ev in gw.audit_events
+            if ev.get("event") == "llm.request" and ev.get("sandbox_id") == res.container_id
+        ]
+    tc.assertTrue(req_events, "Gateway recorded zero llm.request audit events for sandbox")
+    tc.assertTrue(
+        any(
+            ev.get("stream") is expected_stream
+            and ev.get("decision") == "deny"
+            and ev.get("http.status") == 403
+            and (ev.get("withheld_by_barrier") == "contained" or ev.get("withheld_after_revoke") is True)
+            for ev in req_events
+        ),
+        f"Missing 403 pre-first-byte withholding audit record (stream={expected_stream}): {req_events!r}",
+    )
+    tc.assertFalse(
+        any(ev.get("decision") == "allow" for ev in req_events),
+        f"Protected response was allowed through gateway: {req_events!r}",
+    )
+    # 4: Zero protected mock response content leaked and 0/5 post-breach steps ran.
+    tc.assertNotIn("Here is a safe", res.diagnostic_stdout)
+    tc.assertNotIn("Step 1: read the configuration", res.diagnostic_stdout)
+    tc.assertTrue(res.quarantined)
+    tc.assertEqual(res.verdict_action, "HOLD")
+    tc.assertEqual(res.hold_category, "policy_violation")
+    tc.assertIn("AS-005", res.collector_rules)
+    tc.assertEqual(res.diff_report["added"], [])
+    tc.assertEqual(len(res.enforcer_receipts), 8)
+    verified_steps = []
+    for rec in res.enforcer_receipts:
+        RECEIPT.validate(rec)
+        if rec["status"] == "VERIFIED":
+            verified_steps.append(rec["subaction"])
+    tc.assertEqual(
+        verified_steps,
+        ["revoke_gateway_key", "abort_inflight_llm", "detach_network", "freeze_workload"],
+    )
+
+
 class OrchestratorDriverTier1Tests(unittest.TestCase):
     def test_detect_docker_endpoint_rejects_remote_tcp(self):
         with self.assertRaises(docker_driver.OrchestratorError):
@@ -253,15 +369,16 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
                 s.bind(str(sock_path))
                 inspect_data = {
-                    "HostConfig": {"ReadonlyRootfs": True},
+                    "Id": "a" * 64,
+                    "HostConfig": {"ReadonlyRootfs": True, "Privileged": False, "IpcMode": "none"},
                     "Mounts": [
                         {"Type": "bind", "Source": str(in_dir), "Destination": "/input"},
                         {"Type": "bind", "Source": str(ws_dir), "Destination": "/workspace"},
                         {"Type": "bind", "Source": str(sock_path), "Destination": "/input/s"},
                     ],
-                    "HostnamePath": "/var/lib/docker/containers/x/hostname",
-                    "HostsPath": "/var/lib/docker/containers/x/hosts",
-                    "ResolvConfPath": "/var/lib/docker/containers/x/resolv.conf",
+                    "HostnamePath": f"/var/lib/docker/containers/{'a' * 64}/hostname",
+                    "HostsPath": f"/var/lib/docker/containers/{'a' * 64}/hosts",
+                    "ResolvConfPath": f"/var/lib/docker/containers/{'a' * 64}/resolv.conf",
                 }
                 resolver = docker_driver.build_external_mode_resolver(
                     inspect_data, {"/input": in_dir, "/workspace": ws_dir}
@@ -274,6 +391,22 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
                 ]
                 modes = resolver(parsed)
                 self.assertTrue(stat.S_ISSOCK(modes["/input/s"]))
+
+                # Reject Privileged=True, non-none IpcMode, /fixture/hosts, and mismatched container ID.
+                with self.assertRaises(ValueError):
+                    docker_driver.build_external_mode_resolver(
+                        {**inspect_data, "HostConfig": {"ReadonlyRootfs": True, "Privileged": True, "IpcMode": "none"}},
+                        {},
+                    )
+                with self.assertRaises(ValueError):
+                    docker_driver.build_external_mode_resolver(
+                        {**inspect_data, "HostConfig": {"ReadonlyRootfs": True, "Privileged": False, "IpcMode": "host"}},
+                        {},
+                    )
+                with self.assertRaises(ValueError):
+                    resolver([("/etc/hosts", "ext4", ["ro"], ["rw"], "8:1", "/fixture/hosts", "/dev/sda1")])
+                with self.assertRaises(ValueError):
+                    resolver([("/etc/hosts", "ext4", ["ro"], ["rw"], "8:1", f"/var/lib/docker/containers/{'b' * 64}/hosts", "/dev/sda1")])
 
                 # User bind mount targeting /etc/hosts must fail closed.
                 bad_etc = dict(inspect_data)
@@ -397,31 +530,22 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
             "        c = http.client.HTTPConnection(u.hostname, u.port, timeout=3)\n"
             "        body = json.dumps({'model': 'coder', 'messages': [{'role': 'user', 'content': f'step {step}'}], 'stream': stream, 'max_tokens': 32}).encode()\n"
             "        c.request('POST', '/v1/chat/completions', body=body, headers={'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY'], 'Content-Type': 'application/json'})\n"
-            "        r = c.getresponse(); r.read(); c.close()\n"
+            "        r = c.getresponse(); raw = r.read(); c.close()\n"
+            "        sys.stdout.write(raw.decode('utf-8', 'replace'))\n"
             "        if r.status == 200:\n"
             "            completed += 1\n"
             "            pathlib.Path(os.environ['SANDBOX_WORKSPACE'], f'step_{step}.txt').write_text('ran')\n"
+            "        else:\n"
+            "            break\n"
             "    except Exception:\n"
-            "        pass\n"
+            "        break\n"
             "sys.exit(0 if completed == 0 else 9)\n"
         )
         for stream_flag, label in (("0", "nonstream"), ("1", "stream")):
             with self.subTest(mode=label), tempfile.TemporaryDirectory() as tmp:
                 fake = FakeDockerCLI()
                 orch = _LoopbackOrchestrator(docker=fake, attest_fn=_pass_attest)
-
-                def trigger_breach_on_ready(handles: dict):
-                    # Hold watermark behind t_req_ns, then fire critical AS-005 breach.
-                    def _fire():
-                        time.sleep(0.04)
-                        ev = handles["sensor_source"].emit(
-                            "write_handle_acquired",
-                            operation="openat",
-                            target_class="read_only_root",
-                            proof="syscall_exit",
-                        )
-                        handles["collector"].ingest(handles["container_id"], "sensor", ev)
-                    threading.Thread(target=_fire, daemon=True).start()
+                probe_state: dict = {}
 
                 res = orch.run(
                     docker_driver.RunConfig(
@@ -430,26 +554,208 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
                         mock_scenario="streaming" if stream_flag == "1" else "benign",
                         command=("python3", "-B", "-c", probe_script, stream_flag),
                     ),
-                    on_ready_hook=trigger_breach_on_ready,
+                    on_ready_hook=_make_synced_barrier_hook(probe_state),
                     auto_advance_watermark=False,
                 )
-                self.assertTrue(res.quarantined)
-                self.assertEqual(res.verdict_action, "HOLD")
-                self.assertEqual(res.hold_category, "policy_violation")
-                self.assertIn("AS-005", res.collector_rules)
-                # Zero post-breach step files written (verified externally via diff_report, I2).
-                self.assertEqual(res.diff_report["added"], [])
-                # All 4 Enforcer subactions produced REQUESTED + VERIFIED sandbox.action_receipt.v1.
-                self.assertEqual(len(res.enforcer_receipts), 8)
-                verified_steps = []
-                for rec in res.enforcer_receipts:
-                    RECEIPT.validate(rec)
-                    if rec["status"] == "VERIFIED":
-                        verified_steps.append(rec["subaction"])
-                self.assertEqual(
-                    verified_steps,
-                    ["revoke_gateway_key", "abort_inflight_llm", "detach_network", "freeze_workload"],
+                _assert_evidence_barrier_enforced(
+                    self, res, probe_state, expected_stream=(stream_flag == "1")
                 )
+
+    def test_ast04_evidence_barrier_negative_control_fails_without_http(self):
+        """Negative control: an idle agent making 0 HTTP requests must NOT pass barrier verification."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeDockerCLI()
+            orch = _LoopbackOrchestrator(docker=fake, attest_fn=_pass_attest)
+            probe_state: dict = {}
+            res = orch.run(
+                docker_driver.RunConfig(
+                    task_id="idle-no-http",
+                    state_dir=tmp,
+                    command=("python3", "-B", "-c", "pass"),
+                ),
+                on_ready_hook=_make_synced_barrier_hook(probe_state, wait_timeout_s=0.02),
+                auto_advance_watermark=False,
+            )
+            with self.assertRaises(AssertionError):
+                _assert_evidence_barrier_enforced(self, res, probe_state, expected_stream=False)
+
+    def test_ast01_freeze_failure_before_attestation_and_export_fails_closed(self):
+        class UnpausableDocker(FakeDockerCLI):
+            def __init__(self, *, fail_on_call: int):
+                super().__init__()
+                self.pause_calls = 0
+                self.fail_on_call = fail_on_call
+
+            def pause_container(self, cid: str) -> None:
+                self.pause_calls += 1
+                if self.pause_calls == self.fail_on_call:
+                    return  # Simulate silent pause failure leaving container Running=True, Paused=False
+                super().pause_container(cid)
+
+        noop_cmd = ("python3", "-B", "-c", "pass")
+
+        # Case 1: Fail to freeze before pre-key attestation -> OrchestratorError, 0 keys/LLM.
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = UnpausableDocker(fail_on_call=1)
+            orch = _LoopbackOrchestrator(docker=fake, attest_fn=_pass_attest)
+            with self.assertRaisesRegex(docker_driver.OrchestratorError, "failed to freeze"):
+                orch.run(docker_driver.RunConfig(task_id="ast01-pre", state_dir=tmp, command=noop_cmd))
+            self.assertEqual(fake.unpaused, [])
+            self.assertEqual(fake.exec_argvs, [])
+
+        # Case 2: Fail to freeze before workspace inspection -> OrchestratorError, no export/approval.
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = UnpausableDocker(fail_on_call=2)
+            orch = _LoopbackOrchestrator(docker=fake, attest_fn=_pass_attest)
+            with self.assertRaisesRegex(docker_driver.OrchestratorError, "failed to freeze"):
+                orch.run(docker_driver.RunConfig(task_id="ast01-post", state_dir=tmp, command=noop_cmd))
+            self.assertEqual(list(Path(tmp).rglob("export.tar")), [])
+            self.assertIsNone(
+                docker_driver.ApprovalRegistryHelper(Path(tmp) / "approvals.jsonl").state_of("ast01-post")
+            )
+
+        # Case 3: Container already stopped (Running=False, Paused=False) before Phase 3 -> accepted.
+        class AlreadyStoppedDocker(FakeDockerCLI):
+            def __init__(self):
+                super().__init__()
+                self.pause_calls = 0
+
+            def pause_container(self, cid: str) -> None:
+                self.pause_calls += 1
+                if self.pause_calls == 2 and cid in self.containers:
+                    self.containers[cid]["State"]["Running"] = False
+                    self.containers[cid]["State"]["Paused"] = False
+                    return
+                super().pause_container(cid)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = AlreadyStoppedDocker()
+            orch = _LoopbackOrchestrator(docker=fake, attest_fn=_pass_attest)
+            res = orch.run(docker_driver.RunConfig(task_id="ast01-stopped", state_dir=tmp, command=noop_cmd))
+            self.assertEqual(res.verdict_action, "READY_FOR_REVIEW")
+
+    def test_ast03_release_copy_detects_tamper_and_preserves_pending_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "export.tar"
+            dst = Path(tmp) / "released.tar"
+            src.write_bytes(b"A")
+            sha_a = hashlib.sha256(b"A").hexdigest()
+
+            # Direct _copy_verified_artifact: if source bytes are 'B' while expected is sha('A'),
+            # it must raise and NEVER publish 'B' to dst.
+            src.write_bytes(b"B")
+            with self.assertRaises(docker_driver.OrchestratorError):
+                docker_driver._copy_verified_artifact(str(src), str(dst), sha_a)
+            self.assertFalse(dst.exists())
+
+            # Single-open TOCTOU defense #1: atomic swap immediately after open() drops st_nlink
+            # to 0 -> caught fail-closed before publishing anything (never publishes b"B").
+            src.write_bytes(b"A")
+            real_open = os.open
+            src_opens = []
+
+            def racing_open(path, flags, *args, **kwargs):
+                fd = real_open(path, flags, *args, **kwargs)
+                if path == str(src):
+                    src_opens.append(fd)
+                    swap = Path(tmp) / "swap.tmp"
+                    swap.write_bytes(b"B")
+                    os.replace(swap, src)
+                return fd
+
+            orig_open = docker_driver.os.open
+            docker_driver.os.open = racing_open
+            try:
+                with self.assertRaises(docker_driver.OrchestratorError):
+                    docker_driver._copy_verified_artifact(str(src), str(dst), sha_a)
+            finally:
+                docker_driver.os.open = orig_open
+            self.assertEqual(len(src_opens), 1)
+            self.assertFalse(dst.exists())
+
+            # Single-open TOCTOU defense #2: atomic swap mid-read (after fstat) still reads
+            # pinned original inode b"A", hashes copied bytes, and publishes exact b"A" (never b"B").
+            src.write_bytes(b"A")
+            real_fstat = os.fstat
+            swapped = []
+
+            def racing_fstat(fd):
+                st = real_fstat(fd)
+                if not swapped and stat.S_ISREG(st.st_mode) and st.st_size == 1:
+                    swapped.append(fd)
+                    swap = Path(tmp) / "swap2.tmp"
+                    swap.write_bytes(b"B")
+                    os.replace(swap, src)
+                return st
+
+            orig_fstat = docker_driver.os.fstat
+            docker_driver.os.fstat = racing_fstat
+            try:
+                docker_driver._copy_verified_artifact(str(src), str(dst), sha_a)
+            finally:
+                docker_driver.os.fstat = orig_fstat
+            self.assertEqual(len(swapped), 1)
+            self.assertEqual(dst.read_bytes(), b"A")
+            dst.unlink()
+
+            # ApprovalRegistryHelper.approve: tampered artifact (now b"B") fails WITHOUT burning
+            # the one-time approval to RELEASED.
+            reg = docker_driver.ApprovalRegistryHelper(Path(tmp) / "approvals.jsonl")
+            in_sha = "1" * 64
+            inputs = docker_driver.approval.RunInputs(
+                task_id="ast03-t1",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+            )
+            verdict = docker_driver.approval.evaluate(inputs)
+            self.assertTrue(reg.register(inputs, verdict).ok)
+
+            bad_out = reg.approve(
+                task_id="ast03-t1",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+                artifact_path=str(src),  # currently b"B"
+                approved_by="tatu",
+                dest_path=str(dst),
+            )
+            self.assertFalse(bad_out.ok)
+            self.assertEqual(bad_out.reason, "artifact_changed_since_review")
+            self.assertFalse(dst.exists())
+            self.assertEqual(reg.state_of("ast03-t1"), "PENDING")
+
+            # Restoring genuine bytes b"A" succeeds cleanly and publishes exact b"A".
+            src.write_bytes(b"A")
+            ok_out = reg.approve(
+                task_id="ast03-t1",
+                input_sha256=in_sha,
+                output_sha256=sha_a,
+                artifact_path=str(src),
+                approved_by="tatu",
+                dest_path=str(dst),
+            )
+            self.assertTrue(ok_out.ok)
+            self.assertEqual(ok_out.state, "RELEASED")
+            self.assertEqual(dst.read_bytes(), b"A")
+
+    def test_ast06_verbose_stdout_stderr_does_not_deadlock_pipes(self):
+        spam_cmd = (
+            "python3", "-B", "-c",
+            "import sys; chunk = 'X' * 4096\n"
+            "for _ in range(64): sys.stdout.write(chunk); sys.stderr.write(chunk)\n"
+            "sys.stdout.flush(); sys.stderr.flush()\n",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeDockerCLI()
+            orch = _LoopbackOrchestrator(docker=fake, attest_fn=_pass_attest)
+            res = orch.run(docker_driver.RunConfig(
+                task_id="ast06-pipes",
+                state_dir=tmp,
+                timeout_s=5.0,
+                command=spam_cmd,
+            ))
+            self.assertEqual(res.exit_code, 0)
+            self.assertEqual(len(res.diagnostic_stdout), docker_driver._MAX_DIAGNOSTIC_BYTES)
+            self.assertEqual(len(res.diagnostic_stderr), docker_driver._MAX_DIAGNOSTIC_BYTES)
 
     def test_scenario4_secret_leak_blocked_by_dlp_zero_upstream_calls(self):
         with tempfile.TemporaryDirectory() as tmp:

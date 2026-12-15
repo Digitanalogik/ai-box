@@ -72,6 +72,25 @@ _DOCKER_RO_ETC_FILES = frozenset({
     "/etc/resolv.conf",
 })
 
+_DOCKER_ETC_ROOT_RX = re.compile(
+    r"^(?:/[^/\s]+)*/containers/[a-f0-9]{64}/(hostname|hosts|resolv\.conf)$"
+)
+
+_OCI_REQUIRED_RO_PROC = frozenset({
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger",
+})
+
+_OCI_REQUIRED_MASKED_PROC = frozenset({
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/timer_list",
+})
+
 _OCI_MASKED_PROC_FILES = frozenset({
     "/proc/acpi",
     "/proc/asound",
@@ -97,11 +116,10 @@ def _check_tmpfs_size(options, max_mib, bad_reason, size_reason):
 
 
 def _is_docker_ro_etc(root, target, flags):
-    return (
-        flags[0] == "ro"
-        and target in _DOCKER_RO_ETC_FILES
-        and root.endswith("/" + target.rsplit("/", 1)[-1])
-    )
+    if flags[0] != "ro" or target not in _DOCKER_RO_ETC_FILES:
+        return False
+    match = _DOCKER_ETC_ROOT_RX.fullmatch(root)
+    return match is not None and match.group(1) == target.rsplit("/", 1)[-1]
 
 
 def _is_oci_virtual_rw(target, root, fs, source, flags, options, mode):
@@ -201,21 +219,41 @@ def _mounts(raw):
 def _check_mounts(s, spec):
     parsed = list(_mounts(s.mountinfo))
     dev_fs_id = None
+    proc_fs_id = None
     for path, fs, flags, options, dev_id, root, source in parsed:
         if path == "/dev" and root == "/" and fs == "tmpfs" and source == "tmpfs":
             dev_fs_id = dev_id
+        elif path == "/proc" and root == "/" and fs == "proc" and source == "proc":
+            proc_fs_id = dev_id
+
+    proc_rw = False
+    seen_ro_proc = set()
+    seen_masked_proc = set()
+
     for path, fs, flags, options, dev_id, root, source in parsed:
         mode = s.modes[path]
         _require(not stat.S_ISSOCK(mode), "socket mount")
         if _is_oci_devnull_mask(path, root, fs, source, dev_id, dev_fs_id, flags, mode):
+            seen_masked_proc.add(path)
             continue
         _require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), "special mount")
         if path in _DOCKER_RO_ETC_FILES:
             _require(flags[0] == "ro" and stat.S_ISREG(mode), "sensitive mount")
             continue
         if flags[0] == "ro":
+            flag_set = set(flags)
+            if (path in _OCI_REQUIRED_RO_PROC and fs == "proc" and source == "proc"
+                    and root == path[len("/proc"):]
+                    and (proc_fs_id is None or dev_id == proc_fs_id)
+                    and {"nosuid", "nodev", "noexec"} <= flag_set
+                    and not {"suid", "dev", "exec"} & flag_set):
+                seen_ro_proc.add(path)
+            elif path in _OCI_MASKED_PROC_FILES and fs == "tmpfs" and source == "tmpfs":
+                seen_masked_proc.add(path)
             continue
         if _is_oci_virtual_rw(path, root, fs, source, flags, options, mode):
+            if path == "/proc":
+                proc_rw = True
             continue
         _require(path in spec.writable and stat.S_ISDIR(mode), "unexpected writable mount")
         if path == "/tmp":
@@ -223,6 +261,10 @@ def _check_mounts(s, spec):
                      and not {"exec", "suid", "dev"}.intersection(flags),
                      "unsafe tmp")
             _check_tmpfs_size(options, spec.tmp_mib, "unsafe tmp", "oversized tmp")
+
+    if proc_rw:
+        _require(_OCI_REQUIRED_RO_PROC <= seen_ro_proc, "incomplete proc readonly masks")
+        _require(_OCI_REQUIRED_MASKED_PROC <= seen_masked_proc, "incomplete proc masked paths")
 
 
 def _status(s, spec):

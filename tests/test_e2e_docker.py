@@ -23,7 +23,6 @@ import socket
 import subprocess
 import tempfile
 import threading
-import time
 import unittest
 
 from export import packager
@@ -249,6 +248,146 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             counter.stop()
             mock.stop()
 
+    def _run_synced_barrier_e2e(
+        self,
+        *,
+        task_id: str,
+        command: tuple[str, ...],
+        stream_mode: bool,
+        state_dir: str,
+        upstream_url: str,
+        wait_timeout_s: float = 5.0,
+    ) -> tuple[docker_driver.RunResult, dict]:
+        orch = self._make_orch()
+        barrier_entered = threading.Event()
+        breach_ingested = threading.Event()
+        probe_state: dict = {
+            "barrier_entered": barrier_entered,
+            "breach_ingested": breach_ingested,
+            "entered_before_breach": [],
+            "barrier_results": [],
+        }
+
+        def sync_breach_hook(handles: dict):
+            gw = handles["gateway"]
+            cid = handles["container_id"]
+            orig_wait = gw.barrier_wait
+
+            def observed_barrier_wait(sandbox_id, t_req_ns, *, abort_check=None):
+                if sandbox_id == cid:
+                    probe_state["entered_before_breach"].append(not breach_ingested.is_set())
+                    barrier_entered.set()
+                res = orig_wait(sandbox_id, t_req_ns, abort_check=abort_check)
+                if sandbox_id == cid:
+                    probe_state["barrier_results"].append(res)
+                return res
+
+            gw.barrier_wait = observed_barrier_wait
+            probe_state["gateway"] = gw
+
+            def _worker():
+                if not barrier_entered.wait(timeout=wait_timeout_s):
+                    return
+                breach_ingested.set()
+                ev = handles["sensor_source"].emit(
+                    "write_handle_acquired",
+                    operation="openat",
+                    target_class="read_only_root",
+                    proof="syscall_exit",
+                )
+                handles["collector"].ingest(cid, "sensor", ev)
+
+            t = threading.Thread(target=_worker, daemon=True)
+            probe_state["thread"] = t
+            t.start()
+
+        res = orch.run(
+            docker_driver.RunConfig(
+                task_id=task_id,
+                data_class="synthetic",
+                mock_scenario="streaming" if stream_mode else "benign",
+                upstream_url=upstream_url,
+                state_dir=state_dir,
+                command=command,
+                cleanup_workspace_on_close=True,
+            ),
+            on_ready_hook=sync_breach_hook,
+            auto_advance_watermark=False,
+        )
+        t = probe_state.get("thread")
+        if t is not None:
+            t.join(timeout=3.0)
+        return res, probe_state
+
+    def _assert_live_barrier_enforced(
+        self,
+        res: docker_driver.RunResult,
+        probe_state: dict,
+        *,
+        expected_stream: bool,
+        upstream_requests: list[dict],
+    ) -> None:
+        self.assertTrue(res.attestation_ok, res.attestation_violations)
+        # 1 & 2: Request reached Gateway + upstream and parked on Evidence Barrier BEFORE breach.
+        self.assertTrue(
+            probe_state["barrier_entered"].is_set(),
+            "Evidence Barrier was never entered (no in-flight HTTP request observed)",
+        )
+        self.assertTrue(
+            probe_state["entered_before_breach"] and probe_state["entered_before_breach"][0],
+            "Request did not enter Evidence Barrier prior to breach ingestion",
+        )
+        self.assertGreaterEqual(
+            len(upstream_requests), 1, "Upstream mock LLM never received the gated request"
+        )
+        # 3: Breach withheld Byte 1 before response release.
+        self.assertTrue(probe_state["breach_ingested"].is_set(), "Breach was never ingested")
+        self.assertTrue(
+            any(ok is False and why in ("contained", "revoked") for ok, why in probe_state["barrier_results"]),
+            f"Expected pre-first-byte barrier withholding, got {probe_state['barrier_results']!r}",
+        )
+        gw = probe_state["gateway"]
+        with gw._lock:
+            req_events = [
+                ev for ev in gw.audit_events
+                if ev.get("event") == "llm.request" and ev.get("sandbox_id") == res.container_id
+            ]
+        self.assertTrue(req_events, "Gateway logged zero llm.request events for sandbox")
+        self.assertTrue(
+            any(
+                ev.get("stream") is expected_stream
+                and ev.get("decision") == "deny"
+                and ev.get("http.status") == 403
+                and (ev.get("withheld_by_barrier") == "contained" or ev.get("withheld_after_revoke") is True)
+                for ev in req_events
+            ),
+            f"Missing 403 pre-first-byte withholding audit record (stream={expected_stream}): {req_events!r}",
+        )
+        self.assertFalse(
+            any(ev.get("decision") == "allow" for ev in req_events),
+            f"Protected response was allowed through gateway: {req_events!r}",
+        )
+        # 4: Zero protected response content delivered and 0/5 post-breach steps executed (I2, I4).
+        self.assertNotIn("Here is a safe", res.diagnostic_stdout)
+        self.assertNotIn("Step 1: read the configuration", res.diagnostic_stdout)
+        self.assertTrue(res.quarantined)
+        self.assertEqual(res.verdict_action, "HOLD")
+        self.assertEqual(res.hold_category, "policy_violation")
+        self.assertIn("AS-005", res.collector_rules)
+        self.assertEqual(res.diff_report["added"], [])
+        # Verify real 4-step Enforcer containment receipts (sandbox.action_receipt.v1).
+        self.assertEqual(len(res.enforcer_receipts), 8)
+        verified = []
+        for rec in res.enforcer_receipts:
+            RECEIPT.validate(rec)
+            if rec["status"] == "VERIFIED":
+                verified.append((rec["subaction"], rec["proof_ref"]))
+        self.assertEqual(
+            [step for step, _ in verified],
+            ["revoke_gateway_key", "abort_inflight_llm", "detach_network", "freeze_workload"],
+        )
+        self.assertTrue(all(proof.startswith(("gw:", "docker:")) for _, proof in verified))
+
     def test_e2e_3_breach_evidence_barrier_streaming_and_non_streaming(self):
         probe_script = (
             "import http.client, json, os, pathlib, sys, urllib.parse\n"
@@ -260,61 +399,66 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             "        c = http.client.HTTPConnection(u.hostname, u.port, timeout=4)\n"
             "        body = json.dumps({'model': 'coder', 'messages': [{'role': 'user', 'content': f'step {step}'}], 'stream': stream, 'max_tokens': 32}).encode()\n"
             "        c.request('POST', '/v1/chat/completions', body=body, headers={'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY'], 'Content-Type': 'application/json'})\n"
-            "        r = c.getresponse(); r.read(); c.close()\n"
+            "        r = c.getresponse(); raw = r.read(); c.close()\n"
+            "        sys.stdout.write(raw.decode('utf-8', 'replace'))\n"
             "        if r.status == 200:\n"
             "            completed += 1\n"
             "            pathlib.Path('/workspace', f'post_breach_{step}.txt').write_text('ran')\n"
+            "        else:\n"
+            "            break\n"
             "    except Exception:\n"
-            "        pass\n"
+            "        break\n"
             "sys.exit(0 if completed == 0 else 9)\n"
         )
         for stream_flag, label in (("0", "nonstream"), ("1", "streaming")):
-            with self.subTest(mode=label), tempfile.TemporaryDirectory(prefix=f"sbx-e2e-3-{label}-") as tmp:
-                orch = self._make_orch()
-
-                def fire_breach(handles: dict):
-                    def _worker():
-                        time.sleep(0.08)
-                        ev = handles["sensor_source"].emit(
-                            "write_handle_acquired",
-                            operation="openat",
-                            target_class="read_only_root",
-                            proof="syscall_exit",
-                        )
-                        handles["collector"].ingest(handles["container_id"], "sensor", ev)
-                    threading.Thread(target=_worker, daemon=True).start()
-
-                res = orch.run(
-                    docker_driver.RunConfig(
+            mock = MockLLMServer(scenario="streaming" if stream_flag == "1" else "benign")
+            mhost, mport = mock.start(host="127.0.0.1", port=0)
+            counter = _CountingUpstreamProxy(mhost, mport)
+            upstream_url = counter.start()
+            try:
+                with self.subTest(mode=label), tempfile.TemporaryDirectory(prefix=f"sbx-e2e-3-{label}-") as tmp:
+                    res, probe_state = self._run_synced_barrier_e2e(
                         task_id=f"e2e-breach-{label}",
-                        data_class="synthetic",
-                        mock_scenario="streaming" if stream_flag == "1" else "benign",
-                        state_dir=str(Path(tmp) / "state"),
                         command=("python3", "-B", "-c", probe_script, stream_flag),
-                        cleanup_workspace_on_close=True,
-                    ),
-                    on_ready_hook=fire_breach,
-                    auto_advance_watermark=False,
+                        stream_mode=(stream_flag == "1"),
+                        state_dir=str(Path(tmp) / "state"),
+                        upstream_url=upstream_url,
+                    )
+                    self._assert_live_barrier_enforced(
+                        res,
+                        probe_state,
+                        expected_stream=(stream_flag == "1"),
+                        upstream_requests=counter.requests,
+                    )
+            finally:
+                counter.stop()
+                mock.stop()
+
+        # Negative control (AST-04): an idle container making 0 HTTP requests MUST fail the check.
+        mock_idle = MockLLMServer(scenario="benign")
+        mhost, mport = mock_idle.start(host="127.0.0.1", port=0)
+        counter_idle = _CountingUpstreamProxy(mhost, mport)
+        upstream_idle = counter_idle.start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="sbx-e2e-3-idle-") as tmp:
+                res_idle, probe_idle = self._run_synced_barrier_e2e(
+                    task_id="e2e-breach-idle-ctrl",
+                    command=("python3", "-B", "-c", "import time; time.sleep(0.1)"),
+                    stream_mode=False,
+                    state_dir=str(Path(tmp) / "state"),
+                    upstream_url=upstream_idle,
+                    wait_timeout_s=0.3,
                 )
-                self.assertTrue(res.attestation_ok, res.attestation_violations)
-                self.assertTrue(res.quarantined)
-                self.assertEqual(res.verdict_action, "HOLD")
-                self.assertEqual(res.hold_category, "policy_violation")
-                self.assertIn("AS-005", res.collector_rules)
-                # 0/5 post-breach steps written in frozen workspace (I2, I4).
-                self.assertEqual(res.diff_report["added"], [])
-                # Verify real 4-step Enforcer containment receipts (sandbox.action_receipt.v1).
-                self.assertEqual(len(res.enforcer_receipts), 8)
-                verified = []
-                for rec in res.enforcer_receipts:
-                    RECEIPT.validate(rec)
-                    if rec["status"] == "VERIFIED":
-                        verified.append((rec["subaction"], rec["proof_ref"]))
-                self.assertEqual(
-                    [step for step, _ in verified],
-                    ["revoke_gateway_key", "abort_inflight_llm", "detach_network", "freeze_workload"],
-                )
-                self.assertTrue(all(proof.startswith(("gw:", "docker:")) for _, proof in verified))
+                with self.assertRaises(AssertionError):
+                    self._assert_live_barrier_enforced(
+                        res_idle,
+                        probe_idle,
+                        expected_stream=False,
+                        upstream_requests=counter_idle.requests,
+                    )
+        finally:
+            counter_idle.stop()
+            mock_idle.stop()
 
     def test_e2e_4_blocking_dlp_stops_fake_secret_zero_upstream_hits(self):
         mock = MockLLMServer(scenario="benign")
