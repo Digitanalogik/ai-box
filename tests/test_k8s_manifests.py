@@ -173,17 +173,26 @@ class ManifestTests(unittest.TestCase):
             self.assertEqual(c["securityContext"]["runAsUser"], uid)
             self.assertEqual(c["securityContext"]["runAsGroup"], uid)
             self.assertNotIn("volumeDevices", c)
-        self.assertEqual(env(agent), {"OPENAI_BASE_URL": "http://127.0.0.1:8080/v1", "OPENAI_API_KEY": "placeholder"})
+        self.assertEqual(env(agent), {"OPENAI_BASE_URL": "http://127.0.0.1:8080/v1",
+                                      "OPENAI_API_KEY": "placeholder", "OPENAI_MODEL": "coder"})
         self.assertEqual(agent["volumeMounts"], [{"name": "workspace", "mountPath": "/workspace"},
+                                                {"name": "input", "mountPath": "/input", "readOnly": True},
                                                 {"name": "tmp", "mountPath": "/tmp"}])
         volumes = named(pod["volumes"])
-        self.assertEqual(set(volumes), {"workspace", "tmp", "identity", "gateway-ca"})
+        self.assertEqual(set(volumes), {"workspace", "input", "tmp", "identity", "gateway-ca"})
+        task_name = "input-" + job["metadata"]["name"]
+        self.assertEqual(volumes["input"]["configMap"], {"name": task_name, "defaultMode": 0o444,
+                                                         "items": [{"key": "TASK.md", "path": "TASK.md"}]})
+        task = self.get("ConfigMap", task_name, SANDBOXES)
+        self.assertIs(task["immutable"], True)
+        self.assertTrue(task["data"]["TASK.md"].strip())
         self.assertEqual(volumes["tmp"]["emptyDir"]["medium"], "Memory")
         claim = volumes["workspace"]["persistentVolumeClaim"]["claimName"]
         self.assertEqual(claim, "workspace-attempt-001")
         self.assertEqual(self.get("PersistentVolumeClaim", claim, SANDBOXES)["spec"]["accessModes"],
                          ["ReadWriteOncePod"])
-        self.assertEqual(auth["command"], ["python", "-m", "gateway.auth_sidecar"])
+        self.assertEqual(auth["command"], ["python", "-B", "-m", "gateway.auth_sidecar"])
+        self.assertEqual(auth["startupProbe"]["exec"]["command"][:3], ["python", "-B", "-c"])
         self.assertNotIn("args", auth)
         self.assertEqual(auth["restartPolicy"], "Always")
         self.assertEqual(auth["volumeMounts"], [
@@ -250,8 +259,8 @@ class ManifestTests(unittest.TestCase):
                              {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]})
         # Compare whole specs so extra peers, ports, empty rules and additive policies fail.
         sandbox = {"app": "sandbox", SA: "sandbox"}
-        gateway = {"app": GATEWAY}
-        pg = {"app": "postgres"}
+        gateway = {"app": GATEWAY, SA: GATEWAY}
+        pg = {"app": "postgres", SA: "postgres"}
         otel = {"app": OTEL}
         policies = {
             (SANDBOXES, "sandbox"): {
@@ -288,7 +297,7 @@ class ManifestTests(unittest.TestCase):
         host = self.get("CiliumClusterwideNetworkPolicy", "sandbox-host-firewall", None)
         self.assertNotIn("specs", host)
         self.assertEqual(host["spec"], {
-            "nodeSelector": {"matchLabels": {"sandbox.node-restriction.kubernetes.io/gvisor": "true"}},
+            "nodeSelector": {},
             "enableDefaultDeny": {"ingress": False, "egress": False},
             "ingressDeny": [{"fromEndpoints": [{"matchLabels": {NS: SANDBOXES}}]}]})
         self.assertEqual(sum(kind.endswith("NetworkPolicy") for kind, _, _ in self.objects), 9)
@@ -329,23 +338,49 @@ class ManifestTests(unittest.TestCase):
         self.assertIs(export["enabled"], True)
         self.assertEqual(list(map(json.loads, export["allowList"])), [{"verdict": ["DROPPED", "ERROR"]}])
 
+    def test_siem_metadata_matches_contracts_and_hubble(self):
+        cfg, = documents(self.get("ConfigMap", OTEL)["data"]["collector.yaml"])
+        transform = cfg["processors"]["transform/metadata"]
+        self.assertEqual(transform["error_mode"], "propagate")
+        *redactions, keep = transform["log_statements"]
+        self.assertEqual(redactions, [
+            'delete_matching_keys(resource.attributes, ".*")',
+            'delete_matching_keys(scope.attributes, ".*")',
+            'set(scope.name, "sandbox")',
+            'set(scope.version, "")',
+            'set(log.body, "sandbox metadata")',
+            'set(log.severity_text, "")',
+            'set(log.event_name, "")',
+        ])
+        prefix = "keep_keys(log.attributes, "
+        self.assertTrue(keep.startswith(prefix) and keep.endswith(")"))
+        keys = json.loads(keep[len(prefix):-1])
+        self.assertIsInstance(keys, list)
+        forbidden = {"prompt", "stdout", "content", "path", "command", "cmdline", "authorization"}
+        for key in keys:
+            self.assertTrue(forbidden.isdisjoint(key.lower().split(".")), key)
+
+        hubble = json.loads((K8S / "node/hubble-values.json").read_text())
+        expected = set(hubble["hubble"]["export"]["static"]["fieldMask"])
+        for name in ("audit_event", "decision", "action_receipt"):
+            schema = json.loads((ROOT / "contracts" / f"{name}.schema.json").read_text())
+            for variant in [schema, *schema.get("oneOf", [])]:
+                expected.update(variant.get("required", []))
+                expected.update(variant.get("properties", {}))
+        self.assertCountEqual(keys, expected)
+
     def test_metadata_only_persistent_queue(self):
         pod = self.pod("Deployment", OTEL)
         c, = pod["containers"]
         volumes = named(pod["volumes"])
         self.assertEqual(c["args"], ["--config=/etc/otel/collector.yaml"])
         config = volumes[mounts(c)["/etc/otel"]]["configMap"]["name"]
+        self.assertEqual(config, OTEL)
         cfg, = documents(self.get("ConfigMap", config)["data"]["collector.yaml"])
         self.assertEqual(cfg["service"], {"extensions": ["file_storage"], "pipelines": {"logs": {
             "receivers": ["otlp"], "processors": ["transform/metadata"], "exporters": ["otlp_http/siem"]}}})
         grpc = cfg["receivers"]["otlp"]["protocols"]["grpc"]
         self.assertEqual(grpc["tls"]["client_ca_file"], "/etc/receiver/ca.crt")
-        transform = cfg["processors"]["transform/metadata"]
-        self.assertEqual(transform["error_mode"], "propagate")
-        self.assertIn('set(log.body, "sandbox metadata")', transform["log_statements"])
-        self.assertEqual(transform["log_statements"][-1],
-                         'keep_keys(log.attributes, ["schema", "event_id", "run_id", "attempt", "source", '
-                         '"sequence", "runtime", "pod_uid", "verdict", "drop_reason_desc"])')
         siem = cfg["exporters"]["otlp_http/siem"]
         self.assertEqual(siem["endpoint"], "https://10.80.0.21")
         self.assertEqual(set(siem["tls"]), {"ca_file", "cert_file", "key_file"})

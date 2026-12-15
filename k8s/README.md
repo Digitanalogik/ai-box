@@ -61,8 +61,9 @@ Deploy the numbered platform files after their dependencies are ready.
   under the unbound collector account for gateway metadata and the
   [Hubble drop stream](https://docs.cilium.io/en/stable/observability/hubble/configuration/export/).
   That node log integration is a site prerequisite. Exclude agent stdout.
-  Validate schema and field types before OTLP submission and keep the three
-  evidence schemas separate. OTel strips bodies and limits attributes before
+  Validate each record against its own schema before OTLP submission. Send
+  the fields as top-level log attributes, preserving arrays and using literal
+  dotted keys for Hubble attribution. OTel strips bodies and limits attributes before
   its [persistent queue](https://opentelemetry.io/docs/collector/resiliency/).
   Validate the config with the pinned Collector. Test queue replay, saturation,
   disk failure and external receipt. Never use SIEM delivery as a barrier.
@@ -77,7 +78,10 @@ Deploy the numbered platform files after their dependencies are ready.
 ## Attempt lifecycle
 
 Render a fresh, never reused `attempt-001` substitution throughout
-`attempt/job.yaml`. Bind the enforcer only for that attempt. Require Job UID
+`attempt/job.yaml`. Replace the TASK.md placeholder in the immutable input
+ConfigMap before creation. Require the SHA-256 of the mounted `/input/TASK.md`
+to match the approved task digest before release. Bind the enforcer only for
+that attempt. Require Job UID
 preconditions for deletion. Only the trusted controller sets
 `sandbox.agent/quarantined=true` on the **Pod** and verifies
 [Cilium deny precedence](https://docs.cilium.io/en/stable/security/policy/deny/).

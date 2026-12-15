@@ -27,6 +27,13 @@ spec:
   accessModes: [ReadWriteOncePod]
   resources: {requests: {storage: 4Gi}}
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: input-attempt-001, namespace: agent-sandboxes}
+immutable: true
+data:
+  TASK.md: "REPLACE_WITH_APPROVED_TASK"
+---
 apiVersion: batch/v1
 kind: Job
 metadata: {name: attempt-001, namespace: agent-sandboxes}
@@ -64,7 +71,7 @@ spec:
         - name: llm-auth-sidecar
           restartPolicy: Always
           image: registry.corp.invalid/agent/auth-sidecar:m4.1
-          command: [python, -m, gateway.auth_sidecar]
+          command: [python, -B, -m, gateway.auth_sidecar]
           securityContext:
             runAsUser: 10002
             runAsGroup: 10002
@@ -78,6 +85,7 @@ spec:
             exec:
               command:
                 - python
+                - -B
                 - -c
                 - |
                   import socket
@@ -103,16 +111,23 @@ spec:
           env:
             - {name: OPENAI_BASE_URL, value: "http://127.0.0.1:8080/v1"}
             - {name: OPENAI_API_KEY, value: placeholder}
+            - {name: OPENAI_MODEL, value: coder}
           workingDir: /workspace
           resources:
             requests: {cpu: 750m, memory: 1Gi, ephemeral-storage: 64Mi}
             limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 512Mi}
           volumeMounts:
             - {name: workspace, mountPath: /workspace}
+            - {name: input, mountPath: /input, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: workspace
           persistentVolumeClaim: {claimName: workspace-attempt-001}
+        - name: input
+          configMap:
+            name: input-attempt-001
+            defaultMode: 0444
+            items: [{key: TASK.md, path: TASK.md}]
         - name: tmp
           emptyDir: {medium: Memory, sizeLimit: 128Mi}
         - name: gateway-ca

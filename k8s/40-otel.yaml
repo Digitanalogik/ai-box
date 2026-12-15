@@ -34,7 +34,18 @@ data:
           - 'set(log.body, "sandbox metadata")'
           - 'set(log.severity_text, "")'
           - 'set(log.event_name, "")'
-          - 'keep_keys(log.attributes, ["schema", "event_id", "run_id", "attempt", "source", "sequence", "runtime", "pod_uid", "verdict", "drop_reason_desc"])'
+          # Flat OTLP attributes from validated platform records and Hubble.
+          - >-
+            keep_keys(log.attributes, ["schema", "run_id", "attempt", "policy_digest",
+            "event_id", "source_digest", "task_digest", "workload_digest", "runtime",
+            "container_id", "pod_uid", "source", "source_epoch", "sequence", "trust",
+            "occurred_at", "received_at", "event", "dropped", "reason", "operation",
+            "target_class", "errno", "proof", "bytes_written", "request_id", "artifact_digest",
+            "decision_id", "decided_at", "action", "hold_category", "rules", "event_ids",
+            "evidence_complete", "drain_host", "receipt_id", "subaction", "status",
+            "recorded_at", "latency_ms", "proof_ref", "time", "node_name",
+            "source.namespace", "source.pod_name", "destination.namespace",
+            "destination.pod_name", "verdict", "drop_reason_desc"])
     exporters:
       otlp_http/siem:
         endpoint: https://10.80.0.21
