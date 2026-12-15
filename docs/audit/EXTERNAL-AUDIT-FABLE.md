@@ -335,3 +335,92 @@ These remain valid goals. None may be started until its unlock condition is met.
 2. Did any slice exceed 400 lines or touch frozen paths? Revert it.
 3. Did the document count grow? Delete or merge.
 4. Is the next slice's "unblocks live run" sentence true?
+
+---
+
+## 8. The Missing Piece — Live Rehearsal Runbook (draft)
+
+**Status: untested draft.** The audit scope forbade running Docker or the VM, so nothing below has
+been executed. Steps marked *documented* come from existing project files; steps marked *gap* are
+not written anywhere in the repository and are the auditor's best fill. The first task for the team
+is to run this once and correct it.
+
+Verified by reading only: the image tags below match `DEFAULT_IMAGE` and `DEFAULT_VERIFIER_IMAGE`
+(`orchestrator/docker_driver.py:65-66`), and both images build from a Python 3.12 base.
+
+### Step 1 — Host setup, once (*documented*, `docs/testing.md`)
+
+```bash
+sudo apt update && sudo apt install -y incus incus-client qemu-system-x86
+sudo usermod -aG incus-admin "$USER" && newgrp incus-admin
+incus admin init --minimal
+bash tools/incus_lab.sh check
+```
+
+### Step 2 — Create the VM (*documented*, `tools/incus_lab.sh`)
+
+```bash
+bash tools/incus_lab.sh create
+bash tools/incus_lab.sh snapshot clean-base
+```
+
+### Step 3 — Put the repository and Docker into the VM (*gap*)
+
+```bash
+# on the host, from the repository root
+git archive --format=tar HEAD | incus exec agent-sandbox-lab -- \
+  sh -c 'mkdir -p /root/sandbox && tar -x -C /root/sandbox'
+
+bash tools/incus_lab.sh shell
+# inside the VM
+apt update && apt install -y docker.io python3 make
+exit
+
+bash tools/incus_lab.sh snapshot docker-ready
+```
+
+### Step 4 — Build images and run, inside the VM (build lines *documented* in `images/sandbox-base/README.md`)
+
+```bash
+bash tools/incus_lab.sh shell
+cd /root/sandbox
+docker build -t agent-sandbox/base:dev images/sandbox-base
+docker build -t agent-sandbox/verifier:dev images/verifier
+make check          # same 548 tests, now inside the VM
+make test-docker    # the six live end-to-end scenarios
+python3 -m orchestrator.cli run --task-id first-live --verify
+```
+
+### Step 5 — Record the result
+
+Save the output of the last three commands into one short run log under `docs/` and commit it. This
+is the first live evidence the project has.
+
+### Recovery
+
+```bash
+bash tools/incus_lab.sh restore docker-ready   # undo anything inside the VM
+bash tools/incus_lab.sh destroy                # remove the VM entirely
+```
+
+### Known unknowns to resolve on the first attempt
+
+| Question | How it shows up | Likely fix |
+|---|---|---|
+| VM image has Python 3.12; the host runs 3.14 | `make check` fails inside the VM | Create the VM with a newer image via `--image` |
+| State directory defaults to `out/sandbox-state` relative to the working directory | Run artefacts appear under `/root/sandbox/out` | Acceptable; note it in the run log |
+| Root inside the VM runs rootful Docker | Driver reports `rootful_unarmed` | Expected and fine; the VM is the boundary |
+| This run uses the scripted reference harness and a mock model | Scorecard shows synthetic inputs | Expected; a real harness is the next step |
+
+### What this run does and does not prove
+
+It proves the Stage-1 stack works on a real container runtime behind a VM boundary. It does **not**
+prove anything about a real coding harness, about gVisor, or about sensor evidence. Those are days
+3 to 7 of the plan in section 6.
+
+### Suggested task card
+
+*Title:* Live rehearsal runbook. *Owner:* one agent, reviewed by the owner in person.
+*Scope:* run steps 1 to 5, fix this section where it is wrong, move it to its own page under `docs/`.
+*Limit:* documentation and the two P0 fixes only; no other code. *Done when:* a committed run log
+exists and the owner has repeated step 4 personally.
