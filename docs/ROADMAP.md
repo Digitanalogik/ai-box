@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Meta Roadmap & Consolidation Backlog (M0–M4)
 
-**Status:** **M0, M1 (`M1.1`–`M1.5` + Live Docker E2E Exit Gate), M3 (`M3.1`–`M3.2`), and M4 (`M4.1`–`M4.2`) Complete on `master`!** Active worktrees: `ops-tier1-speed` (`<5 s` Tier-1 optimization) and `m4-stage2-gateway` (Stage 2 HTTPS Gateway Adapter for `M4.3`); next frontier is Wave 3 Incus KVM (`M2.1`–`M2.3`, `M4.3`).
+**Status:** **M0, M1 (`M1.1`–`M1.5` + Live Docker E2E Exit Gate), M3 (`M3.1`–`M3.2`), and M4 (`M4.1`–`M4.2`) Complete on `master` (`make check` `<5 s`)!** Active worktrees: `m3-benchmark-runner` (`benchmark/runner.py`) and `m4-stage2-gateway` (Stage 2 HTTPS Gateway Adapter for `M4.3`); next frontier is Wave 3 Incus KVM (`M2.1`–`M2.3`, `M4.3`).
 
 It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to legacy IDs in [backlog.md](backlog.md), [decisions.md](decisions.md), and [validation.md](validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
@@ -80,7 +80,7 @@ Every verified flaw identified during the principal-architect audit of both this
 
 ## 4. Next Execution Step — Active Prep Slices & Wave 3 (`M2` / `M4.3`)
 
-**M0, M1 (`M1.1`–`M1.5`, `7036c90`), M3 (`M3.1` `5f53e30`, `M3.2` `38033ad`), and M4 (`M4.1` `49352b1`, `M4.2` `55e0805`)** are all merged and green on `master` (closing `F01`–`F07` and `F09`–`F12`). Active parallel worktrees are `ops-tier1-speed` and `m4-stage2-gateway`; next milestone is **Wave 3 (`M2.1`–`M2.3` & `M4.3`)** inside the disposable Incus KVM lab VM:
+**M0, M1 (`M1.1`–`M1.5`, `7036c90`), M3 (`M3.1` `5f53e30`, `M3.2` `38033ad`), and M4 (`M4.1` `49352b1`, `M4.2` `55e0805`)** are all merged and green on `master` (closing `F01`–`F07` and `F09`–`F12`, with Tier-1 `make check` back under `<5 s` via `baa5fb3`). Active parallel worktrees are `m3-benchmark-runner` and `m4-stage2-gateway`; next milestone is **Wave 3 (`M2.1`–`M2.3` & `M4.3`)** inside the disposable Incus KVM lab VM:
 
 ```bash
 # Active parallel worktrees off green master:

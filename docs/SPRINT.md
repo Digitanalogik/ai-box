@@ -45,11 +45,12 @@
 
 ---
 
-## Active Pre-Wave-3 Slices (`ops` + `M4.3` Prerequisite)
+## Active Pre-Wave-3 Slices (`master` @ `baa5fb3`)
 
 | Slice | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Goal | Status |
 |---|---|---|---|---|---|---|
-| **Ops · Tier-1 `<5 s`** | `ops-tier1-speed` (`feat/ops-tier1-speed`) | **Qwen4-35B-A3B** | **Gemini #1** | `tests/test_reference_harness.py`, `tests/test_gateway_adversarial.py`, `tests/test_observe_wal.py`, `tests/test_harness_wrappers.py` | Restore `make check` `<5 s` (`AGENTS.md` §4 #3) with zero weakened assertions | `IN_PROGRESS` |
+| **Ops · Tier-1 `<5 s`** | Merged `baa5fb3` | **Qwen4-35B-A3B** | **Gemini #1** | `tests/test_reference_harness.py`, `tests/test_gateway_adversarial.py`, `tests/test_observe_wal.py`, `tests/test_harness_wrappers.py` | Restored `make check` `<5 s` (`AGENTS.md` §4 #3) with zero weakened security assertions | `DONE` |
 | **M4.3 Prep · Stage 2 Gateway** | `m4-stage2-gateway` (`feat/m4-stage2-gateway`) | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `gateway/stage2.py`, `tests/test_stage2_gateway.py` | Stage 2 HTTPS Gateway Adapter (`/readyz`, `PostgresStore`, `TokenReview`) for `k8s/30-gateway.yaml` | `IN_PROGRESS` |
+| **M3 · Live Benchmark Runner** | `m3-benchmark-runner` (`feat/m3-benchmark-runner`) | **Gemini #2** | **ChatGPT 6.3 Astra** *(Codex)* | `benchmark/runner.py`, `tests/test_benchmark_runner.py` | End-to-end CLI wiring `fixtures` + `DockerOrchestrator` + `registry` + `scorecard` | `IN_PROGRESS` |
 
 **Wave 3 Trigger (Owner):** Provision Incus KVM lab VM (`sudo apt install -y incus incus-client qemu-system-x86`, `incus admin init --minimal`, `bash tools/incus_lab.sh create`) to unlock **M2.1–M2.3** (`runsc` + `seccheck`) and **M4.3** (`k3s` + `Cilium`).
