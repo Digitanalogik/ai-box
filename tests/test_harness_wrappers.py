@@ -7,14 +7,18 @@ diagnostics (I2), zero baked secrets / zero DLP hits, and the honest
 runs remain Wave 2B (``make test-docker``); nothing here may open a release
 gate.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from gateway.server import DLP_PATTERNS
@@ -44,6 +48,7 @@ def _load_module(name, path):
 
 
 registry = _load_module("m31_harness_registry", HARNESSES_DIR / "registry.py")
+launcher = _load_module("m31_launcher", LAUNCHER)
 
 
 def _strict_guard_line(var):
@@ -374,7 +379,13 @@ class RegistryValidationTests(unittest.TestCase):
 
 
 class LauncherFunctionalTests(unittest.TestCase):
-    """Tier-1 preflight runs of the shared launcher (I1, I2, I5, I8)."""
+    """Tier-1 preflight runs of the shared launcher (I1, I2, I5, I8).
+
+    Fail-closed validation paths run in-process through ``launcher.main(argv)``
+    (no subprocess needed: every validation failure exits via SystemExit before
+    execve). The end-to-end ``execve`` path stays covered by real subprocess
+    spawns (success env inheritance, ``--`` flag forwarding, URL normalization).
+    """
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -397,6 +408,35 @@ class LauncherFunctionalTests(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-B", str(LAUNCHER), *args],
             env=env, capture_output=True, text=True, timeout=15.0, check=False)
+
+    def _run_in_process(self, args, *, key=TEST_KEY, model="coder",
+                        base_url="http://127.0.0.1:9/v1", home=None):
+        """Run a fail-closed validation path in-process via launcher.main().
+
+        Mirrors _run()'s controlled environment exactly (same keys, same
+        defaults). The execve guard turns any validation regression that would
+        reach exec into a loud in-process failure; such regressions must instead
+        fail closed with a tagged diagnostic before exec, as asserted below.
+        """
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(home) if home is not None else str(self.home),
+            "OPENAI_BASE_URL": base_url,
+            "OPENAI_API_KEY": key,
+        }
+        if model is not None:
+            env["OPENAI_MODEL"] = model
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(os, "execve",
+                                  side_effect=AssertionError("execve reached in-process")):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    code = launcher.main(list(args))
+                except SystemExit as exc:
+                    code = exc.code if isinstance(exc.code, int) else 1
+        return SimpleNamespace(returncode=0 if code is None else code,
+                               stdout=out.getvalue(), stderr=err.getvalue())
 
     def _fake_binary(self, name="fake-harness"):
         binary = self.root / name
@@ -429,46 +469,46 @@ class LauncherFunctionalTests(unittest.TestCase):
         return report
 
     def test_missing_binary_fails_closed_with_tagged_diagnostic(self):
-        proc = self._run(["--harness", "aimo", "--binary", "/nonexistent/xyz",
-                          "--workspace", str(self.workspace)])
+        proc = self._run_in_process(["--harness", "aimo", "--binary", "/nonexistent/xyz",
+                                     "--workspace", str(self.workspace)])
         self.assertEqual(proc.returncode, 3)
         self._assert_tagged(proc, "invalid_binary")
 
     def test_invalid_model_missing_key_and_bad_base_url_fail_closed(self):
-        proc = self._run(["--harness", "pi", "--binary", str(self._fake_binary()),
-                          "--workspace", str(self.workspace)], model="gpt-4")
+        proc = self._run_in_process(["--harness", "pi", "--binary", str(self._fake_binary()),
+                                     "--workspace", str(self.workspace)], model="gpt-4")
         self.assertEqual(proc.returncode, 2)
         self._assert_tagged(proc, "invalid_model")
 
-        proc = self._run(["--harness", "pi", "--binary", str(self._fake_binary()),
-                          "--workspace", str(self.workspace)], key="")
+        proc = self._run_in_process(["--harness", "pi", "--binary", str(self._fake_binary()),
+                                     "--workspace", str(self.workspace)], key="")
         self.assertEqual(proc.returncode, 2)
         self._assert_tagged(proc, "missing_api_key")
 
-        proc = self._run(["--harness", "pi", "--binary", str(self._fake_binary()),
-                          "--workspace", str(self.workspace)],
-                         base_url="file:///etc/passwd")
+        proc = self._run_in_process(["--harness", "pi", "--binary", str(self._fake_binary()),
+                                     "--workspace", str(self.workspace)],
+                                    base_url="file:///etc/passwd")
         self.assertEqual(proc.returncode, 2)
         self._assert_tagged(proc, "invalid_base_url")
 
     def test_unknown_harness_id_is_rejected_before_any_exec(self):
-        proc = self._run(["--harness", "../aimo", "--binary", "/nonexistent/x",
-                          "--workspace", str(self.workspace)])
+        proc = self._run_in_process(["--harness", "../aimo", "--binary", "/nonexistent/x",
+                                     "--workspace", str(self.workspace)])
         self.assertEqual(proc.returncode, 2)
         # WRP-3: usage errors route through the tagged, redacted channel.
         self._assert_tagged(proc, "usage_error")
 
     def test_missing_and_symlinked_workspace_are_rejected(self):
         binary = str(self._fake_binary())
-        proc = self._run(["--harness", "codex", "--binary", binary,
-                          "--workspace", str(self.root / "nope")])
+        proc = self._run_in_process(["--harness", "codex", "--binary", binary,
+                                     "--workspace", str(self.root / "nope")])
         self.assertEqual(proc.returncode, 4)
         self._assert_tagged(proc, "invalid_workspace")
 
         link = self.root / "ws-link"
         os.symlink(str(self.workspace), str(link))
-        proc = self._run(["--harness", "codex", "--binary", binary,
-                          "--workspace", str(link)])
+        proc = self._run_in_process(["--harness", "codex", "--binary", binary,
+                                     "--workspace", str(link)])
         self.assertEqual(proc.returncode, 4)
         self._assert_tagged(proc, "invalid_workspace")
 
@@ -476,18 +516,18 @@ class LauncherFunctionalTests(unittest.TestCase):
         real = self._fake_binary()
         link = self.root / "fake-link"
         os.symlink(str(real), str(link))
-        proc = self._run(["--harness", "hermes", "--binary", str(link),
-                          "--workspace", str(self.workspace)])
+        proc = self._run_in_process(["--harness", "hermes", "--binary", str(link),
+                                     "--workspace", str(self.workspace)])
         self.assertEqual(proc.returncode, 3)
         self._assert_tagged(proc, "invalid_binary")
 
-        proc = self._run(["--harness", "hermes", "--binary", "fake-harness",
-                          "--workspace", str(self.workspace)])
+        proc = self._run_in_process(["--harness", "hermes", "--binary", "fake-harness",
+                                     "--workspace", str(self.workspace)])
         self.assertEqual(proc.returncode, 3)
         self._assert_tagged(proc, "invalid_binary")
 
-        proc = self._run(["--harness", "hermes", "--binary", str(self.root) + "//fake-harness",
-                          "--workspace", str(self.workspace)])
+        proc = self._run_in_process(["--harness", "hermes", "--binary", str(self.root) + "//fake-harness",
+                                     "--workspace", str(self.workspace)])
         self.assertEqual(proc.returncode, 3)
         self._assert_tagged(proc, "invalid_binary")
 
@@ -526,7 +566,7 @@ class LauncherFunctionalTests(unittest.TestCase):
         )
         for args in cases:
             with self.subTest(args=" ".join(args)):
-                proc = self._run(args)
+                proc = self._run_in_process(args)
                 self.assertEqual(proc.returncode, 2)
                 self._assert_tagged(proc, "usage_error")
 
@@ -553,8 +593,8 @@ class LauncherFunctionalTests(unittest.TestCase):
                     "http://127.0.0.1:9/v1?", "http://127.0.0.1:9/v1#frag")
         for bad in bad_urls:
             with self.subTest(bad=repr(bad)):
-                proc = self._run(["--harness", "pi", "--binary", binary,
-                                  "--workspace", str(self.workspace)], base_url=bad)
+                proc = self._run_in_process(["--harness", "pi", "--binary", binary,
+                                             "--workspace", str(self.workspace)], base_url=bad)
                 self.assertEqual(proc.returncode, 2)
                 self._assert_tagged(proc, "invalid_base_url")
 
@@ -576,8 +616,8 @@ class LauncherFunctionalTests(unittest.TestCase):
                    str(self.root) + "/sub/../workspace",
                    str(self.root) + "/./workspace"):
             with self.subTest(ws=ws):
-                proc = self._run(["--harness", "pi", "--binary", binary,
-                                  "--workspace", ws])
+                proc = self._run_in_process(["--harness", "pi", "--binary", binary,
+                                             "--workspace", ws])
                 self.assertEqual(proc.returncode, 4)
                 self._assert_tagged(proc, "invalid_workspace")
 
@@ -588,25 +628,25 @@ class LauncherFunctionalTests(unittest.TestCase):
         outside.mkdir()
         link = self.root / "home-link"
         os.symlink(str(outside), str(link))
-        proc = self._run(["--harness", "aimo", "--binary", binary,
-                          "--workspace", str(self.workspace), "--", "--dump",
-                          str(self.root / "never.txt")], home=str(link / "home"))
+        proc = self._run_in_process(["--harness", "aimo", "--binary", binary,
+                                     "--workspace", str(self.workspace), "--", "--dump",
+                                     str(self.root / "never.txt")], home=str(link / "home"))
         self.assertEqual(proc.returncode, 5)
         self._assert_tagged(proc, "invalid_home")
         self.assertEqual(os.listdir(outside), [])
 
-        proc = self._run(["--harness", "aimo", "--binary", binary,
-                          "--workspace", str(self.workspace)],
-                         home=str(self.root / "sub" / ".." / "evil-home"))
+        proc = self._run_in_process(["--harness", "aimo", "--binary", binary,
+                                     "--workspace", str(self.workspace)],
+                                    home=str(self.root / "sub" / ".." / "evil-home"))
         self.assertEqual(proc.returncode, 5)
         self._assert_tagged(proc, "invalid_home")
         self.assertFalse((self.root / "evil-home").exists())
 
     def test_usage_errors_route_through_tagged_redacted_channel(self):
         # WRP-3: CLI/usage errors must not leak raw argv (sk-sbx-*) anywhere.
-        proc = self._run(["--harness", "aimo", "--binary", "/nonexistent/x",
-                          "--workspace", str(self.workspace),
-                          "--extra-flag", TEST_KEY])
+        proc = self._run_in_process(["--harness", "aimo", "--binary", "/nonexistent/x",
+                                     "--workspace", str(self.workspace),
+                                     "--extra-flag", TEST_KEY])
         self.assertEqual(proc.returncode, 2)
         self._assert_tagged(proc, "usage_error")
         self.assertNotIn(TEST_KEY, proc.stdout + proc.stderr)

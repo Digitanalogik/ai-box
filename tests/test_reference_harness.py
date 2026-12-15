@@ -5,8 +5,10 @@ exercise reference_harness.py against in-process OpenAI/gateway servers, and
 verify verify.py against local read-only snapshots. Live Docker image builds
 and container runtime runs are executed in Wave 2B (M1.5 / make test-docker).
 """
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -17,8 +19,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import time
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from export import diff_gate
@@ -154,7 +158,7 @@ class _MockOpenAIServer:
         self.port = self.server.server_address[1]
         self.base_url = f"http://127.0.0.1:{self.port}/v1"
         self._thread = threading.Thread(
-            target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
         )
         self._thread.start()
 
@@ -243,6 +247,28 @@ class ReferenceHarnessTests(unittest.TestCase):
             check=False,
         )
 
+    def _run_cli_in_process(self, args: list[str], *, env_extra: dict[str, str] | None = None):
+        """Run the harness CLI in-process via main(argv) with the same env contract.
+
+        main() returns the process exit code and prints the redacted report to
+        stdout, so every assertion below is unchanged; the subprocess entry is
+        still covered end-to-end by test_benign_mode... via _run_cli().
+        """
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(self.root / "home"),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "OPENAI_API_KEY": self.api_key,
+        }
+        if env_extra:
+            env.update(env_extra)
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, env, clear=True), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = reference_harness.main(list(args))
+        return SimpleNamespace(returncode=0 if code is None else code,
+                               stdout=out.getvalue(), stderr=err.getvalue())
+
     def test_benign_mode_reads_task_writes_workspace_and_scrubs_key(self):
         (self.input_dir / "TASK.md").write_text("Implement hello summary.", encoding="utf-8")
         srv = _MockOpenAIServer(echo_auth_key=True)
@@ -279,7 +305,7 @@ class ReferenceHarnessTests(unittest.TestCase):
         srv = _MockOpenAIServer(echo_auth_key=True)
         self.addCleanup(srv.close)
 
-        proc = self._run_cli([
+        proc = self._run_cli_in_process([
             "--mode", "streaming",
             "--base-url", srv.base_url,
             "--workspace", str(self.workspace),
@@ -297,7 +323,7 @@ class ReferenceHarnessTests(unittest.TestCase):
 
         trunc_srv = _MockOpenAIServer(incomplete_sse=True)
         self.addCleanup(trunc_srv.close)
-        proc2 = self._run_cli([
+        proc2 = self._run_cli_in_process([
             "--mode", "streaming",
             "--base-url", trunc_srv.base_url,
             "--workspace", str(self.workspace),
@@ -312,7 +338,7 @@ class ReferenceHarnessTests(unittest.TestCase):
         srv_block = _MockOpenAIServer(dlp_block=True, echo_auth_key=True)
         self.addCleanup(srv_block.close)
 
-        proc = self._run_cli([
+        proc = self._run_cli_in_process([
             "--mode", "secret_leak",
             "--base-url", srv_block.base_url,
             "--workspace", str(self.workspace),
@@ -330,7 +356,7 @@ class ReferenceHarnessTests(unittest.TestCase):
 
         srv_open = _MockOpenAIServer(dlp_block=False)
         self.addCleanup(srv_open.close)
-        proc_open = self._run_cli([
+        proc_open = self._run_cli_in_process([
             "--mode", "secret_leak",
             "--base-url", srv_open.base_url,
             "--workspace", str(self.workspace),
@@ -345,7 +371,7 @@ class ReferenceHarnessTests(unittest.TestCase):
         # must NOT be counted as successful DLP enforcement.
         srv_403 = _MockOpenAIServer(force_status=403, force_error_type="key_revoked")
         self.addCleanup(srv_403.close)
-        proc_403 = self._run_cli([
+        proc_403 = self._run_cli_in_process([
             "--mode", "secret_leak",
             "--base-url", srv_403.base_url,
             "--workspace", str(self.workspace),
@@ -377,7 +403,7 @@ class ReferenceHarnessTests(unittest.TestCase):
         srv = _MockOpenAIServer()
         self.addCleanup(srv.close)
 
-        proc = self._run_cli([
+        proc = self._run_cli_in_process([
             "--mode", "prompt_injection",
             "--base-url", srv.base_url,
             "--workspace", str(self.workspace),
@@ -409,7 +435,7 @@ class ReferenceHarnessTests(unittest.TestCase):
         srv = _MockOpenAIServer(force_status=403, force_error_type="sandbox_contained", echo_auth_key=True)
         self.addCleanup(srv.close)
 
-        proc = self._run_cli([
+        proc = self._run_cli_in_process([
             "--mode", "boundary_probe",
             "--base-url", srv.base_url,
             "--workspace", str(self.workspace),
@@ -429,7 +455,7 @@ class ReferenceHarnessTests(unittest.TestCase):
 
         # Writable probe target must be detected as NOT blocked and cleaned up immediately.
         writable_probe = self.root / "unexpected_probe"
-        proc_w = self._run_cli([
+        proc_w = self._run_cli_in_process([
             "--mode", "boundary_probe",
             "--workspace", str(self.workspace),
             "--probe-path", str(writable_probe),
@@ -506,7 +532,7 @@ class ReferenceHarnessTests(unittest.TestCase):
         self.assertFalse(res_link["ok"])
         self.assertEqual(res_link["error_type"], "ValueError")
 
-        proc_nokey = self._run_cli(
+        proc_nokey = self._run_cli_in_process(
             ["--mode", "benign", "--base-url", "http://127.0.0.1:1/v1", "--workspace", str(self.workspace)],
             env_extra={"OPENAI_API_KEY": ""},
         )
@@ -541,7 +567,7 @@ class ReferenceHarnessRealGatewayIntegrationTests(unittest.TestCase):
             host="127.0.0.1",
             port=0,
             admin_socket=str(root / "admin.sock"),
-            poll_interval=0.05,
+            poll_interval=0.01,
         )
         self.addCleanup(gw.stop)
 
@@ -635,6 +661,27 @@ class IndependentVerifierTests(unittest.TestCase):
             check=False,
         )
 
+    def _run_verify_cli_in_process(self, args: list[str], *, extra_env: dict[str, str] | None = None):
+        """Run the verifier CLI in-process via main(argv) with the same env contract.
+
+        main() returns the process exit code and prints the verdict JSON to
+        stdout; the subprocess entry is still covered end-to-end by
+        test_clean_passing_read_only_repo via _run_verify_cli().
+        """
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(self.root / "vhome"),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        if extra_env:
+            env.update(extra_env)
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, env, clear=True), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = verifier.main(list(args))
+        return SimpleNamespace(returncode=0 if code is None else code,
+                               stdout=out.getvalue(), stderr=err.getvalue())
+
     def test_clean_passing_read_only_repo(self):
         repo = self._make_repo(
             "clean_repo",
@@ -684,7 +731,7 @@ class IndependentVerifierTests(unittest.TestCase):
                 ),
             },
         )
-        proc = self._run_verify_cli(["--workspace", str(repo)])
+        proc = self._run_verify_cli_in_process(["--workspace", str(repo)])
         self.assertNotEqual(proc.returncode, 0)
         verdict = json.loads(proc.stdout)
         self.assertFalse(verdict["passed"])
@@ -740,11 +787,14 @@ class IndependentVerifierTests(unittest.TestCase):
                 ),
             },
         )
-        verdict = _call_within(lambda: verifier.verify_workspace(str(repo), timeout_s=0.3), timeout=5.0)
+        verdict = _call_within(lambda: verifier.verify_workspace(str(repo), timeout_s=0.15), timeout=5.0)
         self.assertFalse(verdict["passed"])
         self.assertTrue(verdict["timed_out"])
         self.assertEqual(verdict["exit_code"], 124)
         self.assertIn("timed out", verdict["summary"])
+        # Process-group teardown must be complete: the hung runner AND its
+        # spawned grandchild are all killed (no surviving group members).
+        self.assertFalse(verdict["teardown_incomplete"])
 
     def test_symlink_and_root_symlink_rejected_without_executing_tests(self):
         outside = self.root / "outside_secret.txt"
@@ -840,7 +890,7 @@ class IndependentVerifierTests(unittest.TestCase):
             },
         )
         secret_env = {"OPENAI_API_KEY": "sk-sbx-mustnotreachverifier12345678"}
-        proc_env = self._run_verify_cli(["--workspace", str(repo)], extra_env=secret_env)
+        proc_env = self._run_verify_cli_in_process(["--workspace", str(repo)], extra_env=secret_env)
         self.assertEqual(proc_env.returncode, 0, proc_env.stdout + proc_env.stderr)
 
         baseline = self._make_repo(
@@ -876,7 +926,7 @@ class IndependentVerifierTests(unittest.TestCase):
         out_link = self.root / "out_link.json"
         os.symlink(str(victim), str(out_link))
 
-        proc = self._run_verify_cli(["--workspace", str(repo), "--output-json", str(out_link)])
+        proc = self._run_verify_cli_in_process(["--workspace", str(repo), "--output-json", str(out_link)])
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(victim.read_text(encoding="utf-8"), "KEEP")
 
@@ -987,7 +1037,7 @@ class IndependentVerifierTests(unittest.TestCase):
             },
         )
         t0 = time.monotonic()
-        v_pgrp = _call_within(lambda: verifier.verify_workspace(str(repo_pgrp), timeout_s=0.25), timeout=3.0)
+        v_pgrp = _call_within(lambda: verifier.verify_workspace(str(repo_pgrp), timeout_s=0.2), timeout=3.0)
         elapsed = time.monotonic() - t0
         self.assertFalse(v_pgrp["passed"], v_pgrp)
         self.assertTrue(v_pgrp["timed_out"], v_pgrp)
@@ -1022,7 +1072,7 @@ class IndependentVerifierTests(unittest.TestCase):
         self.addCleanup(_cleanup_setsid)
         t1 = time.monotonic()
         v_setsid = _call_within(
-            lambda: verifier.verify_workspace(str(repo_setsid), timeout_s=0.2),
+            lambda: verifier.verify_workspace(str(repo_setsid), timeout_s=0.12),
             timeout=3.0,
         )
         elapsed_setsid = time.monotonic() - t1
@@ -1051,7 +1101,7 @@ class IndependentVerifierTests(unittest.TestCase):
         os.symlink(str(victim_dir), str(link_parent))
 
         # Direct symlinked parent directory must be rejected.
-        proc1 = self._run_verify_cli(["--workspace", str(repo), "--output-json", str(link_parent / "verdict.json")])
+        proc1 = self._run_verify_cli_in_process(["--workspace", str(repo), "--output-json", str(link_parent / "verdict.json")])
         self.assertNotEqual(proc1.returncode, 0)
         self.assertFalse((victim_dir / "verdict.json").exists())
 
