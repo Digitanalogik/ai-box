@@ -82,6 +82,33 @@ Maintain state-of-the-art agentic security rigor across every slice:
 7. **Self-Check for Over-Engineering (Stop & Ask Owner):**
    Stop and ask Tatu one concrete question if your diff: handles a failure never observed, serves multiple users/nodes/clusters, adds a simulator for something runnable in the VM, is mostly ceremony for code that has never executed live, or is on a 3rd hardening pass of the same function. When a live run fails, fix the smallest thing and re-run.
 
+### 4.1 Astra (Codex) — Lessons from Fable and Carbon
+
+The [Fable 5.2 review](docs/audit/EXTERNAL-AUDIT-FABLE.md) (`FBL-01`–`FBL-10`) and
+[Carbon review](docs/audit/EXTERNAL-AUDIT-CARBON.md) (`CBN-01`–`CBN-14`) examined `6d0b449` on 2026-12-15.
+The team adopted the reset in `ce6fa27`. Check the current branch and [roadmap](docs/ROADMAP.md) §5
+before treating an old finding as open. Treat the rehearsal guides as drafts until exercised.
+
+- **Separate prevention from evidence.** Fable saw the gateway block a request that the collector missed.
+  Stage 1 generated its own sensor readiness signals. Compare expected events with recorded events by class,
+  even when the drop count is zero. State exactly what the gateway, kernel, verifier and export log each observed.
+- **Follow a real task across components.** Carbon showed why multiple reviewers can share a mistaken assumption.
+  Trace the task from CLI to harness and local model, then through independent verification and scoring.
+  Check what each consumer received and whether the expected score is reachable. Report task success,
+  readiness for review and human approval separately.
+- **Keep evidence in context.** At audit time, the 548-test run (8 skipped) and six Docker passes with
+  the reference harness left the real coding agent untested. Distinguish prior reports, code inspection,
+  hypotheses and personal observations. Include commands, redacted results, limitations and what was not run.
+- **Protect Tatu's time.** Name the live run each fix enables. Start with S1, then cover S1–S4.
+  P0 covers host and LAN isolation, permitted mounts, multipart secret handling, recovery and container lifetime.
+  Timebox the M2 sensor experiment to 48 hours and measure coverage, drops, tool compatibility and overhead.
+  If the evidence falls short, follow the roadmap's VM fallback and narrow the claims. In P1, check evidence
+  continuity, verifier independence, runtime assumptions, barrier timing, export review, resource limits,
+  task delivery and the resulting scorecard.
+- **Keep the review small.** Apply §4 to the current diff. Reuse existing code, fix the observed failure
+  and repeat the same workload. Preserve the strict gateway, external isolation check, frozen workspace
+  inspection and human approval bound to the reviewed digest. Evaluate replacement tools after live proof.
+
 ---
 
 ## 5. Forbidden Git & Hygiene Actions
