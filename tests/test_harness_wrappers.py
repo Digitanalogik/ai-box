@@ -27,8 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
 HARNESS_IDS = ("aimo", "hermes", "pi", "codex")
-PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent",
-                "pi": "pi-agent"}
+PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent"}
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 
 FORBIDDEN_TOOLS = re.compile(r"\b(sudo|curl|wget|nc|ncat|netcat|ssh|scp|dnsutils|su)\b", re.I)
@@ -92,6 +91,11 @@ def lint_dockerfile(text, harness_id):
             problems.append("pin-missing")
         if "--no-cache-dir" not in directive_text:
             problems.append("pip-cache")
+    elif harness_id == "pi":
+        if ('test "$PI_VERSION" = "1.10.0"' not in directive_text
+                or "9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82  /tmp/pi-linux-x64.tar.gz" not in directive_text
+                or "sha256sum -c -" not in directive_text):
+            problems.append("pin-missing")
     elif f'"@openai/codex@${{{upper}_VERSION}}"' not in directive_text:
         problems.append("pin-missing")
     if harness_id == "codex":
@@ -208,6 +212,11 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertIn("readlink -f /usr/local/bin/codex", codex)
         tampered = codex.replace("readlink -f /usr/local/bin/codex", "true")
         self.assertIn("codex-shim-missing", lint_dockerfile(tampered, "codex"))
+
+    def test_pi_offline_release_requires_checksum(self):
+        image = (HARNESSES_DIR / "pi" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("PI_OFFLINE=1", image)
+        self.assertIn("pin-missing", lint_dockerfile(image.replace("sha256sum -c -", "true"), "pi"))
 
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.

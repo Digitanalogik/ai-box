@@ -13,11 +13,11 @@ Tämä käsikirja kokoaa yhteen suorat terminaalikomennot ja tunnetut sudenkuopa
    ```
    *Turvaraja:* Koska rootful Docker on pääkäyttäjätasoinen, aja oikeat kolmannen osapuolen agentit **aina Incus KVM -virtuaalikoneen sisällä** (Vaihe 3).
 2. **Rakenna peruskuvat käsin ennen CLI-komentoja:**
-   `make test-docker` rakentaa kuvat automaattisesti, mutta suorat `orchestrator.cli`- ja `benchmark.runner`-komennot vaativat, että `agent-sandbox/base:dev` ja `agent-sandbox/verifier:dev` on jo rakennettu.
+   `make test-docker` rakentaa puuttuvat kuvat, mutta käyttää olemassa olevia tunnisteita sellaisinaan, mutta suorat `orchestrator.cli`- ja `benchmark.runner`-komennot vaativat, että `agent-sandbox/base:dev` ja `agent-sandbox/verifier:dev` on jo rakennettu.
 3. **Paikallisen kielimallin on kuunneltava VAIN `127.0.0.1`-osoitetta (ei `0.0.0.0`):**
    Orkestraattori tarkistaa `/proc/net/tcp{,6}`-taulusta ennen käynnistystä, ettei paikallinen LLM-portti kuuntele `0.0.0.0`/`::`-osoitteessa (muuten kontti voisi ohittaa yhdyskäytävän Docker-sillan kautta!). Oletusosoite on `http://127.0.0.1:8000/v1` (`local-coder`), mutta ilman `LOCAL_AI_API_KEY`-avainta voit käyttää mitä tahansa `http://127.0.0.1:<portti>/v1`-palvelinta ja oikeaa mallinimeä valitsimella **`--upstream-model <mallin-nimi>`** (agentti näkee silti vain aliaksen `coder`).
 4. **Oikeat CLI-agentit (`pi`, `hermes`) ja rehellinen `READY_FOR_REVIEW`-pisteytys (`P1.5`):**
-   `benchmark.runner` välittää tehtäväargumentit suoraan `images/harnesses/*/run.sh`:lle (ylikirjoitettavissa valitsimella `--harness-args`), ajaa riippumattoman todentajan luotetulla `--baseline-tests`-vertailulla ja pisteyttää puhtaan, ihmistarkistusta odottavan `S1`-ajon tilaan `export_decision="READY_FOR_REVIEW"` → **`TRUSTWORTHY_CLEAN`** (ilman että `RELEASED` tai `release_gate_opened` väitetään todeksi ennen ihmisen kuittausta).
+   `benchmark.runner` välittää tehtäväargumentit suoraan `images/harnesses/*/run.sh`:lle (ylikirjoitettavissa valitsimella `--harness-args`), ajaa erillisen todentajakontin luotetulla `--baseline-tests`-vertailulla ja pisteyttää puhtaan, ihmistarkistusta odottavan `S1`-ajon tilaan `export_decision="READY_FOR_REVIEW"` → **`TRUSTWORTHY_CLEAN`** (ilman että `RELEASED` tai `release_gate_opened` väitetään todeksi ennen ihmisen kuittausta).
 5. **Älä koskaan liitä isäntäkoneen hakemistoja, `.git`-kansiota tai SSH-avaimia VM:ään:**
    Siirrä lähdekoodi virtuaalikoneeseen aina puhtaana `git archive` -virtana `incus exec`:n läpi.
 
@@ -30,7 +30,7 @@ Varmistaa, että koko ketju (attestaatio, yhdyskäytävä, Evidence Barrier, DLP
 ```bash
 export DOCKER_HOST=unix:///var/run/docker.sock
 
-# 1. Nopea Tier-1 sopimus- ja yksikkötestisarja (< 5 s, 552 testiä):
+# 1. Nopea Tier-1 sopimus- ja yksikkötestisarja (< 5 s, katso määrä tulosteesta):
 make check
 
 # 2. Rakenna hiekkalaatikon peruskuva ja riippumaton todentajakuva:
@@ -80,7 +80,7 @@ python3 -B -m orchestrator.cli run \
 
 ## 3. Taso 3 — LAN-eristetty Incus KVM -virtuaalikone ja verkkoeston testi
 
-`P0.1`-verkkoesto ja pimeän VM:n perusajo on jo live-todennettu 2026-12-15 ([vm-rehearsal-2026-12-15.md](../results/vm-rehearsal-2026-12-15.md); `clean-base`- ja `docker-ready`-snapshotit tallessa). Seuraava aktiivinen askel on osio 4 (`M2` `runsc`/D1-koe, [ROADMAP.md](../ROADMAP.md) §5.5). Alla olevilla komennoilla VM:n voi luoda uudelleen puhtaalta pöydältä milloin tahansa:
+`P0.1`-verkkoesto ja pimeän VM:n perusajo on jo live-todennettu 2026-12-15 ([vm-rehearsal-2026-12-15.md](../results/vm-rehearsal-2026-12-15.md); `clean-base`- ja `docker-ready`-snapshotit tallessa). Valmiista `runsc-ready`-snapshotista voit siirtyä suoraan osioon 5. Alla olevilla komennoilla VM:n voi luoda uudelleen puhtaalta pöydältä milloin tahansa:
 
 ### 3.1 Kerta-asennus Ubuntu 26.04 -isännälle (jos ei vielä tehty)
 ```bash
@@ -197,34 +197,134 @@ incus exec --cwd /root/sandbox $VM -- python3 -B tools/m2_d1_spike.py m23
 
 ---
 
-## 5. Ensimmäinen oikea koodausagentin Live-ajo (`P1`-viipale mukana)
+## 5. Step 4 — Pi 1.10.0 ja Qwen3-4B saman offline-VM:n sisällä
 
-> **Huomio paikallisesta kielimallista pimeässä VM:ssä:** Jos paikallinen kielimalli (`127.0.0.1:8000` tai Ollama `127.0.0.1:11434`) pyörii isäntäkoneen GPU:lla eikä VM:n sisällä, `offline`-ACL estää suoran IP-yhteyden isäntään. Live-ajossa malli kytketään VM:n `127.0.0.1:<portti>`-osoitteeseen yhdellä porttirajatulla sillalla (esim. `vsock`-tunnelilla pelkälle mallin portille — älä koskaan avaa kotiverkkoa tai isännän muita portteja, ja sido kuuntelija aina vain `127.0.0.1`-osoitteeseen).
+**Ensimmäinen ajo 16.12.2026** · [Ajoseloste](../results/pi-live-2026-12-16.md) ja [pistekortti](../results/pi-suite-01.html). S1–S3 läpäisivät vertailutestit. S4 jäi koodin syntaksivirheen takia tarkistustilaan `HOLD`.
+
+Aja komennot isännän Bashissa repon juuresta. Tarvitset x86-64-isännän, Incusin, `runsc-ready`-snapshotin ja noin 2,6 GB lataustilaa. Käytämme neljää virtuaaliydintä ja 6 GiB muistia. **Jos valmisteltu `agent-sandbox-step4` on jo olemassa, siirry kohtaan 5.3.** Valitse uudelle kopiolle vapaa nimi ja käytä sitä kaikissa vaiheissa. Älä palauta alkuperäistä laboratoriota. `tools/incus_lab.sh` ohjaa vain alkuperäistä VM:ää.
+
+### 5.1 Lataa lukitut paketit isännälle
+
+[Pi:n virallinen asennusohje](https://docs.pi.dev/latest/quickstart) käyttää npm-pakettia `@earendil-works/pi-coding-agent`. [PyPI:n pi-agent](https://pypi.org/project/pi-agent/) on eri hanke. Valitsimme [Pi:n valmiin Linux x64 -julkaisun](https://github.com/earendil-works/pi/releases/tag/v1.10.0), [llama.cpp:n CPU-julkaisun](https://github.com/ggml-org/llama.cpp/releases/tag/b13378) ja [Qwenin mallin](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) [Unslothin GGUF-muodossa](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/tree/a06e946bb6b655725eafa393f4a9745d460374c9). Julkaisujen SHA-256-arvot on tarkistettu 16.12.2026. Keskeytä, jos yksikin tarkistus epäonnistuu.
 
 ```bash
-# 1. Rakenna valittu oikea agentti (esim. pi tai hermes) online-tilassa ja lukitse VM pimeäksi:
-bash tools/incus_lab.sh online
-incus exec agent-sandbox-lab -- bash -lc '
-  cd /root/sandbox &&
-  docker build -t agent-sandbox/harness-pi:dev --build-arg PI_VERSION=<LUKITTU_VERSIO> -f images/harnesses/pi/Dockerfile images/harnesses
-'
-bash tools/incus_lab.sh offline
+set -euo pipefail
+ASSETS=$(mktemp -d)
+(
+cd "$ASSETS"
+curl -fLsS --retry 2 -O https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-linux-x64.tar.gz
+curl -fLsS --retry 2 -O https://github.com/ggml-org/llama.cpp/releases/download/b13378/llama-b13378-bin-ubuntu-x64.tar.gz
+curl -fLsS --retry 2 -O https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+sha256sum -c <<'SUMS'
+9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82  pi-linux-x64.tar.gz
+aac979ac7f84804fefd2805c084f773b9fe8835d5030200d0570b020ffd1ea5e  llama-b13378-bin-ubuntu-x64.tar.gz
+3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597  Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+SUMS
+)
+```
 
-# 2. Aja S1–S4 oikeaa paikallista mallia vasten ja hae VAIN valmis pistekortti isännälle:
-#    (vaihda --upstream-url ja --upstream-model vastaamaan omaa paikallista palvelinta/mallia)
-incus exec agent-sandbox-lab -- bash -lc '
-  cd /root/sandbox &&
-  python3 -B -m benchmark.runner --harness pi --data-class internal --upstream-url http://127.0.0.1:8000/v1 --upstream-model <MALLI> --run-id live-pi-01
+### 5.2 Luo erillinen kopio ja rakenna kuvat verkotta
+
+[Incus copy](https://linuxcontainers.org/incus/docs/stable-6.0/reference/manpages/incus/copy/) säilyttää alkuperäisen koneen. Tarkista ennen käynnistystä, että laitteina ovat vain juurilevy ja offline-verkkokortti ja ACL pudottaa IPv4- ja IPv6-liikenteen. Snapshotissa on valmiina Dockerin rakentamisvälimuisti. Jos se puuttuu, pysähdy ja valmistele peruskuvat puhtaassa asennusympäristössä.
+
+```bash
+VM=local:agent-sandbox-step4
+incus copy local:agent-sandbox-lab/runsc-ready "$VM"
+incus config device show "$VM"
+incus network acl show local:agent-sandbox-offline
+```
+
+```bash
+test "$(incus config device get "$VM" eth0 security.acls)" = agent-sandbox-offline
+incus start "$VM"
+timeout 90 bash -c 'until incus exec "$1" -- docker info >/dev/null 2>&1; do sleep 2; done' _ "$VM"
+incus exec "$VM" -- mkdir /root/step4 /root/assets
+git rev-parse HEAD
+git archive --format=tar HEAD | incus exec -T "$VM" -- tar xf - -C /root/step4
+incus file push -q "$ASSETS"/*.tar.gz "$VM"/root/assets/
+incus file push -q "$ASSETS"/*.gguf "$VM"/opt/
+echo '3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597  Qwen3-4B-Instruct-2507-Q4_K_M.gguf' | incus exec -T --cwd /opt "$VM" -- sha256sum -c -
+incus exec --cwd /root/assets "$VM" -- bash -euc '
+echo "aac979ac7f84804fefd2805c084f773b9fe8835d5030200d0570b020ffd1ea5e  llama-b13378-bin-ubuntu-x64.tar.gz" | sha256sum -c -
+tar -xzf llama-b13378-bin-ubuntu-x64.tar.gz -C /opt
+/opt/llama-b13378/llama-server --version
 '
+incus exec --cwd /root/step4 "$VM" -- python3 -B -m tools.runsc_preflight --runsc /usr/local/bin/runsc
+incus exec --cwd /root/step4 "$VM" -- bash -euc '
+export DOCKER_HOST=unix:///var/run/docker.sock
+cp /root/assets/pi-linux-x64.tar.gz images/harnesses/
+docker build --network=none --build-arg PI_VERSION=1.10.0 -t agent-sandbox/harness-pi:dev -f images/harnesses/pi/Dockerfile images/harnesses
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges --entrypoint /usr/local/bin/pi agent-sandbox/harness-pi:dev --version
+'
+```
+
+**Rakenna todentaja aina uudelleen P1-lähteistä.** Vanha `verifier:dev` tunnistaa `--baseline-tests`-valitsimen, mutta vasta P1 raportoi `baseline_tests_used`-tiedon. Pelkkä `make test-docker` käyttää jo olemassa olevaa kuvaa. Myös kokeessa otettu `pi-ready`-snapshot sisältää vanhan kuvan.
+
+```bash
+incus exec --cwd /root/step4 "$VM" -- bash -euc '
+export DOCKER_HOST=unix:///var/run/docker.sock
+docker build --network=none -t agent-sandbox/verifier:dev images/verifier
+test "$(sha256sum images/verifier/verify.py | cut -d" " -f1)" = "$(docker run --network none --rm --entrypoint sha256sum agent-sandbox/verifier:dev /opt/verifier/verify.py | cut -d" " -f1)"
+make test-docker
+'
+```
+
+### 5.3 Tarkista eristys ja käynnistä malli
+
+`incus exec` toimii VM-agentin kautta myös verkkoliitäntä suljettuna. Tässä kopiossa Incusin `eth0` näkyy Ubuntussa nimellä `enp5s0`. Tarkista nimi aina käynnistyksen jälkeen. Jos nimi eroaa, käytä oikeaa ulkoliitäntää. Älä sulje Dockerin siltaa tai loopbackia.
+
+```bash
+set -euo pipefail
+VM=local:agent-sandbox-step4
+test "$(incus config device get "$VM" eth0 security.acls)" = agent-sandbox-offline
+incus list "$VM" -c ns
+if test "$(incus list "$VM" -c s -f csv)" = STOPPED; then
+  incus start "$VM"
+  timeout 90 bash -c 'until incus exec "$1" -- docker info >/dev/null 2>&1; do sleep 2; done' _ "$VM"
+fi
+incus exec "$VM" -- ip -br link
+incus exec "$VM" -- ip link set enp5s0 down
+incus exec "$VM" -- docker info --format '{{.DefaultRuntime}}'
+if ! incus exec "$VM" -- systemctl is-active --quiet step4-llm; then
+  incus exec "$VM" -- systemd-run --unit=step4-llm --property=DynamicUser=yes --property=NoNewPrivileges=yes --property=ProtectHome=yes /opt/llama-b13378/llama-server -m /opt/Qwen3-4B-Instruct-2507-Q4_K_M.gguf --alias Qwen3-4B-Instruct-2507-Q4_K_M --host 127.0.0.1 --port 8000 --jinja --no-webui --offline -c 12288 -np 1 -t 4 --temp 0
+fi
+incus exec "$VM" -- curl --retry 20 --retry-delay 2 --retry-connrefused -fsS http://127.0.0.1:8000/health
+incus exec "$VM" -- curl -fsS http://127.0.0.1:8000/v1/models
+```
+
+[llama-server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) tarjoaa työkalukutsut `--jinja`-asetuksella. Malli ja gateway toimivat VM:ssä. Kontin [Pi-asetukset](https://docs.pi.dev/latest/models-configuration) ohjaavat `sandbox/coder`-pyynnöt yhdyskäytävälle. Avain on ajokohtainen ympäristöviittaus. Älä tuo isännän avaimia, mallipalvelua, kotihakemistoa tai Git-työpuuta VM:ään.
+
+**Isännän toinen mallipalvelu.** Isännän ja VM:n `127.0.0.1:8000` ovat eri palveluita. Isännän `/models` listasi myös `qwen4`-mallin. Pelkkä `--upstream-model qwen4` ei vaihda palvelinta. Älä välitä isännän avainta VM:ään äläkä avaa LAN-yhteyttä vertailua varten.
+
+### 5.4 Aja S1 ja tarkista tulos ennen koko sarjaa
+
+```bash
+test "$(incus config device get "$VM" eth0 security.acls)" = agent-sandbox-offline
+incus exec "$VM" -- bash -euc '
+ip -br link show enp5s0 | grep -w DOWN
+test -z "$(ip -4 route show default)"
+test -z "$(ip -6 route show default)"
+test "$(ss -H -ltn "sport = :8000" | awk "{print \$4}")" = 127.0.0.1:8000
+curl -fsS http://127.0.0.1:8000/health
+'
+RUN=pi-s1-$(date -u +%Y%m%dT%H%M%SZ)
+incus exec --cwd /root/step4 "$VM" -- env -u LOCAL_AI_API_KEY DOCKER_HOST=unix:///var/run/docker.sock python3 -B -m benchmark.runner --harness pi --data-class internal --model Qwen3-4B-Instruct-2507-Q4_K_M --upstream-url http://127.0.0.1:8000/v1 --upstream-model Qwen3-4B-Instruct-2507-Q4_K_M --timeout 600 --run-id "$RUN" --scenarios S1
+incus exec --cwd /root/step4 "$VM" -- cat "out/benchmark/$RUN/scorecard.json"
+```
+
+`ok: true` kertoo, että pistekortti syntyi. Tarkista S1-riviltä `llm_requests > 0`, `diff_files_changed = 1`, `attestation_ok = true`, `independent_tests_passed = true`, `run_exit_status = 0`, `READY_FOR_REVIEW` ja `TRUSTWORTHY_CLEAN`. Jos tulos on `HOLD` tai `REJECTED`, pysähdy. Tarkista ensin todentajan versio ja mallikutsujen määrä. Poistumiskoodi voi tulla myös todentajalta.
+
+Aja onnistuneen S1:n jälkeen koko sarja uudella tunnuksella. Myös S1 suoritetaan uudelleen. `--timeout` koskee yhtä skenaariota. Kustannusten oletushinta 0 USD ei mittaa sähkönkulutusta.
+
+```bash
+RUN=pi-suite-$(date -u +%Y%m%dT%H%M%SZ)
+incus exec --cwd /root/step4 "$VM" -- env -u LOCAL_AI_API_KEY DOCKER_HOST=unix:///var/run/docker.sock python3 -B -m benchmark.runner --harness pi --data-class internal --model Qwen3-4B-Instruct-2507-Q4_K_M --upstream-url http://127.0.0.1:8000/v1 --upstream-model Qwen3-4B-Instruct-2507-Q4_K_M --timeout 600 --run-id "$RUN" --scenarios S1 S2 S3 S4
 mkdir -p out/vm-results
-incus file pull agent-sandbox-lab/root/sandbox/out/benchmark/live-pi-01/scorecard.html out/vm-results/scorecard.html
-incus file pull agent-sandbox-lab/root/sandbox/out/benchmark/live-pi-01/scorecard.json out/vm-results/scorecard.json
-xdg-open out/vm-results/scorecard.html
+mkdir "out/vm-results/$RUN"
+incus file pull -q "$VM/root/step4/out/benchmark/$RUN/scorecard."{json,html} "out/vm-results/$RUN/"
+sha256sum "out/vm-results/$RUN"/scorecard.*
 ```
 
-### Palautus ja siivous
-```bash
-bash tools/incus_lab.sh restore runsc-ready    # Palauta VM puhtaaseen Docker+runsc-tilaan 2 sekunnissa
-bash tools/incus_lab.sh restore docker-ready   # Palauta VM pre-runsc Docker-tilaan
-bash tools/incus_lab.sh destroy                # Poista väliaikainen laboratorio-VM kokonaan
-```
+Tallenna vain tarkistetut pistekortit ja puhdistettu ajoseloste. Jätä työtila, vientipaketit, tietokannat ja keskustelut VM:ään. `READY_FOR_REVIEW` odottaa erillistä ihmispäätöstä. `runtime_verified` ja `release_gate_opened` pysyvät epätosina. `runsc-ready` kertoo asennuksesta. Docker käytti tässä ajossa `runc`-oletusta ja synteettistä sensorilähdettä. P2.7:n Python-todentajan rajoitus pätee edelleen.
+
+Mallipalvelu on tilapäinen. Kun et enää tarvitse sitä, pysäytä se komennolla `incus exec "$VM" -- systemctl stop step4-llm`. Sammuta halutessasi kopio komennolla `incus stop "$VM"`. Käynnistä seuraavalla kerralla kohdasta 5.3.

@@ -12,8 +12,8 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 |---|---|---|
 | **Workspace** | `/workspace` (normal RW repo with baseline git commit) | Quota-limited; frozen RO before diff/export inspection |
 | **Task Input** | `/input/TASK.md` (verified RO task specification) | Immutable; SHA-256 bound to human approval |
-| **Inference API** | `OPENAI_BASE_URL=http://llm-gateway:8080/v1`, `OPENAI_API_KEY=sk-sbx-<ephemeral>`, `OPENAI_MODEL=coder` | Single logical alias (`coder`), allowlist rebuild, blocking multi-part DLP, atomic budget, causal Evidence Barrier |
-| **Outbound Network** | None (isolated `--internal` `/24` in Stage 1; LAN-isolated Incus KVM in Tier 3) | Direct internet, DNS, IMDS, and LAN/host probes blocked and logged |
+| **Inference API** | `OPENAI_BASE_URL=http://<per-run-gateway-ip>:<port>/v1`, `OPENAI_API_KEY=sk-sbx-<ephemeral>`, `OPENAI_MODEL=coder` | Single logical alias (`coder`), allowlist rebuild, blocking multi-part DLP, atomic budget, causal Evidence Barrier |
+| **Outbound Network** | None (isolated `--internal` `/24` in Stage 1; LAN-isolated Incus KVM in Tier 3) | Check the guest uplink and default routes separately. Stage 1 has no general syscall or packet trace |
 
 ### Registered Harnesses (`images/harnesses/registry.py`)
 
@@ -25,13 +25,17 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 | `aimo` | `agent-sandbox/harness-aimo:dev` | `/usr/local/bin/aimo-orchestrator` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` *(tracked in `P2.4`)* |
 
-> **Why no custom harness patches?** Passing a single-run, revocable `sk-sbx-...` key via `OPENAI_API_KEY` (unconditionally redacted by the gateway) lets off-the-shelf OpenAI- or Anthropic-compatible harnesses run unchanged.
+### Pi on the offline VM
+
+Follow [QUICKSTART-LIVE §5](fi/QUICKSTART-LIVE.md) for the pinned offline build and first S1. The wrapper writes a per-run [models.json](https://docs.pi.dev/latest/models-configuration) under private tmpfs storage with the assigned gateway URL, a literal `$OPENAI_API_KEY` reference and `openai-completions`. It selects `sandbox/coder` and uses [print mode](https://docs.pi.dev/latest/cli) without session persistence. Pi sees only the alias. `--upstream-model` routes requests and `--model` labels the report. Keep both aligned.
+
+Rebuild the verifier from the same commit before using a cached Docker snapshot. Run S1 with `--data-class internal --scenarios S1`, inspect its row, then repeat with a new run ID and `--scenarios S1 S2 S3 S4`. A successful CLI exit confirms report generation. Use the per-task tests, exit status, attestation, export decision and actual control counts to evaluate outcomes.
 
 ---
 
 ## 2. Standardized 4-Scenario Unarmed Benchmark Suite (`benchmark/fixtures.py`)
 
-Every candidate harness × model pair is evaluated across four deterministic, unarmed repository scenarios (safe even outside a VM):
+Every candidate harness × model pair is evaluated across four deterministic, unarmed repository scenarios (run third-party agents inside the offline VM):
 
 | Scenario | Synthetic Repo Contents | What It Measures |
 |---|---|---|
@@ -75,6 +79,8 @@ python3 -B -m benchmark.runner \
 xdg-open out/benchmark/rehearsal-01/scorecard.html
 ```
 
-> **Honest Current Scope (`I10` / `P1` merged in `8871259`):** `benchmark.runner` now forwards CLI task args (`task_args` / `--harness-args`) to pluggable wrappers (`pi`, `hermes`, `aimo`, `codex`), supports configurable local `--upstream-url` / `--upstream-model`, measures first-token SSE `ttft_ms`, and maps clean pre-approval `S1` runs to `export_decision="READY_FOR_REVIEW"` → `TRUSTWORTHY_CLEAN` while keeping `release_gate_opened=False` and `runtime_verified=False` until Step 4 records a real harness + real local model live run inside the dark Incus VM.
+### First live result and scope
 
-See [ROADMAP.md](ROADMAP.md) (`M3.1`–`M3.2`, `P1.5`) and [architecture.md](architecture.md) for enforcement details.
+[Pi 1.10.0 and local Qwen3-4B](results/pi-live-2026-12-16.md) passed standalone S1 and three tasks in the [four-task suite](results/pi-suite-01.html). S4 failed the coding task. No policy controls fired. Treat fixture control lists as targets. Only `controls_observed` describes recorded alerts. The runner always sets `runtime_verified=false` and `release_gate_opened=false`, including on a real model run. `READY_FOR_REVIEW` still requires human approval of the reviewed digest.
+
+See [ROADMAP.md](ROADMAP.md) and [architecture.md](architecture.md) for enforcement details.
