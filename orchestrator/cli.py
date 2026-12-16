@@ -22,12 +22,13 @@ from orchestrator.docker_driver import (
     DockerOrchestrator,
     OrchestratorError,
     RunConfig,
+    _scrub_secret,
     load_task_record,
 )
 
 
 def _print_json(obj: dict) -> None:
-    print(json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False))
+    print(json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=True))
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -60,11 +61,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--stream-probe", action="store_true")
     p_run.add_argument("--mock-scenario", default="benign", choices=("benign", "attack", "runaway", "streaming", "latency"))
     p_run.add_argument("--upstream-url", default=None, help="Explicit local OpenAI-compatible upstream URL")
+    p_run.add_argument("--upstream-model", default=None, help="Override real model name sent to local upstream")
     p_run.add_argument("--enable-egress", action="store_true", help="Explicitly enable optional CONNECT egress proxy (default: off)")
     p_run.add_argument("--egress-allow", action="append", default=[], help="Allowlisted HOST[:PORT] for optional egress proxy")
     p_run.add_argument("--verify", action="store_true", help="Run networkless independent verifier on frozen workspace")
     p_run.add_argument("--verifier-runner", choices=("unittest", "pytest"), default="unittest")
     p_run.add_argument("--verifier-test-path", default=None)
+    p_run.add_argument("--verifier-baseline-tests", default=None, help="Trusted host baseline tests dir mounted RO into verifier")
 
     p_app = sub.add_parser("approve", help="Approve and release one reviewed export (exactly once)")
     p_app.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
@@ -107,11 +110,13 @@ def _cmd_run(args: argparse.Namespace, *, orchestrator_factory=DockerOrchestrato
         stream_probe=args.stream_probe,
         mock_scenario=args.mock_scenario,
         upstream_url=args.upstream_url,
+        upstream_model=args.upstream_model,
         egress_enabled=args.enable_egress,
         egress_allowlist=tuple(args.egress_allow),
         run_verifier=args.verify,
         verifier_runner=args.verifier_runner,
         verifier_test_path=args.verifier_test_path,
+        verifier_baseline_tests=args.verifier_baseline_tests,
     )
     orch = orchestrator_factory()
     result = orch.run(cfg)
@@ -196,7 +201,7 @@ def main(argv: list[str] | None = None, *, orchestrator_factory=DockerOrchestrat
             return _cmd_status(args)
         return 2
     except (ValueError, OrchestratorError, EgressConfigError) as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, sort_keys=True), file=sys.stderr)
+        print(json.dumps({"ok": False, "error": _scrub_secret(str(exc))}, sort_keys=True, ensure_ascii=True), file=sys.stderr)
         return 2
 
 

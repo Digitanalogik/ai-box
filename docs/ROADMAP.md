@@ -96,7 +96,7 @@ bash tools/incus_lab.sh restore runsc-ready       # instant 2s clean reset
 
 ## 5. Reality-Reset Readiness Tiers (`P0` → `P1` → `P2` → `P3 / PARKED`)
 
-Synthesized from both independent flagship audits ([EXTERNAL-AUDIT-FABLE.md](audit/EXTERNAL-AUDIT-FABLE.md) and [EXTERNAL-AUDIT-CARBON.md](audit/EXTERNAL-AUDIT-CARBON.md)). Governed by the Standing Orders in [AGENTS.md](../AGENTS.md) §4 (`<= 400 LOC` product cap, Stage-2 freeze, 2-agent default loop, mandatory unmocked proof).
+Synthesized from both independent flagship audits ([EXTERNAL-AUDIT-FABLE.md](audit/EXTERNAL-AUDIT-FABLE.md) and [EXTERNAL-AUDIT-CARBON.md](audit/EXTERNAL-AUDIT-CARBON.md)). Governed by the Standing Orders in [AGENTS.md](../AGENTS.md) §4 (focused slices — justify if `> 500 LOC`, Stage-2 freeze, 2-agent default loop, mandatory unmocked proof).
 
 ### 5.1 `P0` — Safe Disposable VM Launch Gate (MUST LAND BEFORE Untrusted VM Runs)
 *Scope: Only flaws that endanger Tatu's host workstation/home LAN or break core `I1`/`I3`/`I6`/`I9` invariants inside the disposable Incus VM. Target: **one single slice `feat/p0-vm-readiness` (`<= 120 LOC` product diff)**.*

@@ -330,7 +330,8 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
         upstream_requests: list[dict],
     ) -> None:
         self.assertTrue(res.attestation_ok, res.attestation_violations)
-        # 1 & 2: Request reached Gateway + upstream and parked on Evidence Barrier BEFORE breach.
+        # 1 & 2: Request reached Gateway and parked on Evidence Barrier BEFORE breach,
+        # without dispatching the prompt upstream (P1.4 / CBN-06 pre-dispatch I4).
         self.assertTrue(
             probe_state["barrier_entered"].is_set(),
             "Evidence Barrier was never entered (no in-flight HTTP request observed)",
@@ -339,8 +340,8 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             probe_state["entered_before_breach"] and probe_state["entered_before_breach"][0],
             "Request did not enter Evidence Barrier prior to breach ingestion",
         )
-        self.assertGreaterEqual(
-            len(upstream_requests), 1, "Upstream mock LLM never received the gated request"
+        self.assertEqual(
+            len(upstream_requests), 0, "Pre-dispatch barrier must withhold prompt from upstream LLM (CBN-06)"
         )
         # 3: Breach withheld Byte 1 before response release.
         self.assertTrue(probe_state["breach_ingested"].is_set(), "Breach was never ingested")

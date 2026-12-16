@@ -271,6 +271,18 @@ def _validate_scalar_params(req: dict, keys: tuple[str, ...], *, api: str, limit
         elif k == "top_p":
             if type(v) not in (int, float) or type(v) is bool or not math.isfinite(v) or not 0.0 < v <= 1.0:
                 raise Refused(400, "invalid_value", "top_p must be in (0, 1]")
+        elif k in ("frequency_penalty", "presence_penalty"):
+            if type(v) not in (int, float) or type(v) is bool or not math.isfinite(v) or not -2.0 <= v <= 2.0:
+                raise Refused(400, "invalid_value", f"{k} must be between -2 and 2")
+        elif k == "user":
+            if type(v) is not str or len(v) > 128:
+                raise Refused(400, "invalid_value", "user must be a string <= 128 chars")
+        elif k == "reasoning_effort":
+            if type(v) is not str or v not in ("minimal", "low", "medium", "high"):
+                raise Refused(400, "invalid_value", "unsupported reasoning_effort")
+        elif k == "store":
+            if v is not False:
+                raise Refused(400, "invalid_value", "store must be false")
         elif k in ("top_k",):
             if type(v) is not int or v < 1:
                 raise Refused(400, "invalid_value", "top_k must be a positive integer")
@@ -295,6 +307,13 @@ def _validate_scalar_params(req: dict, keys: tuple[str, ...], *, api: str, limit
     return out
 
 
+_OPENAI_NULLABLE_OPT = frozenset({
+    "temperature", "top_p", "stop", "seed", "frequency_penalty", "presence_penalty",
+    "parallel_tool_calls", "response_format", "tool_choice", "tools", "stream_options",
+    "user", "reasoning_effort", "store",
+})
+
+
 def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
     """Allowlist-rebuild an OpenAI /v1/chat/completions payload."""
     _check_unknown(
@@ -303,9 +322,11 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
             "model", "messages", "tools", "tool_choice", "max_tokens", "max_completion_tokens",
             "temperature", "top_p", "stream", "stream_options", "stop", "seed",
             "parallel_tool_calls", "response_format", "n",
+            "frequency_penalty", "presence_penalty", "user", "reasoning_effort", "store",
         },
         "request",
     )
+    req = {k: v for k, v in req.items() if not (v is None and k in _OPENAI_NULLABLE_OPT)}
     if "n" in req and (type(req["n"]) is not int or req["n"] != 1):
         raise Refused(400, "invalid_value", "n must be 1")
     if "max_tokens" in req and "max_completion_tokens" in req:
@@ -348,11 +369,15 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
                 entry["name"] = m["name"]
             msgs.append(entry)
         elif role == "assistant":
-            _check_unknown(m, {"role", "content", "tool_calls", "name", "refusal"}, where)
+            _check_unknown(m, {"role", "content", "tool_calls", "name", "refusal", "reasoning_content"}, where)
             raw_content = m.get("content")
             if "refusal" in m and m["refusal"] is not None and type(m["refusal"]) is not str:
                 raise Refused(400, "invalid_value", f"{where}.refusal must be a string or null")
+            if "reasoning_content" in m and m["reasoning_content"] is not None and type(m["reasoning_content"]) is not str:
+                raise Refused(400, "invalid_value", f"{where}.reasoning_content must be a string or null")
             entry = {"role": "assistant", "content": "" if raw_content is None else _text_parts(raw_content, where)}
+            if type(m.get("reasoning_content")) is str:
+                entry["reasoning_content"] = m["reasoning_content"]
             if "tool_calls" in m and m["tool_calls"] is not None:
                 if type(m["tool_calls"]) is not list:
                     raise Refused(400, "invalid_value", f"{where}.tool_calls must be a list")
@@ -396,21 +421,24 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
             _check_unknown(fn, {"name", "description", "parameters", "strict"}, f"{t_where}.function")
             if type(fn.get("name")) is not str or not fn["name"]:
                 raise Refused(400, "invalid_value", f"{t_where}.function.name must be a non-empty string")
-            if "description" in fn and type(fn["description"]) is not str:
+            if "description" in fn and fn["description"] is not None and type(fn["description"]) is not str:
                 raise Refused(400, "invalid_value", f"{t_where}.function.description must be a string")
             if "parameters" in fn and type(fn["parameters"]) is not dict:
                 raise Refused(400, "invalid_value", f"{t_where}.function.parameters must be an object")
             if "strict" in fn and type(fn["strict"]) is not bool:
                 raise Refused(400, "invalid_value", f"{t_where}.function.strict must be a boolean")
             tools.append({"type": "function",
-                          "function": {k: fn[k] for k in ("name", "description", "parameters", "strict") if k in fn}})
+                          "function": {k: fn[k] for k in ("name", "description", "parameters", "strict")
+                                       if k in fn and not (k == "description" and fn[k] is None)}})
 
     out = {"messages": msgs}
     if tools:
         out["tools"] = tools
     out.update(_validate_scalar_params(
         req,
-        ("tool_choice", "temperature", "top_p", "stop", "seed", "parallel_tool_calls", "response_format", "stream"),
+        ("tool_choice", "temperature", "top_p", "stop", "seed", "parallel_tool_calls",
+         "response_format", "stream", "frequency_penalty", "presence_penalty",
+         "user", "reasoning_effort", "store"),
         api="openai",
         limits=limits,
     ))
@@ -647,6 +675,7 @@ class StreamSniffer:
         self.has_in = False
         self.has_out = False
         self.saw_done = False
+        self.saw_first_token = False
         self.tools: dict[int, list[str]] = {}
         self.finish: list[str] = []
 
@@ -685,16 +714,19 @@ class StreamSniffer:
                 if ch.get("finish_reason"):
                     self.finish.append(str(ch["finish_reason"]))
                 delta = ch.get("delta") or {}
-                for tc in (delta.get("tool_calls") or []) if type(delta) is dict else []:
-                    if type(tc) is not dict:
-                        continue
-                    slot = self.tools.setdefault(int(tc.get("index", 0)), ["", ""])
-                    fn = tc.get("function") or {}
-                    if type(fn) is dict:
-                        if fn.get("name"):
-                            slot[0] = str(fn["name"])
-                        if fn.get("arguments"):
-                            slot[1] += str(fn["arguments"])
+                if type(delta) is dict:
+                    if delta.get("content") or delta.get("reasoning_content") or delta.get("tool_calls"):
+                        self.saw_first_token = True
+                    for tc in delta.get("tool_calls") or []:
+                        if type(tc) is not dict:
+                            continue
+                        slot = self.tools.setdefault(int(tc.get("index", 0)), ["", ""])
+                        fn = tc.get("function") or {}
+                        if type(fn) is dict:
+                            if fn.get("name"):
+                                slot[0] = str(fn["name"])
+                            if fn.get("arguments"):
+                                slot[1] += str(fn["arguments"])
         else:
             kind = ev.get("type")
             if kind == "message_start":
@@ -710,11 +742,17 @@ class StreamSniffer:
             elif kind == "message_stop":
                 self.saw_done = True
             elif kind == "content_block_start" and (ev.get("content_block") or {}).get("type") == "tool_use":
+                self.saw_first_token = True
                 self.tools[int(ev.get("index", 0))] = [str(ev["content_block"].get("name") or ""), ""]
-            elif kind == "content_block_delta" and (ev.get("delta") or {}).get("type") == "input_json_delta":
-                self.tools.setdefault(int(ev.get("index", 0)), ["", ""])[1] += str(
-                    ev["delta"].get("partial_json") or ""
-                )
+            elif kind == "content_block_delta":
+                delta = ev.get("delta") or {}
+                if type(delta) is dict:
+                    if delta.get("text") or delta.get("partial_json") or delta.get("thinking"):
+                        self.saw_first_token = True
+                    if delta.get("type") == "input_json_delta":
+                        self.tools.setdefault(int(ev.get("index", 0)), ["", ""])[1] += str(
+                            delta.get("partial_json") or ""
+                        )
 
     def calls(self) -> list[tuple[str, str]]:
         return [(v[0], v[1]) for _, v in sorted(self.tools.items())]
@@ -838,6 +876,7 @@ class GatewayService:
 
         self._lock = threading.Lock()
         self._metrics: dict[tuple[str, tuple[tuple[str, str], ...]], float] = {}
+        self._audit_seq = 0
         self.audit_events: collections.deque[dict] = collections.deque(maxlen=max_audit_events)
         self._seen_keys: collections.deque[str] = collections.deque(maxlen=256)
         self._inflight_lock = threading.Lock()
@@ -864,6 +903,8 @@ class GatewayService:
         rec.setdefault("ts", now_iso())
         rec.setdefault("source", "gateway")
         with self._lock:
+            self._audit_seq += 1
+            rec["seq"] = self._audit_seq
             self.audit_events.append(rec)
             if self.audit_log:
                 os.makedirs(os.path.dirname(os.path.abspath(self.audit_log)), exist_ok=True)
@@ -927,6 +968,7 @@ class GatewayService:
         deadline = time.monotonic() + self.barrier_timeout_s
         last_reason = "monitoring_unavailable"
         t_param = str(max(0, int(t_req_ns)))
+        use_sync = True
         while True:
             if abort_check is not None and abort_check():
                 return False, "revoked"
@@ -936,7 +978,10 @@ class GatewayService:
             conn = None
             try:
                 conn = _UnixHTTPConnection(self.barrier_socket, timeout=min(2.0, remaining))
-                conn.request("GET", f"/barrier?sandbox_id={urllib.parse.quote(sandbox_id, safe='')}&t={t_param}")
+                q = f"/barrier?sandbox_id={urllib.parse.quote(sandbox_id, safe='')}&t={t_param}"
+                if use_sync:
+                    q += "&sync=1"
+                conn.request("GET", q)
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return False, "barrier_timeout"
@@ -952,6 +997,11 @@ class GatewayService:
                 if resp.status == 200:
                     data = json.loads(body.decode("utf-8"))
                     if type(data) is dict:
+                        if use_sync:
+                            use_sync = False
+                            c_ns = data.get("collector_ns")
+                            if type(c_ns) is int and c_ns >= 0:
+                                t_param = str(c_ns)
                         if data.get("quarantined") is True or data.get("hold") == "contained":
                             return False, "contained"
                         if time.monotonic() > deadline:
@@ -991,16 +1041,18 @@ class GatewayService:
             for _cid, slot in items:
                 if slot["key"] in revoked and not slot["aborted"]:
                     slot["aborted"] = True
-                    sock = getattr(slot["conn"], "sock", None)
-                    if sock is not None:
+                    conn = slot["conn"]
+                    if conn is not None:
+                        sock = getattr(conn, "sock", None)
+                        if sock is not None:
+                            try:
+                                sock.shutdown(socket.SHUT_RDWR)
+                            except OSError:
+                                pass
                         try:
-                            sock.shutdown(socket.SHUT_RDWR)
-                        except OSError:
+                            conn.close()
+                        except Exception:
                             pass
-                    try:
-                        slot["conn"].close()
-                    except Exception:
-                        pass
                     self.inc("llm_gateway_calls_aborted_total", reason="revoked")
 
     def _make_data_handler(self):
@@ -1115,6 +1167,7 @@ class GatewayService:
 
             def do_POST(self):
                 t0 = time.time()
+                t0_mono = time.monotonic()
                 t_req_ns = svc.clock()
                 route = self.path.rstrip("/")
                 api = "openai" if route.endswith("/chat/completions") else (
@@ -1207,19 +1260,7 @@ class GatewayService:
                         else:
                             hdrs["Authorization"] = "Bearer " + real_key
 
-                    conn, base_path = svc.upstream_conn(up["base_url"])
-                    try:
-                        conn.connect()
-                    except Exception as exc:
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
-                        # No failover: an unavailable backend never changes route; nothing was sent.
-                        raise Refused(503, "upstream_unavailable",
-                                      f"{upstream_name} unavailable ({exc.__class__.__name__})")
-
-                    slot = {"key": st["key"], "conn": conn, "aborted": False}
+                    slot = {"key": st["key"], "conn": None, "aborted": False}
                     with svc._inflight_lock:
                         svc._inflight[call_id] = slot
 
@@ -1231,6 +1272,30 @@ class GatewayService:
                     ctype = ""
                     stream_eof_pending = False
                     try:
+                        # I4 pre-dispatch barrier (CBN-06): never send prompts upstream while
+                        # quarantined, in telemetry gap, or behind Collector's monotonic clock.
+                        self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, None, ctx)
+                        conn, base_path = svc.upstream_conn(up["base_url"])
+                        try:
+                            conn.connect()
+                        except Exception as exc:
+                            try:
+                                conn.close()
+                            except Exception:
+                                pass
+                            # No failover: an unavailable backend never changes route; nothing was sent.
+                            raise Refused(503, "upstream_unavailable",
+                                          f"{upstream_name} unavailable ({exc.__class__.__name__})")
+                        slot["conn"] = conn
+                        if slot["aborted"] or svc.store.is_revoked(st["key"]):
+                            try:
+                                conn.close()
+                            except Exception:
+                                pass
+                            svc.store.finish(call_id, "cancelled")
+                            ctx["withheld_after_revoke"] = True
+                            raise Refused(403, "key_revoked",
+                                          "access revoked during the call; the answer was withheld")
                         try:
                             sent = True
                             upstream_path = base_path + ("/chat/completions" if api == "openai" else "/messages")
@@ -1240,11 +1305,7 @@ class GatewayService:
                             ctype = resp.getheader("Content-Type", "")
                             if "text/event-stream" in ctype.lower():
                                 sniff = StreamSniffer(api)
-                                # Read initial chunk BEFORE sending Byte 1 so we gate on the Evidence Barrier first.
                                 first_chunk = resp.read1(8192)
-                                if slot["aborted"]:
-                                    raise ConnectionAbortedError("revoked before first byte")
-                                self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, None, ctx)
                                 if slot["aborted"] or svc.store.is_revoked(st["key"]):
                                     svc.store.finish(call_id, "cancelled")
                                     ctx["withheld_after_revoke"] = True
@@ -1265,6 +1326,8 @@ class GatewayService:
                                     sniff.feed(chunk)
                                     self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
                                     self.wfile.flush()
+                                    if "ttft_ms" not in ctx and sniff.saw_first_token:
+                                        ctx["ttft_ms"] = max(0, int((time.monotonic() - t0_mono) * 1000))
                                     if slot["aborted"]:
                                         break
                                     chunk = resp.read1(8192)
@@ -1308,8 +1371,11 @@ class GatewayService:
                                 pass
 
                         actual = (usage_in + usage_out) if usage_complete else None
-                        if data is not None:
-                            self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, actual, ctx)
+                        if data is not None and (slot["aborted"] or svc.store.is_revoked(st["key"])):
+                            svc.store.finish(call_id, "cancelled", actual)
+                            ctx["withheld_after_revoke"] = True
+                            raise Refused(403, "key_revoked",
+                                          "access revoked during the call; the answer was withheld")
                         described = describe_calls(calls, log_content=svc.log_content)
                         u_before = svc.store.usage(st["key"])
                         charged_delta = actual if usage_complete else reservation

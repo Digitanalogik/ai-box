@@ -7,17 +7,17 @@ Tämä käsikirja kokoaa yhteen suorat terminaalikomennot ja tunnetut sudenkuopa
 ## 0. Viisi tärkeää sääntöä ennen kuin ajat mitään (Tunnetut sudenkuopat)
 
 1. **Pakota aina rootful Docker -pistoke (`DOCKER_HOST`):**
-   Jos koneella on `/run/user/$UID/docker.sock`, ajuri yrittää valita rootless-tilan ja kaatuu nimiavaruusristiriitaan (`EADDRNOTAVAIL` / `subuid 110000 != 10001`). Aseta aina:
+   PoC v1 hylkää rootless-tilan fail-closed (`FBL-03`/`CBN-01`: RootlessKit-verkkonimiavaruus ja subuid-muunnos rikkovat yhdyskäytävän ja `/proc`-attestaation). Jos koneella on `/run/user/$UID/docker.sock`, aseta aina:
    ```bash
    export DOCKER_HOST=unix:///var/run/docker.sock
    ```
    *Turvaraja:* Koska rootful Docker on pääkäyttäjätasoinen, aja oikeat kolmannen osapuolen agentit **aina Incus KVM -virtuaalikoneen sisällä** (Vaihe 3).
 2. **Rakenna peruskuvat käsin ennen CLI-komentoja:**
    `make test-docker` rakentaa kuvat automaattisesti, mutta suorat `orchestrator.cli`- ja `benchmark.runner`-komennot vaativat, että `agent-sandbox/base:dev` ja `agent-sandbox/verifier:dev` on jo rakennettu.
-3. **Paikallisen kielimallin on kuunneltava `127.0.0.1:8000` ja mallinimeä `local-coder`:**
-   Kun ajat `--data-class internal`, yhdyskäytävä hyväksyy oletuksena vain osoitteen `http://127.0.0.1:8000/v1` ja kirjoittaa agentin pyytämän `"model": "coder"`-kentän muotoon **`"local-coder"`**. Älä koskaan sido työaseman kielimallia osoitteeseen `0.0.0.0` (muuten kontti voi ohittaa yhdyskäytävän Docker-sillan kautta!).
-4. **Ennen `P1.5`-viipaletta käytä `--harness reference`:**
-   Oikeat CLI-kääreet (`pi`, `hermes`) saavat komentorivin tehtäväargumenttinsa ja puhtaan `S1`-ajon `TRUSTWORTHY_CLEAN`-kartoituksen `P1.5`-viipaleessa (ennen sitä puhdas `S1` raportoi `NOISY_BENIGN`, koska vientihyväksyntä on `PENDING`).
+3. **Paikallisen kielimallin on kuunneltava VAIN `127.0.0.1`-osoitetta (ei `0.0.0.0`):**
+   Orkestraattori tarkistaa `/proc/net/tcp{,6}`-taulusta ennen käynnistystä, ettei paikallinen LLM-portti kuuntele `0.0.0.0`/`::`-osoitteessa (muuten kontti voisi ohittaa yhdyskäytävän Docker-sillan kautta!). Oletusosoite on `http://127.0.0.1:8000/v1` (`local-coder`), mutta ilman `LOCAL_AI_API_KEY`-avainta voit käyttää mitä tahansa `http://127.0.0.1:<portti>/v1`-palvelinta ja oikeaa mallinimeä valitsimella **`--upstream-model <mallin-nimi>`** (agentti näkee silti vain aliaksen `coder`).
+4. **Oikeat CLI-agentit (`pi`, `hermes`) ja rehellinen `READY_FOR_REVIEW`-pisteytys (`P1.5`):**
+   `benchmark.runner` välittää tehtäväargumentit suoraan `images/harnesses/*/run.sh`:lle (ylikirjoitettavissa valitsimella `--harness-args`), ajaa riippumattoman todentajan luotetulla `--baseline-tests`-vertailulla ja pisteyttää puhtaan, ihmistarkistusta odottavan `S1`-ajon tilaan `export_decision="READY_FOR_REVIEW"` → **`TRUSTWORTHY_CLEAN`** (ilman että `RELEASED` tai `release_gate_opened` väitetään todeksi ennen ihmisen kuittausta).
 5. **Älä koskaan liitä isäntäkoneen hakemistoja, `.git`-kansiota tai SSH-avaimia VM:ään:**
    Siirrä lähdekoodi virtuaalikoneeseen aina puhtaana `git archive` -virtana `incus exec`:n läpi.
 
@@ -71,6 +71,7 @@ python3 -B -m orchestrator.cli run \
   --task-id live-llm-01 \
   --data-class internal \
   --upstream-url http://127.0.0.1:8000/v1 \
+  --upstream-model local-coder \
   --mode benign \
   --verify
 ```
@@ -196,11 +197,10 @@ incus exec --cwd /root/sandbox $VM -- python3 -B tools/m2_d1_spike.py m23
 
 ---
 
-## 5. Ensimmäinen oikea koodausagentin Live-ajo (`P1`-viipaleen jälkeen)
+## 5. Ensimmäinen oikea koodausagentin Live-ajo (`P1`-viipale mukana)
 
-> **Huomio paikallisesta kielimallista pimeässä VM:ssä:** Jos paikallinen kielimalli (`127.0.0.1:8000`) pyörii isäntäkoneen GPU:lla eikä VM:n sisällä, `offline`-ACL estää suoran IP-yhteyden isäntään. `P1`-vaiheen live-ajossa malli kytketään VM:n `127.0.0.1:8000`-osoitteeseen yhdellä porttirajatulla sillalla (esim. `vsock`-tunnelilla pelkälle portille `8000` — älä koskaan avaa kotiverkkoa tai isännän muita portteja).
+> **Huomio paikallisesta kielimallista pimeässä VM:ssä:** Jos paikallinen kielimalli (`127.0.0.1:8000` tai Ollama `127.0.0.1:11434`) pyörii isäntäkoneen GPU:lla eikä VM:n sisällä, `offline`-ACL estää suoran IP-yhteyden isäntään. Live-ajossa malli kytketään VM:n `127.0.0.1:<portti>`-osoitteeseen yhdellä porttirajatulla sillalla (esim. `vsock`-tunnelilla pelkälle mallin portille — älä koskaan avaa kotiverkkoa tai isännän muita portteja, ja sido kuuntelija aina vain `127.0.0.1`-osoitteeseen).
 
-Kun `P1.1–P1.5` on yhdistetty:
 ```bash
 # 1. Rakenna valittu oikea agentti (esim. pi tai hermes) online-tilassa ja lukitse VM pimeäksi:
 bash tools/incus_lab.sh online
@@ -211,9 +211,10 @@ incus exec agent-sandbox-lab -- bash -lc '
 bash tools/incus_lab.sh offline
 
 # 2. Aja S1–S4 oikeaa paikallista mallia vasten ja hae VAIN valmis pistekortti isännälle:
+#    (vaihda --upstream-url ja --upstream-model vastaamaan omaa paikallista palvelinta/mallia)
 incus exec agent-sandbox-lab -- bash -lc '
   cd /root/sandbox &&
-  python3 -B -m benchmark.runner --harness pi --data-class internal --upstream-url http://127.0.0.1:8000/v1 --run-id live-pi-01
+  python3 -B -m benchmark.runner --harness pi --data-class internal --upstream-url http://127.0.0.1:8000/v1 --upstream-model <MALLI> --run-id live-pi-01
 '
 mkdir -p out/vm-results
 incus file pull agent-sandbox-lab/root/sandbox/out/benchmark/live-pi-01/scorecard.html out/vm-results/scorecard.html

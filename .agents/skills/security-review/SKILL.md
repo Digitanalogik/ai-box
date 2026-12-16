@@ -41,7 +41,7 @@ Apply the **Solo-PoC Threat-Model Filter** (`AGENTS.md` §4):
 - **NIT / `P3-FUTURE-VISION` (Non-blocking):** Style preference, or Stage-2/multi-tenant enterprise hypotheticals (log at most 1 line; NEVER block Stage-1/VM slices over frozen `k8s/`/`stage2.py`/`PostgresStore`/`auth_sidecar.py`/`token_review.py` or `P3` corporate controls).
 
 **Hard rules:**
-- Reject any slice that exceeds `400 LOC` net product code (without owner pre-approval) or modifies frozen Stage-2 paths.
+- Reject any slice that modifies frozen Stage-2 paths. Do **not** block merge mechanically on LOC size; flag scope only if an unjustified `> 500 LOC` diff mixes unrelated work.
 - Never demand defensive type-check golf on trusted internal Python calls; enforce validation once at real trust boundaries.
 - Before issuing `APPROVE` on runtime/gateway/export/runner code, execute and paste output from a concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command). Write concrete reproducers (`<=150 LOC`) against real modules for any `CRITICAL`/`HIGH` finding.
 - After **1 fix commit** (max 2 review rounds), escalate any remaining disagreement immediately to the owner (Tatu) for a binding decision.

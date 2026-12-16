@@ -43,6 +43,13 @@ HARNESS_BINARIES = {
     "pi": "/usr/local/bin/pi",
     "codex": "/usr/local/bin/codex",
 }
+DEFAULT_TASK_PROMPT = "Read /input/TASK.md and complete the task in /workspace."
+HARNESS_TASK_ARGS = {
+    "aimo": ("--task-file", "/input/TASK.md"),
+    "hermes": ("chat", "-q", DEFAULT_TASK_PROMPT),
+    "pi": ("-p", DEFAULT_TASK_PROMPT),
+    "codex": ("exec", DEFAULT_TASK_PROMPT),
+}
 # The Codex CLI targets OpenAI /v1/responses in addition to
 # /v1/chat/completions (docs/harness-benchmark.md, M3.1 gateway tracking).
 REQUIRES_RESPONSES_API = {"aimo": False, "hermes": False, "pi": False, "codex": True}
@@ -68,6 +75,7 @@ def _build_spec(harness_id):
         "dockerfile": f"images/harnesses/{harness_id}/Dockerfile",
         "launcher_script": f"images/harnesses/{harness_id}/run.sh",
         "entrypoint": [f"{RUNTIME_DIR}/{harness_id}/run.sh"],
+        "task_args": list(HARNESS_TASK_ARGS[harness_id]),
         "binary": HARNESS_BINARIES[harness_id],
         "env": _static_env(harness_id),
         "env_required": list(ENV_REQUIRED),
@@ -90,6 +98,10 @@ def _validate_spec_paths(spec):
             raise ValueError(f"spec {spec['harness']}: unsafe {field} {value!r}")
     if type(spec["entrypoint"]) is not list or len(spec["entrypoint"]) != 1:
         raise ValueError(f"spec {spec['harness']}: entrypoint must be one executable")
+    task_args = spec.get("task_args")
+    if (type(task_args) is not list or not task_args
+            or not all(type(a) is str and a and "\x00" not in a for a in task_args)):
+        raise ValueError(f"spec {spec['harness']}: task_args must be non-empty strings")
 
 
 def _validate_all_specs():

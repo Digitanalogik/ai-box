@@ -40,7 +40,7 @@ Always check [README.md](README.md) (`docs/README.md`) first and read **only** `
 
 Post-audit Standing Orders (`AGENTS.md` §4) replace 4-model fan-out with a lean, high-velocity loop:
 
-### Step 1 · Scope One Small Slice (`<= 400 LOC` Product Cap)
+### Step 1 · Scope One Focused Slice (Justify if `> 500 LOC`)
 Every slice must close a `P0`/`P1`/`M2` item in [ROADMAP.md](ROADMAP.md) §5 or fix a bug observed in a live VM run, and name the exact live run it unblocks. Frozen Stage-2 paths (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) are strictly off-limits.
 
 ### Step 2 · Create Sibling Worktree Off Green `master`
