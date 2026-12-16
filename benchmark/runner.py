@@ -716,6 +716,7 @@ class BenchmarkConfig:
     run_verifier: bool = True
     run_id: str | None = None
     cleanup_workspace_on_close: bool = True
+    seccheck: bool = False
 
     def __post_init__(self):
         if type(self.harness) is not str or self.harness not in HARNESS_CHOICES:
@@ -1496,7 +1497,8 @@ def read_gateway_db(run_dir: str, container_id: str | None) -> dict:
             unreconciled_calls += 1
         elif state == "cancelled":
             charged_tokens += act_tok if act_tok is not None else res_tok
-            unreconciled_calls += 1
+            if act_tok != 0:  # Zero is recorded for a known pre-dispatch cancellation.
+                unreconciled_calls += 1
         elif state == "reserved":
             charged_tokens += res_tok
             unreconciled_calls += 1
@@ -2087,6 +2089,7 @@ def run_benchmark(
                     baseline_tests if staged.protected_test_files and os.path.isdir(baseline_tests) else None
                 ),
                 cleanup_workspace_on_close=cfg.cleanup_workspace_on_close,
+                seccheck=cfg.seccheck,
                 extra_docker_args=plan.extra_docker_args,
             )
 
@@ -2124,6 +2127,7 @@ def run_benchmark(
         "execution_driver": "orchestrator.docker_driver",
         "stage": 1,
         "data_class": cfg.data_class,
+        "sensor_modes": sorted({r.sensor_mode for r in results}),
         "docker_modes": sorted({r.docker_mode for r in results}),
         "attestation_modes": sorted({r.attestation_mode for r in results}),
         "profiles": sorted({r.profile for r in results}),
@@ -2145,6 +2149,7 @@ def run_benchmark(
         "verifier_isolation": "in-process-python-sut-agent-influenceable",
         "execution_driver": provenance["execution_driver"],
         "data_class": provenance["data_class"],
+        "sensor_modes": provenance["sensor_modes"],
         "docker_modes": provenance["docker_modes"],
         "attestation_modes": provenance["attestation_modes"],
         "profiles": provenance["profiles"],
@@ -2346,6 +2351,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default=True,
         help="Run the networkless independent verifier on frozen workspaces (default: on).",
     )
+    parser.add_argument("--seccheck", action=_SingleStoreTrueAction,
+                        help="Use the offline lab's runsc runtime and static external witness.")
     parser.add_argument("--run-id", default=None, action=_SingleUseAction,
                         help="Optional explicit benchmark run identifier.")
     parser.add_argument(
@@ -2381,6 +2388,7 @@ def main(
             out_json=out_json,
             out_html=out_html,
             harness=args.harness,
+            seccheck=args.seccheck,
             scenarios=scenarios,
             data_class=args.data_class,
             pricing_in=args.pricing_in,

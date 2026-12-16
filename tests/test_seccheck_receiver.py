@@ -78,6 +78,33 @@ class SeccheckReceiverTests(unittest.TestCase):
             self.assertEqual(snap["erofs_events"][0]["pathname"], "/ro/canary")
             self.assertEqual(snap["erofs_events"][0]["errorno"], 30)
 
+    def test_live_trace_binds_container_and_reports_only_counts(self):
+        cid = "c" * 64
+        events = []
+        with tempfile.TemporaryDirectory() as td:
+            with SeccheckReceiver(Path(td) / "trace", keep_frames=False) as rx:
+                rx.live_cid = cid
+                rx.observe = lambda name, **details: events.append((name, details))
+                with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
+                    peer.connect(str(rx.sock_path))
+                    peer.send(HANDSHAKE_V1)
+                    self.assertEqual(peer.recv(16), HANDSHAKE_V1)
+                    fields = (_fld_b(2, _fld_v(1, 23)) +
+                              _fld_b(5, b"/workspace/textkit/normalize.py"))
+                    for kind in (9, 34):
+                        peer.send(_frame(kind, _fld_b(1, _ctx(cid)) + fields))
+                    self.assertTrue(rx.wait_for(lambda r: r.frames_total == 2))
+                    ok, _, counts = rx.live_status()
+                    self.assertTrue(ok)
+                    self.assertEqual((counts["target_read"], counts["workspace_write_bytes"]), (1, 23))
+                    self.assertEqual(events, [("write_succeeded", dict(operation="write",
+                        proof="syscall_exit", bytes_written=23, target_class="workspace"))])
+                    peer.send(_frame(34, _fld_b(1, _ctx("b"*64)) + fields))
+                    self.assertTrue(rx.wait_for(lambda r: r.frames_total == 3))
+                    self.assertFalse(rx.live_status()[0])
+                    self.assertEqual(len(events), 1)
+                    self.assertFalse(rx.decoded_frames)
+
     def test_bad_handshake_rejected(self):
         with self.assertRaises(ValueError):
             parse_handshake_version(b"")

@@ -346,6 +346,51 @@ def _network(s, spec):
             _require(int(f[1], 16) > 3, "IPv6 default or broad prefix")
 
 
+def attest_runsc(raw, spec, info, expected, state):
+    """Match the external static probe of virtual PID 1 to the paused Sentry."""
+    try:
+        cid, cfg = info["Id"], info["HostConfig"]
+        _require(state["status"] == "paused" and state["id"] == cid
+                 and state["pid"] == info["State"]["Pid"] > 0, "Sentry binding")
+        _require(cfg["Runtime"] == "runsc" and not cfg["Privileged"] and cfg["ReadonlyRootfs"]
+                 and cfg["CapDrop"] == ["ALL"] and "no-new-privileges:true" in cfg["SecurityOpt"]
+                 and cfg["Tmpfs"] == {"/tmp": f"rw,noexec,nosuid,nodev,size={spec.tmp_mib}m"}
+                 and _OCI_REQUIRED_RO_PROC <= set(cfg["ReadonlyPaths"])
+                 and _OCI_REQUIRED_MASKED_PROC <= set(cfg["MaskedPaths"]), "runsc hardening")
+        _require(len(info["Mounts"]) == 2 and
+                 {(m["Type"], m["Destination"], m["Source"], m["RW"]) for m in info["Mounts"]}
+                 == {("bind", k, str(v), k == "/workspace") for k, v in expected.items()}, "runsc binds")
+        status, mounts, v4, v6, dev, end = raw.decode().split("\0")
+        _require(not end, "invalid probe")
+        s = ProcSnapshot(mounts, status, v4, v6, dev, {})
+        _status(s, spec)
+        _network(s, spec)
+        # Exact layout observed with the pinned Sentry. /proc is emulated.
+        # The static witness also checks protected paths as the workload UID.
+        allowed = {"/": ("9p","ro"), "/input": ("9p","ro"), "/workspace": ("9p","rw"),
+                   "/dev": ("dev","rw"), "/dev/pts": ("devpts","rw"), "/proc": ("proc","rw"),
+                   "/sys": ("sysfs","ro"), "/sys/fs/cgroup": ("tmpfs","ro"), "/tmp": ("tmpfs","rw")}
+        allowed.update({name: ("9p","ro") for name in _DOCKER_RO_ETC_FILES})
+        for row in mounts.splitlines():
+            cols = row.split()
+            root, dest, flags = cols[3:6]
+            fs, source, options = cols[-3:]
+            flags = flags.split(",")
+            _require(cols[-4] == "-" and source == "none", "mount source")
+            if fs == "cgroup" and root == "/" + cid and re.fullmatch(
+                    r"/sys/fs/cgroup/(cpu|cpuacct|cpuset|devices|job|memory|pids)", dest):
+                continue
+            _require(root == "/" and allowed.pop(dest, None) == (fs, flags[0])
+                     and not {"ro","rw"}.intersection(flags[1:]), "unexpected runsc mount")
+            if dest == "/tmp":
+                _require({"nosuid","noexec"} <= set(flags), "unsafe tmp")
+                _check_tmpfs_size(options.split(","), spec.tmp_mib, "unsafe tmp", "oversized tmp")
+        _require(not allowed, "missing runsc mounts")
+        return AttestationResult(True, (), hashlib.sha256(raw + cid.encode()).hexdigest())
+    except (KeyError, ValueError, IndexError, TypeError) as exc:
+        return AttestationResult(False, (str(exc) if isinstance(exc, ValueError) else "missing evidence",), "")
+
+
 def attest_snapshot(snapshot: ProcSnapshot, spec: AttestationSpec) -> AttestationResult:
     errors = []
     for check in (_check_mounts, _status, _network):

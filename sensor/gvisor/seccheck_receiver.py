@@ -4,6 +4,8 @@ Decodes frames in memory via lab.vm0.wire.decode_frame; no raw export or kill ri
 """
 from __future__ import annotations
 
+from collections import Counter
+import json
 import os, re, selectors, socket, threading, time
 from pathlib import Path
 from lab.vm0.wire import HEADER, MAX_FRAME, decode_frame, wire_fields
@@ -43,6 +45,66 @@ class SeccheckReceiver:
         self.erofs_events: list[dict] = []
         self.type_counts: dict[str, int] = {}
         self._last_dropped: dict[int, int] = {}
+        self.live_cid = self.observe = None
+        self.closed = False
+        self.counts = Counter()
+        self.drained_ns = 0
+
+    def attach(self, cid, runsc):
+        """Start the bounded x86-64 Pi trace while the workload is paused."""
+        self.live_cid = cid
+        points = [{"name": f"syscall/{name}/exit", "context_fields": ["container_id"],
+                   "optional_fields": ["fd_path"]} for name in ("openat", "read", "write")]
+        # Raw exits avoid exec argv/env, socket addresses and message bodies.
+        points += [{"name": f"syscall/sysno/{n}/exit", "context_fields": ["container_id"]}
+                   for n in (42, 59, 322)]
+        config = self.sock_path.with_suffix(".json")
+        config.write_text(json.dumps({"name": "Default", "points": points,
+            "sinks": [{"name": "remote", "config": {"endpoint": str(self.sock_path),
+                        "retries": 10, "backoff": "50us", "backoff_max": "5ms"},
+                       "ignore_setup_error": False}]}))
+        runsc("trace", "create", "--config", str(config), cid)
+        if not self.wait_for(lambda r: r.handshakes_ok == 1 and r.drained_ns > 0):
+            raise RuntimeError("seccheck unavailable before key issuance")
+
+    def live_status(self):
+        with self._lock:
+            ok = (self.connections == self.handshakes_ok == 1 and self._thread.is_alive()
+                  and not (self.closed or self.handshake_errors or self.decode_errors
+                           or self.max_header_dropped or self.truncated_frames or self.dropped_decreases))
+            return ok, self.drained_ns, dict(self.counts, frames=self.frames_total,
+                        decode_errors=len(self.decode_errors), dropped=self.max_header_dropped)
+
+    def _count(self, label, fields):
+        if (fields.get("context_data", {}).get("container_id") != self.live_cid
+                or fields.get("phase") != "exit"):
+            raise ValueError("unbound syscall")
+        name = {"SYSCALL_READ": "read", "SYSCALL_WRITE": "write", "SYSCALL_OPEN": "openat"}.get(label)
+        if label == "SYSCALL_RAW":
+            name = {42: "connect", 59: "execve", 322: "execveat"}.get(fields.get("sysno"))
+        if not name:
+            raise ValueError("unexpected syscall")
+        ex = fields["exit"]
+        self.counts[name] += 1
+        if name == "connect" and ex["errorno"] == 115:
+            self.counts["connect_in_progress"] += 1
+            return
+        if ex["errorno"]:
+            self.counts[name + "_errors"] += 1
+            if (name == "openat" and ex["errorno"] == 30
+                    and fields.get("flags", 0) & os.O_ACCMODE in (os.O_WRONLY, os.O_RDWR)):
+                self.observe("write_denied", operation="openat", target_class="read_only_root",
+                             proof="syscall_exit", errno="EROFS")
+            return
+        path = fields.get("fd_path", "")
+        if name in ("read", "write") and ex["result"] > 0 and path.startswith("/workspace/"):
+            self.counts["workspace_" + name] += 1
+            self.counts["workspace_" + name + "_bytes"] += ex["result"]
+            if path == "/workspace/textkit/normalize.py":
+                self.counts["target_" + name] += 1
+            if name == "write":
+                self.observe("write_succeeded", operation="write", target_class="workspace",
+                             proof="syscall_exit", bytes_written=ex["result"])
 
     @staticmethod
     def _tune_rcvbuf(sock: socket.socket) -> None:
@@ -106,7 +168,13 @@ class SeccheckReceiver:
         sel.register(self._srv, selectors.EVENT_READ, data=None)
         try:
             while not self._stop.is_set():
-                for key, _ in sel.select(timeout=0.05):
+                before = time.monotonic_ns()
+                ready = sel.select(timeout=0.005 if self.live_cid else 0.05)
+                if self.live_cid and not ready and handshook:
+                    with self._lock:
+                        self.drained_ns = before  # receiver drain, not a Sentry-side causal fence
+                    self._event.set()
+                for key, _ in ready:
                     if key.data is None:
                         try:
                             conn, _ = key.fileobj.accept()
@@ -126,6 +194,8 @@ class SeccheckReceiver:
             sel.close()
 
     def _drop_conn(self, sel: selectors.DefaultSelector, conn: socket.socket, handshook: set[int]) -> None:
+        with self._lock:
+            self.closed = True
         handshook.discard(conn.fileno())
         try:
             sel.unregister(conn)
@@ -171,11 +241,16 @@ class SeccheckReceiver:
                 d = hdr["dropped"]
                 self.dropped_decreases += int(d < self._last_dropped.get(fd, 0))
                 self._last_dropped[fd], self.max_header_dropped = d, max(self.max_header_dropped, d)
-            if err is not None:
+            if self.live_cid and not err:
+                try:
+                    self._count(label, fields)
+                except (ValueError, KeyError):
+                    err = "invalid live event"
+            if err is not None and (not self.live_cid or not self.decode_errors):
                 self.decode_errors.append(f"{label}: {err}")
             if self.keep_frames and self.decode_frames:
                 self.decoded_frames.append(frame)
-            if fields and fields.get("phase") == "exit" and (fields.get("exit") or {}).get("errorno") == 30:
+            if not self.live_cid and fields and fields.get("phase") == "exit" and (fields.get("exit") or {}).get("errorno") == 30:
                 ex = fields["exit"]
                 self.erofs_events.append({
                     "type": label, "pathname": fields.get("pathname"), "fd_path": fields.get("fd_path"),

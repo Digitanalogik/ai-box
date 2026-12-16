@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import socket
+import sqlite3
 import tempfile
 import threading
 import time
@@ -38,6 +39,16 @@ class Fixture(unittest.TestCase):
 
 
 class Observe(Fixture):
+    def test_lifecycle_visible_to_second_connection_without_close(self):
+        reader = sqlite3.connect(self.path)
+        self.addCleanup(reader.close)
+        for expected in [(1, 0), (2, 1)]:
+            if expected[1]:
+                self.emit("source_sealed", dropped=0)
+            self.assertEqual(reader.execute(
+                "SELECT seq,sealed FROM streams WHERE source='sensor'").fetchone(), expected)
+            self.assertEqual(reader.execute("SELECT COUNT(*) FROM events").fetchone()[0], expected[0]+1)
+
     def test_batch_and_restart(self):
         # Durability/batch proof at reduced scale: both loops stay far above the
         # journal's 256-event group-commit threshold (2 auto-commits + explicit
