@@ -52,7 +52,7 @@ Never use `git merge --squash`, fast-forward, `git reset --hard`, or `tools/wt.p
 
 ## 3. Update Single Active Tracker (`docs/ROADMAP.md` Only)
 
-1. Update `docs/ROADMAP.md` (single active English tracker per `AGENTS.md` §4 #6 — do **not** edit `docs/SPRINT.md` on routine merges):
+1. Update `docs/ROADMAP.md` (single active English tracker per `AGENTS.md` §4 #6 — do **not** edit archived `docs/archive/m1-sprint/SPRINT.md` on routine merges):
    - Update the top `**Status:**` summary line.
    - Mark the integrated `P0`/`P1`/`P2` or `M2.x` roadmap row `Done` with `Merged (<MERGE_SHA>)` and honest `I10` evidence level (`Tier-1`, `Tier-2 Docker`, or `Tier-3 Live VM`).
    - Update any closed flaw row (`F01`–`F12`) if applicable.

@@ -11,9 +11,9 @@ Tämä dokumentti mallintaa *AI Agent Sandbox ("The Invisible Box")* -järjestel
 
 ## Taso 1 · Ylätason arkkitehtuuri ja 5-kerroksinen syväpuolustus
 
-![Ylätason arkkitehtuuri](images/04-ylatason-arkkitehtuuri-fi.svg)
+![Ylätason arkkitehtuuri](../images/04-ylatason-arkkitehtuuri-fi.svg)
 
-![Syväpuolustus ja etenemispolku](images/05-kerroseristys-ja-eteneminen-fi.svg)
+![Syväpuolustus ja etenemispolku](../images/05-kerroseristys-ja-eteneminen-fi.svg)
 
 ---
 

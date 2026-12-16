@@ -1,7 +1,7 @@
 # AI Agent Sandbox — ”The Invisible Box”
 
 **Turvallinen ajoympäristö ja empiirinen luottamuspisteytys autonomisille koodausagenteille**
-*Tila: PoC v1 (`master @ 55d3ced`) — Ydinkomponentit, VM-turvaportti (`P0`) ja ensimmäinen pimeän KVM-VM:n live-harjoitus (7/7 ACL, 6/6 Docker E2E, `S1–S4`) toteutettu · Seuraavaksi `runsc`/D1-koe ja `P1` live-harness-ajo*
+*Tila: PoC v1 — Ydinkomponentit, VM-turvaportti (`P0.0`–`P0.5`) ja ensimmäinen pimeän KVM-VM:n live-harjoitus (7/7 ACL, 6/6 Docker E2E, `S1–S4`) toteutettu · Seuraavaksi `runsc`/D1-koe (`M2`) ja `P1` live-harness-ajo*
 
 ---
 
@@ -15,7 +15,7 @@ Autonomiset koodausagentit (*Pi*, *Hermes*, *AIMO-Orchestrator*, *Codex*, *Claud
 2. **Alusta valvoo ja rajoittaa kaiken ulkopuolelta:** hiekkalaatikossa ei ole yhtäkään oikeaa API-avainta tai Git-tunnusta, ulkoverkko on oletuksena suljettu, jokainen kielimallivastaus kulkee kausaalisen todistesulun (*Evidence Barrier*) läpi, ja yksikään muokattu tavu ei poistu työtilasta ilman jäädytettyä muutostarkastusta, riippumatonta testiajoa ja ihmisen tiivistesidottua hyväksyntää.
 3. **Toimittajariippumaton vertailualusta:** Sama alusta pisteyttää eri agentit ja paikalliset kielimallit vakioidulla neljän skenaarion turva-, laatu- ja kustannuskokeella (*Harness Trust & Cost Scorecard*).
 
-![AI Agent Sandbox — The Invisible Box Architecture](images/01-invisible-box-architecture.jpg)
+![AI Agent Sandbox — The Invisible Box Architecture](../images/01-invisible-box-architecture.jpg)
 
 ---
 
@@ -38,7 +38,7 @@ Ainoa reitti ulos hiekkalaatikosta on alustan kielimalliyhdyskäytävä:
 ### 1.3 Kausaalinen todistesulku (*Evidence Barrier*) ja Toimeenpanija (`observe/`, `enforcer/`)
 Pelkkä taustahälytys on liian hidas konevauhtiselle agentille. Siksi yhdyskäytävä **pidättää jokaisen kielimallivastauksen ennen ensimmäistä tavua** (sekä JSON- että SSE-suoratoistovastaukset) ja varmistaa kerääjältä (`/barrier`), että valvontadata pyynnön saapumishetkeen saakka on käsitelty ja puhdas:
 
-![Zero Post-Breach Steps — Evidence Barrier & Fail-Closed Recovery](images/02-evidence-barrier-and-containment.jpg)
+![Zero Post-Breach Steps — Evidence Barrier & Fail-Closed Recovery](../images/02-evidence-barrier-and-containment.jpg)
 
 - **Puhdas ajo (1–2 ms viive):** Vastaus vapautetaan agentille ja token-kulutus täsmäytetään.
 - **Rikkomus havaittu:** Kerääjä tekee pysäytyspäätöksen → erillinen, vähimmäisoikeuksinen **Toimeenpanija (`enforcer/`)** kuolettaa virtuaaliavaimen, katkaisee käynnissä olevan LLM-yhteyden, irrottaa verkon ja jäädyttää kontin → agentti saa `403 sandbox_contained` (**0 rikkomuksen jälkeistä LLM-ohjattua lisäaskelta**).
@@ -68,8 +68,8 @@ Lopputuloksena syntyy JSON- ja HTML-muotoinen **Harness Trust & Cost Scorecard**
 
 ## 2. Projektin nykytila: Toteutettu, Aktiivinen maali ja Jäädytetty visio
 
-### 2.1 Toteutetut ja testatut ominaisuudet (`master @ 55d3ced`)
-Kaikki Stage 1 -ydinmoduulit on toteutettu Pythonin vakiokirjastolla ja todennettu (**552 nopeaa sopimus- ja yksikkötestiä `< 5 s` + 6/6 live-Docker E2E-testiä ja `S1–S4` -harjoitus pimeän KVM-VM:n sisällä**, ks. [vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)):
+### 2.1 Toteutetut ja testatut ominaisuudet (`PoC v1`)
+Kaikki Stage 1 -ydinmoduulit on toteutettu Pythonin vakiokirjastolla ja todennettu (**552 nopeaa sopimus- ja yksikkötestiä `< 5 s` + 6/6 live-Docker E2E-testiä ja `S1–S4` -harjoitus pimeän KVM-VM:n sisällä**, ks. [vm-rehearsal-2026-12-15.md](../results/vm-rehearsal-2026-12-15.md)):
 - **Tietosopimukset ja politiikkakääntäjä:** 3 JSON Schemaa (`v1`) sekä profiilikääntäjä (`dev-strict`, `benchmark-unarmed`, `corporate-internal`).
 - **Kovennettu LLM-yhdyskäytävä:** SQLite WAL -tilasäilö, atomiset budjetit, JSON-uudelleenrakennus, `<100 ms` avaimen peruutus, JSON + SSE Evidence Barrier sekä moniosaisten viestien DLP-suojaus (`P0.3`).
 - **Valvonta ja toimeenpano:** SQLite WAL -kerääjä, 3 eri sääntöperheen korrelaatio (`AS-100`), erillinen Toimeenpanija ja keskeytyksen kestävä toimenpiteiden palautus (`P0.4`).
@@ -78,13 +78,13 @@ Kaikki Stage 1 -ydinmoduulit on toteutettu Pythonin vakiokirjastolla ja todennet
 - **Eristetty VM-alusta:** `tools/incus_lab.sh` Incus-verkkosäännöillä (`P0.1`), jotka estävät kertakäyttöisen KVM-virtuaalikoneen pääsyn kotiverkkoon ja isäntäkoneeseen.
 
 ### 2.2 Ainoa aktiivinen tavoite nyt: ”PoC v1 — Yhden eristetyn VM:n live-todistus”
-Kaikki kehityspanos kohdistuu nyt yhteen konkreettiseen maaliin kolmessa lyhyessä vaiheessa (ks. [ROADMAP.md](ROADMAP.md)):
-1. **`M2.1–M2.3` (Seuraavaksi, max 48 h aikaikkuna):** Käynnistetään LAN-eristetty Incus KVM -virtuaalikone, varmistetaan verkkoesto ja tehdään kokeellinen ajonaikainen päätös (`D1`): joko lukittu `gVisor` (`runsc` + `seccheck`), jos se toimii häviöttä ja nopeasti, tai suora **kertakäyttöinen KVM-virtuaalikone + Docker + jäädytetty Export Gate**.
-2. **`P1.1–P1.5` (Yksi `<= 180` rivin viimeistelypaketti):** Viisi täsmäkorjausta oikeaa live-harness-ajoa varten (lokirenkaan sekvenssikursori, Verifierin `baseline-tests`-kytkentä, paikallisen LLM:n `127.0.0.1`-varmistus, `diff_gate`-laajennus AI-konfiguraatioihin ja Unicode Bidi -merkkeihin sekä tehtäväargumenttien välitys oikealle agentille + `QUICKSTART-LIVE.md`).
+Kaikki kehityspanos kohdistuu nyt yhteen konkreettiseen maaliin kolmessa lyhyessä vaiheessa (ks. [ROADMAP.md](../ROADMAP.md)):
+1. **`M2.1–M2.3` (Seuraavaksi, max 48 h aikaikkuna):** Käynnistetään LAN-eristetty Incus KVM -virtuaalikone (`docker-ready`-snapshot) ja tehdään kokeellinen ajonaikainen päätös (`D1`): joko lukittu `gVisor` (`runsc` + `seccheck`), jos se toimii häviöttä ja nopeasti, tai suora **kertakäyttöinen KVM-virtuaalikone + Docker + jäädytetty Export Gate**.
+2. **`P1.1–P1.5` (Yksi `<= 180` rivin viimeistelypaketti):** Viisi täsmäkorjausta oikeaa live-harness-ajoa varten (lokirenkaan sekvenssikursori, Verifierin `baseline-tests`-kytkentä, paikallisen LLM:n `127.0.0.1`-varmistus, `diff_gate`-laajennus AI-konfiguraatioihin ja Unicode Bidi -merkkeihin sekä tehtäväargumenttien välitys oikealle agentille ja [QUICKSTART-LIVE.md](QUICKSTART-LIVE.md)-päivitys).
 3. **Ensimmäinen aito Live Proof:** Ajetaan oikea avoimen lähdekoodin koodausagentti (`Pi` tai `Hermes`) oikeaa paikallista kielimallia vasten pimeässä Incus-VM:ssä skenaarioilla `S1–S4` ja tallennetaan mitattu HTML-luottamuspistekortti.
 
 ### 2.3 Jäädytetty tulevaisuuden visio: Stage 2 Enterprise Kubernetes
-![Two-Stage Promotion Topology — Workstation to Enterprise Kubernetes](images/03-two-stage-promotion-topology.jpg)
+![Two-Stage Promotion Topology — Workstation to Enterprise Kubernetes](../images/03-two-stage-promotion-topology.jpg)
 
 Repossa valmiina oleva yritystason Kubernetes-aihio (`k8s/`, Cilium-verkkopolitiikat, `PostgresStore`, UID-eristetty JWT-sivukontti, `TokenReview` ja `gateway/stage2.py`) on **tietoisesti jäädytetty (`FROZEN`)**. Sitä ei laajenneta ennen kuin 1-VM-ratkaisulla on ajettu vähintään 10 onnistunutta oikeaa live-ajoa ja tiedossa on todellinen kohdeklusteri.
 

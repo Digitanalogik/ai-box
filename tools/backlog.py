@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import re
-from tools.traceability import ROOT, index, rows
+from tools.traceability import PHASE0, ROOT, index, rows
 
 
 def build():
@@ -19,7 +19,7 @@ def build():
             refs=[r.strip() for r in refs.split(",") if r.strip()],
         ))
     phases = {m[1]: m[2] for m in re.finditer(r"^## Vaihe (\d+) · (.+)$",
-              (ROOT / "docs/backlog.md").read_text(encoding="utf-8"), re.M)}
+              (PHASE0 / "backlog.md").read_text(encoding="utf-8"), re.M)}
     for key, (state, title, detail, priority, links) in tasks.items():
         pages["Työt"].append(dict(id=key, title=title, detail=detail, badge=state,
             meta=f"{priority}  ·  Vaihe {key[0]}  ·  {phases[key[0]]}",

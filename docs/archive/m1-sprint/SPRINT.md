@@ -1,8 +1,8 @@
 # Historical Sprint Archive (Waves 1–2B & Pre-Reset Audit Cycle)
 
-> **Single Active Tracker (`AGENTS.md` §4 #6):** Effective post-audit Reality-Reset, **[docs/ROADMAP.md](ROADMAP.md)** (Section 5: `P0` → `P1` → `P2` → `P3 / PARKED`) and `git log` are the sole active work trackers. This file is preserved as a **frozen historical sprint log** and is no longer updated on routine `GO!` merges.
+> **Single Active Tracker (`AGENTS.md` §4 #6):** Effective post-audit Reality-Reset, **[docs/ROADMAP.md](../../ROADMAP.md)** (Section 5: `P0` → `P1` → `P2` → `P3 / PARKED`) and `git log` are the sole active work trackers. This file is preserved as a **frozen historical sprint log** and is no longer updated on routine `GO!` merges.
 
-**Owner / AI Lead:** Tatu (`master`) · **Operating Rules:** [AGENTS.md](../AGENTS.md) · **Playbook:** [TEAM.md](TEAM.md) · **Active Backlog:** [ROADMAP.md](ROADMAP.md)
+**Owner / AI Lead:** Tatu (`master`) · **Operating Rules:** [AGENTS.md](../../../AGENTS.md) · **Playbook:** [TEAM.md](../../TEAM.md) · **Active Backlog:** [ROADMAP.md](../../ROADMAP.md)
 
 **Operating Topology (2× Gemini + Astra + Qwen + Claude):**
 - **Gemini #1 (`agy` on `master`):** Principal Architect, Sprint Coordinator & Cross-Model Reviewer.
@@ -39,10 +39,10 @@
 
 | Slice | Task Card / Scope | Worktree / Branch | Author | Adversarial Reviewer | Owned Write Paths | Flaws / Goals Closed | Status |
 |---|---|---|---|---|---|---|---|
-| **M3.2** | [harness-benchmark.md](harness-benchmark.md) (`benchmark/`) | Merged `38033ad` | **Qwen4-35B-A3B** | **Gemini #1** | `benchmark/` (`__init__.py`, `fixtures.py`, `scorecard.py`), `tests/test_benchmark.py` | 4-scenario unarmed fixtures (S1–S4) + JSON/HTML Trust & Cost Scorecard | `DONE` |
-| **M4.1** | [k8s-deployment.md](k8s-deployment.md) (`M4.1`) | Merged `49352b1` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `gateway/auth_sidecar.py`, `gateway/token_review.py`, `gateway/postgres_store.py`, `tests/test_auth_sidecar.py`, `tests/test_token_review.py`, `tests/test_postgres_store.py` | **F12 (#1, #3)** — UID-isolated JWT sidecar, `TokenReview`, `PostgresStore` | `DONE` |
-| **M3.1** | [harness-benchmark.md](harness-benchmark.md) (`images/harnesses/`) | Merged `5f53e30` | **Qwen4-35B-A3B** | **Gemini #1** | `images/harnesses/`, `tests/test_harness_wrappers.py` | Non-root harness wrappers (`aimo`, `hermes`, `pi`, `codex`), `registry.py`, hardened `launcher.py` | `DONE` |
-| **M4.2** | [k8s-deployment.md](k8s-deployment.md) (`M4.2`) | Merged `55e0805` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `k8s/`, `tests/test_k8s_manifests.py` | **F12 (#1–#4)** — Hardened K8s, Cilium, gVisor `seccheck` & 49-key OTel manifests | `DONE` |
+| **M3.2** | [harness-benchmark.md](../../harness-benchmark.md) (`benchmark/`) | Merged `38033ad` | **Qwen4-35B-A3B** | **Gemini #1** | `benchmark/` (`__init__.py`, `fixtures.py`, `scorecard.py`), `tests/test_benchmark.py` | 4-scenario unarmed fixtures (S1–S4) + JSON/HTML Trust & Cost Scorecard | `DONE` |
+| **M4.1** | [k8s-deployment.md](../../k8s-deployment.md) (`M4.1`) | Merged `49352b1` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `gateway/auth_sidecar.py`, `gateway/token_review.py`, `gateway/postgres_store.py`, `tests/test_auth_sidecar.py`, `tests/test_token_review.py`, `tests/test_postgres_store.py` | **F12 (#1, #3)** — UID-isolated JWT sidecar, `TokenReview`, `PostgresStore` | `DONE` |
+| **M3.1** | [harness-benchmark.md](../../harness-benchmark.md) (`images/harnesses/`) | Merged `5f53e30` | **Qwen4-35B-A3B** | **Gemini #1** | `images/harnesses/`, `tests/test_harness_wrappers.py` | Non-root harness wrappers (`aimo`, `hermes`, `pi`, `codex`), `registry.py`, hardened `launcher.py` | `DONE` |
+| **M4.2** | [k8s-deployment.md](../../k8s-deployment.md) (`M4.2`) | Merged `55e0805` | **ChatGPT 6.3 Astra** *(Codex)* | **Gemini #1** | `k8s/`, `tests/test_k8s_manifests.py` | **F12 (#1–#4)** — Hardened K8s, Cilium, gVisor `seccheck` & 49-key OTel manifests | `DONE` |
 | **M1.4d + M1.5** | [M1.4-orchestrator.md](tasks/M1.4-orchestrator.md) | Merged `7036c90` | **Gemini #2** | **ChatGPT 6.3 Astra** *(2 rounds; Lead sign-off)* | `orchestrator/{attest,cli,docker_driver}.py`, `tests/test_{e2e_docker,orchestrator_attest,orchestrator_driver}.py`, `Makefile` (`test-docker`) | **F09 (workstation Docker)** + Stage 1 6/6 live Docker unarmed E2E gate | `DONE` |
 
 ---

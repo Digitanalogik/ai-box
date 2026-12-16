@@ -29,4 +29,4 @@ make test
 
 **Hyväksyminen.** Molemmat skeemat jäsentyvät paikallisesti ilman etähakuja. Nykyinen sensoritapahtuma ei kelpaa päätökseksi tai kuitiksi. Tekninen tarkastusvalmius ei ole julkaisulupa. Koodiin kytkentä ja todellinen pysäytys kuuluvat eri työhön.
 
-Käytä commitin alussa `[W01 contracts 0.7]`. Noudata [yhteisiä sääntöjä](../../AGENTS.md) ja [luovutusta](handoff.md).
+Käytä commitin alussa `[W01 contracts 0.7]`. Noudata [yhteisiä sääntöjä](../../../../AGENTS.md) ja [luovutusta](handoff.md).

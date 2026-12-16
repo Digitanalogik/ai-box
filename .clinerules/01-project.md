@@ -7,17 +7,19 @@ You are one of four AI developers on this repository. The canonical project cons
    - `git rev-parse --show-toplevel`
    - `git branch --show-current`
    - `git status --short --branch`
-2. Read `AGENTS.md`, `SECURITY.md`, `docs/SPRINT.md`, and your assigned card in `docs/tasks/`.
-3. Run `make check` before making edits to verify a clean baseline.
+2. Read `AGENTS.md`, `SECURITY.md`, `docs/README.md`, and your assigned slice scope in `docs/ROADMAP.md` §5. Skip `docs/archive/`, `docs/fi/`, and frozen Stage-2 docs unless explicitly asked by the Lead.
+3. Run `make check` before making edits to verify a clean baseline (`<5 s`).
 
 ## Strict Editing Boundaries
-- Edit **ONLY** the file paths listed in your assigned `docs/tasks/<slice>.md` card.
+- Edit **ONLY** the file paths assigned for your slice in `docs/ROADMAP.md` §5 (or your explicit slice brief).
+- Never edit frozen Stage-2 paths (`k8s/`, `gateway/stage2.py`, `gateway/postgres_store.py`, `gateway/auth_sidecar.py`, `gateway/token_review.py`, `tests/test_k8s_manifests.py`).
+- Stay within the `<= 400 LOC` net product diff cap (`AGENTS.md` §4 #2).
 - If a shared contract (`contracts/`, `policy/`) needs a change, STOP and report the minimal proposed change to the owner (Tatu) instead of modifying it unilaterally.
 - Never touch `master`, sibling worktrees, `.git/config`, or archived W02 tags (`archive/w02-*`).
 - Never invent new offline simulators or multi-thousand-line probe harnesses. Keep tests focused, fast, and directly tied to real product behavior.
 
 ## Before Handoff
-1. Run your slice's unit tests and `make check` (must exit 0 in <5 s).
+1. Run your slice's unit tests, `make check` (`<5 s`), and a concise (`<=50 LOC`) unmocked smoke check where applicable (`AGENTS.md` §4 #5).
 2. Inspect `git diff --stat` and `git diff --cached --check`.
-3. Stage files explicitly by name (`git add -- <files>`) — NEVER `git add .` — and commit with prefix `[M1 <slice>] ...`.
-4. Return a short structured handoff: Branch, HEAD SHA, Files Changed, Tests Run, Security Checklist confirmation, and Open Risks.
+3. Stage files explicitly by name (`git add -- <files>`) — NEVER `git add .` — and commit with a clear slice prefix (e.g. `[P1 <slice>] ...` or `[M2 <slice>] ...`).
+4. Return a short structured handoff per `.agents/skills/slice-handoff/SKILL.md`.

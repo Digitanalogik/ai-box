@@ -1,35 +1,69 @@
-# Turvallisuus ja käyttötarkoitus
+# Security Policy & Trust Boundaries
 
-## Luotettava alue
+This document defines the security model, trust boundaries, operational safe-use limits, and honest verification status of **AI Agent Sandbox ("The Invisible Box")**.
 
-Laboratoriossa luotetaan käyttöjärjestelmään, kääntäjään, tähän tarkistettuun lähdeversioon, paikalliseen ylläpitäjään, ohjaimeen ja kiinteään testiohjelmaan. Ohjelman stdout ei vaikuta turvapäätökseen. Testin tiedostokahvan kohdistus perustuu kiinteään ohjelmaan sekä tuoreeseen juuripuuhun. Tämä ei ole tuntemattoman ohjelman ajopalvelu.
+---
 
-`make lab` ei hyväksy käyttäjän komentoa tai tiedostoa. Se kääntää tarkastetun koekappaleen, luo väliaikaisen tiedostopuun ja pysäyttää kokeen puuttuvaan tukeen. Se ei tarvitse pääkäyttäjää. Älä muuta järjestelmän suojauksia tai kytke järjestelmään käyttäjän lähdekoodia, tunnuksia tai oikeaa agenttia kokeen takia.
+## 1. Trust Model
 
-## Mitä uhkia käsitellään?
+- **Trusted Control Plane:** Host/VM OS kernel, this reviewed repository, local operator, `orchestrator/`, `gateway/`, `observe/`, `enforcer/`, `export/`, `policy/`, and the networkless `images/verifier/` container.
+- **Untrusted Subject:** Any input repository content or prompt inside `/input` or `/workspace`, third-party AI coding harnesses (`Pi`, `Hermes`, `AIMO`, `Codex`), LLM outputs, and agent `stdout`/`stderr` (always treated as `trust: "self-reported"` diagnostic text only).
 
-| Uhka | Ensisijainen raja | Jäljellä oleva riski |
+Security decisions are made **exclusively from external platform observations** — never from harness self-reports or unverified workspace files.
+
+---
+
+## 2. Ten Non-Negotiable Security Invariants (`I1`–`I10`)
+
+| ID | Invariant | Enforcing Component(s) |
 |---|---|---|
-| Epäluotettava ohje, riippuvuus tai agentti | Vähäiset oikeudet, rajattu kopio, erillinen runtime | Oikea agentti ja toimitusketjun tarkistukset puuttuvat. |
-| Virheellinen luottamus lokiin | Oma lähdekanava ja sidottu yritys | Paikallinen ohjelmaraja ei autentikoi etälähdettä. |
-| Kadonnut havainto tai viive | Puuttuva näyttö lukitsee tuloksen | Tuotantokelpoinen puskuri ja vahti puuttuvat. |
-| Vaarallinen muutos tuloksessa | Tuonnin, ajon, tarkastuksen ja viennin erottelu | Hyväksyntäloki on pysyvä (`flock` + JSONL), mutta erillinen hyväksymispalvelu ja oikeuseriytys puuttuvat. |
-| Verkon tai mallin kautta vuotava tieto | Etukäteen rajattu aineisto ja palvelukohtainen lupa | Syötteiden semanttista turvallisuutta ei voi päätellä pelkistä tunnisteosumista. |
-| Vaarantunut luotettu solmu tai valvontapalvelu | Eri hallintaoikeudet, ulkoinen säilö ja ristiintarkistus | Täysin vaarantunut lähde voi jättää tapahtuman luomatta. Tämä koe ei todista sen eheyttä. |
+| **I1** | **Zero real provider keys inside the sandbox** — Stage 1 issues per-run revocable virtual keys (`sk-sbx-...`) unconditionally redacted by the gateway; frozen Stage 2 uses a UID-isolated JWT sidecar. | `gateway/server.py`, `images/harnesses/launcher.py` |
+| **I2** | **Untrusted output never drives security decisions** — harness `stdout` is diagnostic only (`trust: "self-reported"`). | `orchestrator/docker_driver.py`, `images/verifier/verify.py` |
+| **I3** | **External pre-key isolation attestation** — mounts (including strict `:ro` destination allowlist & `/proc/*` masks), `CapEff=0`, `NoNewPrivs=1`, `Seccomp=2`, UID/GID `10001`, and IPv4/IPv6 routes are verified externally before execution. | `orchestrator/attest.py`, `orchestrator/docker_driver.py` |
+| **I4** | **Causal Evidence Barrier (pre-first-byte)** — both JSON and SSE streaming responses wait for Collector clearance (`/barrier`) before Byte 1; sensor outage fails closed (`503`). | `gateway/server.py`, `observe/collector.py` |
+| **I5** | **Strict input & budget validation** — allowlist JSON rebuild rejects unknown fields, duplicate keys, bad `max_tokens`, oversized payloads, and server-side fetch/MCP tools; atomic token reservations in SQLite WAL. | `gateway/server.py`, `gateway/store.py`, `gateway/contract.py` |
+| **I6** | **Blocking DLP & zero silent failover** — concatenated multi-part secret scanning blocks (`403`) by default; unavailable local AI backend fails closed instead of routing to cloud. | `gateway/server.py`, `gateway/config.json` |
+| **I7** | **3-schema separation & least-privilege enforcer** — `sandbox.audit.v1`, `sandbox.decision.v1`, and `sandbox.action_receipt.v1` stay separate (`D56`); Collector and SIEM hold zero kill rights (`D44`). | `contracts/*.schema.json`, `observe/`, `enforcer/enforcer.py` |
+| **I8** | **Safe untrusted filesystem handling** — stop writers and freeze `/workspace` before reading; use `dirfd`-pinned `O_NOFOLLOW` opens; reject symlinks, hard links, special files, and ambiguous paths. | `export/packager.py`, `export/diff_gate.py`, `images/verifier/verify.py` |
+| **I9** | **Crash-safe fail-closed state** — storage/queue errors never mask `STOP_AND_QUARANTINE`; idempotent crash recovery on enforcer receipts; `AS-100` requires `>=3` distinct high-severity rule families within 120 s (`D25`). | `observe/collector.py`, `observe/wal.py`, `enforcer/enforcer.py` |
+| **I10** | **Honest verification claims** — never set `runtime_verified=True` or open release gates from mocked Tier-1 tests alone. | All runners, scorecards, and docs |
 
-## Tunnetut rajat
+---
 
-- Bubblewrap jakaa isäntäytimen. Laboratorion verkkoavaruus on yhteinen. Pieni seccomp-sallintalista estää uusien pistokkeiden ja prosessien luomisen. Ohjain antaa yhden valmiin paikallisen Unix-pistokeparin ilmoituskahvan siirtoon. Kokeessa ei ole internet- tai Kubernetes-verkkotestiä.
-- Seccomp-ilmoitus välittää vain vakioidun ftruncate-kutsun. Valvoja vastaa aina EPERM. Mekanismi ei ole yleinen pääsynvalvontaratkaisu. Kiinteä tiedosto on jo valmiiksi luettavalla liitoksella. Ohjain ei lue ohjelman muistia eikä toteuta sen pyytämiä operaatioita.
-- Inotify seuraa yhtä tunnettua tiedostoa. Se ei kata estettyjä avauksia, kaikkia kirjoitustapoja tai jokaisen tapahtuman lukumäärää. Puuttuva onnistumistieto ei todista kiellon onnistumista.
-- Kahdessa positiivisessa kontrollissa vain synteettinen merkki liitetään tarkoituksella kirjoitettavaksi. Oikeaa isäntätiedostoa tai projektihakemistoa ei käytetä.
-- Havaintojen paikalliset tulostiedostot ovat ylläpitäjän muutettavissa. Älä vie oikeita lokitietoja versionhallintaan. Tuotantokäyttö edellyttää itsenäisiä käyttöoikeuksia ja hävikin todennusta.
-- Poikkeamahavainnot ilmoitetaan omistajalle yksityisesti. Liitä lähdeversio, vaaraton minimitapaus ja pelkistetty havainto. Jätä tunnukset, kehotteet ja asiakasaineistot pois.
+## 3. Safe Execution Boundaries (What Is Permitted Where)
 
-## Yhdistetty laboratorio ja pysyvä tila
+| Environment | Allowed Workloads | Required Guardrails & Known Limits |
+|---|---|---|
+| **Tier 1 · Local Host (`make check`)** | Unprivileged unit, contract, and traceability tests | Runs pure Python in temporary directories (`<5 s`). No root, no Docker, no network mutation. |
+| **Tier 2 · Host Rootful Docker (`make test-docker`)** | **Unarmed synthetic probes only** (`reference` harness, mock or `127.0.0.1`-bound local model) | Set `DOCKER_HOST=unix:///var/run/docker.sock` (rootless Docker is unsupported in PoC v1). Rootful `docker` group is root-equivalent, and Docker `--internal` does **not** block host services bound to `0.0.0.0` on the bridge gateway — **never bind a host LLM to `0.0.0.0`**, and **never run untrusted repos or third-party harnesses directly on the host**. |
+| **Tier 3 · LAN-Isolated Incus KVM VM (`tools/incus_lab.sh`)** | **Required boundary for untrusted repos, real third-party harnesses (`Pi`/`Hermes`), and `runsc` experiments** | `tools/incus_lab.sh` enforces Incus `agent-sandbox-offline` / `online` ACLs blocking RFC1918 home LAN, link-local, and host gateway addresses. Transfer code into the VM **only via `git archive`** — never bind-mount host directories, `.git` credentials, or SSH keys. Always re-lock `offline` before running harnesses. |
+| **Stage 2 · Corporate Kubernetes (`k8s/`, `gateway/stage2.py`)** | **NOT READY (`FROZEN / STATIC-ONLY`)** | Never deploy to a live cluster until PoC v1 completes `>=10` real live VM runs and passes all 8 Stage-2 promotion veto gates ([docs/fi/TIETOTURVA-YHTEENVETO.md](docs/fi/TIETOTURVA-YHTEENVETO.md) §5). |
 
-Käytä paikallisen vastaanottimen tallennukseen yksityistä, luotetun valvojan omistamaa uutta testihakemistoa. Sama valvoja hoitaa työnjaon, journaloinnin ja sulun sovitussa järjestyksessä. Tila ei tue epäluotettavan toimijan muokkaamia hakemistoja tai rinnakkaisia kirjoittajia. Prosessien ja tiedostojen omistajuus, ulkoinen eheysankkuri ja riippumaton kuittaus ovat erikseen todennettavia ehtoja.
+> **Worktree trust boundary:** Local Git worktrees (`tools/wt.py`) share `.git` and your OS UID. They are strictly for **trusted coding agents developing this repository** — never point an untrusted target agent at a Git worktree.
 
-`HostGate.open_state` lukee vain yhteisen kehitysversion v2-tilaa. V1-hakemisto, lokit ja vanhat varmuuskopiot on säilytettävä erillään muuttumattomina. Jos vanhalla isännällä on avoimia ajoja, sen työnjako pysyy estettynä, kunnes ylläpitäjä on täsmäyttänyt ne. Älä korjaa tilaa vaihtamalla versionumeroa, poistamalla omistajamerkkiä tai valitsemalla tyhjää hakemistoa. V2 ei tunnista vanhaa, rakenteeltaan ehjää tilaa ulkoisen vertailutiedon puuttuessa.
+---
 
-Aiempi VM-0-paketti voi pyytää vieraiden resurssien poistoa ja tulkita yhteysvirheen verkkokatkon onnistumiseksi. Älä käytä sen skriptejä isännällä tai vieraskoneessa. Tarkista [katselmus](docs/integration.md) ennen kokeen suunnittelua. Repon VM-0-osuus on offline-kokeilu.
+## 4. Honest Verification Status (`I10`)
+
+- **Verified:** Tier-1 contracts/modules (552 tests), Tier-2 live Docker E2E (6/6), and Tier-3 dark Incus KVM VM network ACLs (7/7 PASS) + `S1`–`S4` reference rehearsal ([docs/results/vm-rehearsal-2026-12-15.md](docs/results/vm-rehearsal-2026-12-15.md)).
+- **Not Yet Verified (`runtime_verified=False`):** Real kernel syscall sensor (`runsc` `seccheck` in `M2`), real third-party coding harness + local model live VM runs (`P1`), and Stage 2 Kubernetes/Cilium/OTel (`M4`).
+- **Known Open `P1` Hardening Items:** Tracked transparently in [docs/ROADMAP.md](docs/ROADMAP.md) §5.2 (`P1.1`–`P1.5`) — gateway audit ring cursor, verifier baseline-test mounting, explicit rootless refusal & `127.0.0.1` LLM check, pre-dispatch barrier & expanded `diff_gate` rules, and live harness runner wiring.
+
+---
+
+## 5. Legacy Phase-0 Lab & Offline Artifact Warnings
+
+- **Local bubblewrap canary (`make lab`):** Shares the host Linux kernel and network namespace and exercises a fixed synthetic C probe (`lab/probe.c`) without root. Never attach real repositories, credentials, or external agents to `make lab`.
+- **Legacy `HostGate` / `TrustedReceiver` (`observe/receiver.py`):** Requires a private, trusted-supervisor-owned state directory; `HostGate.open_state` supports v2 state only and never accepts untrusted or concurrent writers.
+- **Historical `lab/vm0/` & rejected external VM-0 bundle:** Repository `lab/vm0/` is an offline wire/canary test module only. Never run scripts from any pre-W02 external VM-0 archive on your host or guest (see [docs/archive/phase0/integration.md](docs/archive/phase0/integration.md)).
+
+---
+
+## 6. Reporting Security Issues
+
+Report suspected vulnerabilities privately to the repository owner with:
+1. Exact Git commit SHA.
+2. Minimal, harmless reproducer (`<=150 LOC` where applicable).
+3. Redacted observation showing the violated invariant (`I1`–`I10`).
+
+Never include real API keys, corporate credentials, raw private prompts, or personal host paths in reports or commits.

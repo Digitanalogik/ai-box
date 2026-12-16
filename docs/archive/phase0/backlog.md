@@ -2,7 +2,7 @@
 
 **Yhdistetty kehitysversio · 13.12.2026.** Työjonossa on 58 tehtävää. Alkuperäiset 48 tunnistetta säilyvät. Koko keskustelusta täsmennetyt 10 lisätehtävää on merkitty tähdellä ★. Vaiheita on seitsemän, koska numerointi alkaa nollasta. Koekoodia saa kehittää rinnakkain. Vaiheportti rajaa oikeiden työkuormien pääsyä seuraavaan ympäristöön.
 
-**M0-konsolidointi · 14.12.2026.** Aktiivinen toteutusjärjestys, ydinvikojen korjausrekisteri (`F01`–`F12`) ja M0–M4-etapit ovat tiedostossa [ROADMAP.md](ROADMAP.md). Alla oleva 58 tehtävän taulukko säilyttää täyden jäljitettävyyden [päätöksiin D1–D56](decisions.md) ja [koematriisiin](validation.md). W02:n offline-simulaattorit on arkistoitu Git-tunnisteille `archive/w02-offline-experiments` ja `archive/w02-qwen-q3c`.
+**M0-konsolidointi · 14.12.2026.** Aktiivinen toteutusjärjestys, ydinvikojen korjausrekisteri (`F01`–`F12`) ja M0–M4-etapit ovat tiedostossa [ROADMAP.md](../../ROADMAP.md). Alla oleva 58 tehtävän taulukko säilyttää täyden jäljitettävyyden [päätöksiin D1–D56](decisions.md) ja [koematriisiin](validation.md). W02:n offline-simulaattorit on arkistoitu Git-tunnisteille `archive/w02-offline-experiments` ja `archive/w02-qwen-q3c`.
 
 **Kohderuntimen hyväksymiskoe** etenee järjestyksessä 0.6 → 1.6 → 1.2 → 1.8. Ensimmäinen ratkaistava kohta on hiljaisen EROFS-paluuarvon vastaanottaminen valitulta runsc-versiolta. Jos se ei onnistu, päätös D1 käynnistää vierasydinvertailun ennen agentin tuontia.
 

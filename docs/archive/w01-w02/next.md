@@ -1,6 +1,6 @@
 # W02 · kaksi itsenäistä koetta, yksi päähaara
 
-Molemmat tekijät aloittavat samasta 13.12.2026 yhdistetystä `master`-versiosta. Työ on jaettu niin, että uuden rinnakkaistyökalun asentamista tai jatkuvaa synkronointia ei tarvita. [Katselmus](integration.md) selittää lähtötulokset ja käyttörajat. Vanhat `reviews/*/*NEXT.md`-kortit ja W01:n työpuuapuri ovat historiatietoa.
+Molemmat tekijät aloittavat samasta 13.12.2026 yhdistetystä `master`-versiosta. Työ on jaettu niin, että uuden rinnakkaistyökalun asentamista tai jatkuvaa synkronointia ei tarvita. [Katselmus](../phase0/integration.md) selittää lähtötulokset ja käyttörajat. Vanhat `reviews/*/*NEXT.md`-kortit ja W01:n työpuuapuri ovat historiatietoa.
 
 | Tekijä | Ensimmäinen ratkaistava kysymys | Oma toimitus |
 |---|---|---|
@@ -19,7 +19,7 @@ Molemmat tekijät aloittavat samasta 13.12.2026 yhdistetystä `master`-versiosta
 
 Katselmoija tuo palautetun bundlen ensin erilliseen tarkastusklooniin. Tarkista SHA-256, `git bundle verify`, toimitettu viite, yhteinen kanta, diff ja tiedostorajat ennen koodin suorittamista. Tarkista ZIPin polut, koot, tiedostolajit, lähtötiivisteet ja muuttuneiden tiedostojen luettelo ennen poimintaa. Käytä vain sallittuja lisäyksiä. Varmista, ettei mukana tule ajolokeja, kutsutietoja tai vieraan koneen arkistoja.
 
-- Kokeile kumpaakin toimitusta erikseen yhteistä kantaa vasten. Tallenna tulokset ennen yhdistämistä. Tarkista väliaikaisessa integraatiohaarassa `make review`, `make compare-history`, `make verify` ja [vastaanotinkoe](integration.md). Tarkista lisäksi kummankin kortin omat ehdot. Aja Git-historiavertailu täydestä kloonista.
+- Kokeile kumpaakin toimitusta erikseen yhteistä kantaa vasten. Tallenna tulokset ennen yhdistämistä. Tarkista väliaikaisessa integraatiohaarassa `make review`, `make compare-history`, `make verify` ja [vastaanotinkoe](../phase0/integration.md). Tarkista lisäksi kummankin kortin omat ehdot. Aja Git-historiavertailu täydestä kloonista.
 - Pidä puuttuva ympäristökyky tilassa **estynyt**. Pysyvien tilojen palautushyökkäyksen torjunta, välityksen täydellisyys ja toimeenpanokuitti ovat erillisiä tavoitteita. Paikallinen koe ei anna oikeutta käynnistää tuntematonta agenttia.
 - Vain katselmoitu yhteinen tulos siirtyy `master`-haaraan. Seuraavan tuotoksen saa julkaista uutena kehitysbundlena, kun myös puhdas klooni toistaa sen tulokset.
 

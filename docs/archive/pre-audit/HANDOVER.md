@@ -1,6 +1,6 @@
 # HANDOVER — External Security Audit Brief
 
-> Companion documents: [README.md](README.md) (index) · [STATUS-MAP.md](STATUS-MAP.md) (honesty
+> Companion documents: [audit/README.md](../../audit/README.md) (index) · [STATUS-MAP.md](STATUS-MAP.md) (honesty
 > ledger) · [BLIND-SPOTS.md](BLIND-SPOTS.md) (grilling register) · [SESSION-AGENDAS.md](SESSION-AGENDAS.md)
 > (engagement schedule).
 

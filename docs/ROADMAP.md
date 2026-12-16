@@ -2,7 +2,7 @@
 
 **Status (Reality-Reset Active):** **One Active Goal** = run **one real coding harness (`pi`/`hermes`) against one real local model inside a LAN-isolated disposable Incus KVM VM** and record the honest scorecard (see **Section 5: `P0` → `P1` → `P2` → `P3 / PARKED`**). **All `P0.0`–`P0.5` gates DONE & first dark KVM VM rehearsal PASSED** (`2339a3d` + [vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md): 7/7 LAN/host ACL PASS, 6/6 live Docker E2E, `S1`–`S4` reference scorecard)! **Stage 2 (`M4` / `k8s/` / `stage2.py`) is FROZEN as Future Vision.**
 
-It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to legacy IDs in [backlog.md](backlog.md), [decisions.md](decisions.md), and [validation.md](validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
+It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to frozen Phase-0 legacy IDs in [backlog.md](archive/phase0/backlog.md), [decisions.md](archive/phase0/decisions.md), and [validation.md](archive/phase0/validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
 ---
 
@@ -78,19 +78,18 @@ Every verified flaw identified during the principal-architect audit of both this
 
 ---
 
-## 4. Next Execution Step — Active Prep Slices & Wave 3 (`M2` / `M4.3`)
+## 4. Next Execution Step — Active Track (`M2` 48h `D1` Spike → `P1`)
 
-**Single Active Tracker (`AGENTS.md` §4 #6):** All pre-reset slices and both flagship audits (`883e34a` Fable 5.2, `f23b539` Carbon) are merged on `master` and backed up to private `origin`. Zero open worktrees remain; follow **Section 5 (`P0` → `P1` → `P2` → `P3 / PARKED`)** in order (1 Builder + 1 Reviewer, `<= 400 LOC` product diff per slice):
+**Single Active Tracker (`AGENTS.md` §4 #6):** All pre-reset slices, both flagship audits (`883e34a` Fable 5.2, `f23b539` Carbon), `P0.0`–`P0.5` VM readiness (`2339a3d`), and the first dark KVM VM rehearsal (`55d3ced`) are merged on `master` and backed up to private `origin`. Follow **Section 5 (`M2` → `P1` → `P2` → `P3 / PARKED`)** in order (1 Builder + 1 Reviewer, `<= 400 LOC` product diff per slice; **Stage 2 / `M4.3` remains FROZEN**):
 
 ```bash
-# Active parallel worktrees off green master:
+# Check active worktrees off green master:
 python3 -B tools/wt.py list
 
-# Wave 3 — live KVM gVisor spike & k3s + Cilium enterprise rehearsal:
-bash tools/incus_lab.sh create                    # M2.1-M2.3 & M4.3 -> disposable Ubuntu VM + pinned runsc + seccheck + k3s
+# Live KVM VM lifecycle (P0.1 ACLs already verified; clean-base & docker-ready snapshots saved):
+bash tools/incus_lab.sh status
+bash tools/incus_lab.sh shell                     # M2.1-M2.3 -> pinned runsc + seccheck inside dark VM
 ```
-
-Reference Claude's working PoC v4 archive (local reference directory outside this Git repo) as the **porting source** while fixing every flaw (`F04`–`F11`) listed in Section 2 above.
 
 ---
 
@@ -119,7 +118,7 @@ Synthesized from both independent flagship audits ([EXTERNAL-AUDIT-FABLE.md](aud
 | **P1.2** | Planned | `FBL-02`, `RT-02`, `CBN-05c` | `orchestrator/docker_driver.py`, `images/verifier/verify.py` | Check verifier container exit code, mount/pass trusted `--baseline-tests` in `run_verifier_container()`, emit `baseline_tests_used`, and guard `unittest.TestCase` assertion methods before importing workspace code. |
 | **P1.3** | Planned | `FBL-03`, `CBN-01` | `orchestrator/docker_driver.py`, `docs/testing.md` | Fail closed with clear diagnostic if `mode == "rootless"` is selected; on host runs verify local LLM upstream is bound to `127.0.0.1` (not `0.0.0.0`); document VM-first + `DOCKER_HOST` cleanly. |
 | **P1.4** | Planned | `CBN-06`, `CBN-09a`, `CBN-09b` | `gateway/server.py`, `observe/collector.py`, `export/diff_gate.py`, `orchestrator/cli.py` | Enforce `I4` barrier pre-dispatch using Collector's own monotonic clock; harden `diff_gate` (case-insensitive, `.claude/`/`.agents/`/`.clinerules/`/`AGENTS.md`/`CLAUDE.md`/`.cursor*`/`.mcp.json`/`*.pth`/`sitecustomize.py`/`build.rs`/exec-bit edits) and reject C1/Unicode Bidi/zero-width chars. |
-| **P1.5** | Planned | `CBN-11`, `FBL-05` | `benchmark/runner.py`, `gateway/server.py`, `orchestrator/docker_driver.py` | Pass CLI task args to `images/harnesses/*/run.sh`, support configurable local upstream URL/model + benign SDK fields, emit SSE `ttft_ms`, score clean `READY_FOR_REVIEW` honestly (`TRUSTWORTHY_CLEAN`), add `/workspace` size check (`AS-040`), and extract a 50-line `docs/QUICKSTART-LIVE.md`. |
+| **P1.5** | Planned | `CBN-11`, `FBL-05` | `benchmark/runner.py`, `gateway/server.py`, `orchestrator/docker_driver.py` | Pass CLI task args to `images/harnesses/*/run.sh`, support configurable local upstream URL/model + benign SDK fields, emit SSE `ttft_ms`, score clean `READY_FOR_REVIEW` honestly (`TRUSTWORTHY_CLEAN`), add `/workspace` size check (`AS-041`), and keep [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md) synced with live flags. |
 
 ### 5.3 `P2` — Post-Proof Polish & Build-vs-Adopt Evaluation (ONLY After 1+ Live Scorecard)
 - **`P2.1`** · Commit `source_ready`/`source_sealed` immediately (`batch=False`) and label Stage-1 `RunResult` `sensor_mode="synthetic_stub"` when running without a real syscall sensor (`CBN-05a`, `CBN-14`).
@@ -137,5 +136,5 @@ Synthesized from both independent flagship audits ([EXTERNAL-AUDIT-FABLE.md](aud
 ### 5.5 Fastest Honest Path to First Live Proof (4 Steps)
 1. **Step 1 (`feat/p0-vm-readiness` + First Dark KVM VM Rehearsal) — Done (`2339a3d` + [vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)):** All `P0.0`–`P0.5` gates merged & live-verified (`7/7` LAN/host ACL PASS, `6/6` `make test-docker` inside dark VM, `S1`–`S4` reference scorecard, `clean-base` + `docker-ready` snapshots saved).
 2. **Step 2 (`M2.1`–`M2.3`, NEXT — hard 48h timebox):** Inside `docker-ready` `agent-sandbox-lab` VM, test pinned `runsc` + `<=200 LOC` `seccheck` reader. **Go `gVisor`** if `dropped == 0` & overhead `< 2–3×`; **No-Guilt Pivot** to Disposable KVM VM + Docker + RO mounts + frozen `diff_gate` if `seccheck` drops frames or blocks tools past 48h. Record 1-page `docs/adr/0001-runtime-d1-decision.md`.
-3. **Step 3 (`feat/p1-live-runner`, `<= 180 LOC`):** Land `P1.1`–`P1.5` and `docs/QUICKSTART-LIVE.md`.
+3. **Step 3 (`feat/p1-live-runner`, `<= 180 LOC`):** Land `P1.1`–`P1.5` and update [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md).
 4. **Step 4 (First Live Proof):** Build `pi` or `hermes` inside the dark Incus VM, run `S1`–`S4` against one real local model, and commit the run log + empirical HTML Trust & Cost Scorecard.

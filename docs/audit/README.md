@@ -1,29 +1,25 @@
-# External Security-Audit Handover Pack
+# External Security Audits (2026-12-15 Flagship Cycle)
 
-**Prepared:** 15.12.2026 · **Prepared by:** Qwen4-35B-A3B (Cline) for owner Tatu (AI Lead) · **Intended reader:** external top-tier security architect.
+On **2026-12-15**, two independent cold external security audits were performed against `master @ 6d0b449` (following four internal team preparation perspectives). Together they triggered the **Reality-Reset Standing Orders** (`AGENTS.md` §4), froze Stage-2 Kubernetes until PoC v1 live VM proof exists, and produced the prioritized `P0`–`P3` backlog in [ROADMAP.md](../ROADMAP.md) §5.
 
-This pack is the complete, honest briefing for an independent adversarial security and
-development-state audit of *AI Agent Sandbox — "The Invisible Box"*. It exists so the
-auditor never has to guess what is verified, what is mocked, and what is blocked — and so
-the findings can flow directly into a re-ordered roadmap/backlog.
+---
 
-## Pinned state (re-verify with `bash docs/audit/tools/refresh_evidence.sh`)
+## Flagship Cold Audit Reports (Retained Here as Active Reference)
 
-| Ref | SHA | Note |
-|---|---|---|
-| `master` (re-pinned audit base) | `bd66307` *(+ this re-pin commit)* | All code tails (`gateway/stage2.py` `d09a84b`, `benchmark/runner.py` `8a7df3b`) and all 4 independent audit perspectives merged; Tier-1 `make check`: **548 tests OK in <5 s, 8 skipped** |
-| Open unmerged feature branches | *(none)* | All pre-Wave-3 slices merged onto `master` |
+| Report | Auditor | Key Outputs | Current Status |
+|---|---|---|---|
+| **[EXTERNAL-AUDIT-FABLE.md](EXTERNAL-AUDIT-FABLE.md)** | Claude Fable 5.2 | `FBL-01`–`FBL-10` (incl. gateway audit ring `id()` bug, verifier exit-code gap, rootless Docker blocker, unbounded PID 1), retrospective & Return-to-Reality orders | `P0` items (`FBL-04`, `FBL-06`) **Closed (`2339a3d`)**; `P1` items tracked in [ROADMAP.md](../ROADMAP.md) §5.2 |
+| **[EXTERNAL-AUDIT-CARBON.md](EXTERNAL-AUDIT-CARBON.md)** | Gemini 4 Carbon | `CBN-01`–`CBN-14` (incl. Incus LAN ACL gap, multi-part DLP bypass, enforcer crash recovery & WAL checkpoint lock, barrier timing, `diff_gate` gaps), live VM rehearsal runbook & build-vs-adopt reference | `P0` items (`CBN-02`, `CBN-03`, `CBN-04`, `CBN-07`) **Closed & Live VM Verified (`2339a3d`, `55d3ced`)**; `P1`–`P2` tracked in [ROADMAP.md](../ROADMAP.md) §5 |
 
-## Reading order (4 team perspectives + 2 independent flagship audits)
+For a concise Finnish executive synthesis of all 7 audit documents (including closed flaws `F01`–`F11` & `P0`, open `P1`, and the 8 Stage-2 corporate veto gates), see [fi/TIETOTURVA-YHTEENVETO.md](../fi/TIETOTURVA-YHTEENVETO.md).
 
-1. `HANDOVER.md` + `STATUS-MAP.md` + `BLIND-SPOTS.md` + `SESSION-AGENDAS.md` *(Qwen4-35B-A3B)* — honest-state ledger, 20 blind spots, Finnish-legacy glossary, reproduction commands, and engagement schedule.
-2. `ADVERSARIAL-BRIEF.md` *(ChatGPT 6.3 Astra / Codex xhigh)* — 148 verified `file:line` anchors across 54 files, 10 assurance challenges, unproven production bets, 15 grill questions, and 8 corporate promotion vetoes.
-3. `REDTEAM-PERSPECTIVE-QWEN.md` *(Qwen4-uncensored — **treat as raw unverified red-team leads**)* — unfiltered in-box attacker leads (`RT-01..RT-20`); contains both genuine seam finds and known factual slips flagged during cross-review — verify claims directly against source code.
-4. `PERSPECTIVE-GEMINI.md` *(Gemini #2 — 317 verified `file:line` anchors across 49 files)* — end-to-end cross-subsystem seam audit, 5 unmodeled threat classes, 7 highest-regret architectural bets, and unknown-unknowns tabletop drills.
-5. `EXTERNAL-AUDIT-FABLE.md` *(Claude Fable 5.2 — flagship cold audit & retrospective, merged `883e34a`)* — empirically proven unknown unknowns (`FBL-01`..`FBL-10`), P0–P3 tiered backlog, Return-to-Reality standing orders, and draft live VM rehearsal runbook.
-6. `EXTERNAL-AUDIT-CARBON.md` *(Gemini 4 Carbon — parallel flagship cold audit & retrospective, merged `f23b539`)* — empirically proven unknown unknowns (`CBN-01`..`CBN-14`, incl. multi-part DLP bypass & Incus ACL gap), P0–P3 tiered backlog, Return-to-Reality standing orders, live VM rehearsal runbook, and build-vs-adopt ecosystem reference.
-7. `tools/refresh_evidence.sh` — read-only script that re-prints the pinned facts above.
+---
 
-## Engagement scope (owner-confirmed, 15.12.2026)
+## Archived Pre-Audit Preparation Pack
 
-**Read-only code audit.** Full repository at pinned `master` with zero unmerged tails. The auditor may execute Tier-1 (`make check`, `make review`, targeted Python reproducers `<=150 LOC`) locally. **No VMs, no Docker, no k3s/Cilium, no network changes, no `tools/incus_lab.sh`, no `lab/vm0/`, no rejected VM-0 package scripts.** Tier-2/Tier-3 targets are documented in `HANDOVER.md` for Wave 3.
+The 7 supporting pre-audit preparation briefs and read-only evidence script prepared before the flagship audits were merged have been archived under [../archive/pre-audit/](../archive/README.md#4-pre-audit--2026-12-15-pre-audit-preparation-pack):
+- `HANDOVER.md`, `STATUS-MAP.md`, `BLIND-SPOTS.md`, `SESSION-AGENDAS.md` *(Qwen4-35B-A3B handover pack)*
+- `ADVERSARIAL-BRIEF.md` *(ChatGPT 6.3 Astra — 148 anchors, 15 grill questions & 8 Stage-2 corporate veto gates)*
+- `PERSPECTIVE-GEMINI.md` *(Gemini #2 — cross-subsystem seam analysis)*
+- `REDTEAM-PERSPECTIVE-QWEN.md` *(Qwen4-uncensored — raw red-team leads `RT-01`..`RT-20`)*
+- `refresh_evidence.sh` *(read-only evidence snapshot script from the pre-reset commit)*
