@@ -12,6 +12,7 @@
 | **[architecture.md](architecture.md)** | Agents & Humans | Core 6-subsystem blueprint, pre-key `/proc` attestation, Evidence Barrier, 3-schema audit pipeline (`D56`), and typed `HOLD` recovery. |
 | **[testing.md](testing.md)** | Agents & Operator | 3-Tier safe testing strategy (`make check`, `make test-docker`, `tools/incus_lab.sh`), `P0.1` LAN/host ACL verification, and `M2` 48h `D1` spike checklist. |
 | **[harness-benchmark.md](harness-benchmark.md)** | Agents & Humans | Pluggable harness contract (`reference`, `pi`, `hermes`, `aimo`, `codex`), unarmed `S1`–`S4` fixtures, Independent Verifier, CLI usage, and Trust & Cost Scorecard. |
+| **[Pi, Qwen4 and seccheck](results/p21-study.md)** | Agents & Operator | P2.1 live study, four passing S1–S4 suites, control failures and retries, [measured activity](results/p21-q4-suite-04.html) and [checksums](results/p21-evidence.sha256). |
 | **[Pi research report](results/pi-study-2026-12-16.md)** | Agents & Operator | Step 4 conclusions, limitations, review provenance and [evidence checksums](results/pi-evidence-2026-12-16.sha256). |
 | **[Pi run log](results/pi-live-2026-12-16.md)** | Agents & Operator | VM setup, verifier rebuild and [first](results/pi-suite-01.html) and [repeat](results/pi-suite-02.html) Pi + Qwen3 suites. S1–S3 passed twice. S4 stayed on hold. |
 | **[results/vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)** | Agents & Lead | First live dark Incus KVM VM rehearsal log (`P0.1` 7/7 ACL PASS, `make test-docker` 6/6, `S1`–`S4` reference scorecard, observed live findings). |

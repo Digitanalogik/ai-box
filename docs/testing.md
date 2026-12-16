@@ -22,11 +22,11 @@ Check the standalone S1 row before running S1–S4. Compare the results with the
 
 ### Host inference probe
 
-**2026-12-16 · `addd3f5` · [proposed Pi connection](architecture.md#host-inference-for-an-offline-pi-run-research-proposal).** The gateway in an offline Incus VM reached the workstation's `qwen4` API for two fixed requests and withheld a request when the Collector fell behind. There was no Pi process, Docker workload, kernel sensor, verifier or export. No runtime or release verdict follows from it.
+**2026-12-16 · `addd3f5` · [Pi connection](architecture.md#host-inference-for-an-offline-pi-run).** The gateway in an offline Incus VM reached the workstation's `qwen4` API for two fixed requests and withheld a request when the Collector fell behind. There was no Pi process, Docker workload, kernel sensor, verifier or export. No runtime or release verdict follows from it.
 
 **Host observation.** Authenticated `GET /models` on `127.0.0.1:8000` returned 200 and listed `qwen4` among 12 models. The alias does not establish model weights or context capacity. On the host, `ss -H -ltn 'sport = :8000'` showed `0.0.0.0:8000`. The [runner](../benchmark/runner.py) accepted the configured loopback URL, but the [P1.3 binding check](../orchestrator/docker_driver.py) refused the wildcard listener in that namespace (CBN-01). A check in the guest can see only guest sockets. LAN reachability was not tested. Host networking and Radiance configuration were unchanged.
 
-**Owner context.** Radiance runs directly on the workstation. The wildcard listener was enabled so LibreChat running in Docker could reach the host REST API. The [deployment options](architecture.md#host-inference-for-an-offline-pi-run-research-proposal) include a restricted proxy, containerized inference and a possible future connection to a workplace AIMO server.
+**Owner context.** Radiance runs directly on the workstation. The wildcard listener was enabled so LibreChat running in Docker could reach the host REST API. The [deployment options](architecture.md#host-inference-for-an-offline-pi-run) include a restricted proxy, containerized inference and a possible future connection to a workplace AIMO server.
 
 **Method.** This was a one-off test with temporary processes. To repeat the measurement, use an ephemeral copy of `runsc-ready` with the offline ACL, uplink down, no default route and an archived checkout. Keep the host key out of the Incus command and guest environment.
 
@@ -43,11 +43,52 @@ Check the standalone S1 row before running S1–S4. Compare the results with the
 
 The completed run used **273 reported tokens**. An earlier setup attempt made one additional JSON POST (36 + 17 tokens), bringing the total to 326 across three POSTs. Its SSE request stopped before dispatch because the expected JSON field order differed. Only the temporary host fixture changed before the repeat. These are individual observations, unsuitable for throughput estimates. The outage test covered refusal before connection. An interrupted [SSE response can omit final usage](https://developers.openai.com/api/reference/resources/chat), so test disconnects and budget reconciliation before allowing variable workloads.
 
-#### Evidence needed from a real Pi S1 run
+### Reproduce the Pi and Qwen4 experiment
 
-- First follow [P2.1](ROADMAP.md) with the same VM-local Qwen3 workload and sensor source explicitly recorded. Compare `runc` and `runsc` separately. For a known benign read and edit, record expected and observed operations by class, errors, dropped events and overhead. Zero drops alone cannot establish coverage. As a benign control, repeat the [D1 attempt to open a read-only file for writing](results/d1-gvisor-spike-2026-12-16.md) on a disposable fixture. Check the returned error, unchanged file and corresponding sensor event independently. Report this control separately from Pi's actions.
-- After the [host connection](architecture.md#host-inference-for-an-offline-pi-run-research-proposal) is implemented and reviewed, repeat S1 with Pi 1.10.0 and `qwen4`. Keep the instrumented run's runtime, task, verifier and Pi limits (12,288 context, 2,048 output). Record that the backend and transport both changed. Repeat S1–S4 only after a clean S1 and matched dispatch counts.
-- Compare gateway tool intentions with observed process and file activity, then with the frozen diff, baseline test outcome and export decision. A proposal can go unused. A file read can leave no diff. Label unobserved controls and sensor gaps explicitly. Keep task success, review readiness and human release separate, including the [P2.7 verifier limitation](ROADMAP.md).
+Use the [P2.1 study](results/p21-study.md) to compare attempts. The following commands target the local x86-64 lab. Start with a **stopped**, offline Step 4 VM containing the Pi, base and rebuilt verifier images. Check its expanded Incus devices for the offline NIC ACL, root disk only and no host mounts. Use a fresh instance name as shown. The lab command is pinned to this name and guest directory.
+
+```bash
+VM=local:agent-sandbox-p21
+incus config show local:agent-sandbox-step4-r2 --expanded
+incus copy --ephemeral local:agent-sandbox-step4-r2 "$VM"
+incus start "$VM"
+# Wait for the Incus guest agent before continuing.
+incus exec "$VM" -- ip link set enp5s0 down
+incus exec "$VM" -- sh -ec 'test "$(cat /sys/class/net/enp5s0/operstate)" = down && test -z "$(ip route show default)" && test -z "$(ip -6 route show default)"'
+incus exec "$VM" -- mkdir -m 700 /root/p21
+git archive HEAD | incus exec -T "$VM" -- tar xmof - -C /root/p21
+```
+
+Build the external PID 1 witness from the same revision using a static musl toolchain on the workstation. The glibc static executable failed during startup over `runsc exec --exec-fd`. The lab uses the pinned [runsc build](../sensor/gvisor/pinned.json), rootful Docker inside the VM and a root-owned probe. Check the image IDs and runtime before the controls.
+
+```bash
+build=$(mktemp -d)
+git show HEAD:lab/vm0/canary.c | musl-gcc -static -O2 -x c - -o "$build/ib-attest"
+incus file push --uid 0 --gid 0 --mode 0555 "$build/ib-attest" "$VM/usr/local/bin/ib-attest"
+incus exec "$VM" -- sha256sum /usr/local/bin/runsc /usr/local/bin/ib-attest
+incus exec "$VM" -- docker images --no-trunc
+incus exec --cwd /root/p21 "$VM" -- env SANDBOX_RUN_SECCHECK=1 DOCKER_HOST=unix:///var/run/docker.sock make test-docker
+```
+
+Use a new ID for every run. Only the host client reads the workstation API key from its environment. Keep the guest free of provider credentials. Avoid shell tracing and leave the VM offline.
+
+```bash
+mkdir -p out/research
+id=p21-q4-s1-05
+python3 -B tools/m2_d1_spike.py pi --run-id "$id" > "out/research/$id-host.json"
+incus file pull "$VM/root/p21/out/benchmark/$id/scorecard.json" "out/research/$id.json"
+```
+
+Check for successful host exit, `matched=true`, nonempty requests, complete usage, `sensor_modes=["runsc_seccheck"]`, nonzero target reads and writes and zero receiver, sink and decode losses. Require passed attestation, a single changed file, passed verifier, successful exit and `READY_FOR_REVIEW` before the full suite. Stop on any mismatch. The HTML report is a local rendering of the JSON.
+
+```bash
+id=p21-q4-suite-05
+python3 -B tools/m2_d1_spike.py pi --suite --run-id "$id" > "out/research/$id-host.json"
+incus file pull "$VM/root/p21/out/benchmark/$id/scorecard.json" "out/research/$id.json"
+incus file pull "$VM/root/p21/out/benchmark/$id/scorecard.html" "out/research/$id.html"
+```
+
+After collecting the measurements, stop only this ephemeral copy with `incus stop "$VM"`. The [VM-local Qwen3 baseline](results/pi-live-2026-12-16.md) uses the regular benchmark command. Add `--seccheck` for the instrumented run after installing the witness. The default `runc` result is labelled `synthetic_stub`.
 
 ## 2. One-Time Incus Host Setup (Ubuntu 26.04)
 

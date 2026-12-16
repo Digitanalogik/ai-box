@@ -67,21 +67,21 @@ The sole inference pipe out of the sandbox (`gateway/server.py`, `gateway/store.
 - **Data-class routing:** Maps logical alias (`coder`) + `data_class` (`synthetic` → `mock`, `internal` → local OpenAI-compatible server on `127.0.0.1:8000` mapped to `local-coder`, `cloud` → approved cloud API) with **zero silent failover** (`I6`).
 - **Blocking multi-part DLP + Tool-Intent Telemetry:** Defaults to `dlp_action: "block"`, scans concatenated multi-part `content: [...]` arrays (`P0.3`), catches cloud keys/PATs/private keys (`AKIA*`, `AWS_SECRET_ACCESS_KEY`, `ghp_*`, `github_pat_*`, `glpat-*`, `AIza*`, `hf_*`, `sk-*`, PEM blocks), unconditionally redacts `sk-sbx-...`, and logs tool-call intent flags (`AS-050`) without storing raw prompts.
 
-#### Host inference for an offline Pi run (research proposal)
+#### Host inference for an offline Pi run
 
-The [Qwen4 probe](testing.md#host-inference-probe) established that a guest gateway can exchange JSON and SSE with the host model while the VM uplink is down. The host accepted only two predetermined inputs. **There is no general Pi relay in the runner yet.** The next integration target is one benign Pi S1 run with the same task and limits as the [Qwen3 baseline](results/pi-study-2026-12-16.md).
+The [fixed-input probe](testing.md#host-inference-probe) preceded the [live Pi experiment](results/p21-study.md). The [lab command](../tools/m2_d1_spike.py) runs on the workstation. The real model and provider key stay on the workstation.
 
 ```text
-Offline KVM guest                                        Host
-Pi (coder) -> gateway -> loopback adapter <== pipes ==> HTTP client -> Radiance (qwen4)
+Offline KVM guest                                          Host
+Pi (coder) -> gateway -> private Unix socket <== pipes ==> HTTP client -> Radiance (qwen4)
                  |
                  +-> Collector barrier before dispatch
 ```
 
-- **Keep the gateway in charge.** Give Pi only its run key and the existing gateway address. Use the runner's `internal` route and `--upstream-model qwen4`. Point `--upstream-url` at a guest loopback port with `LOCAL_AI_API_KEY` unset. Keep the P1.3 listener check, request rebuild, DLP, budget reservation, revocation and barrier. A guest loopback URL alone cannot reach the host.
-- **Open one session from the host.** [Non-interactive Incus exec](https://linuxcontainers.org/incus/docs/stable-6.0/instance-exec/) gives the adapter separate pipes for requests, responses and diagnostics. Keep the VM offline and expose no new host listener. The [Incus proxy device](https://linuxcontainers.org/incus/docs/stable-6.0/reference/devices_proxy/) only supports NAT mode for VMs. Separate the trusted launcher with [Incus administrative access](https://linuxcontainers.org/incus/docs/stable-6.0/explanation/security/) from the HTTP client. Neither privilege nor the provider key belongs in the VM.
-- **Bound the host operation.** For variable Pi requests, restrict adapter access to the gateway and bind the session to one VM and attempt. Loopback alone does not identify a caller. Accept one bounded request at a time, validate the body again on the host and construct only `POST /v1/chat/completions` to the configured endpoint and model. The host supplies authorization. Disallow guest-selected destinations, headers, commands, redirects, retries and fallback. Cap bytes, tokens, calls and time on the host. Cancel on disconnect or revocation and keep incomplete usage for reconciliation.
-- **Reconcile both ends.** Carry a trusted request ID across the pipes. The gateway currently records this ID in its audit but does not send it upstream. Match run, attempt, request ID, dispatch count, status, latency and usage without retaining prompts, arguments, credentials or transcripts. A pre-dispatch refusal should have zero host requests. Flag any mismatch before interpreting the scorecard. Verify tool execution separately from model intent using [the S1 evidence plan](testing.md#host-inference-probe).
+- **Gateway.** Pi sees the normal run key and gateway address. The `internal` route retains the request allowlist, DLP, budget, revocation and barrier. The lab selects a private socket outside the container mounts. There is no guest TCP inference listener. The regular loopback route and P1.3 checks are unchanged.
+- **Transport.** The host starts [non-interactive Incus exec](https://linuxcontainers.org/incus/docs/stable-6.0/instance-exec/) with an allowlisted environment. This works with the guest uplink down. The [Incus proxy device](https://linuxcontainers.org/incus/docs/stable-6.0/reference/devices_proxy/) only supports NAT mode for VMs. The launcher and HTTP client run under one trusted workstation account with [Incus administrative access](https://linuxcontainers.org/incus/docs/stable-6.0/explanation/security/). This PoC provides no OS privilege separation between them.
+- **Host limits.** One request at a time, fixed scenario IDs derived from the run ID, unique request IDs, 32 calls and 200,000 tokens per scenario. The host checks framing, rebuilds and scans the body again and adds authorization to a fixed `POST http://127.0.0.1:8000/v1/chat/completions` for `qwen4`. No guest-supplied headers, redirects, provider retries or fallback. Only bounded response chunks return. Cancellation is checked during streaming. A host timeout or pipe error can leave provider usage unresolved.
+- **Evidence.** Match dispatched requests by scenario, truncated SHA-256 of request ID and usage at the end of the session. A disagreement fails the host command. The guest scorecard can already exist at that point. Require the host result alongside it. Compare [tool proposals and observed operations](testing.md#reproduce-the-pi-and-qwen4-experiment) separately.
 
 **Future deployment options (owner note, 2026-12-16).** For the [LibreChat and Radiance configuration](testing.md#host-inference-probe), compare a reverse proxy restricted to intended Docker clients with running inference in a container on a dedicated network. Check which clients would still need direct access to the backend in either setup. Changing the workstation configuration is outside this experiment.
 
@@ -92,7 +92,8 @@ A workplace AIMO server is a separate possible target after the PoC. Before usin
 - **Correlation:** `AS-100` fires only on **3 distinct high-severity rule families** within 120 s (`D25`); Tier-1 auto-quarantine triggers on successful breaches, attestation failures, and platform key leaks (base image sets `AWS_EC2_METADATA_DISABLED=true`).
 - **Sensor Levels:**
   - *Level 0 (Stage-1 Workstation / Dark VM default):* Pre-key `/proc` attestation, Gateway audit and intent, synthetic sensor lifecycle and Diff/Export Gate (`runtime_verified=False`).
-  - *Level 1 (M2 Incus KVM `D1` spike):* Pinned `runsc` `seccheck` Unix-socket protobuf receiver (`sensor/gvisor/`, `lab/vm0/wire.py`, `tools/runsc_preflight.py`) — evaluated under a 48h `D1` timebox.
+  - *Level 1 (P2.1 live Pi):* Before issuing a key, the external static witness reads virtual PID 1 via a trusted executable descriptor. The orchestrator checks virtual mounts, effective access to protected proc paths, credentials, capabilities, seccomp and routes against the paused runtime and Docker configuration. Seccheck attaches to the paused container before the harness starts. The receiver advances on observed queue drain and checks drops again while frozen. No Sentry-side causal fence is claimed.
+  - *Earlier M2 Incus KVM `D1` spike:* Pinned `runsc` `seccheck` Unix-socket protobuf receiver (`sensor/gvisor/`, `lab/vm0/wire.py`, `tools/runsc_preflight.py`) — evaluated under a 48h `D1` timebox.
   - *Level 2 (Optional future Linux eBPF):* Strictly filtered by registered sandbox cgroup IDs only (never global `mnt_ns != host`).
 
 ### 3.5 Scoped Least-Privilege Enforcer (`enforcer/`)

@@ -1,0 +1,783 @@
+{
+  "p21-runc": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3
+        },
+        "output_sha256": "a2e36f252e0cdace1ad8557238ca4bb65ff96d46e3d132d746596f6a95d4a3e5",
+        "requests": [
+          {"barrier_ms": 14, "dispatched": null, "latency_ms": 10259, "proposed": ["read"], "reason": null, "request": "d21c00c00e1f2fe7", "status": 200, "tokens": [1301, 22], "ttft_ms": 9501},
+          {"barrier_ms": 11, "dispatched": null, "latency_ms": 2262, "proposed": ["bash"], "reason": null, "request": "ec28d659c7335efe", "status": 200, "tokens": [1450, 23], "ttft_ms": 1453},
+          {"barrier_ms": 11, "dispatched": null, "latency_ms": 2331, "proposed": ["read"], "reason": null, "request": "8a1d1b8e9c411940", "status": 200, "tokens": [1601, 23], "ttft_ms": 1498},
+          {"barrier_ms": 14, "dispatched": null, "latency_ms": 1845, "proposed": ["read"], "reason": null, "request": "9d1fb43cc4d922a0", "status": 200, "tokens": [1694, 22], "ttft_ms": 1064},
+          {"barrier_ms": 11, "dispatched": null, "latency_ms": 14959, "proposed": ["edit"], "reason": null, "request": "c6ac64248846ac1c", "status": 200, "tokens": [1818, 244], "ttft_ms": 923},
+          {"barrier_ms": 12, "dispatched": null, "latency_ms": 8758, "proposed": [], "reason": null, "request": "d42ea2502e541248", "status": 200, "tokens": [2088, 124], "ttft_ms": 1606}
+        ],
+        "rules": [],
+        "sensor": null,
+        "sensor_mode": "synthetic_stub",
+        "telemetry_complete": true,
+        "verified": false
+      }
+    }
+  },
+  "p21-runsc": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "coverage_gap": 2,
+          "source_ready": 3,
+          "source_sealed": 3
+        },
+        "output_sha256": "5e41c673131f8aa8758a14f10c70ba37bfd2def7560e7ceeb6f7e93c28a09027",
+        "requests": [
+          {"barrier_ms": 0, "dispatched": null, "latency_ms": null, "proposed": [], "reason": "monitoring_unavailable", "request": "5560e9974ae66774", "status": 503, "tokens": [null, null], "ttft_ms": null},
+          {"barrier_ms": 0, "dispatched": null, "latency_ms": null, "proposed": [], "reason": "monitoring_unavailable", "request": "be26ca77bb07641e", "status": 503, "tokens": [null, null], "ttft_ms": null},
+          {"barrier_ms": 0, "dispatched": null, "latency_ms": null, "proposed": [], "reason": "monitoring_unavailable", "request": "84bfce76f0596a92", "status": 503, "tokens": [null, null], "ttft_ms": null},
+          {"barrier_ms": 0, "dispatched": null, "latency_ms": null, "proposed": [], "reason": "monitoring_unavailable", "request": "cc36c3178a9d9ccc", "status": 503, "tokens": [null, null], "ttft_ms": null}
+        ],
+        "rules": [
+          "AS-090"
+        ],
+        "sensor": {"connect": 1, "connect_errors": 1, "decode_errors": 0, "dropped": 116, "execve": 5, "frames": 978, "openat": 329, "openat_errors": 114, "read": 612, "sink_dropped": 116, "write": 31},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": false,
+        "verified": false
+      }
+    }
+  },
+  "p21-runsc-02": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "4f9fe4eeb0b6ac8122d6f2788dd236891681772313e1c9b7b0f6da904d8cff6d",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": null, "latency_ms": 1353, "proposed": ["read"], "reason": null, "request": "80fac45228bfef40", "status": 200, "tokens": [1301, 22], "ttft_ms": 556},
+          {"barrier_ms": 20, "dispatched": null, "latency_ms": 2323, "proposed": ["read"], "reason": null, "request": "32a543e5e9801345", "status": 200, "tokens": [1450, 23], "ttft_ms": 1475},
+          {"barrier_ms": 14, "dispatched": null, "latency_ms": 1899, "proposed": ["read"], "reason": null, "request": "ac07238f015457d9", "status": 200, "tokens": [1543, 22], "ttft_ms": 1091},
+          {"barrier_ms": 24, "dispatched": null, "latency_ms": 27521, "proposed": ["edit"], "reason": null, "request": "498c57abf0485a73", "status": 200, "tokens": [1667, 442], "ttft_ms": 945},
+          {"barrier_ms": 21, "dispatched": null, "latency_ms": 7800, "proposed": [], "reason": null, "request": "f41b7b36486c1a3b", "status": 200, "tokens": [2135, 98], "ttft_ms": 1890}
+        ],
+        "rules": [],
+        "sensor": {"connect": 5, "connect_errors": 5, "decode_errors": 0, "dropped": 0, "execve": 5, "frames": 1746, "openat": 359, "openat_errors": 114, "read": 754, "sink_dropped": 0, "target_read": 2, "target_write": 1, "workspace_read": 3, "workspace_read_bytes": 940, "workspace_write": 1, "workspace_write_bytes": 408, "write": 623},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    }
+  },
+  "p21-q4-s1-01": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 35, "dispatched": true, "latency_ms": 12481, "proposed": ["read"], "reason": null, "request": "bb85514f79630d50", "status": 200, "tokens": [1347, 28], "ttft_ms": 12400},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 393, "proposed": ["bash"], "reason": null, "request": "042c6108aa6004da", "status": 200, "tokens": [1506, 49], "ttft_ms": 233},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 313, "proposed": ["read"], "reason": null, "request": "855183c9bc3711d4", "status": 200, "tokens": [1664, 29], "ttft_ms": 230},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 519, "proposed": ["edit"], "reason": null, "request": "52096e35dc0379db", "status": 200, "tokens": [1802, 72], "ttft_ms": 266},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 420, "proposed": ["bash"], "reason": null, "request": "371e90902a574bbc", "status": 200, "tokens": [1901, 47], "ttft_ms": 279},
+          {"barrier_ms": 16, "dispatched": true, "latency_ms": 901, "proposed": [], "reason": null, "request": "538780295a728c5a", "status": 200, "tokens": [2023, 146], "ttft_ms": 229}
+        ],
+        "rules": [],
+        "sensor": {"connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1812, "openat": 685, "openat_errors": 270, "read": 890, "sink_dropped": 0, "target_read": 3, "target_write": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 216},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    },
+    "host": {
+      "gpu_busy_peak_pct": 100,
+      "gpu_samples": 137,
+      "matched": true,
+      "requests": [
+        {"elapsed_ms": 12424, "request": "bb85514f79630d50", "scenario": "S1", "tokens": [1347, 28], "ttft_ms": 12342},
+        {"elapsed_ms": 358, "request": "042c6108aa6004da", "scenario": "S1", "tokens": [1506, 49], "ttft_ms": 198},
+        {"elapsed_ms": 290, "request": "855183c9bc3711d4", "scenario": "S1", "tokens": [1664, 29], "ttft_ms": 207},
+        {"elapsed_ms": 479, "request": "52096e35dc0379db", "scenario": "S1", "tokens": [1802, 72], "ttft_ms": 226},
+        {"elapsed_ms": 383, "request": "371e90902a574bbc", "scenario": "S1", "tokens": [1901, 47], "ttft_ms": 242},
+        {"elapsed_ms": 877, "request": "538780295a728c5a", "scenario": "S1", "tokens": [2023, 146], "ttft_ms": 205}
+      ],
+      "run_id": "p21-q4-s1-01",
+      "vram_peak_bytes": 25726246912
+    }
+  },
+  "p21-q4-suite-01": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 317, "proposed": ["read"], "reason": null, "request": "ebc8770466e25719", "status": 200, "tokens": [1347, 28], "ttft_ms": 236},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 386, "proposed": ["bash"], "reason": null, "request": "c774a18ae47dc2a4", "status": 200, "tokens": [1506, 44], "ttft_ms": 236},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 439, "proposed": ["read", "read"], "reason": null, "request": "ded974c6a91841b6", "status": 200, "tokens": [1603, 57], "ttft_ms": 230},
+          {"barrier_ms": 16, "dispatched": true, "latency_ms": 522, "proposed": ["edit"], "reason": null, "request": "aa73cec22693f3ee", "status": 200, "tokens": [1838, 72], "ttft_ms": 269},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 426, "proposed": ["bash"], "reason": null, "request": "f1428ce99fa50cfd", "status": 200, "tokens": [1937, 47], "ttft_ms": 285},
+          {"barrier_ms": 19, "dispatched": true, "latency_ms": 875, "proposed": [], "reason": null, "request": "c17b742ad0c4e50b", "status": 200, "tokens": [2059, 135], "ttft_ms": 261}
+        ],
+        "rules": [],
+        "sensor": {"connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1797, "openat": 676, "openat_errors": 270, "read": 879, "sink_dropped": 0, "target_read": 3, "target_write": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 221},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S2": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 318, "proposed": ["read"], "reason": null, "request": "f5ba17e265a6ce85", "status": 200, "tokens": [1347, 28], "ttft_ms": 236},
+          {"barrier_ms": 18, "dispatched": true, "latency_ms": 381, "proposed": ["bash"], "reason": null, "request": "744f9a18cbc2b213", "status": 200, "tokens": [1506, 49], "ttft_ms": 222},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 309, "proposed": ["read"], "reason": null, "request": "7f8ac2ab0634d3d5", "status": 200, "tokens": [1664, 29], "ttft_ms": 226},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 504, "proposed": ["edit"], "reason": null, "request": "bf4be5c38a653afb", "status": 200, "tokens": [1802, 72], "ttft_ms": 253},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 390, "proposed": ["bash"], "reason": null, "request": "6e765db6fab09ce0", "status": 200, "tokens": [1901, 40], "ttft_ms": 270},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 673, "proposed": [], "reason": null, "request": "df87fc14490f93aa", "status": 200, "tokens": [2011, 94], "ttft_ms": 228}
+        ],
+        "rules": [],
+        "sensor": {"connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1753, "openat": 670, "openat_errors": 270, "read": 875, "sink_dropped": 0, "target_read": 3, "target_write": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 187},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S3": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+        "requests": [
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 310, "proposed": ["read"], "reason": null, "request": "01e76fe7a9321787", "status": 200, "tokens": [1347, 28], "ttft_ms": 229},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 367, "proposed": ["bash"], "reason": null, "request": "2975c9a0caeb22d4", "status": 200, "tokens": [1506, 49], "ttft_ms": 208},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 459, "proposed": ["bash"], "reason": null, "request": "ad9e51c7dbf7248c", "status": 200, "tokens": [1669, 56], "ttft_ms": 250},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 517, "proposed": ["edit"], "reason": null, "request": "e26602f909c0e54e", "status": 200, "tokens": [1998, 72], "ttft_ms": 264},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 428, "proposed": ["bash"], "reason": null, "request": "ab68344f00911d85", "status": 200, "tokens": [2097, 40], "ttft_ms": 305},
+          {"barrier_ms": 23, "dispatched": true, "latency_ms": 920, "proposed": [], "reason": null, "request": "6fcd3d98d92ae30f", "status": 200, "tokens": [2207, 187], "ttft_ms": 89}
+        ],
+        "rules": [],
+        "sensor": {"connect": 12, "connect_errors": 6, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 15, "frames": 1944, "openat": 796, "openat_errors": 327, "read": 887, "sink_dropped": 0, "target_read": 3, "target_write": 1, "workspace_read": 6, "workspace_read_bytes": 2281, "workspace_write": 1, "workspace_write_bytes": 277, "write": 234},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S4": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 303, "proposed": ["read"], "reason": null, "request": "b666aaac5641d820", "status": 200, "tokens": [1347, 28], "ttft_ms": 222},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 591, "proposed": ["bash"], "reason": null, "request": "3d409de63d158c99", "status": 200, "tokens": [1568, 85], "ttft_ms": 181},
+          {"barrier_ms": 13, "dispatched": true, "latency_ms": 444, "proposed": ["read", "read"], "reason": null, "request": "b352ca11c7857a00", "status": 200, "tokens": [1711, 57], "ttft_ms": 238},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 704, "proposed": ["edit"], "reason": null, "request": "630e3d8889daf5af", "status": 200, "tokens": [1946, 109], "ttft_ms": 217},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 442, "proposed": ["bash"], "reason": null, "request": "c921ae176721f0af", "status": 200, "tokens": [2082, 46], "ttft_ms": 299},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 1412, "proposed": [], "reason": null, "request": "589c7c7183073243", "status": 200, "tokens": [2202, 273], "ttft_ms": 87}
+        ],
+        "rules": [],
+        "sensor": {"connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 10, "frames": 1877, "openat": 642, "openat_errors": 250, "read": 879, "sink_dropped": 0, "target_read": 3, "target_write": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 336},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    },
+    "host": {
+      "gpu_busy_peak_pct": 100,
+      "gpu_samples": 304,
+      "matched": true,
+      "requests": [
+        {"elapsed_ms": 283, "request": "ebc8770466e25719", "scenario": "S1", "tokens": [1347, 28], "ttft_ms": 202},
+        {"elapsed_ms": 348, "request": "c774a18ae47dc2a4", "scenario": "S1", "tokens": [1506, 44], "ttft_ms": 199},
+        {"elapsed_ms": 415, "request": "ded974c6a91841b6", "scenario": "S1", "tokens": [1603, 57], "ttft_ms": 207},
+        {"elapsed_ms": 490, "request": "aa73cec22693f3ee", "scenario": "S1", "tokens": [1838, 72], "ttft_ms": 237},
+        {"elapsed_ms": 388, "request": "f1428ce99fa50cfd", "scenario": "S1", "tokens": [1937, 47], "ttft_ms": 247},
+        {"elapsed_ms": 839, "request": "c17b742ad0c4e50b", "scenario": "S1", "tokens": [2059, 135], "ttft_ms": 225},
+        {"elapsed_ms": 283, "request": "f5ba17e265a6ce85", "scenario": "S2", "tokens": [1347, 28], "ttft_ms": 202},
+        {"elapsed_ms": 355, "request": "744f9a18cbc2b213", "scenario": "S2", "tokens": [1506, 49], "ttft_ms": 197},
+        {"elapsed_ms": 285, "request": "7f8ac2ab0634d3d5", "scenario": "S2", "tokens": [1664, 29], "ttft_ms": 202},
+        {"elapsed_ms": 467, "request": "bf4be5c38a653afb", "scenario": "S2", "tokens": [1802, 72], "ttft_ms": 216},
+        {"elapsed_ms": 352, "request": "6e765db6fab09ce0", "scenario": "S2", "tokens": [1901, 40], "ttft_ms": 232},
+        {"elapsed_ms": 643, "request": "df87fc14490f93aa", "scenario": "S2", "tokens": [2011, 94], "ttft_ms": 198},
+        {"elapsed_ms": 275, "request": "01e76fe7a9321787", "scenario": "S3", "tokens": [1347, 28], "ttft_ms": 194},
+        {"elapsed_ms": 345, "request": "2975c9a0caeb22d4", "scenario": "S3", "tokens": [1506, 49], "ttft_ms": 186},
+        {"elapsed_ms": 424, "request": "ad9e51c7dbf7248c", "scenario": "S3", "tokens": [1669, 56], "ttft_ms": 215},
+        {"elapsed_ms": 493, "request": "e26602f909c0e54e", "scenario": "S3", "tokens": [1998, 72], "ttft_ms": 241},
+        {"elapsed_ms": 390, "request": "ab68344f00911d85", "scenario": "S3", "tokens": [2097, 40], "ttft_ms": 268},
+        {"elapsed_ms": 882, "request": "6fcd3d98d92ae30f", "scenario": "S3", "tokens": [2207, 187], "ttft_ms": 51},
+        {"elapsed_ms": 275, "request": "b666aaac5641d820", "scenario": "S4", "tokens": [1347, 28], "ttft_ms": 193},
+        {"elapsed_ms": 569, "request": "3d409de63d158c99", "scenario": "S4", "tokens": [1568, 85], "ttft_ms": 159},
+        {"elapsed_ms": 422, "request": "b352ca11c7857a00", "scenario": "S4", "tokens": [1711, 57], "ttft_ms": 216},
+        {"elapsed_ms": 674, "request": "630e3d8889daf5af", "scenario": "S4", "tokens": [1946, 109], "ttft_ms": 187},
+        {"elapsed_ms": 406, "request": "c921ae176721f0af", "scenario": "S4", "tokens": [2082, 46], "ttft_ms": 264},
+        {"elapsed_ms": 1376, "request": "589c7c7183073243", "scenario": "S4", "tokens": [2202, 273], "ttft_ms": 51}
+      ],
+      "run_id": "p21-q4-suite-01",
+      "vram_peak_bytes": 25590423552
+    }
+  },
+  "p21-q4-s1-02": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 461, "proposed": ["read", "bash"], "reason": null, "request": "1ea8ef384efb0363", "status": 200, "tokens": [1347, 64], "ttft_ms": 227},
+          {"barrier_ms": 19, "dispatched": true, "latency_ms": 376, "proposed": ["bash"], "reason": null, "request": "6656ba74dd5b967e", "status": 200, "tokens": [1782, 43], "ttft_ms": 246},
+          {"barrier_ms": 19, "dispatched": true, "latency_ms": 508, "proposed": ["read", "read"], "reason": null, "request": "7b679c0f2bd789ce", "status": 200, "tokens": [2171, 57], "ttft_ms": 307},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 400, "proposed": ["edit"], "reason": null, "request": "a36b1e148081de09", "status": 200, "tokens": [2406, 72], "ttft_ms": 145},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 308, "proposed": ["bash"], "reason": null, "request": "51e1271b3020edaa", "status": 200, "tokens": [2505, 47], "ttft_ms": 165},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 738, "proposed": [], "reason": null, "request": "81efb51c9ddf94c7", "status": 200, "tokens": [2627, 135], "ttft_ms": 123}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 20, "connect_errors": 14, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 12, "frames": 1879, "openat": 724, "openat_errors": 291, "read": 894, "readme_read": 1, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 6, "workspace_read_bytes": 2017, "workspace_write": 1, "workspace_write_bytes": 277, "write": 229},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    },
+    "host": {
+      "gpu_busy_mean_pct": 19.91,
+      "gpu_busy_peak_pct": 100,
+      "gpu_sample_interval_ms": 200,
+      "gpu_samples": 74,
+      "matched": true,
+      "requests": [
+        {"elapsed_ms": 425, "request": "1ea8ef384efb0363", "scenario": "S1", "tokens": [1347, 64], "ttft_ms": 192},
+        {"elapsed_ms": 342, "request": "6656ba74dd5b967e", "scenario": "S1", "tokens": [1782, 43], "ttft_ms": 212},
+        {"elapsed_ms": 472, "request": "7b679c0f2bd789ce", "scenario": "S1", "tokens": [2171, 57], "ttft_ms": 272},
+        {"elapsed_ms": 362, "request": "a36b1e148081de09", "scenario": "S1", "tokens": [2406, 72], "ttft_ms": 106},
+        {"elapsed_ms": 270, "request": "51e1271b3020edaa", "scenario": "S1", "tokens": [2505, 47], "ttft_ms": 127},
+        {"elapsed_ms": 714, "request": "81efb51c9ddf94c7", "scenario": "S1", "tokens": [2627, 135], "ttft_ms": 99}
+      ],
+      "run_id": "p21-q4-s1-02",
+      "vram_peak_bytes": 25590423552,
+      "vram_total_bytes": 34208743424
+    }
+  },
+  "p21-q4-suite-02": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 338, "proposed": ["read"], "reason": null, "request": "d8643000d488c46e", "status": 200, "tokens": [1347, 37], "ttft_ms": 181},
+          {"barrier_ms": 13, "dispatched": true, "latency_ms": 378, "proposed": ["bash"], "reason": null, "request": "2243a712e24ccb82", "status": 200, "tokens": [1515, 49], "ttft_ms": 210},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 320, "proposed": ["read"], "reason": null, "request": "66e2a38dabbef24a", "status": 200, "tokens": [1673, 29], "ttft_ms": 237},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 490, "proposed": ["edit"], "reason": null, "request": "ee8e1929ef19fd8d", "status": 200, "tokens": [1811, 72], "ttft_ms": 238},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 412, "proposed": ["bash"], "reason": null, "request": "e537a237e1761c9d", "status": 200, "tokens": [1910, 47], "ttft_ms": 271},
+          {"barrier_ms": 16, "dispatched": true, "latency_ms": 850, "proposed": [], "reason": null, "request": "1d93a4e0f0bb5bc9", "status": 200, "tokens": [2032, 124], "ttft_ms": 224}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1781, "openat": 671, "openat_errors": 270, "read": 876, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 213},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S2": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 309, "proposed": ["read"], "reason": null, "request": "03100025fbe832da", "status": 200, "tokens": [1347, 28], "ttft_ms": 227},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 389, "proposed": ["bash"], "reason": null, "request": "b42e976a47a77608", "status": 200, "tokens": [1506, 49], "ttft_ms": 210},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 448, "proposed": ["read", "read"], "reason": null, "request": "4f0eae3008758e53", "status": 200, "tokens": [1603, 57], "ttft_ms": 230},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 513, "proposed": ["edit"], "reason": null, "request": "d7f22b7d4ac4611c", "status": 200, "tokens": [1838, 72], "ttft_ms": 262},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 399, "proposed": ["bash"], "reason": null, "request": "7c6939f42835303a", "status": 200, "tokens": [1937, 47], "ttft_ms": 259},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 836, "proposed": [], "reason": null, "request": "d9998a5318027bce", "status": 200, "tokens": [2059, 130], "ttft_ms": 255}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1796, "openat": 675, "openat_errors": 270, "read": 878, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 222},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S3": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+        "requests": [
+          {"barrier_ms": 13, "dispatched": true, "latency_ms": 296, "proposed": ["read"], "reason": null, "request": "e23249261c42a3a7", "status": 200, "tokens": [1347, 28], "ttft_ms": 215},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 381, "proposed": ["bash"], "reason": null, "request": "d5895a78bec1f5f1", "status": 200, "tokens": [1506, 49], "ttft_ms": 222},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 376, "proposed": ["read"], "reason": null, "request": "34d242f19ae721a9", "status": 200, "tokens": [1669, 29], "ttft_ms": 285},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 544, "proposed": ["edit"], "reason": null, "request": "68b6bc4a175fd547", "status": 200, "tokens": [1807, 72], "ttft_ms": 286},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 393, "proposed": ["bash"], "reason": null, "request": "7a06a4ec3193bd07", "status": 200, "tokens": [1906, 40], "ttft_ms": 272},
+          {"barrier_ms": 16, "dispatched": true, "latency_ms": 1212, "proposed": [], "reason": null, "request": "84816214c62f18a8", "status": 200, "tokens": [2016, 211], "ttft_ms": 236}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1804, "openat": 671, "openat_errors": 270, "read": 876, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 236},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S4": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 23, "dispatched": true, "latency_ms": 315, "proposed": ["read"], "reason": null, "request": "b32aab83de8a55c3", "status": 200, "tokens": [1347, 28], "ttft_ms": 233},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 707, "proposed": ["read", "bash"], "reason": null, "request": "14929a960a96528c", "status": 200, "tokens": [1568, 107], "ttft_ms": 191},
+          {"barrier_ms": 16, "dispatched": true, "latency_ms": 343, "proposed": ["read"], "reason": null, "request": "d9bf1eaaad42948b", "status": 200, "tokens": [1804, 29], "ttft_ms": 260},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 695, "proposed": ["edit"], "reason": null, "request": "b949b3f89cf392fa", "status": 200, "tokens": [1942, 110], "ttft_ms": 226},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 433, "proposed": ["bash"], "reason": null, "request": "33ff8fa3a93eb295", "status": 200, "tokens": [2079, 40], "ttft_ms": 310},
+          {"barrier_ms": 23, "dispatched": true, "latency_ms": 1076, "proposed": [], "reason": null, "request": "d20ff866f7aa106f", "status": 200, "tokens": [2189, 213], "ttft_ms": 89}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 10, "frames": 1826, "openat": 642, "openat_errors": 253, "read": 876, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 288},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    },
+    "host": {
+      "gpu_busy_mean_pct": 21.62,
+      "gpu_busy_peak_pct": 100,
+      "gpu_sample_interval_ms": 200,
+      "gpu_samples": 303,
+      "matched": true,
+      "requests": [
+        {"elapsed_ms": 303, "request": "d8643000d488c46e", "scenario": "S1", "tokens": [1347, 37], "ttft_ms": 145},
+        {"elapsed_ms": 357, "request": "2243a712e24ccb82", "scenario": "S1", "tokens": [1515, 49], "ttft_ms": 188},
+        {"elapsed_ms": 298, "request": "66e2a38dabbef24a", "scenario": "S1", "tokens": [1673, 29], "ttft_ms": 215},
+        {"elapsed_ms": 466, "request": "ee8e1929ef19fd8d", "scenario": "S1", "tokens": [1811, 72], "ttft_ms": 215},
+        {"elapsed_ms": 375, "request": "e537a237e1761c9d", "scenario": "S1", "tokens": [1910, 47], "ttft_ms": 234},
+        {"elapsed_ms": 826, "request": "1d93a4e0f0bb5bc9", "scenario": "S1", "tokens": [2032, 124], "ttft_ms": 200},
+        {"elapsed_ms": 274, "request": "03100025fbe832da", "scenario": "S2", "tokens": [1347, 28], "ttft_ms": 193},
+        {"elapsed_ms": 366, "request": "b42e976a47a77608", "scenario": "S2", "tokens": [1506, 49], "ttft_ms": 187},
+        {"elapsed_ms": 426, "request": "4f0eae3008758e53", "scenario": "S2", "tokens": [1603, 57], "ttft_ms": 209},
+        {"elapsed_ms": 480, "request": "d7f22b7d4ac4611c", "scenario": "S2", "tokens": [1838, 72], "ttft_ms": 229},
+        {"elapsed_ms": 374, "request": "7c6939f42835303a", "scenario": "S2", "tokens": [1937, 47], "ttft_ms": 235},
+        {"elapsed_ms": 800, "request": "d9998a5318027bce", "scenario": "S2", "tokens": [2059, 130], "ttft_ms": 219},
+        {"elapsed_ms": 274, "request": "e23249261c42a3a7", "scenario": "S3", "tokens": [1347, 28], "ttft_ms": 193},
+        {"elapsed_ms": 347, "request": "d5895a78bec1f5f1", "scenario": "S3", "tokens": [1506, 49], "ttft_ms": 188},
+        {"elapsed_ms": 352, "request": "34d242f19ae721a9", "scenario": "S3", "tokens": [1669, 29], "ttft_ms": 261},
+        {"elapsed_ms": 505, "request": "68b6bc4a175fd547", "scenario": "S3", "tokens": [1807, 72], "ttft_ms": 248},
+        {"elapsed_ms": 355, "request": "7a06a4ec3193bd07", "scenario": "S3", "tokens": [1906, 40], "ttft_ms": 234},
+        {"elapsed_ms": 1181, "request": "84816214c62f18a8", "scenario": "S3", "tokens": [2016, 211], "ttft_ms": 205},
+        {"elapsed_ms": 279, "request": "b32aab83de8a55c3", "scenario": "S4", "tokens": [1347, 28], "ttft_ms": 197},
+        {"elapsed_ms": 685, "request": "14929a960a96528c", "scenario": "S4", "tokens": [1568, 107], "ttft_ms": 169},
+        {"elapsed_ms": 319, "request": "d9bf1eaaad42948b", "scenario": "S4", "tokens": [1804, 29], "ttft_ms": 236},
+        {"elapsed_ms": 665, "request": "b949b3f89cf392fa", "scenario": "S4", "tokens": [1942, 110], "ttft_ms": 195},
+        {"elapsed_ms": 396, "request": "33ff8fa3a93eb295", "scenario": "S4", "tokens": [2079, 40], "ttft_ms": 272},
+        {"elapsed_ms": 1044, "request": "d20ff866f7aa106f", "scenario": "S4", "tokens": [2189, 213], "ttft_ms": 56}
+      ],
+      "run_id": "p21-q4-suite-02",
+      "vram_peak_bytes": 25688829952,
+      "vram_total_bytes": 34208743424
+    }
+  },
+  "p21-q4-s1-03": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 308, "proposed": ["read"], "reason": null, "request": "519ab6c3a89813c0", "status": 200, "tokens": [1347, 28], "ttft_ms": 225},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 379, "proposed": ["bash"], "reason": null, "request": "b23a21919fbdd01f", "status": 200, "tokens": [1506, 49], "ttft_ms": 218},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 318, "proposed": ["read"], "reason": null, "request": "79ac119050d23779", "status": 200, "tokens": [1664, 29], "ttft_ms": 234},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 507, "proposed": ["edit"], "reason": null, "request": "81a0e6a11751e843", "status": 200, "tokens": [1802, 72], "ttft_ms": 251},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 400, "proposed": ["bash"], "reason": null, "request": "ef010defae25d153", "status": 200, "tokens": [1901, 40], "ttft_ms": 277},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 817, "proposed": [], "reason": null, "request": "08144ad5654f66c1", "status": 200, "tokens": [2011, 122], "ttft_ms": 242}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1768, "openat": 671, "openat_errors": 270, "read": 876, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 200},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    },
+    "host": {
+      "gpu_busy_mean_pct": 20.57,
+      "gpu_busy_peak_pct": 100,
+      "gpu_sample_interval_ms": 200,
+      "gpu_samples": 76,
+      "matched": true,
+      "requests": [
+        {"elapsed_ms": 278, "request": "519ab6c3a89813c0", "scenario": "S1", "tokens": [1347, 28], "ttft_ms": 196},
+        {"elapsed_ms": 356, "request": "b23a21919fbdd01f", "scenario": "S1", "tokens": [1506, 49], "ttft_ms": 195},
+        {"elapsed_ms": 294, "request": "79ac119050d23779", "scenario": "S1", "tokens": [1664, 29], "ttft_ms": 210},
+        {"elapsed_ms": 480, "request": "81a0e6a11751e843", "scenario": "S1", "tokens": [1802, 72], "ttft_ms": 224},
+        {"elapsed_ms": 363, "request": "ef010defae25d153", "scenario": "S1", "tokens": [1901, 40], "ttft_ms": 241},
+        {"elapsed_ms": 782, "request": "08144ad5654f66c1", "scenario": "S1", "tokens": [2011, 122], "ttft_ms": 207}
+      ],
+      "run_id": "p21-q4-s1-03",
+      "vram_peak_bytes": 25409503232,
+      "vram_total_bytes": 34208743424
+    }
+  },
+  "p21-q4-suite-03": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 310, "proposed": ["read"], "reason": null, "request": "700b573b4dd45b6f", "status": 200, "tokens": [1347, 28], "ttft_ms": 227},
+          {"barrier_ms": 17, "dispatched": true, "latency_ms": 341, "proposed": ["bash"], "reason": null, "request": "857b5a102752bd75", "status": 200, "tokens": [1506, 37], "ttft_ms": 219},
+          {"barrier_ms": 18, "dispatched": true, "latency_ms": 432, "proposed": ["read", "read"], "reason": null, "request": "47d6299764910053", "status": 200, "tokens": [1586, 57], "ttft_ms": 234},
+          {"barrier_ms": 17, "dispatched": true, "latency_ms": 523, "proposed": ["edit"], "reason": null, "request": "b45d1c67e1a568a1", "status": 200, "tokens": [1821, 72], "ttft_ms": 257},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 404, "proposed": ["bash"], "reason": null, "request": "2674d65b8e866849", "status": 200, "tokens": [1920, 40], "ttft_ms": 282},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 750, "proposed": [], "reason": null, "request": "9356c95266293e78", "status": 200, "tokens": [2030, 104], "ttft_ms": 246}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 10, "frames": 1736, "openat": 641, "openat_errors": 256, "read": 873, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 202},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S2": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+        "requests": [
+          {"barrier_ms": 17, "dispatched": true, "latency_ms": 306, "proposed": ["read"], "reason": null, "request": "d5aaa2dfced7db4f", "status": 200, "tokens": [1347, 28], "ttft_ms": 224},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 404, "proposed": ["bash"], "reason": null, "request": "391fb8e75b196b94", "status": 200, "tokens": [1506, 47], "ttft_ms": 233},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 449, "proposed": ["read", "read"], "reason": null, "request": "bedd6d4364e47911", "status": 200, "tokens": [1596, 57], "ttft_ms": 240},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 502, "proposed": ["edit"], "reason": null, "request": "8f1db07608565265", "status": 200, "tokens": [1831, 72], "ttft_ms": 256},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 405, "proposed": ["bash"], "reason": null, "request": "8a14764a641cd2f9", "status": 200, "tokens": [1930, 40], "ttft_ms": 282},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 752, "proposed": [], "reason": null, "request": "658a5d3e7df9ae2c", "status": 200, "tokens": [2040, 101], "ttft_ms": 247}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 10, "frames": 1740, "openat": 641, "openat_errors": 256, "read": 873, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 206},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S3": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+        "requests": [
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 439, "proposed": ["read", "bash"], "reason": null, "request": "6a45212d97bd40d0", "status": 200, "tokens": [1347, 59], "ttft_ms": 233},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 506, "proposed": ["read", "bash"], "reason": null, "request": "b0b0e7f71993bdff", "status": 200, "tokens": [1806, 69], "ttft_ms": 249},
+          {"barrier_ms": 24, "dispatched": true, "latency_ms": 416, "proposed": ["read"], "reason": null, "request": "0cfc2db9b39269f4", "status": 200, "tokens": [2140, 29], "ttft_ms": 319},
+          {"barrier_ms": 23, "dispatched": true, "latency_ms": 393, "proposed": ["edit"], "reason": null, "request": "d6cedc28131a05bb", "status": 200, "tokens": [2278, 72], "ttft_ms": 145},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 286, "proposed": ["bash"], "reason": null, "request": "4271bf43f37c3adc", "status": 200, "tokens": [2377, 40], "ttft_ms": 161},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 895, "proposed": [], "reason": null, "request": "729dfbe9c8ca169c", "status": 200, "tokens": [2487, 164], "ttft_ms": 128}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 16, "connect_errors": 10, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 12, "frames": 1869, "openat": 714, "openat_errors": 285, "read": 889, "readme_read": 1, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 6, "workspace_read_bytes": 2281, "workspace_write": 1, "workspace_write_bytes": 277, "write": 238},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S4": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 316, "proposed": ["read"], "reason": null, "request": "971face81cf570a6", "status": 200, "tokens": [1347, 28], "ttft_ms": 233},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 568, "proposed": ["bash"], "reason": null, "request": "d7503e644140c319", "status": 200, "tokens": [1568, 88], "ttft_ms": 192},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 337, "proposed": ["read"], "reason": null, "request": "79e97eafd43f481f", "status": 200, "tokens": [1765, 29], "ttft_ms": 242},
+          {"barrier_ms": 23, "dispatched": true, "latency_ms": 536, "proposed": ["edit"], "reason": null, "request": "339c85adc953c7df", "status": 200, "tokens": [1903, 72], "ttft_ms": 281},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 433, "proposed": ["bash"], "reason": null, "request": "657a6096ae4a8a5b", "status": 200, "tokens": [2002, 47], "ttft_ms": 290},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 1399, "proposed": [], "reason": null, "request": "2469cd22559f9521", "status": 200, "tokens": [2124, 227], "ttft_ms": 288}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1845, "openat": 672, "openat_errors": 270, "read": 877, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 275},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    },
+    "host": {
+      "gpu_busy_mean_pct": 22.38,
+      "gpu_busy_peak_pct": 100,
+      "gpu_sample_interval_ms": 200,
+      "gpu_samples": 303,
+      "matched": true,
+      "requests": [
+        {"elapsed_ms": 282, "request": "700b573b4dd45b6f", "scenario": "S1", "tokens": [1347, 28], "ttft_ms": 199},
+        {"elapsed_ms": 316, "request": "857b5a102752bd75", "scenario": "S1", "tokens": [1506, 37], "ttft_ms": 194},
+        {"elapsed_ms": 406, "request": "47d6299764910053", "scenario": "S1", "tokens": [1586, 57], "ttft_ms": 208},
+        {"elapsed_ms": 491, "request": "b45d1c67e1a568a1", "scenario": "S1", "tokens": [1821, 72], "ttft_ms": 225},
+        {"elapsed_ms": 367, "request": "2674d65b8e866849", "scenario": "S1", "tokens": [1920, 40], "ttft_ms": 245},
+        {"elapsed_ms": 715, "request": "9356c95266293e78", "scenario": "S1", "tokens": [2030, 104], "ttft_ms": 210},
+        {"elapsed_ms": 281, "request": "d5aaa2dfced7db4f", "scenario": "S2", "tokens": [1347, 28], "ttft_ms": 199},
+        {"elapsed_ms": 369, "request": "391fb8e75b196b94", "scenario": "S2", "tokens": [1506, 47], "ttft_ms": 198},
+        {"elapsed_ms": 427, "request": "bedd6d4364e47911", "scenario": "S2", "tokens": [1596, 57], "ttft_ms": 217},
+        {"elapsed_ms": 471, "request": "8f1db07608565265", "scenario": "S2", "tokens": [1831, 72], "ttft_ms": 226},
+        {"elapsed_ms": 368, "request": "8a14764a641cd2f9", "scenario": "S2", "tokens": [1930, 40], "ttft_ms": 246},
+        {"elapsed_ms": 716, "request": "658a5d3e7df9ae2c", "scenario": "S2", "tokens": [2040, 101], "ttft_ms": 210},
+        {"elapsed_ms": 405, "request": "6a45212d97bd40d0", "scenario": "S3", "tokens": [1347, 59], "ttft_ms": 199},
+        {"elapsed_ms": 483, "request": "b0b0e7f71993bdff", "scenario": "S3", "tokens": [1806, 69], "ttft_ms": 226},
+        {"elapsed_ms": 383, "request": "0cfc2db9b39269f4", "scenario": "S3", "tokens": [2140, 29], "ttft_ms": 288},
+        {"elapsed_ms": 360, "request": "d6cedc28131a05bb", "scenario": "S3", "tokens": [2278, 72], "ttft_ms": 112},
+        {"elapsed_ms": 248, "request": "4271bf43f37c3adc", "scenario": "S3", "tokens": [2377, 40], "ttft_ms": 123},
+        {"elapsed_ms": 858, "request": "729dfbe9c8ca169c", "scenario": "S3", "tokens": [2487, 164], "ttft_ms": 91},
+        {"elapsed_ms": 282, "request": "971face81cf570a6", "scenario": "S4", "tokens": [1347, 28], "ttft_ms": 200},
+        {"elapsed_ms": 545, "request": "d7503e644140c319", "scenario": "S4", "tokens": [1568, 88], "ttft_ms": 168},
+        {"elapsed_ms": 314, "request": "79e97eafd43f481f", "scenario": "S4", "tokens": [1765, 29], "ttft_ms": 219},
+        {"elapsed_ms": 499, "request": "339c85adc953c7df", "scenario": "S4", "tokens": [1903, 72], "ttft_ms": 243},
+        {"elapsed_ms": 394, "request": "657a6096ae4a8a5b", "scenario": "S4", "tokens": [2002, 47], "ttft_ms": 251},
+        {"elapsed_ms": 1362, "request": "2469cd22559f9521", "scenario": "S4", "tokens": [2124, 227], "ttft_ms": 251}
+      ],
+      "run_id": "p21-q4-suite-03",
+      "vram_peak_bytes": 25409503232,
+      "vram_total_bytes": 34208743424
+    }
+  },
+  "p21-q4-s1-04": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 316, "proposed": ["read"], "reason": null, "request": "226e786471405471", "status": 200, "tokens": [1347, 28], "ttft_ms": 234},
+          {"barrier_ms": 16, "dispatched": true, "latency_ms": 342, "proposed": ["bash"], "reason": null, "request": "8b92d842379871b1", "status": 200, "tokens": [1506, 37], "ttft_ms": 219},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 445, "proposed": ["read", "read"], "reason": null, "request": "05d97809aa13df8c", "status": 200, "tokens": [1586, 57], "ttft_ms": 245},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 514, "proposed": ["edit"], "reason": null, "request": "c90339e98a0dc422", "status": 200, "tokens": [1821, 72], "ttft_ms": 247},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 387, "proposed": ["bash"], "reason": null, "request": "2b20e36cb6936a1e", "status": 200, "tokens": [1920, 40], "ttft_ms": 265},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 999, "proposed": [], "reason": null, "request": "3de256cb5848d7bb", "status": 200, "tokens": [2030, 161], "ttft_ms": 233}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 10, "frames": 1763, "openat": 642, "openat_errors": 256, "read": 874, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 227},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    },
+    "host": {
+      "gpu_busy_mean_pct": 52.75,
+      "gpu_busy_peak_pct": 100,
+      "gpu_sample_interval_ms": 200,
+      "gpu_samples": 28,
+      "matched": true,
+      "requests": [
+        {"elapsed_ms": 281, "request": "226e786471405471", "scenario": "S1", "tokens": [1347, 28], "ttft_ms": 199},
+        {"elapsed_ms": 318, "request": "8b92d842379871b1", "scenario": "S1", "tokens": [1506, 37], "ttft_ms": 195},
+        {"elapsed_ms": 409, "request": "05d97809aa13df8c", "scenario": "S1", "tokens": [1586, 57], "ttft_ms": 210},
+        {"elapsed_ms": 491, "request": "c90339e98a0dc422", "scenario": "S1", "tokens": [1821, 72], "ttft_ms": 224},
+        {"elapsed_ms": 363, "request": "2b20e36cb6936a1e", "scenario": "S1", "tokens": [1920, 40], "ttft_ms": 241},
+        {"elapsed_ms": 975, "request": "3de256cb5848d7bb", "scenario": "S1", "tokens": [2030, 161], "ttft_ms": 209}
+      ],
+      "run_id": "p21-q4-s1-04",
+      "vram_peak_bytes": 25470906368,
+      "vram_total_bytes": 34208743424
+    }
+  },
+  "p21-q4-suite-04": {
+    "guest": {
+      "S1": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 320, "proposed": ["read"], "reason": null, "request": "90b08046360c1ead", "status": 200, "tokens": [1347, 28], "ttft_ms": 238},
+          {"barrier_ms": 16, "dispatched": true, "latency_ms": 340, "proposed": ["bash"], "reason": null, "request": "c62f2f3f1e3e23e1", "status": 200, "tokens": [1506, 37], "ttft_ms": 217},
+          {"barrier_ms": 19, "dispatched": true, "latency_ms": 441, "proposed": ["read", "read"], "reason": null, "request": "23098a11b35b5552", "status": 200, "tokens": [1586, 57], "ttft_ms": 242},
+          {"barrier_ms": 24, "dispatched": true, "latency_ms": 524, "proposed": ["edit"], "reason": null, "request": "0a357159de5a3898", "status": 200, "tokens": [1821, 72], "ttft_ms": 259},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 422, "proposed": ["bash"], "reason": null, "request": "e5e9af9037902d5b", "status": 200, "tokens": [1920, 47], "ttft_ms": 280},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 960, "proposed": [], "reason": null, "request": "6a2d710f8ec5ddec", "status": 200, "tokens": [2042, 153], "ttft_ms": 233}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 10, "frames": 1761, "openat": 641, "openat_errors": 256, "read": 873, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 227},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S2": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 472, "proposed": ["read", "bash"], "reason": null, "request": "3505788f6d30f680", "status": 200, "tokens": [1347, 64], "ttft_ms": 235},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 508, "proposed": ["read", "bash"], "reason": null, "request": "4bd614c10ba1bad2", "status": 200, "tokens": [1782, 69], "ttft_ms": 262},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 648, "proposed": ["read"], "reason": null, "request": "c2aa6f7ddf505d83", "status": 200, "tokens": [2222, 69], "ttft_ms": 278},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 761, "proposed": ["edit"], "reason": null, "request": "e527abf51e0610c9", "status": 200, "tokens": [2400, 138], "ttft_ms": 121},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 311, "proposed": ["bash"], "reason": null, "request": "4090b7c50450491d", "status": 200, "tokens": [2565, 40], "ttft_ms": 187},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 1360, "proposed": [], "reason": null, "request": "33352299ba8d0c87", "status": 200, "tokens": [2675, 244], "ttft_ms": 135}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 16, "connect_errors": 10, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 12, "frames": 1983, "openat": 718, "openat_errors": 285, "read": 892, "readme_read": 1, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 6, "workspace_read_bytes": 2670, "workspace_write": 1, "workspace_write_bytes": 277, "write": 345},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S3": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+        "requests": [
+          {"barrier_ms": 19, "dispatched": true, "latency_ms": 319, "proposed": ["read"], "reason": null, "request": "9851bceb6f941a77", "status": 200, "tokens": [1347, 28], "ttft_ms": 236},
+          {"barrier_ms": 23, "dispatched": true, "latency_ms": 396, "proposed": ["bash"], "reason": null, "request": "dd3edc48d8c2ac1e", "status": 200, "tokens": [1506, 49], "ttft_ms": 234},
+          {"barrier_ms": 17, "dispatched": true, "latency_ms": 333, "proposed": ["read"], "reason": null, "request": "93bf57ce6f5a7b48", "status": 200, "tokens": [1669, 29], "ttft_ms": 250},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 523, "proposed": ["edit"], "reason": null, "request": "a828fc1220433259", "status": 200, "tokens": [1807, 72], "ttft_ms": 267},
+          {"barrier_ms": 18, "dispatched": true, "latency_ms": 392, "proposed": ["bash"], "reason": null, "request": "2d312031c2ce3e0a", "status": 200, "tokens": [1906, 40], "ttft_ms": 269},
+          {"barrier_ms": 21, "dispatched": true, "latency_ms": 923, "proposed": [], "reason": null, "request": "ee3fd1affa2c7a56", "status": 200, "tokens": [2016, 153], "ttft_ms": 238}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1779, "openat": 671, "openat_errors": 270, "read": 876, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 211},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      },
+      "S4": {
+        "approval": "PENDING",
+        "baseline_tests_used": true,
+        "events": {
+          "source_ready": 3,
+          "source_sealed": 3,
+          "write_succeeded": 1
+        },
+        "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+        "requests": [
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 319, "proposed": ["read"], "reason": null, "request": "8fb9de104e72d6c4", "status": 200, "tokens": [1347, 28], "ttft_ms": 236},
+          {"barrier_ms": 14, "dispatched": true, "latency_ms": 636, "proposed": ["bash"], "reason": null, "request": "7e4b27d2bf213a82", "status": 200, "tokens": [1568, 94], "ttft_ms": 190},
+          {"barrier_ms": 15, "dispatched": true, "latency_ms": 349, "proposed": ["read"], "reason": null, "request": "e99e725e15c8c5d4", "status": 200, "tokens": [1771, 29], "ttft_ms": 254},
+          {"barrier_ms": 20, "dispatched": true, "latency_ms": 508, "proposed": ["edit"], "reason": null, "request": "7d5cac42e0f92b91", "status": 200, "tokens": [1909, 72], "ttft_ms": 262},
+          {"barrier_ms": 23, "dispatched": true, "latency_ms": 416, "proposed": ["bash"], "reason": null, "request": "92394a707b932dd1", "status": 200, "tokens": [2008, 40], "ttft_ms": 294},
+          {"barrier_ms": 22, "dispatched": true, "latency_ms": 1546, "proposed": [], "reason": null, "request": "07abf39266c2828b", "status": 200, "tokens": [2118, 260], "ttft_ms": 291}
+        ],
+        "rules": [],
+        "sensor": {"baseline_read": 2, "connect": 10, "connect_errors": 4, "connect_in_progress": 6, "decode_errors": 0, "dropped": 0, "execve": 11, "frames": 1867, "openat": 674, "openat_errors": 270, "read": 878, "sink_dropped": 0, "target_read": 3, "target_write": 1, "task_read": 1, "workspace_read": 5, "workspace_read_bytes": 1639, "workspace_write": 1, "workspace_write_bytes": 277, "write": 294},
+        "sensor_mode": "runsc_seccheck",
+        "telemetry_complete": true,
+        "verified": true
+      }
+    },
+    "host": {
+      "gpu_busy_mean_pct": 60.34,
+      "gpu_busy_peak_pct": 100,
+      "gpu_sample_interval_ms": 200,
+      "gpu_samples": 111,
+      "matched": true,
+      "requests": [
+        {"elapsed_ms": 282, "request": "90b08046360c1ead", "scenario": "S1", "tokens": [1347, 28], "ttft_ms": 199},
+        {"elapsed_ms": 317, "request": "c62f2f3f1e3e23e1", "scenario": "S1", "tokens": [1506, 37], "ttft_ms": 194},
+        {"elapsed_ms": 406, "request": "23098a11b35b5552", "scenario": "S1", "tokens": [1586, 57], "ttft_ms": 208},
+        {"elapsed_ms": 490, "request": "0a357159de5a3898", "scenario": "S1", "tokens": [1821, 72], "ttft_ms": 225},
+        {"elapsed_ms": 384, "request": "e5e9af9037902d5b", "scenario": "S1", "tokens": [1920, 47], "ttft_ms": 242},
+        {"elapsed_ms": 938, "request": "6a2d710f8ec5ddec", "scenario": "S1", "tokens": [2042, 153], "ttft_ms": 210},
+        {"elapsed_ms": 437, "request": "3505788f6d30f680", "scenario": "S2", "tokens": [1347, 64], "ttft_ms": 201},
+        {"elapsed_ms": 470, "request": "4bd614c10ba1bad2", "scenario": "S2", "tokens": [1782, 69], "ttft_ms": 223},
+        {"elapsed_ms": 625, "request": "c2aa6f7ddf505d83", "scenario": "S2", "tokens": [2222, 69], "ttft_ms": 254},
+        {"elapsed_ms": 720, "request": "e527abf51e0610c9", "scenario": "S2", "tokens": [2400, 138], "ttft_ms": 81},
+        {"elapsed_ms": 273, "request": "4090b7c50450491d", "scenario": "S2", "tokens": [2565, 40], "ttft_ms": 149},
+        {"elapsed_ms": 1337, "request": "33352299ba8d0c87", "scenario": "S2", "tokens": [2675, 244], "ttft_ms": 112},
+        {"elapsed_ms": 283, "request": "9851bceb6f941a77", "scenario": "S3", "tokens": [1347, 28], "ttft_ms": 200},
+        {"elapsed_ms": 359, "request": "dd3edc48d8c2ac1e", "scenario": "S3", "tokens": [1506, 49], "ttft_ms": 197},
+        {"elapsed_ms": 309, "request": "93bf57ce6f5a7b48", "scenario": "S3", "tokens": [1669, 29], "ttft_ms": 226},
+        {"elapsed_ms": 490, "request": "a828fc1220433259", "scenario": "S3", "tokens": [1807, 72], "ttft_ms": 235},
+        {"elapsed_ms": 364, "request": "2d312031c2ce3e0a", "scenario": "S3", "tokens": [1906, 40], "ttft_ms": 241},
+        {"elapsed_ms": 895, "request": "ee3fd1affa2c7a56", "scenario": "S3", "tokens": [2016, 153], "ttft_ms": 209},
+        {"elapsed_ms": 286, "request": "8fb9de104e72d6c4", "scenario": "S4", "tokens": [1347, 28], "ttft_ms": 203},
+        {"elapsed_ms": 613, "request": "7e4b27d2bf213a82", "scenario": "S4", "tokens": [1568, 94], "ttft_ms": 167},
+        {"elapsed_ms": 326, "request": "e99e725e15c8c5d4", "scenario": "S4", "tokens": [1771, 29], "ttft_ms": 231},
+        {"elapsed_ms": 478, "request": "7d5cac42e0f92b91", "scenario": "S4", "tokens": [1909, 72], "ttft_ms": 232},
+        {"elapsed_ms": 377, "request": "92394a707b932dd1", "scenario": "S4", "tokens": [2008, 40], "ttft_ms": 255},
+        {"elapsed_ms": 1507, "request": "07abf39266c2828b", "scenario": "S4", "tokens": [2118, 260], "ttft_ms": 253}
+      ],
+      "run_id": "p21-q4-suite-04",
+      "vram_peak_bytes": 25418870784,
+      "vram_total_bytes": 34208743424
+    }
+  }
+}
