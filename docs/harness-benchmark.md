@@ -10,10 +10,10 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 
 | Interface | What the Harness Sees | What the Platform Enforces |
 |---|---|---|
-| **Workspace** | `/workspace` (normal RW repo with baseline git commit) | Quota-limited; frozen RO before diff/export inspection |
+| **Workspace** | `/workspace` (normal RW repo with baseline git commit) | Size monitored and frozen read-only before diff/export inspection |
 | **Task Input** | `/input/TASK.md` (verified RO task specification) | Immutable; SHA-256 bound to human approval |
-| **Inference API** | `OPENAI_BASE_URL=http://<per-run-gateway-ip>:<port>/v1`, `OPENAI_API_KEY=sk-sbx-<ephemeral>`, `OPENAI_MODEL=coder` | Single logical alias (`coder`), allowlist rebuild, blocking multi-part DLP, atomic budget, causal Evidence Barrier |
-| **Outbound Network** | None (isolated `--internal` `/24` in Stage 1; LAN-isolated Incus KVM in Tier 3) | Check the guest uplink and default routes separately. Stage 1 has no general syscall or packet trace |
+| **Inference API** | `OPENAI_BASE_URL=http://<per-run-gateway-ip>:<port>/v1`, a temporary `OPENAI_API_KEY`, `OPENAI_MODEL=coder` | Single logical alias (`coder`), allowlist rebuild, blocking multi-part DLP, atomic budget, pre-dispatch Evidence Barrier |
+| **Outbound Network** | Gateway on an isolated Docker network. No general outbound route in the offline VM lab. | Check uplink and default routes separately. The [P2.1 adapter](architecture.md#host-inference-for-an-offline-pi-run) carries permitted prompt data to the host. Selected syscall exits do not establish packet coverage. |
 
 ### Registered Harnesses (`images/harnesses/registry.py`)
 
@@ -27,7 +27,7 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 
 ### Pi on the offline VM
 
-Follow [QUICKSTART-LIVE §5](fi/QUICKSTART-LIVE.md) for the pinned offline build and first S1. The wrapper writes a per-run [models.json](https://docs.pi.dev/latest/models-configuration) under private tmpfs storage with the assigned gateway URL, a literal `$OPENAI_API_KEY` reference and `openai-completions`. It selects `sandbox/coder` and uses [print mode](https://docs.pi.dev/latest/cli) without session persistence. Pi sees only the alias. `--upstream-model` routes requests and `--model` labels the report. Keep both aligned.
+Follow [QUICKSTART-LIVE §5](fi/QUICKSTART-LIVE.md) for the pinned offline build and first S1. The wrapper writes a per-run [models.json](https://docs.pi.dev/latest/models-configuration) under private tmpfs storage with the assigned gateway URL, a literal `$OPENAI_API_KEY` reference and `openai-completions`. It selects `sandbox/coder` and uses [print mode](https://docs.pi.dev/latest/cli) without session persistence. Pi sees only the alias. `--upstream-model` routes requests and `--model` labels the report. Keep both aligned. The [workstation Qwen4 experiment](testing.md#reproduce-the-pi-and-qwen4-experiment) uses a dedicated host command. The VM-local flags alone cannot select that service.
 
 Rebuild the verifier from the same commit before using a cached Docker snapshot. Run S1 with `--data-class internal --scenarios S1`, inspect its row, then repeat with a new run ID and `--scenarios S1 S2 S3 S4`. A successful CLI exit confirms report generation. Use the per-task tests, exit status, attestation, export decision and actual control counts to evaluate outcomes.
 

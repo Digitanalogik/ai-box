@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Unified System Architecture
 
-**The Invisible Box** isolates autonomous AI coding harnesses (`Pi`, `Hermes`, `AIMO-Orchestrator`, `Codex`) inside a normal-looking Linux development environment while giving operators external pre-key attestation, deterministic causal containment, fail-closed diff/export gating, and empirical trust/cost benchmarking.
+**The Invisible Box** runs coding agents in a disposable VM and measures their work through the gateway, sensors and frozen output. [Step 4](results/pi-study-2026-12-16.md) demonstrated Pi with a VM-local model. [P2.1](results/p21-study.md) added selected gVisor observations and an [experimental session to the workstation model](#host-inference-for-an-offline-pi-run). The illustrations show design goals. The studies define the evidence and its limits.
 
 ![AI Agent Sandbox — The Invisible Box Architecture](images/01-invisible-box-architecture.jpg)
 
@@ -8,15 +8,15 @@
 
 ## 1. Core Architectural Invariants
 
-1. **Every enforcement decision emits structured telemetry.** No silent blocks, and no reliance on agent `stdout` (`trust: "self-reported"` is diagnostic only, `I2`).
-2. **Isolation is verified externally *before* the agent can act (`I3`).** Pre-key `/proc/<pid>` attestation checks mounts (including strict `:ro` destination allowlist & `/proc/*` masks), `CapEff=0`, `NoNewPrivs=1`, `Seccomp=2`, non-root UID/GID (`10001`), and IPv4/IPv6 routes in `<1 ms` — stopping misconfigured mounts or host sockets with **0 LLM calls**.
+1. **Record and reconcile enforcement decisions.** Compare expected events to the actual Gateway audit, Collector decisions and Enforcer receipts. Agent `stdout` is diagnostic only (`I2`).
+2. **Check isolation before key issuance (`I3`).** The orchestrator checks mounts, credentials, capabilities, seccomp and routes. The source of process information depends on the runtime (§3.2).
 3. **Check the Evidence Barrier before dispatch (`I4`).** For JSON and SSE, the Gateway requires the Collector to report readiness before opening the upstream connection. Coverage depends on the active sensor.
 4. **Observation, Decision, and Action Receipt are strictly separated (`I7`, `D56`).**
    - [audit_event.schema.json](../contracts/audit_event.schema.json) (`sandbox.audit.v1`) — immutable platform fact.
    - [decision.schema.json](../contracts/decision.schema.json) (`sandbox.decision.v1`) — rule verdict referencing event IDs, policy digest, and typed `HOLD` category.
    - [action_receipt.schema.json](../contracts/action_receipt.schema.json) (`sandbox.action_receipt.v1`) — per-subaction `REQUESTED` → `PARTIAL` → `VERIFIED` proof from the Scoped Enforcer (`AS-101` if unverified).
 5. **No real upstream provider credentials ever enter the sandbox (`I1`).**
-   - **Stage 1 (Workstation / Incus KVM VM):** Each run receives an **ephemeral per-run virtual key (`sk-sbx-...`)** via `OPENAI_API_KEY`, bound to `(run_id, attempt, sandbox_ip)` on its isolated `--internal` `/24` network. The gateway unconditionally redacts `sk-sbx-...` across single and concatenated multi-part messages (`DLP: platform_key`) and revokes it in `<100 ms` on breach.
+   - **Stage 1 (Workstation / Incus KVM VM).** Each run receives an ephemeral virtual key via `OPENAI_API_KEY`, bound to `(run_id, attempt, sandbox_ip)` on its isolated Docker network. The Gateway redacts platform keys across single and concatenated message parts and supports revocation. Measure revocation time separately from the barrier.
    - **Stage 2 (Frozen Enterprise K8s):** Optional **UID-isolated Auth Sidecar** (`gateway/auth_sidecar.py`, `shareProcessNamespace: false`) holds rotating projected ServiceAccount JWTs outside the agent container while the agent still talks to `127.0.0.1:8080`.
 6. **Fail closed with typed recovery paths (`I9`).** Unknown targets, telemetry gaps, or unverified containment lock export (`HOLD`) and block new work admission — with explicit typed recovery categories to prevent rubber-stamp approvals.
 
@@ -24,7 +24,7 @@
 
 ## 2. Causal Evidence Barrier & Fail-Closed Recovery
 
-![Zero Post-Breach Steps — Evidence Barrier & Fail-Closed Recovery](images/02-evidence-barrier-and-containment.jpg)
+![Evidence Barrier and containment design objectives](images/02-evidence-barrier-and-containment.jpg)
 
 ### What the barrier checks
 
@@ -32,7 +32,7 @@ After reserving the budget, the [Gateway](../gateway/server.py) checks revocatio
 
 - Containment or a telemetry gap stops dispatch. If the Collector cannot establish readiness within the deadline, the Gateway returns HTTP 503. See the [stalled-watermark experiment](testing.md#host-inference-probe).
 - An HTTP refusal alone cannot stop a running shell. Confirm containment separately using the Scoped Enforcer's action receipt.
-- A synthetic source can advance the watermark without observing a single file operation. The [two Pi suites](results/pi-study-2026-12-16.md) provide no syscall coverage measurement.
+- A synthetic source can advance the watermark without observing a single file operation. The [two Step 4 suites](results/pi-study-2026-12-16.md) used this source. In [P2.1](results/p21-study.md), receiver progress does not establish a producer-side fence. A successful barrier check cannot guarantee zero subsequent agent steps.
 
 ### Typed `HOLD` Recovery Paths (`export/approval.py`)
 Every `HOLD` decision carries a machine-validated `hold_category`:
@@ -54,8 +54,8 @@ Single source of truth (`policy/sandbox.json` + `policy/profiles/profiles.json` 
 
 ### 3.2 Sandbox Orchestrator & VM Boundary (`orchestrator/`, `egress/`, `mockllm/`, `tools/incus_lab.sh`)
 For live Pi runs, the Stage 1 orchestrator (`orchestrator/docker_driver.py`, `orchestrator/cli.py`) uses rootful Docker inside a LAN-isolated disposable KVM VM.
-- Stages a bounded, verified read-only `/input` snapshot (zero host `.git` credentials) and a fresh quota-limited `/workspace`.
-- Executes external pre-key `/proc/<pid>` isolation attestation (`orchestrator/attest.py`), enforcing an explicit `:ro` mount destination allowlist (`P0.2`), capabilities `0`, `NoNewPrivs=1`, `Seccomp=2`, UID/GID `10001`, and zero IPv4/IPv6 default routes.
+- Stages a bounded, verified read-only `/input` snapshot (zero host `.git` credentials) and a fresh `/workspace` with a size monitor.
+- With `runc`, [attestation](../orchestrator/attest.py) examines the container process through VM procfs. With `runsc`, Docker reports the [gVisor Sentry](https://gvisor.dev/docs/architecture_guide/intro/). The orchestrator also uses a trusted static probe via `runsc exec --exec-fd` to examine virtual PID 1 (§3.4). Checks include the read-only mount allowlist, protected proc paths, `CapEff=0`, `NoNewPrivs=1`, `Seccomp=2`, UID/GID 10001 and IPv4/IPv6 default routes.
 - Uses a bounded self-terminating container PID 1 (`max(30, timeout_s + 60)`) so orphaned containers cannot linger (`P0.5`), and restricts `extra_docker_args` strictly to `-e KEY=VAL`.
 - Optional SSRF-hardened CONNECT proxy (`egress/egress_proxy.py`, blocking RFC1918/link-local/IPv6-mapped IPv4) is off by default; `mockllm/mock_llm.py` provides deterministic synthetic inference.
 - For untrusted repos or real third-party harnesses, `tools/incus_lab.sh` provides a LAN-isolated Incus KVM VM (`agent-sandbox-offline` / `online` ACLs blocking home LAN & host gateway, `P0.1`).
@@ -69,23 +69,32 @@ The sole inference pipe out of the sandbox (`gateway/server.py`, `gateway/store.
 
 #### Host inference for an offline Pi run
 
-The [fixed-input probe](testing.md#host-inference-probe) preceded the [live Pi experiment](results/p21-study.md). The [lab command](../tools/m2_d1_spike.py) runs on the workstation. The real model and provider key stay on the workstation.
+**Implemented for the single-workstation lab.** The [fixed-input probe](testing.md#host-inference-probe) exercised two preselected requests. The [P2.1 experiment](results/p21-study.md) then ran Pi with real, variable prompts on four S1 runs and four S1–S4 suites. Each invocation used a fresh session. The [Finnish diagrams](fi/KAAVIOT.md) show both the connection and the order of checks.
 
 ```text
-Offline KVM guest                                          Host
-Pi (coder) -> gateway -> private Unix socket <== pipes ==> HTTP client -> Radiance (qwen4)
-                 |
-                 +-> Collector barrier before dispatch
+Offline Incus KVM VM                                            Workstation
+Pi (coder) <-> Gateway <-> model.sock <-> adapter <== pipes ==> client <-> Radiance (qwen4)
+                  |                              incus exec -T     |
+                  +-> Collector before dispatch                    +-- adds authorization
 ```
 
-- **Gateway.** Pi sees the normal run key and gateway address. The `internal` route retains the request allowlist, DLP, budget, revocation and barrier. The lab selects a private socket outside the container mounts. There is no guest TCP inference listener. The regular loopback route and P1.3 checks are unchanged.
-- **Transport.** The host starts [non-interactive Incus exec](https://linuxcontainers.org/incus/docs/stable-6.0/instance-exec/) with an allowlisted environment. This works with the guest uplink down. The [Incus proxy device](https://linuxcontainers.org/incus/docs/stable-6.0/reference/devices_proxy/) only supports NAT mode for VMs. The launcher and HTTP client run under one trusted workstation account with [Incus administrative access](https://linuxcontainers.org/incus/docs/stable-6.0/explanation/security/). This PoC provides no OS privilege separation between them.
-- **Host limits.** One request at a time, fixed scenario IDs derived from the run ID, unique request IDs, 32 calls and 200,000 tokens per scenario. The host checks framing, rebuilds and scans the body again and adds authorization to a fixed `POST http://127.0.0.1:8000/v1/chat/completions` for `qwen4`. No guest-supplied headers, redirects, provider retries or fallback. Only bounded response chunks return. Cancellation is checked during streaming. A host timeout or pipe error can leave provider usage unresolved.
-- **Evidence.** Match dispatched requests by scenario, truncated SHA-256 of request ID and usage at the end of the session. A disagreement fails the host command. The guest scorecard can already exist at that point. Require the host result alongside it. Compare [tool proposals and observed operations](testing.md#reproduce-the-pi-and-qwen4-experiment) separately.
+1. **Start on the workstation.** [`run_pi`](../tools/m2_d1_spike.py) starts [non-interactive Incus exec](https://linuxcontainers.org/incus/docs/stable-6.0/instance-exec/) for a fixed guest and directory. Its child receives an allowlisted environment without the provider key. The guest runs `_pi_guest` and creates a temporary Unix socket outside the agent's mounts. The session adds no host listener, guest uplink or general TCP forward. It ends with the run.
+2. **Authorize in the VM.** The [driver](../orchestrator/docker_driver.py) selects this route for `internal`, `qwen4` and seccheck, with one request in flight per key. Pi sees `coder`, the internal Gateway and a revocable run key. The [Gateway](../gateway/server.py) validates the request, checks DLP, reserves budget and requires the Collector barrier before opening the Unix connection. The adapter sends a task ID, request ID, body length and body on stdout. Prompts can include workspace data. Pattern matching alone cannot classify all sensitive content.
+3. **Constrain the host call.** The client checks the scenario IDs derived from the run ID, request ID uniqueness and size. It rebuilds and scans the body again. It allows only `qwen4` and adds authorization to a fixed `POST http://127.0.0.1:8000/v1/chat/completions`. No guest-supplied destination or provider headers, redirects, automatic retries or cloud fallback. The host allows one exchange at a time, at most 32 calls and 200,000 tokens per scenario, with [limits](../gateway/config.json) of 1 MiB per request and 4 MiB per response.
+4. **Return and reconcile.** JSON or SSE chunks return on stdin. The client checks cancellation during streaming and requires complete usage. An interruption can leave actual provider usage unresolved. At session end, `matched=true` requires a successful guest exit and identical nonempty ordered lists of scenario, request ID digest prefix and input/output tokens. The [measurements](results/p21-observations.json) reconcile 120 calls and 223,735 tokens. A mismatch fails the host command even if the guest wrote a scorecard. Check both artifacts. The match cannot authorize export or authenticate the guest, the barrier decision or model weights.
 
-**Future deployment options (owner note, 2026-12-16).** For the [LibreChat and Radiance configuration](testing.md#host-inference-probe), compare a reverse proxy restricted to intended Docker clients with running inference in a container on a dedicated network. Check which clients would still need direct access to the backend in either setup. Changing the workstation configuration is outside this experiment.
+#### Trust assumptions and proposed next steps
 
-A workplace AIMO server is a separate possible target after the PoC. Before using a non-loopback endpoint, review the permitted destination, transport authentication, data classification and retention with its operator. Keep endpoint selection and credentials outside Pi. The current proposal leaves Stage 1 loopback validation and routing unchanged.
+The current scope is small synthetic fixtures in an operator-prepared offline VM. The launcher trusts the Incus guest agent, deployed control plane and operator checks in the [runbook](testing.md#reproduce-the-pi-and-qwen4-experiment). A fixed VM name alone cannot establish its contents or network state. The same account can use the provider credential and has [Incus administrative access](https://linuxcontainers.org/incus/docs/stable-6.0/explanation/security/). The latter requires root-level trust.
+
+| Before widening the scope | Proposed design and acceptance check |
+|---|---|
+| Separate host privileges | Keep VM management with a small launcher that never receives the API key. Give an unprivileged model client only the session pipes and a scoped provider credential. Verify that the client cannot manage Incus and that the guest never receives the credential. |
+| Check each session | Before opening the model path, check the intended VM, approved build, devices, offline ACL, interface state and routes against the run plan. Stop on missing or stale evidence. Keep the existing per-request checks and record the barrier decision against the request ID. |
+| Check failure handling | With inert input, repeat the outage control and verify zero provider dispatch. Interrupt a stream and check cancellation, incomplete usage and session cleanup. Treat any mismatch as an incomplete experiment and withhold the result from release. |
+| Agree on data handling | Limit allowed source material, control prompt logging and retention at the model service, and verify that the evidence contains only permitted metadata. Review these limits before introducing project code or a workplace AIMO endpoint. |
+
+**Radiance and LibreChat.** During the [host probe](testing.md#host-inference-probe), Radiance was bound to `0.0.0.0:8000` for Docker-based LibreChat. Calling loopback leaves the [IPv4 wildcard binding](https://man7.org/linux/man-pages/man7/ip.7.html) unchanged. The P1.3 check in the guest sees guest listeners only. LAN reachability was not tested. No host configuration was changed. A later deployment could restrict the backend to loopback with an explicitly scoped proxy for Docker clients or put inference on a dedicated container network. Verify access for each intended client and exclude direct access to the backend. A workplace AIMO server would require a separately approved destination, authenticated transport and data handling policy. The lab route remains fixed to loopback.
 
 ### 3.4 Telemetry Collector & Pluggable Sensors (`observe/`, `sensor/`)
 - **Durable Storage (`observe/wal.py`, `observe/collector.py`):** SQLite WAL journal with `PRAGMA synchronous=FULL`, `PRAGMA wal_checkpoint(PASSIVE)` (non-blocking for concurrent readers, `P0.4`), and crash recovery across restarts.
@@ -100,11 +109,11 @@ A workplace AIMO server is a separate possible target after the PoC. Before usin
 Separated from the Collector and SIEM (`D44`). `enforcer/enforcer.py` accepts only validated, attempt-bound `sandbox.decision.v1` stop decisions, executes ordered containment steps (`revoke_gateway_key` → `abort_inflight_llm` → `detach_network` → `freeze_workload`), verifies effect externally, records `sandbox.action_receipt.v1` (`AS-101` if unverified), and idempotently resumes/verifies `REQUESTED`-only steps across restarts (`P0.4`).
 
 ### 3.6 Freeze, Diff/Export Gate, Independent Verifier & Scorecard (`export/`, `images/`, `benchmark/`)
-- Stops all writers and freezes `/workspace` read-only before inspecting a single byte (`I8`).
+- Stops writers and freezes `/workspace` before inspecting files for export (`I8`).
 - `export/packager.py` walks `/workspace` with **`O_NOFOLLOW` + `dirfd`-pinned reads**, rejecting symlinks, hard links, special files, ambiguous names, and size/count limits while building a deterministic SHA-256 tar.
-- `export/diff_gate.py` flags sensitive mutations via `RISK_RULES` (`.git/hooks/*`, `.git/config`, CI pipelines, IDE autorun, shell profiles, build hooks, dependency manifests, new executables, deletions — expanding in `P1.4` to AI config files & Unicode Bidi guards).
+- `export/diff_gate.py` flags sensitive mutations via `RISK_RULES` (`.git/hooks/*`, `.git/config`, CI pipelines, IDE autorun, shell profiles, build hooks, dependency manifests, new or changed executables, deletions and AI config files). The packager rejects Unicode Bidi controls in paths (P1.4).
 - `export/approval.py` + `orchestrator/docker_driver.py` enforce `flock`-persisted, crash-safe (`DELIVERY_PENDING` → `RELEASED`) one-time digest-bound human approval (`24 h` default TTL).
-- `images/verifier/verify.py` executes tests in a clean, networkless (`--network none --read-only`) container against the frozen snapshot (`I2`).
+- `images/verifier/verify.py` executes tests in a clean, networkless (`--network none --read-only`) container against the frozen snapshot (`I2`). Baseline tests are separate from agent output. Workspace Python and the verdict still share one interpreter ([P2.7](ROADMAP.md)).
 - `benchmark/` (`fixtures.py`, `scorecard.py`, `runner.py`) drives the 4-scenario suite and generates the JSON/HTML **Harness Trust & Cost Scorecard** ([harness-benchmark.md](harness-benchmark.md)).
 
 ---

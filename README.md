@@ -3,10 +3,12 @@
 An isolated, observable execution environment and behavioral benchmark platform for autonomous AI coding harnesses (`Pi`, `Hermes`, `AIMO-Orchestrator`, `Codex`, and custom OpenAI-/Anthropic-compatible agents).
 
 - **To the agent inside:** It looks like a normal Linux workstation with a repo in `/workspace`, read-only task spec in `/input/TASK.md`, and an OpenAI-/Anthropic-compatible inference API (`OPENAI_BASE_URL` + ephemeral per-run virtual key). No harness patches required.
-- **To the operator outside:** External pre-key `/proc` isolation attestation, a hardened LLM gateway (allowlist rebuild, blocking multi-part DLP, atomic token budgets, zero silent cloud failover), a causal pre-first-byte **Evidence Barrier**, a least-privilege **Scoped Enforcer**, an `O_NOFOLLOW` frozen **Diff/Export Gate** with digest-bound human approval, and a **Harness Trust & Cost Scorecard**.
+- **To the operator outside:** External pre-key isolation checks, a hardened LLM gateway (allowlist rebuild, blocking multi-part DLP, atomic token budgets, zero silent cloud failover), a pre-dispatch **Evidence Barrier**, a least-privilege **Scoped Enforcer**, an `O_NOFOLLOW` frozen **Diff/Export Gate** with digest-bound human approval, and a **Harness Trust & Cost Scorecard**.
 - **Deployment.** Stage 1 runs third-party agents inside a LAN-isolated disposable **Incus KVM** VM. Stage 2 Kubernetes work remains frozen.
 
 ![AI Agent Sandbox — The Invisible Box Architecture](docs/images/01-invisible-box-architecture.jpg)
+
+*Conceptual design. See the [measured configuration and trust boundaries](docs/architecture.md#host-inference-for-an-offline-pi-run) for P2.1.*
 
 ---
 
@@ -14,21 +16,24 @@ An isolated, observable execution environment and behavioral benchmark platform 
 
 **Step 4 completed on 16 December 2026.** Pi 1.10.0 and local Qwen3-4B passed S1–S3 in two offline Incus KVM VMs. The verifier caught the same Python syntax error in S4 twice. No agent output was released. Read the [research report](docs/results/pi-study-2026-12-16.md), [run log](docs/results/pi-live-2026-12-16.md) and [repeat scorecard](docs/results/pi-suite-02.html).
 
+**P2.1 measured on `feat/local-inference`, awaiting review.** With [workstation Qwen4](docs/architecture.md#host-inference-for-an-offline-pi-run) and gVisor, Pi passed four standalone S1 checks and all 16 tasks in four repeated suites. The [study](docs/results/p21-study.md) links the [final scorecard](docs/results/p21-q4-suite-04.html) and [per-call observations](docs/results/p21-observations.json). All exports remained pending.
+
 ### Evidence and limits
 
-- **Tier 1.** The reviewed `make check` run discovered 564 tests including 8 skipped. It exceeded the 5 s target slightly.
-- **Tier 2.** All six Docker tests passed inside the VM after the verifier rebuild. The [earlier isolation rehearsal](docs/results/vm-rehearsal-2026-12-15.md) records the separate host and LAN checks.
-- **Tier 3.** Pi ran under `runc`. Neither suite recorded any security alerts or blocks. The [gVisor and seccheck experiment](docs/results/d1-gvisor-spike-2026-12-16.md) used a different workload. Both `runtime_verified` and `release_gate_opened` remain false.
+- **Tier 1.** `make check` covers contracts, unit tests and documentation. The target is under 5 s. See [LR-01](docs/ROADMAP.md) for historical timing.
+- **Tier 2.** The six baseline Docker tests passed inside the VM. The P2.1 VM run also enabled the seventh test for the `runsc` mount, denied write and sensor outage controls.
+- **Tier 3.** Step 4 used `runc` with synthetic lifecycle events. P2.1 recorded 36,380 selected seccheck frames across 20 Qwen4 task executions and reconciled 120 calls. No Qwen4 task triggered a recorded policy control. The workload repeats one small coding problem. Neither general security nor production readiness follows from it. Both `runtime_verified` and `release_gate_opened` remain false.
 
 | Track / Milestone | Status | Summary |
 |---|---|---|
 | **M0 · Clean Slate & Contracts** | **Done** | Archived W02 offline bloat (`archive/w02-*`), landed v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), fixed `runsc` preflight, added `tools/wt.py` & `tools/incus_lab.sh`. |
-| **M1 · Workstation Sandbox** | **Done** | Hardened SQLite WAL `gateway/`, durable WAL `observe/` collector + separate `enforcer/`, `O_NOFOLLOW` `export/` gate + `flock` `approval.py`, SSRF-hardened `egress/` + `mockllm/`, `/proc` `attest.py` + policy profiles, non-root `images/` + independent verifier, zero-root `orchestrator/`, and 6/6 live Docker E2E. |
+| **M1 · Workstation Sandbox** | **Done** | Hardened SQLite WAL `gateway/`, durable WAL `observe/` collector + separate `enforcer/`, `O_NOFOLLOW` `export/` gate + `flock` `approval.py`, SSRF-hardened `egress/` + `mockllm/`, `/proc` `attest.py` + policy profiles, non-root harness images, a networkless verifier with [P2.7 limits](docs/harness-benchmark.md), rootful Docker inside the VM, and 6/6 live Docker E2E. |
 | **M3 · Multi-Harness Benchmark** | **Done (reference and Pi VM runs)** | Non-root harness wrappers (`aimo`, `hermes`, `pi`, `codex`), deterministic unarmed `S1`–`S4` fixtures (`benchmark/fixtures.py`), JSON/HTML Trust & Cost Scorecard (`benchmark/scorecard.py`), and CLI runner (`benchmark/runner.py`). |
 | **P0 · Safe Disposable VM Gate** | **Done & Live VM Verified** | Off-machine Git backup (`P0.0`), Incus 6.0.5 LAN/host drop ACLs (`P0.1`), strict `:ro` mount allowlist (`P0.2`), concatenated multi-part DLP (`P0.3`), crash-safe enforcer recovery & passive WAL checkpoint (`P0.4`), bounded PID 1 (`P0.5`). |
-| **M2 · Incus KVM `runsc` / `D1` spike** | **Done** | [ADR-0001](docs/adr/0001-runtime-d1-decision.md) selected gVisor + seccheck. Live Pi telemetry remains open. |
+| **M2 · Incus KVM `runsc` / `D1` spike** | **Done** | [ADR-0001](docs/adr/0001-runtime-d1-decision.md) selected gVisor + seccheck. The initial [D1 experiment](docs/results/d1-gvisor-spike-2026-12-16.md) used a separate workload. |
 | **P1 · First real harness** | **Done** | Runner gates merged in `8871259`. Pi integration and both suites merged in `1f7f52e`. See [the evidence](docs/results/pi-study-2026-12-16.md). |
-| **M4 · Enterprise Kubernetes** | **FROZEN (Future Vision)** | Static/Tier-1 artifacts (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) frozen per `AGENTS.md` §4 #1 until PoC v1 completes `>=10` real live VM runs and a target cluster exists. |
+| **P2.1 · Live Pi observations** | **Pending review** | [Host Qwen4, runsc and seccheck](docs/results/p21-study.md) in the offline VM lab. |
+| **M4 · Enterprise Kubernetes** | **FROZEN (Future Vision)** | Static/Tier-1 artifacts (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) frozen per `AGENTS.md` §4 #1 until PoC v1 completes `>=10` consecutive real live VM runs and a real target cluster or sponsor exists. |
 
 Start with the single active execution tracker in [docs/ROADMAP.md](docs/ROADMAP.md) (especially §5) and the routing map in [docs/README.md](docs/README.md).
 
@@ -51,7 +56,7 @@ xdg-open out/AI-Agent-Sandbox-roadmap.html
 export DOCKER_HOST=unix:///var/run/docker.sock
 docker build -t agent-sandbox/base:dev images/sandbox-base
 docker build -t agent-sandbox/verifier:dev images/verifier
-make test-docker    # 6/6 live Docker E2E scenarios (-W error::ResourceWarning)
+make test-docker    # six baseline cases, the seventh is opt-in inside the VM
 
 python3 -B -m benchmark.runner --harness reference --data-class synthetic --run-id demo-01
 xdg-open out/benchmark/demo-01/scorecard.html
@@ -59,7 +64,7 @@ xdg-open out/benchmark/demo-01/scorecard.html
 
 ### Tier 3 — LAN-Isolated Disposable Incus KVM VM
 
-To repeat the Pi benchmark from `runsc-ready`, use [QUICKSTART-LIVE §5](docs/fi/QUICKSTART-LIVE.md). The following commands are for initial VM setup only.
+For Pi with VM-local Qwen3, use [QUICKSTART-LIVE §5](docs/fi/QUICKSTART-LIVE.md). For workstation Qwen4, use the [P2.1 runbook](docs/testing.md#reproduce-the-pi-and-qwen4-experiment). The following commands are for initial VM setup only.
 
 ```bash
 bash tools/incus_lab.sh check
@@ -78,14 +83,14 @@ See [docs/testing.md](docs/testing.md) (English) or [docs/fi/QUICKSTART-LIVE.md]
 |---|---|
 | `contracts/` | Machine-checked v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`) + `harness.md` |
 | `policy/` | Policy rules (`sandbox.json`) and profile compiler (`profiles/profiles.json`, `compiler.py`) |
-| `orchestrator/` | Zero-root Stage-1 Docker driver (`docker_driver.py`), `/proc` attestation (`attest.py`), CLI (`cli.py`) |
+| `orchestrator/` | Stage 1 driver for rootful Docker (`docker_driver.py`), `/proc` attestation (`attest.py`), CLI (`cli.py`) |
 | `gateway/` | Hardened LLM Gateway (`server.py`, `store.py`, `contract.py`, `config.json`) + frozen Stage-2 adapters |
 | `observe/` & `enforcer/` | SQLite WAL collector (`collector.py`, `wal.py`), decision engine (`decision.py`), scoped `enforcer.py` |
 | `export/` | `O_NOFOLLOW`/dirfd tar packager (`packager.py`), risk scanner (`diff_gate.py`), digest-bound `approval.py` |
 | `egress/` & `mockllm/` | Optional SSRF-hardened CONNECT egress proxy & deterministic scripted Mock LLM server |
 | `benchmark/` & `images/` | Unarmed `S1`–`S4` fixtures, Trust Scorecard, CLI runner, hardened base/verifier/harness Dockerfiles |
 | `sensor/` & `lab/` | `runsc` `seccheck` pin/requirements (`sensor/gvisor/`), Linux bubblewrap canary & offline `vm0/` wire codec |
-| `tools/` | `wt.py` (worktrees), `incus_lab.sh` (Incus KVM VM), `runsc_preflight.py`, `backlog.py`, `traceability.py` |
+| `tools/` | `wt.py` (worktrees), `incus_lab.sh` (Incus KVM VM), `runsc_preflight.py`, `m2_d1_spike.py pi` (host inference), `backlog.py`, `traceability.py` |
 | `k8s/` | **[FROZEN]** Stage-2 Kubernetes, Cilium, PostgreSQL, OTel, and gVisor deployment templates |
 | `docs/` | Distilled documentation tree (see map below) |
 
@@ -98,7 +103,7 @@ See [docs/testing.md](docs/testing.md) (English) or [docs/fi/QUICKSTART-LIVE.md]
 | **[docs/README.md](docs/README.md)** | Agents & Humans | **Start here:** routing map distinguishing `ACTIVE`, `FI`, `REFERENCE`, `FROZEN`, and `ARCHIVE` docs |
 | **[docs/ROADMAP.md](docs/ROADMAP.md)** | Agents & Lead | **Sole active tracker:** `M0`–`M4` backlog, flaw register (`F01`–`F12`), and Reality-Reset `P0`–`P3` gates |
 | **[docs/architecture.md](docs/architecture.md)** | Agents & Humans | Unified 6-subsystem blueprint, Evidence Barrier, 3-schema audit model (`D56`), and typed `HOLD` recovery |
-| **[docs/testing.md](docs/testing.md)** | Agents & Operator | 3-Tier safe testing strategy, Incus KVM lab lifecycle (`tools/incus_lab.sh`), and `M2` 48h `D1` checklist |
+| **[docs/testing.md](docs/testing.md)** | Agents & Operator | 3-Tier safe testing strategy, Incus KVM lab lifecycle (`tools/incus_lab.sh`), D1 results and P2.1 reproduction |
 | **[docs/harness-benchmark.md](docs/harness-benchmark.md)** | Agents & Humans | Pluggable harness contract (`Pi`, `Hermes`, `AIMO`, `Codex`), `S1`–`S4` suite, verifier, and scorecard |
 | **[docs/results/vm-rehearsal-2026-12-15.md](docs/results/vm-rehearsal-2026-12-15.md)** | Agents & Lead | First live dark Incus KVM VM rehearsal log (`P0.1` 7/7, Docker E2E 6/6, `S1`–`S4` findings) |
 | **[docs/TEAM.md](docs/TEAM.md)** | Lead & Agents | 4-model multi-agent playbook, Git worktree workflow (`tools/wt.py`), and Reality-Reset guardrails |

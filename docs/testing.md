@@ -9,8 +9,8 @@ This testing model keeps your daily-driver Ubuntu workstation clean while lettin
 | Tier | Command / Scope | Privileges & Boundary | What It Verifies |
 |---|---|---|---|
 | **Tier 1 · Unprivileged Fast Suite** | `make check` | None (pure Python, temp dirs, target under 5 s) | Tests covering all 3 v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), gateway rebuilder/budget/multi-part DLP/barrier, SQLite WAL collector & enforcer, `O_NOFOLLOW` diff/export gate, `seccheck` `SOCK_SEQPACKET` receiver, preflight parser, worktree helper, traceability & recursive doc links. |
-| **Tier 2 · Unarmed Docker Suite (VM-First)** | `make test-docker` | Rootful Docker (`DOCKER_HOST=unix:///var/run/docker.sock`) inside the LAN-isolated Incus KVM VM, or host `docker` group for **unarmed synthetic probes only** (`mode="rootless"` fails closed with a clear diagnostic in PoC v1 per `FBL-03`/`CBN-01`) — **no `iptables`, `mount -o loop`, `bpftrace`, or `sudo`**. | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or verified `127.0.0.1`-only local AI (wildcard `0.0.0.0`/`::` listeners are refused before launch), `/proc` attestation (incl. `ro-host-bind` rejection), pre-dispatch Collector-clock JSON & SSE Evidence Barrier, blocking DLP, `.git/hooks` hold, and IPv6-mapped SSRF block (6/6 E2E). **Host limit:** Docker `--internal` does not block unrelated host services on `0.0.0.0`, and `docker` group is root-equivalent — reserve untrusted repos and third-party harnesses strictly for Tier 3 KVM. |
-| **Tier 3 · Disposable LAN-Isolated Incus KVM VM** | `tools/incus_lab.sh` | Root **inside the disposable VM only** (host `/dev/kvm`), isolated by Incus `agent-sandbox-offline` / `online` ACLs (`P0.1` 7/7 live-verified). | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket EROFS visibility & drop-rate benchmark (`M2`), and real third-party coding harnesses (`Pi`/`Hermes`) + local model live runs (`P1`). |
+| **Tier 2 · Unarmed Docker Suite (VM-First)** | `make test-docker` | Rootful Docker (`DOCKER_HOST=unix:///var/run/docker.sock`) inside the LAN-isolated Incus KVM VM, or host `docker` group for **unarmed synthetic probes only** (`mode="rootless"` fails closed with a clear diagnostic in PoC v1 per `FBL-03`/`CBN-01`) — **no `iptables`, `mount -o loop`, `bpftrace`, or `sudo`**. | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or loopback-only local AI (check the binding explicitly, the driver rejects wildcard `0.0.0.0`/`::` listeners it detects in the same namespace), `/proc` attestation (incl. `ro-host-bind` rejection), pre-dispatch Collector-clock JSON & SSE Evidence Barrier, blocking DLP, `.git/hooks` hold, and IPv6-mapped SSRF block (6/6 E2E). **Host limit:** Docker `--internal` does not block unrelated host services on `0.0.0.0`, and `docker` group is root-equivalent — reserve untrusted repos and third-party harnesses strictly for Tier 3 KVM. |
+| **Tier 3 · Disposable LAN-Isolated Incus KVM VM** | `tools/incus_lab.sh` | Root **inside the disposable VM only** (host `/dev/kvm`), isolated by Incus `agent-sandbox-offline` / `online` ACLs (`P0.1` 7/7 live-verified). | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket EROFS visibility & drop-rate benchmark (`M2`), Pi with VM-local Qwen3 (P1), and the [instrumented Pi and workstation Qwen4 run](#reproduce-the-pi-and-qwen4-experiment) with a seventh Docker control test enabled (P2.1). Hermes has no recorded live suite here. |
 
 ---
 
@@ -45,7 +45,7 @@ The completed run used **273 reported tokens**. An earlier setup attempt made on
 
 ### Reproduce the Pi and Qwen4 experiment
 
-Use the [P2.1 study](results/p21-study.md) to compare attempts. The following commands target the local x86-64 lab. Start with a **stopped**, offline Step 4 VM containing the Pi, base and rebuilt verifier images. Check its expanded Incus devices for the offline NIC ACL, root disk only and no host mounts. Use a fresh instance name as shown. The lab command is pinned to this name and guest directory.
+Use the [P2.1 study](results/p21-study.md) to compare attempts. The following commands target the local x86-64 lab. Use a clean checkout of the P2.1 code on both ends. The final measured runtime revision was `217c651`. Start with a **stopped**, offline Step 4 VM containing the Pi, base and rebuilt verifier images. Check its expanded Incus devices for the offline NIC ACL, root disk only and no host mounts. Use a fresh instance name as shown. The lab command is pinned to this name and guest directory.
 
 ```bash
 VM=local:agent-sandbox-p21
@@ -70,7 +70,7 @@ incus exec "$VM" -- docker images --no-trunc
 incus exec --cwd /root/p21 "$VM" -- env SANDBOX_RUN_SECCHECK=1 DOCKER_HOST=unix:///var/run/docker.sock make test-docker
 ```
 
-Use a new ID for every run. Only the host client reads the workstation API key from its environment. Keep the guest free of provider credentials. Avoid shell tracing and leave the VM offline.
+Use a new ID for every run. Run the following commands on the workstation. Only the host client reads `AIZEN_API_KEY` from its environment. The [lab route](architecture.md#host-inference-for-an-offline-pi-run) sends prompt data to the host. Limit the experiment to the supplied synthetic fixtures. Keep the guest free of provider credentials. Avoid shell tracing and leave the VM offline.
 
 ```bash
 mkdir -p out/research
@@ -147,7 +147,7 @@ bash tools/incus_lab.sh destroy
 
 ## 4. `M2` Empirical `D1` Spike Runbook (**PASSED 2026-12-16 — GO `gVisor + seccheck`**)
 
-All `M2.1`–`M2.3` gates passed live inside the offline `agent-sandbox-lab` VM ([ADR-0001](adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md): `release-20261207.4`, `metadata_verified`, `outage_refused`, silent `EROFS_OBSERVED`, `1.75×` p50 overhead, `0` observed drops across 22,578 frames — wire headers on 5 timed runs + `runsc trace list` on the paused audit run). The clean **`runsc-ready`** snapshot is saved on `agent-sandbox-lab` for instant 2-second rollback (`bash tools/incus_lab.sh restore runsc-ready`).
+All `M2.1`–`M2.3` gates passed live inside the offline `agent-sandbox-lab` VM ([ADR-0001](adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md): `release-20261207.4`, `metadata_verified`, `outage_refused`, silent `EROFS_OBSERVED`, `1.75×` p50 overhead, `0` observed drops across 22,578 frames — wire headers on 5 timed runs + `runsc trace list` on the paused audit run). The clean **`runsc-ready`** snapshot is saved on `agent-sandbox-lab` for rollback (`bash tools/incus_lab.sh restore runsc-ready`).
 
 ### Reproducing `runsc` Install from `docker-ready` (Copy-Paste Safe, No `\` Line Continuations)
 

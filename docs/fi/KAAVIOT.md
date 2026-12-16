@@ -1,117 +1,108 @@
 # Visuaaliset arkkitehtuuri- ja prosessimallit (Eri abstraktiotasot)
 
 Tämä dokumentti mallintaa *AI Agent Sandbox ("The Invisible Box")* -järjestelmän viidellä toisiaan täydentävällä abstraktiotasolla:
-1. **Taso 1 — Ylätason järjestelmäarkkitehtuuri ja syväpuolustus** (SVG-vektorikuvat)
-2. **Taso 2 — Neljä vastuualuetta ja luottamusrajat** (Kontekstikaavio)
-3. **Taso 3 — Kausaalinen todistesulku (*Evidence Barrier*) ja `< 100 ms` karanteeni** (Sekvenssikaavio)
+1. **Taso 1 — Kokeiden eteneminen ja näytön rajat** (Aikajana)
+2. **Taso 2 — Pi, Gateway ja isännän Qwen4** (Luottamusrajat)
+3. **Taso 3 — Todistesulku (*Evidence Barrier*) ennen mallikutsua** (Sekvenssikaavio)
 4. **Taso 4 — Ulostulevan koodin karanteeni (*Export Gate*) ja tyypitellyt `HOLD`-polut** (Prosessikaavio)
 5. **Taso 5 — Ajon, budjetin ja julkaisuluvan tilakone** (Tilakaavio)
 
 ---
 
-## Taso 1 · Ylätason arkkitehtuuri ja 5-kerroksinen syväpuolustus
+## Taso 1 · Kokeiden eteneminen ja näytön rajat
 
-![Ylätason arkkitehtuuri](../images/04-ylatason-arkkitehtuuri-fi.svg)
+```mermaid
+flowchart TD
+    A["P0 · Incus KVM ja referenssiagentti<br/>7/7 verkon tarkistusta ja 6/6 Docker-testiä"]
+    B["M2 · erillinen gVisor-koe<br/>runsc ja seccheck valittiin jatkoon"]
+    C["P1 ja Step 4 · Pi ja VM:n Qwen3<br/>runc · S1–S3 läpi kahdesti, S4 pidossa"]
+    D["P2.1 · Pi ja työaseman Qwen4<br/>runsc ja seccheck · neljä S1–S4-sarjaa läpi"]
+    E["Tuotokset odottavat ihmisen hyväksyntää"]
+    A --> B --> C --> D --> E
+```
 
-![Syväpuolustus ja etenemispolku](../images/05-kerroseristys-ja-eteneminen-fi.svg)
+[Alkuperäinen arkkitehtuurikuva](../images/04-ylatason-arkkitehtuuri-fi.svg) ja [P0-vaiheen suunnitelma](../images/05-kerroseristys-ja-eteneminen-fi.svg) kuvaavat aiempia tavoitteita. Niiden vaihemerkinnät ja viivearviot ovat historiallisia. Katso [P2.1:n mittausraportti](../results/p21-study.md) ja toteutunut yhteys alla.
 
 ---
 
-## Taso 2 · Neljä vastuualuetta ja luottamusrajat (`D44`, `I1–I9`)
+## Taso 2 · Pi, Gateway ja isännän Qwen4
 
-Keskeinen suunnitteluperiaate on **valtuuksien erottaminen**: havaintojärjestelmällä tai SIEMillä ei ole komentovaltaa kontteihin, agentilla ei ole oikeita avaimia eikä julkaisuvaltaa, eikä todentajakontti voi muokata hyväksyttävää pakettia.
+P2.1-kokeessa Pi käytti vain VM:n sisäisen Docker-verkon yhdyskäytävää. Isäntä käynnisti välitysistunnon. Mallipyynnön sisältö kulki isännälle, vaikka VM:n ulkoinen verkkoliitäntä oli alhaalla.
 
 ```mermaid
 flowchart LR
-    subgraph OHJAUS["1. OHJAUS (Luotettu isäntä / VM)"]
-        CLI["Tilaaja / CLI (orchestrator.cli)"]
-        POL["Politiikkakääntäjä (policy/)"]
-        ATT["Ulkoinen /proc-attestaatio (<1 ms)"]
+    subgraph VM["Incus KVM · ulkoinen verkkoliitäntä alhaalla"]
+        subgraph BOX["Agenttikontti · runsc"]
+            PI["Pi · UID 10001"]
+            WS["/workspace"]
+            PI -->|muokkaa| WS
+        end
+        ORC["Orkestroija"] -->|tarkistus ennen avainta| PI
+        PI <-->|coder ja ajokohtainen avain| GW["Gateway"]
+        SC["gVisor seccheck"] -->|valitut tapahtumat| COL["Kerääjä"]
+        GW <-->|valmius ennen lähetystä| COL
+        GW <-->|yksityinen model.sock| AD["VM:n välittäjä"]
+        WS -->|jäädytetty kopio| EX["Vientiportti ja todentaja"]
     end
-
-    subgraph SUORITUS["2. SUORITUS (Epäluotettava hiekkalaatikko)"]
-        AG["Koodausagentti (UID 10001, CapDrop ALL)"]
-        INP["/input (Vain luku)"]
-        WS["/workspace (Kirjoitettava, jäädytetään)"]
+    subgraph HOST["Työasema"]
+        CL["Isännän asiakas"] <-->|POST ja vastaus| LLM["Radiance · qwen4"]
+        KEY["Oikea API-avain"] --> CL
     end
-
-    subgraph MALLI["3. MALLIPALVELU (Ainoa ulosmenoreitti)"]
-        GW["Kovennettu LLM-yhdyskäytävä (DLP + Budjetti + Barrier)"]
-        LLM["Paikallinen Kielimalli (127.0.0.1:8000 local-coder)"]
-    end
-
-    subgraph VALVONTA["4. VALVONTA, KARANTEENI & VIENTI"]
-        COL["Telemetriakerääjä (SQLite WAL)"]
-        ENF["Rajattu Toimeenpanija (enforcer/)"]
-        EXP["Diff & Export Gate (O_NOFOLLOW)"]
-        VER["Riippumaton Verifier (Verkkovapaa kontti)"]
-        HUM["Ihminen (SHA-256-sidottu hyväksyntä)"]
-    end
-
-    CLI --> POL --> ATT
-    ATT -->|"Vain jos attestaatio OK"| AG
-    INP -.->|"Luku"| AG
-    AG -->|"Muokkaa"| WS
-    AG -->|"sk-sbx-... (OpenAI API)"| GW
-    GW <-->|"Ennen tavua 1: /barrier"| COL
-    GW -->|"Puhdistettu kutsu (0 salaisuutta)"| LLM
-    COL -->|"sandbox.decision.v1 (STOP)"| ENF
-    ENF -->|"1. Kuoleta avain (<100 ms)"| GW
-    ENF -->|"2. Irrota verkko & jäädytä"| AG
-    ENF -->|"sandbox.action_receipt.v1"| COL
-    WS -->|"Jäädytetty kopio"| EXP --> VER --> HUM
+    AD <-->|incus exec -T · stdout ja stdin| CL
 ```
+
+Unix-pistoke on agenttikontin liitosten ulkopuolella. Isännän asiakas valitsee osoitteen ja lisää tunnistautumisen. Kokeessa sama käyttäjä hallitsi Incusia ja teki mallikutsut. [Tekninen kuvaus ja jatkosuunnitelma](../architecture.md#host-inference-for-an-offline-pi-run).
 
 ---
 
-## Taso 3 · Kausaalinen todistesulku (*Evidence Barrier*) — Sekvenssikaavio
+## Taso 3 · Todistesulku ennen mallikutsua
 
-Yhdyskäytävä pidättää sekä tavallisen JSON-vastauksen että SSE-suoratoiston **ennen ensimmäistä tavua**, kunnes kerääjä vahvistaa telemetrian olevan ajan tasalla ja puhdas:
+Sekä JSON- että SSE-pyynnöille tehdään sama valmiustarkistus. Alla on yhden kutsun kulku. Kaavion virhehaarat kuvaavat toteutuksen toimintaa. Pi:n Qwen4-ajoissa ei kirjattu sääntöestoja.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant A as Koodausagentti (Kontti)
-    participant G as LLM-yhdyskäytävä (Gateway)
-    participant L as Paikallinen Kielimalli
-    participant C as Telemetriakerääjä (WAL)
-    participant E as Rajattu Toimeenpanija
-
-    A->>G: POST /v1/chat/completions (sk-sbx-...)
-    Note over G: 1. Tunnistus + JSON-rebuild<br/>2. Moniosainen DLP-tarkistus (P0.3)<br/>3. Atominen token-ennakkovaraus
-
-    alt Salaisuus havaittu pyynnössä (DLP)
-        G-->>A: 403 dlp_blocked (0 tavua lähetetty mallille)
-        G->>C: Kirjaa AS-020 (dlp_denied)
-    else Pyyntö läpäisee ennakkotarkistuksen
-        G->>L: Välitä puhdistettu pyyntö
-        L-->>G: Vastaus / ensimmäinen SSE-lohko saapuu
-        Note over G: TODISTESULKU: Pidätä ennen tavua 1!
-        G->>C: GET /barrier?sandbox_id=...&t=t_req
-
-        alt Polku A: Telemetria puhdas (1–2 ms)
-            C-->>G: ready=true
-            G-->>A: Vapauta vastaus / SSE-virta
-            Note over G: Täsmäytä todellinen token-kulutus (settled)
-        else Polku B: Kriittinen rikkomus havaittu
-            C->>E: sandbox.decision.v1 (STOP_AND_QUARANTINE)
-            E->>G: Kuoleta avain & katkaise yhteys (<100 ms)
-            E->>A: Irrota verkko & jäädytä kontti (docker pause)
-            E->>C: sandbox.action_receipt.v1 (VERIFIED)
-            C-->>G: hold="contained"
-            G-->>A: 403 sandbox_contained (Vastaus pidätetty — 0 lisäaskelta!)
-        else Polku C: Anturi- tai kerääjäkatko
-            C-->>G: Aikakatkaisu / gap avoinna (AS-090)
-            G-->>A: 503 monitoring_unavailable (Fail-closed)
+    participant P as Pi
+    participant G as VM:n Gateway
+    participant C as Kerääjä
+    participant V as VM:n välittäjä
+    participant H as Isännän asiakas
+    participant L as Radiance
+    P->>G: POST /v1/chat/completions
+    G->>G: Tarkista avain, rakenne ja sisältö
+    alt DLP estää pyynnön
+        G-->>P: 403 dlp_blocked
+    else Pyyntö hyväksytään ja budjetti riittää
+        G->>G: Varaa budjetti ja tarkista avaimen voimassaolo
+        G->>C: /barrier?sync=1
+        alt Karanteeni havaittu
+            G-->>P: 403 sandbox_contained
+        else Valmius jää vahvistamatta
+            G-->>P: 503 monitoring_unavailable
+        else Kerääjä kuittaa valmiuden
+            C-->>G: ready
+            G->>V: Avaa Unix-yhteys ja välitä pyyntö
+            V->>H: Tehtävä, pyyntötunniste, pituus ja sisältö
+            H->>H: Tarkista tunnisteet, sisältö ja rajat
+            opt Isännän tarkistukset onnistuvat
+                H->>L: POST kiinteään osoitteeseen isännän avaimella
+                L-->>H: JSON tai SSE
+                H-->>V: Rajatut vastauslohkot
+                V-->>G: Vastaus
+                G-->>P: JSON tai SSE
+            end
         end
     end
+    Note over G,H: Ajon lopuksi täsmäytetään lähetetyt kutsut ja tokenit
 ```
+
+Kerääjä seuraa vastaanottimen jonon etenemistä. Tuottajan mahdollinen viive jää avoimeksi. [Viimeisessä S1–S4-sarjassa](../results/p21-study.md) todistesulun mediaani oli 20 ms ja Gatewayn aika ensimmäiseen tokeniin 240 ms (24 kutsua). Kumpikaan luku ei mittaa karanteenin nopeutta. Pysäytyksen varmentamiseen tarvitaan erillinen toimenpidekuitti.
 
 ---
 
 ## Taso 4 · Ulostulevan koodin karanteeni (*Export Gate*) ja tyypitellyt `HOLD`-polut
 
-Yksikään tiedosto ei siirry `/workspace`-hakemistosta ulos ilman kirjoittajien pysäytystä, linkkisuojattua pakkausta, riippumatonta testiajoa ja tyypiteltyä päätöspolkua:
+Kaavio kuvaa tuotoksen vientipäätöstä. Mallille lähetettävä sisältö kulkee erikseen tason 3 kautta. Todentaja ajaa vertailutestit omassa kontissaan. Arviointiin voi yhä vaikuttaa samassa tulkissa suoritettava työtilan Python-koodi (P2.7).
 
 ```mermaid
 flowchart TD
@@ -122,7 +113,7 @@ flowchart TD
     PACK_CHK -->|"Kyllä"| HOLD_POL["HOLD: policy_violation<br/>(Ei voi hyväksyä käsin → sulje yritys)"]
     PACK_CHK -->|"Ei (Puhdas SHA-256 tar)"| DIFF["3. Muutostarkastus (diff_gate.py)"]
 
-    DIFF --> VERIFY["4. Riippumaton Verifier-kontti (--network none)"]
+    DIFF --> VERIFY["4. Erillinen Verifier-kontti (--network none)"]
     VERIFY --> EVAL{"5. Arvioi ajon kokonaistodisteet<br/>(approval.py + collector)"}
 
     EVAL -->|"Attestaatio epäonnistui"| HOLD_ATT["HOLD: attestation_fail<br/>(Korjaa konfiguraatio → uusi yritys)"]
@@ -144,7 +135,7 @@ flowchart TD
 
 ## Taso 5 · Hyväksynnän, toimituksen ja token-varauksen tilakoneet
 
-Kahden kriittisimmän tilasäilön (`ApprovalRegistry` ja `SQLiteStore` budjettikirjanpito) elinkaaret on suunniteltu niin, ettei kaatuminen kesken ajon voi synnyttää kaksoisjulkaisua tai ilmaista budjettiylitystä:
+Vientiluvan ja budjetin tilat käsitellään erikseen. Qwen4-kokeessa kaikki vientiluvat jäivät tilaan `PENDING`.
 
 ```mermaid
 stateDiagram-v2
@@ -166,9 +157,9 @@ stateDiagram-v2
 
     state "B. LLM-kutsun budjettivaraus (gateway/store.py)" as BudgetLifecycle {
         [*] --> reserved: Ennakkovaraus (syöte + max_tokens)
-        reserved --> released: Hylätty ennen lähetystä (vapauttaa varauksen)
+        reserved --> released: Esimerkiksi todistesulun esto ennen lähetystä (0 tokenia)
         reserved --> settled: Vastaus valmis (veloitetaan todellinen kulutus)
-        reserved --> cancelled: Kuoletettu lennosta / Evidence Barrier -esto (jää veloitetuksi)
+        reserved --> cancelled: Peruttu (tunnettu kulutus tai varaus jää veloitetuksi)
         reserved --> ambiguous: Yhteyskatkos tai kaatunut replika (sweep -> jää veloitetuksi kunnes täsmäytetään)
     }
 ```
