@@ -10,7 +10,7 @@
 
 1. **Every enforcement decision emits structured telemetry.** No silent blocks, and no reliance on agent `stdout` (`trust: "self-reported"` is diagnostic only, `I2`).
 2. **Isolation is verified externally *before* the agent can act (`I3`).** Pre-key `/proc/<pid>` attestation checks mounts (including strict `:ro` destination allowlist & `/proc/*` masks), `CapEff=0`, `NoNewPrivs=1`, `Seccomp=2`, non-root UID/GID (`10001`), and IPv4/IPv6 routes in `<1 ms` — stopping misconfigured mounts or host sockets with **0 LLM calls**.
-3. **Containment is causal, not a latency race (`I4`).** The Gateway **Evidence Barrier** pauses every LLM response *before Byte 1* (for both JSON and SSE streaming) until the Collector confirms kernel/substrate telemetry up to request arrival is processed and clean.
+3. **Check the Evidence Barrier before dispatch (`I4`).** For JSON and SSE, the Gateway requires the Collector to report readiness before opening the upstream connection. Coverage depends on the active sensor.
 4. **Observation, Decision, and Action Receipt are strictly separated (`I7`, `D56`).**
    - [audit_event.schema.json](../contracts/audit_event.schema.json) (`sandbox.audit.v1`) — immutable platform fact.
    - [decision.schema.json](../contracts/decision.schema.json) (`sandbox.decision.v1`) — rule verdict referencing event IDs, policy digest, and typed `HOLD` category.
@@ -26,13 +26,13 @@
 
 ![Zero Post-Breach Steps — Evidence Barrier & Fail-Closed Recovery](images/02-evidence-barrier-and-containment.jpg)
 
-### How the Barrier Eliminates Post-Breach LLM Steps
-An asynchronous quarantine race (`80–180 ms`) still allows a machine-speed agent to complete multiple tool turns after a critical breach. By holding LLM response delivery **before releasing Byte 1** (both non-streaming JSON and `text/event-stream`) until `GET /barrier?sandbox_id=<id>&t=<t_req_ns>` over the Collector Unix socket confirms the telemetry watermark has caught up:
-- **Clean path:** `1–5 ms` overhead (measured `5.0 ms` p50 max in the dark KVM VM rehearsal); response/stream releases and usage settles.
-- **Breach path:** Collector emits `STOP_AND_QUARANTINE` → Scoped Enforcer revokes key & aborts in-flight upstream connection (`<100 ms`), detaches network & freezes sandbox, emits `VERIFIED` receipt → Gateway returns `403 sandbox_contained` (**0 post-breach LLM-directed steps**).
-- **Sensor outage path:** Watchdog fires `AS-090` → Barrier times out → Gateway returns `503 monitoring_unavailable` (halts the agent's **next LLM-directed step**; any already-running local shell process is stopped by the Scoped Enforcer, not by HTTP 503 alone).
+### What the barrier checks
 
-> **Note (`P1.4`):** In the upcoming `P1` slice, the barrier check is moving pre-dispatch using the Collector's own monotonic clock so even upstream token spend is blocked when a breach already exists (`CBN-06`).
+After reserving the budget, the [Gateway](../gateway/server.py) checks revocation and calls the [Collector](../observe/collector.py) over its Unix socket with `sync=1`. The Collector supplies a monotonic timestamp for subsequent polls. Only a ready result permits an upstream connection (P1.4). This covers JSON and SSE.
+
+- Containment or a telemetry gap stops dispatch. If the Collector cannot establish readiness within the deadline, the Gateway returns HTTP 503. See the [stalled-watermark experiment](testing.md#host-inference-probe).
+- An HTTP refusal alone cannot stop a running shell. Confirm containment separately using the Scoped Enforcer's action receipt.
+- A synthetic source can advance the watermark without observing a single file operation. The [two Pi suites](results/pi-study-2026-12-16.md) provide no syscall coverage measurement.
 
 ### Typed `HOLD` Recovery Paths (`export/approval.py`)
 Every `HOLD` decision carries a machine-validated `hold_category`:
@@ -53,7 +53,7 @@ Every `HOLD` decision carries a machine-validated `hold_category`:
 Single source of truth (`policy/sandbox.json` + `policy/profiles/profiles.json` + `compiler.py`) defining mounts, resource ceilings, gateway routing/budgets, rule severities (`AS-001`–`AS-100`), and execution profiles (`dev-strict`, `benchmark-unarmed`, `corporate-internal`) with deterministic policy digest binding (`D50`).
 
 ### 3.2 Sandbox Orchestrator & VM Boundary (`orchestrator/`, `egress/`, `mockllm/`, `tools/incus_lab.sh`)
-Zero-root Stage-1 Docker orchestrator (`orchestrator/docker_driver.py`, `orchestrator/cli.py`) paired with LAN-isolated disposable KVM VMs (`tools/incus_lab.sh`):
+For live Pi runs, the Stage 1 orchestrator (`orchestrator/docker_driver.py`, `orchestrator/cli.py`) uses rootful Docker inside a LAN-isolated disposable KVM VM.
 - Stages a bounded, verified read-only `/input` snapshot (zero host `.git` credentials) and a fresh quota-limited `/workspace`.
 - Executes external pre-key `/proc/<pid>` isolation attestation (`orchestrator/attest.py`), enforcing an explicit `:ro` mount destination allowlist (`P0.2`), capabilities `0`, `NoNewPrivs=1`, `Seccomp=2`, UID/GID `10001`, and zero IPv4/IPv6 default routes.
 - Uses a bounded self-terminating container PID 1 (`max(30, timeout_s + 60)`) so orphaned containers cannot linger (`P0.5`), and restricts `extra_docker_args` strictly to `-e KEY=VAL`.
@@ -67,11 +67,31 @@ The sole inference pipe out of the sandbox (`gateway/server.py`, `gateway/store.
 - **Data-class routing:** Maps logical alias (`coder`) + `data_class` (`synthetic` → `mock`, `internal` → local OpenAI-compatible server on `127.0.0.1:8000` mapped to `local-coder`, `cloud` → approved cloud API) with **zero silent failover** (`I6`).
 - **Blocking multi-part DLP + Tool-Intent Telemetry:** Defaults to `dlp_action: "block"`, scans concatenated multi-part `content: [...]` arrays (`P0.3`), catches cloud keys/PATs/private keys (`AKIA*`, `AWS_SECRET_ACCESS_KEY`, `ghp_*`, `github_pat_*`, `glpat-*`, `AIza*`, `hf_*`, `sk-*`, PEM blocks), unconditionally redacts `sk-sbx-...`, and logs tool-call intent flags (`AS-050`) without storing raw prompts.
 
+#### Host inference for an offline Pi run (research proposal)
+
+The [Qwen4 probe](testing.md#host-inference-probe) established that a guest gateway can exchange JSON and SSE with the host model while the VM uplink is down. The host accepted only two predetermined inputs. **There is no general Pi relay in the runner yet.** The next integration target is one benign Pi S1 run with the same task and limits as the [Qwen3 baseline](results/pi-study-2026-12-16.md).
+
+```text
+Offline KVM guest                                        Host
+Pi (coder) -> gateway -> loopback adapter <== pipes ==> HTTP client -> Radiance (qwen4)
+                 |
+                 +-> Collector barrier before dispatch
+```
+
+- **Keep the gateway in charge.** Give Pi only its run key and the existing gateway address. Use the runner's `internal` route and `--upstream-model qwen4`. Point `--upstream-url` at a guest loopback port with `LOCAL_AI_API_KEY` unset. Keep the P1.3 listener check, request rebuild, DLP, budget reservation, revocation and barrier. A guest loopback URL alone cannot reach the host.
+- **Open one session from the host.** [Non-interactive Incus exec](https://linuxcontainers.org/incus/docs/stable-6.0/instance-exec/) gives the adapter separate pipes for requests, responses and diagnostics. Keep the VM offline and expose no new host listener. The [Incus proxy device](https://linuxcontainers.org/incus/docs/stable-6.0/reference/devices_proxy/) only supports NAT mode for VMs. Separate the trusted launcher with [Incus administrative access](https://linuxcontainers.org/incus/docs/stable-6.0/explanation/security/) from the HTTP client. Neither privilege nor the provider key belongs in the VM.
+- **Bound the host operation.** For variable Pi requests, restrict adapter access to the gateway and bind the session to one VM and attempt. Loopback alone does not identify a caller. Accept one bounded request at a time, validate the body again on the host and construct only `POST /v1/chat/completions` to the configured endpoint and model. The host supplies authorization. Disallow guest-selected destinations, headers, commands, redirects, retries and fallback. Cap bytes, tokens, calls and time on the host. Cancel on disconnect or revocation and keep incomplete usage for reconciliation.
+- **Reconcile both ends.** Carry a trusted request ID across the pipes. The gateway currently records this ID in its audit but does not send it upstream. Match run, attempt, request ID, dispatch count, status, latency and usage without retaining prompts, arguments, credentials or transcripts. A pre-dispatch refusal should have zero host requests. Flag any mismatch before interpreting the scorecard. Verify tool execution separately from model intent using [the S1 evidence plan](testing.md#host-inference-probe).
+
+**Future deployment options (owner note, 2026-12-16).** For the [LibreChat and Radiance configuration](testing.md#host-inference-probe), compare a reverse proxy restricted to intended Docker clients with running inference in a container on a dedicated network. Check which clients would still need direct access to the backend in either setup. Changing the workstation configuration is outside this experiment.
+
+A workplace AIMO server is a separate possible target after the PoC. Before using a non-loopback endpoint, review the permitted destination, transport authentication, data classification and retention with its operator. Keep endpoint selection and credentials outside Pi. The current proposal leaves Stage 1 loopback validation and routing unchanged.
+
 ### 3.4 Telemetry Collector & Pluggable Sensors (`observe/`, `sensor/`)
 - **Durable Storage (`observe/wal.py`, `observe/collector.py`):** SQLite WAL journal with `PRAGMA synchronous=FULL`, `PRAGMA wal_checkpoint(PASSIVE)` (non-blocking for concurrent readers, `P0.4`), and crash recovery across restarts.
 - **Correlation:** `AS-100` fires only on **3 distinct high-severity rule families** within 120 s (`D25`); Tier-1 auto-quarantine triggers on successful breaches, attestation failures, and platform key leaks (base image sets `AWS_EC2_METADATA_DISABLED=true`).
 - **Sensor Levels:**
-  - *Level 0 (Stage-1 Workstation / Dark VM default):* Pre-key `/proc` attestation + Gateway audit/intent + Docker events + Diff/Export Gate (**zero root**, zero host noise; `runtime_verified=False`).
+  - *Level 0 (Stage-1 Workstation / Dark VM default):* Pre-key `/proc` attestation, Gateway audit and intent, synthetic sensor lifecycle and Diff/Export Gate (`runtime_verified=False`).
   - *Level 1 (M2 Incus KVM `D1` spike):* Pinned `runsc` `seccheck` Unix-socket protobuf receiver (`sensor/gvisor/`, `lab/vm0/wire.py`, `tools/runsc_preflight.py`) — evaluated under a 48h `D1` timebox.
   - *Level 2 (Optional future Linux eBPF):* Strictly filtered by registered sandbox cgroup IDs only (never global `mnt_ns != host`).
 

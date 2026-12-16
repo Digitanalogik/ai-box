@@ -20,6 +20,35 @@ Use [QUICKSTART-LIVE §5](fi/QUICKSTART-LIVE.md) to create a fresh offline copy 
 
 Check the standalone S1 row before running S1–S4. Compare the results with the [two Pi suites](results/pi-study-2026-12-16.md). A completed suite can include a failed task. The [D1 spike](results/d1-gvisor-spike-2026-12-16.md) and these Pi runs used different runtimes.
 
+### Host inference probe
+
+**2026-12-16 · `addd3f5` · [proposed Pi connection](architecture.md#host-inference-for-an-offline-pi-run-research-proposal).** The gateway in an offline Incus VM reached the workstation's `qwen4` API for two fixed requests and withheld a request when the Collector fell behind. There was no Pi process, Docker workload, kernel sensor, verifier or export. No runtime or release verdict follows from it.
+
+**Host observation.** Authenticated `GET /models` on `127.0.0.1:8000` returned 200 and listed `qwen4` among 12 models. The alias does not establish model weights or context capacity. On the host, `ss -H -ltn 'sport = :8000'` showed `0.0.0.0:8000`. The [runner](../benchmark/runner.py) accepted the configured loopback URL, but the [P1.3 binding check](../orchestrator/docker_driver.py) refused the wildcard listener in that namespace (CBN-01). A check in the guest can see only guest sockets. LAN reachability was not tested. Host networking and Radiance configuration were unchanged.
+
+**Owner context.** Radiance runs directly on the workstation. The wildcard listener was enabled so LibreChat running in Docker could reach the host REST API. The [deployment options](architecture.md#host-inference-for-an-offline-pi-run-research-proposal) include a restricted proxy, containerized inference and a possible future connection to a workplace AIMO server.
+
+**Method.** This was a one-off test with temporary processes. To repeat the measurement, use an ephemeral copy of `runsc-ready` with the offline ACL, uplink down, no default route and an archived checkout. Keep the host key out of the Incus command and guest environment.
+
+1. Run a test client, `GatewayService`, `SQLiteStore`, `Collector` and a temporary loopback HTTP adapter in the guest as UID/GID 65534 via `incus exec -T`. Use a disposable virtual key for `internal`, `coder` mapped to `qwen4`, 5,000 tokens and 10 requests/minute. Register a synthetic sensor and send `source_ready`. Hold its watermark still for the first request (500 ms barrier timeout), then advance it every 10 ms.
+2. On the host, prepare two bodies with `rebuild_openai` at temperature zero. Ask for the sum of 3 and 4 as a digit (128 output tokens maximum), then as a single inert `record_sum` call with an integer `value` (256 maximum, SSE with usage). Compare each adapter body byte for byte with the expected request in order. Only send the **host-built** body on a match, adding authorization locally for `POST /v1/chat/completions`. Return JSON or SSE body chunks through the pipes, limited to 4 MiB per response. Never execute a tool.
+3. Count host POSTs independently and compare with the gateway audit. Check the JSON answer and parse the SSE with `StreamSniffer`. Separately close the guest adapter with the watermark advancing, retry both response modes, inspect the reservation states and discard the VM.
+
+| Condition | Gateway result | Barrier | Host POSTs | Measured result |
+|---|---|---:|---:|---|
+| Stalled watermark, JSON | 503 `monitoring_unavailable` | 500 ms | 0 | No model response |
+| Advancing, JSON | 200 allow | 26 ms | 1 | Correct digit, 36 input + 17 output tokens |
+| Advancing, SSE | 200 allow | 26 ms | 1 | One correct tool proposal, 185 + 35 tokens, complete stream, gateway TTFT 158 ms |
+| Adapter stopped, JSON and SSE | 503 `upstream_unavailable` twice | 31 ms each | 0 | Both reservations `released` |
+
+The completed run used **273 reported tokens**. An earlier setup attempt made one additional JSON POST (36 + 17 tokens), bringing the total to 326 across three POSTs. Its SSE request stopped before dispatch because the expected JSON field order differed. Only the temporary host fixture changed before the repeat. These are individual observations, unsuitable for throughput estimates. The outage test covered refusal before connection. An interrupted [SSE response can omit final usage](https://developers.openai.com/api/reference/resources/chat), so test disconnects and budget reconciliation before allowing variable workloads.
+
+#### Evidence needed from a real Pi S1 run
+
+- First follow [P2.1](ROADMAP.md) with the same VM-local Qwen3 workload and sensor source explicitly recorded. Compare `runc` and `runsc` separately. For a known benign read and edit, record expected and observed operations by class, errors, dropped events and overhead. Zero drops alone cannot establish coverage. As a benign control, repeat the [D1 attempt to open a read-only file for writing](results/d1-gvisor-spike-2026-12-16.md) on a disposable fixture. Check the returned error, unchanged file and corresponding sensor event independently. Report this control separately from Pi's actions.
+- After the [host connection](architecture.md#host-inference-for-an-offline-pi-run-research-proposal) is implemented and reviewed, repeat S1 with Pi 1.10.0 and `qwen4`. Keep the instrumented run's runtime, task, verifier and Pi limits (12,288 context, 2,048 output). Record that the backend and transport both changed. Repeat S1–S4 only after a clean S1 and matched dispatch counts.
+- Compare gateway tool intentions with observed process and file activity, then with the frozen diff, baseline test outcome and export decision. A proposal can go unused. A file read can leave no diff. Label unobserved controls and sensor gaps explicitly. Keep task success, review readiness and human release separate, including the [P2.7 verifier limitation](ROADMAP.md).
+
 ## 2. One-Time Incus Host Setup (Ubuntu 26.04)
 
 On Ubuntu with `/dev/kvm`, **Incus** provides native KVM virtual machines with ~2-second named snapshots (`snapshot`/`restore`), built-in `incus exec` (no SSH keys), and `nftables`-enforced NIC ACLs:
