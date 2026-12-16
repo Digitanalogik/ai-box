@@ -2,15 +2,16 @@
 name: slice-integrate
 description: >-
   Owner-authorized integration workflow triggered when the user says "GO!"
-  (or "GO! <slice>") after a cross-model APPROVE verdict on a feature worktree.
-  Executes linear-check, --no-ff merge onto master, worktree cleanup,
-  docs/ROADMAP.md update, make check, and clean docs commit.
+  (or "GO! <slice>") after cross-model APPROVE or owner decision on a feature
+  worktree. Executes linear-check, --no-ff merge onto master, worktree cleanup,
+  docs/ROADMAP.md & active docs update, make check, clean docs commit, and
+  git push origin master.
 ---
 
 # Slice Integration Procedure (`GO!`)
 
 Activate this skill ONLY when **both** conditions hold:
-1. A sibling worktree slice (`feat/<slice>`) has received a cross-model **`APPROVE`** sign-off (Reviewer != Author).
+1. A sibling worktree slice (`feat/<slice>`) has received a cross-model **`APPROVE`** sign-off (Reviewer != Author) **or** an explicit owner tie-breaker acceptance following `ESCALATE_TO_OWNER`.
 2. The repository owner (Tatu) explicitly authorizes integration with **`GO!`** (or **`GO! <slice>`**).
 
 If the target slice is ambiguous (e.g., multiple approved worktrees exist and no `<slice>` was named), stop and ask the owner to specify `<slice>`.
@@ -22,7 +23,7 @@ If the target slice is ambiguous (e.g., multiple approved worktrees exist and no
 ```bash
 git rev-parse --show-toplevel
 git branch --show-current        # MUST be master
-git status --short --branch      # MUST be clean
+git status --short --branch      # MUST have no tracked modifications
 ```
 
 Verify the slice worktree is clean, linear, whitespace-clean, and conflict-free against `master`:
@@ -33,7 +34,7 @@ python3 -B tools/wt.py check <slice> --base "$BASE"
 git merge-tree --write-tree master feat/<slice> >/dev/null
 ```
 
-Stop immediately if `master` is dirty, the branch is not linear, or `merge-tree` reports conflicts.
+Stop immediately if `master` has tracked modifications, the branch is not linear, or `merge-tree` reports conflicts. Leave any unrelated untracked files untouched.
 
 ---
 
@@ -50,25 +51,28 @@ Never use `git merge --squash`, fast-forward, `git reset --hard`, or `tools/wt.p
 
 ---
 
-## 3. Update Single Active Tracker (`docs/ROADMAP.md` Only)
+## 3. Update `docs/ROADMAP.md` & Affected Active Documentation
 
 1. Update `docs/ROADMAP.md` (single active English tracker per `AGENTS.md` §4 #6 — do **not** edit archived `docs/archive/m1-sprint/SPRINT.md` on routine merges):
-   - Update the top `**Status:**` summary line.
-   - Mark the integrated `P0`/`P1`/`P2` or `M2.x` roadmap row `Done` with `Merged (<MERGE_SHA>)` and honest `I10` evidence level (`Tier-1`, `Tier-2 Docker`, or `Tier-3 Live VM`).
+   - Update the top `**Status:**` summary line, §4 Next Execution Step, and §5.5 Fastest Honest Path.
+   - Mark the integrated `P0`/`P1`/`P2` or `M2.x` roadmap rows `Done` with `(<MERGE_SHA>)` and honest `I10` evidence level (`Tier-1`, `Tier-2 Docker`, or `Tier-3 Live VM`).
+   - Record any owner-accepted technical debt or reviewer follow-up items explicitly in `P2` so nothing is forgotten.
    - Update any closed flaw row (`F01`–`F12`) if applicable.
-   - Only link to existing files inside the repository (`tests/test_traceability.py` enforces link validity).
+2. Sync any affected `ACTIVE` docs (`docs/harness-benchmark.md`, `docs/testing.md`, `docs/fi/QUICKSTART-LIVE.md`, etc.) so status notes and flags stay accurate.
+3. Only link to existing files inside the repository (`tests/test_traceability.py` enforces link validity).
 
 ---
 
-## 4. Verify & Commit Documentation
+## 4. Verify, Commit Documentation & Push `master` to `origin`
 
 ```bash
 make check
-git add -- docs/ROADMAP.md
+git add -- docs/ROADMAP.md <any other updated active docs>
 git diff --cached --check
-git commit -m "[<Milestone> docs] Mark <slice/milestone> Done in ROADMAP"
+git commit -m "[<Milestone> docs] Mark <slice/milestone> Done in ROADMAP and sync docs"
+git push origin master
 git status -sb
 git log -n 4 --oneline
 ```
 
-Confirm `make check` exits `0` (including `tools.backlog` regenerating `out/AI-Agent-Sandbox-roadmap.html`), working tree is spotless, and report merge SHA, docs commit SHA, test count, remaining active worktrees, and a reminder to push `master` to `origin` (`git push origin master`).
+Confirm `make check` exits `0` (including `tools.backlog` regenerating `out/AI-Agent-Sandbox-roadmap.html`), `git push origin master` succeeds, and report merge SHA, docs commit SHA, pushed `origin/master` SHA, test count, and remaining active worktrees.

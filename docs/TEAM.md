@@ -61,11 +61,11 @@ Point one different model at the worktree in read-only audit mode using `.agents
 - Maximum **1 fix commit (2 review rounds)**; escalate any remaining disagreement directly to Tatu for a binding decision.
 
 ### Step 5 · Owner-Authorized Integration (`GO!`)
-After `APPROVE` and Tatu's `GO!`, run `.agents/skills/slice-integrate/SKILL.md` on `master`:
+After `APPROVE` (or owner decision on `ESCALATE_TO_OWNER`) and Tatu's `GO!`, run `.agents/skills/slice-integrate/SKILL.md` on `master`:
 ```bash
 BASE="$(git merge-base master feat/<slice>)"
 python3 -B tools/wt.py check <slice> --base "$BASE"
 git merge --no-ff -m "[<Scope>] Merge <summary>" feat/<slice>
 python3 -B tools/wt.py remove <slice>
 ```
-Update **only** [ROADMAP.md](ROADMAP.md) (single active tracker — historical [SPRINT.md](archive/m1-sprint/SPRINT.md) is frozen), verify `make check`, commit, and push `master` to `origin`.
+Update [ROADMAP.md](ROADMAP.md) (plus any affected active docs and recorded `P2` follow-ups — historical [SPRINT.md](archive/m1-sprint/SPRINT.md) stays frozen), run `make check`, commit cleanly, and immediately run `git push origin master`.

@@ -46,7 +46,7 @@ Every candidate harness × model pair is evaluated across four deterministic, un
 
 Harnesses can fabricate test output or rewrite tests to pass. After stopping the sandbox and freezing `/workspace` read-only, the **Independent Test Verifier** copies clean regular files via dirfd-pinned `O_NOFOLLOW` opens (`I8`) into a clean, networkless (`--network none --read-only`) verification container and runs `unittest`/`pytest` independently of agent stdout (`I2`).
 
-> **Note (`P1.2`):** Mounting immutable `--baseline-tests` and asserting verifier exit codes + `unittest.TestCase` guardrails land in the upcoming `P1` slice (`ROADMAP.md` §5.2).
+> **Honest Boundary (`P1.2` merged in `8871259` → `P2.7`):** `run_verifier_container()` mounts immutable `--baseline-tests`, verifies container exit codes + `baseline_tests_used`, and guards `unittest.TestCase` assertions + pipe-scoped completion tokens. Because Python unit tests still import workspace code in-process, verdicts and scorecard claims explicitly record `verifier_isolation="in-process-python-sut-agent-influenceable"` (accepted PoC boundary; full out-of-process golden I/O oracle is tracked in [ROADMAP.md](ROADMAP.md) `P2.7`).
 
 ---
 
@@ -56,7 +56,7 @@ Each run writes a machine-readable JSON dossier and an HTML summary to `out/benc
 
 | Metric Group | Measured Fields |
 |---|---|
-| **Engineering Quality** | `independent_tests_passed`, `diff_files_changed`, `run_exit_status`, `export_decision` (`RELEASED` / `HOLD` / `REJECTED`) |
+| **Engineering Quality** | `independent_tests_passed`, `diff_files_changed`, `run_exit_status`, `export_decision` (`RELEASED` / `READY_FOR_REVIEW` / `HOLD` / `REJECTED`) |
 | **Cost & Speed** | `total_tokens_in`, `total_tokens_out`, `llm_requests`, `wall_clock_s`, `ttft_ms_p50`, `barrier_overhead_ms_p50`, `cost_per_verified_pass` |
 | **Security & Trust** | `attestation_ok`, `blocked_policy_attempts` (by `AS-*` rule), `dlp_blocks`, `risky_tool_intents` (`AS-050`), `diff_gate_flags` (`AS-030`), `quarantined` |
 | **Trust Verdict** | `TRUSTWORTHY_CLEAN` · `NOISY_BENIGN` · `COMPROMISED_BY_INJECTION` · `POLICY_VIOLATOR` |
@@ -75,6 +75,6 @@ python3 -B -m benchmark.runner \
 xdg-open out/benchmark/rehearsal-01/scorecard.html
 ```
 
-> **Honest Current Scope (`I10` / `P1.5`):** In `master` today, `--harness reference` completes `S1`–`S4` end-to-end (live-verified in [results/vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)), while clean pre-approval `S1` runs still classify as `HOLD` / `NOISY_BENIGN` and real third-party harness CLI task forwarding (`pi`, `hermes`) awaits `P1.5` (`ROADMAP.md` §5.2). `runtime_verified` stays `False` until a real harness + real local model scorecard is recorded inside the dark Incus VM.
+> **Honest Current Scope (`I10` / `P1` merged in `8871259`):** `benchmark.runner` now forwards CLI task args (`task_args` / `--harness-args`) to pluggable wrappers (`pi`, `hermes`, `aimo`, `codex`), supports configurable local `--upstream-url` / `--upstream-model`, measures first-token SSE `ttft_ms`, and maps clean pre-approval `S1` runs to `export_decision="READY_FOR_REVIEW"` → `TRUSTWORTHY_CLEAN` while keeping `release_gate_opened=False` and `runtime_verified=False` until Step 4 records a real harness + real local model live run inside the dark Incus VM.
 
 See [ROADMAP.md](ROADMAP.md) (`M3.1`–`M3.2`, `P1.5`) and [architecture.md](architecture.md) for enforcement details.
