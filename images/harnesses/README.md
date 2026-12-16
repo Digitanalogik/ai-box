@@ -60,14 +60,17 @@ docker build -t agent-sandbox/harness-aimo:dev \
     -f images/harnesses/aimo/Dockerfile images/harnesses
 ```
 
-Each Dockerfile fails closed when its `<HARNESS>_VERSION` build arg is
-missing, and installs the harness pinned (`==`) from the reviewed package
-name declared for that harness. Package names and pins are confirmed against
-the reviewed harness sources during the Tier-2 live build (Wave 2B,
-`make test-docker`); Stage 2 additionally locks the base `FROM` by immutable
-`@sha256` digest (`D53`). The Codex wrapper installs Node.js + npm from the
-pinned Bookworm archive and `@openai/codex` with `--ignore-scripts`; its
-Node/Codex version compatibility is verified at Tier-2 build time.
+Each Dockerfile requires a pinned `<HARNESS>_VERSION`. Pi uses the
+[official Linux x64 release](https://github.com/earendil-works/pi/releases/tag/v1.10.0).
+Follow [the offline build instructions](../../docs/fi/QUICKSTART-LIVE.md)
+to stage `pi-linux-x64.tar.gz` in the VM build context. Keep the archive
+outside the checkout on the host. The build checks the pinned SHA-256
+before extraction and checks `pi --version` as UID 10001. The release
+needs its adjacent package metadata. The launcher uses a regular executable
+shim and creates Pi's provider configuration in ephemeral storage.
+
+The Codex wrapper uses npm with `--ignore-scripts`. The Docker gate uses
+the reference harness and verifier. Check each third-party wrapper separately.
 
 ## 4. Verification Scope (`I10`)
 
