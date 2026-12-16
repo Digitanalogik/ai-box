@@ -5,7 +5,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 
 static int marker(void) {
@@ -26,7 +25,8 @@ int main(int argc, char **argv) {
         }
     }
     if (!marker()) return 252;
-    struct timespec delay = { .tv_sec = 3 };
-    while (nanosleep(&delay, &delay) == -1 && errno == EINTR) {}
+    /* Wait deterministically for external controller EOF after pause/trace-list. */
+    char ch;
+    while (read(0, &ch, 1) == -1 && errno == EINTR) {}
     return result;
 }

@@ -69,24 +69,46 @@ bash tools/incus_lab.sh destroy
 
 ---
 
-## 4. `M2` Empirical `D1` Spike Checklist (Hard 48h Timebox)
+## 4. `M2` Empirical `D1` Spike Runbook (**PASSED 2026-12-16 — GO `gVisor + seccheck`**)
 
-Run inside `agent-sandbox-lab` from the `docker-ready` snapshot:
+All `M2.1`–`M2.3` gates passed live inside the offline `agent-sandbox-lab` VM ([ADR-0001](adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md): `release-20261207.4`, `metadata_verified`, `outage_refused`, `EROFS_OBSERVED`, `1.75×` p50 overhead, `0` drops across 22,578 frames). The clean **`runsc-ready`** snapshot is saved on `agent-sandbox-lab` for instant 2-second rollback (`bash tools/incus_lab.sh restore runsc-ready`).
 
-1. **Snapshot before changes:** `bash tools/incus_lab.sh snapshot pre-runsc`.
-2. **Install pinned upstream `runsc`** and populate its version + SHA-256 in `sensor/gvisor/pinned.json`.
-3. **Run live preflight:**
+### Reproducing `runsc` Install from `docker-ready` (Copy-Paste Safe, No `\` Line Continuations)
+
+1. **Start VM (if `STOPPED`) & snapshot before changes:**
    ```bash
-   python3 -B -m tools.runsc_preflight --runsc /usr/local/bin/runsc
+   incus start agent-sandbox-lab
+   bash tools/incus_lab.sh snapshot pre-runsc
    ```
-   Confirm `"status": "metadata_verified"` with zero missing trace points (`F01`/`F02` already closed in `M0.2`).
-4. **Run unarmed `lab/vm0/canary.c` + `<=200 LOC` `seccheck` Unix-socket reader:**
-   - Verify visible and silent `EROFS` denials emit external observations (`errno=30`).
-   - Verify `ignore_setup_error: false` refuses container startup when the receiver socket is absent.
-   - Measure `runsc trace list` drop counters and p50/p95 overhead under a realistic unarmed `pytest` + `git` run.
-5. **Write 1-page empirical `D1` decision (`docs/adr/0001-runtime-d1-decision.md`):**
-   - **Go `gVisor`** if `dropped == 0` and overhead `< 2–3×`.
-   - **No-Guilt Pivot** to **Disposable Incus KVM VM + Docker + RO mounts + frozen Export Gate** if `seccheck` drops frames or breaks developer tools past 48h.
+   *(If the Ubuntu host rebooted and has Docker installed, re-apply the two `DOCKER-USER` forwarding rules in §2 before enabling `online`.)*
+2. **Temporarily go `online`, install `gcc`/`zstd` + official `gvisor.tar.zstd` (SHA-512 verified), then lock `offline`:**
+   *(Upstream gVisor no longer serves individual `/runsc` files under `latest/<arch>/` — always fetch `gvisor.tar.zstd`, which unpacks `runsc`, `containerd-shim-runsc-v1`, and `gvisor-bin/` into `/usr/local/bin`.)*
+   ```bash
+   bash tools/incus_lab.sh online
+   incus exec agent-sandbox-lab -- bash -lc 'set -euo pipefail; apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev zstd; URL="https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)"; mkdir -p /tmp/gv && cd /tmp/gv; curl -fsSL "$URL/gvisor.tar.zstd" -o gvisor.tar.zstd; curl -fsSL "$URL/gvisor.tar.zstd.sha512" -o gvisor.tar.zstd.sha512; sha512sum -c gvisor.tar.zstd.sha512; tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin; rm -rf /tmp/gv'
+   bash tools/incus_lab.sh offline
+   ```
+3. **Register `runsc` with Docker (`runc` stays default) & save clean `runsc-ready` snapshot BEFORE any test runs:**
+   *(First-time `runsc install` prints the normal info line `Runtime runsc not found: adding` → `Successfully updated config.`)*
+   ```bash
+   incus exec agent-sandbox-lab -- /usr/local/bin/runsc install
+   incus exec agent-sandbox-lab -- systemctl reload docker
+   bash tools/incus_lab.sh snapshot runsc-ready
+   ```
+4. **Sync clean `HEAD` into `/root/sandbox` and run `M2.1` preflight + `M2.2` canary + `M2.3` benchmark (`offline`):**
+   ```bash
+   VM=agent-sandbox-lab
+   incus exec $VM -- rm -rf /root/sandbox
+   incus exec $VM -- mkdir -p /root/sandbox
+   git archive --format=tar HEAD | incus exec $VM -- tar xf - -C /root/sandbox
+   incus exec --cwd /root/sandbox $VM -- python3 -B -m tools.runsc_preflight --runsc /usr/local/bin/runsc
+   incus exec --cwd /root/sandbox $VM -- python3 -B tools/m2_d1_spike.py m22
+   incus exec --cwd /root/sandbox $VM -- python3 -B tools/m2_d1_spike.py m23
+   ```
+5. **Roll back cleanly after experiments:**
+   ```bash
+   bash tools/incus_lab.sh restore runsc-ready
+   ```
 
 ---
 
