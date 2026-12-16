@@ -158,6 +158,8 @@ Testaa VM:n sisällä lukittu upstream `runsc`:
 
 ## 5. Ensimmäinen oikea koodausagentin Live-ajo (`P1`-viipaleen jälkeen)
 
+> **Huomio paikallisesta kielimallista pimeässä VM:ssä:** Jos paikallinen kielimalli (`127.0.0.1:8000`) pyörii isäntäkoneen GPU:lla eikä VM:n sisällä, `offline`-ACL estää suoran IP-yhteyden isäntään. `P1`-vaiheen live-ajossa malli kytketään VM:n `127.0.0.1:8000`-osoitteeseen yhdellä porttirajatulla sillalla (esim. `vsock`-tunnelilla pelkälle portille `8000` — älä koskaan avaa kotiverkkoa tai isännän muita portteja).
+
 Kun `P1.1–P1.5` on yhdistetty:
 ```bash
 # 1. Rakenna valittu oikea agentti (esim. pi tai hermes) online-tilassa ja lukitse VM pimeäksi:
