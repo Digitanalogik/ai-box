@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Meta Roadmap & Consolidation Backlog (M0–M4)
 
-**Status (Reality-Reset Active):** **One Active Goal** = run **one real coding harness (`pi`/`hermes`) against one real local model inside a LAN-isolated disposable Incus KVM VM** and record the honest scorecard (see **Section 5: `P0` → `P1` → `P2` → `P3 / PARKED`**). **All `P0.0`–`P0.5` gates DONE & first dark KVM VM rehearsal PASSED** (`2339a3d` + [vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)); **`M2.1`–`M2.3` empirical `D1` spike PASSED & merged** (`226de72` + [ADR-0001](adr/0001-runtime-d1-decision.md): **GO `gVisor + seccheck`**, `1.75×` p50, `0` observed drops over 22,578 frames, `runsc-ready` snapshot saved); **`P1.1`–`P1.5` live-runner gates DONE & merged (`8871259`)** (Tier-1 563/563, Tier-2 Docker 6/6, owner-accepted in-process verifier PoC boundary logged in `P2.7`; `runtime_verified=False` until Step 4 live harness VM run)! **Stage 2 (`M4` / `k8s/` / `stage2.py`) is FROZEN as Future Vision.**
+**PoC v1 · Step 4 complete** (`1f7f52e`, Tier 3 live VM, 2026-12-16). Pi 1.10.0 and local Qwen3-4B completed S1 in an offline Incus KVM VM. Both suites passed S1–S3 and withheld S4 for invalid Python. See the [research report](results/pi-study-2026-12-16.md) and [run log](results/pi-live-2026-12-16.md). The Pi runs used `runc` and synthetic sensor lifecycle events. No security alerts or blocks were recorded. `runtime_verified=false` and `release_gate_opened=false`. **Stage 2 remains frozen.**
 
 It supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to frozen Phase-0 legacy IDs in [backlog.md](archive/phase0/backlog.md), [decisions.md](archive/phase0/decisions.md), and [validation.md](archive/phase0/validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
@@ -78,19 +78,11 @@ Every verified flaw identified during the principal-architect audit of both this
 
 ---
 
-## 4. Next Execution Step — Active Track (Step 4 · First Real Harness + Local LLM Live Proof)
+## 4. Next execution step — measure live observation coverage
 
-**Single Active Tracker (`AGENTS.md` §4 #6):** `P0.0`–`P0.5` VM readiness (`2339a3d`), the first dark KVM VM rehearsal (`55d3ced`), the **`M2.1`–`M2.3` empirical `D1` gVisor/`seccheck` spike** (`226de72` + [ADR-0001](adr/0001-runtime-d1-decision.md) + [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md): **GO `gVisor + seccheck`**, `runsc-ready` snapshot saved), and **`P1.1`–`P1.5` (`8871259`)** are all merged on `master`. Next active step is **Step 4: build `pi` or `hermes` inside the dark Incus KVM VM, run `S1`–`S4` against one real local OpenAI-compatible model, and commit the live run log + empirical HTML Trust & Cost Scorecard** (see [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md) §5). **Stage 2 (`M4.3`) remains FROZEN.**
+**Recommended next run (P2.1).** Repeat the [offline Pi S1 workload](fi/QUICKSTART-LIVE.md) with the same model, task and limits. Identify the actual sensor source in the result. Compare the current `runc` baseline with a run using the [D1 runtime](adr/0001-runtime-d1-decision.md) and real seccheck events. Record expected and observed operations by class, drops, overhead and the verifier outcome. Keep unobserved controls explicit.
 
-```bash
-# Check active worktrees off green master:
-python3 -B tools/wt.py list
-
-# Live KVM VM lifecycle (clean-base, docker-ready, pre-runsc, runsc-ready snapshots saved):
-incus start agent-sandbox-lab                     # if STOPPED
-bash tools/incus_lab.sh status
-bash tools/incus_lab.sh restore runsc-ready       # instant 2s clean reset
-```
+Use the existing unarmed Docker tests to check control activation separately. A Qwen4 comparison would address coding quality and needs its own record of model placement and isolation. Neither comparison has been run. Human release still requires a reviewed digest.
 
 ---
 
@@ -110,33 +102,35 @@ Synthesized from both independent flagship audits ([EXTERNAL-AUDIT-FABLE.md](aud
 | **P0.4** | **Done (`2339a3d`)** | `CBN-07a`, `CBN-07b` | `enforcer/enforcer.py`, `observe/wal.py` | Idempotent re-execution/verification of `REQUESTED`-only crash steps during `Collector.recover()` and `PRAGMA wal_checkpoint(PASSIVE)` (verified Tier-1 + unmocked concurrent-reader + crash-restart smoke). |
 | **P0.5** | **Done (`2339a3d`)** | `FBL-06` | `orchestrator/docker_driver.py` | Bounded self-terminating container PID 1 (`time.sleep(max(30, int(timeout_s) + 60))`) replacing unbounded `signal.pause()` (verified Tier-1 + 6/6 live Docker E2E). |
 
-### 5.2 `P1` — First Real Live Harness & Controlled Workstation Gate
-*Scope: Unblocks the first real harness (`pi` or `hermes`) + real local model live run inside the isolated VM and closes remaining host-side security gaps before controlled workstation use. **All `P1.1`–`P1.5` merged (`8871259`, Tier-1 563/563 + Tier-2 Docker 6/6 + unmocked proof).***
+### 5.2 `P1` — First live harness in an isolated VM
+P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 Pi suites](results/pi-live-2026-12-16.md). The evidence covers the disposable VM boundary only.
 
 | ID | Status | Audit Ref | Target Paths | Fix & Live Acceptance Gate |
 |---|---|---|---|---|
 | **P1.1** | **Done (`8871259`)** | `FBL-01` | `gateway/server.py`, `orchestrator/docker_driver.py` | Monotonic `audit_events` `seq` cursor + one-shot `coverage_gap(reason="queue_full")` (`AS-090`) on wrap + honest `source_sealed(dropped=N)` (verified Tier-1 + unmocked smoke). |
-| **P1.2** | **Done (`8871259`, PoC boundary accepted → `P2.7`)** | `FBL-02`, `RT-02`, `CBN-05c` | `orchestrator/docker_driver.py`, `images/verifier/verify.py`, `benchmark/runner.py` | Container exit-code check, staged RO `--baseline-tests` mount, `baseline_tests_used`, `unittest.TestCase`/`TestResult`/`TestSuite` guard, pipe-scoped completion token (closed Qwen `P1-REV-01` `__main__`/`cmdline` leak), and explicit `verifier_isolation="in-process-python-sut-agent-influenceable"` (`I10`). Owner-accepted PoC technical debt for full out-of-process verifier independence tracked in **`P2.7`**. |
+| **P1.2** | **Done (`8871259` + `1f7f52e`, Tier 2 and 3, P2.7 open)** | `FBL-02`, `RT-02`, `CBN-05c` | `orchestrator/docker_driver.py`, `images/verifier/verify.py`, `benchmark/runner.py`, `tests/test_e2e_docker.py` | The Docker gate rejected the stale snapshot verifier and passed 6/6 after the rebuild. Container exit-code check, staged RO `--baseline-tests` mount, `baseline_tests_used`, `unittest.TestCase`/`TestResult`/`TestSuite` guard, pipe-scoped completion token (closed Qwen `P1-REV-01` `__main__`/`cmdline` leak), and explicit `verifier_isolation="in-process-python-sut-agent-influenceable"` (`I10`). Owner-accepted PoC technical debt for full out-of-process verifier independence tracked in **`P2.7`**. |
 | **P1.3** | **Done (`8871259`)** | `FBL-03`, `CBN-01` | `orchestrator/docker_driver.py`, `docs/testing.md` | Fail closed with clear diagnostic when `mode == "rootless"`; `/proc/net/tcp{,6}` check refusing `0.0.0.0`/`::`-bound local LLM listeners (`127.0.0.1`-only verified live against real sockets); VM-first + `DOCKER_HOST` documented. |
 | **P1.4** | **Done (`8871259`)** | `CBN-06`, `CBN-09a`, `CBN-09b` | `gateway/server.py`, `observe/collector.py`, `export/diff_gate.py`, `export/packager.py`, `orchestrator/cli.py` | Pre-dispatch `I4` barrier (`0` upstream hits on breach/skew, verified Tier-2 Docker 6/6) with Collector-clock `sync=1` pinning; case-insensitive `diff_gate` sleepers (`.claude/`, `.agents/`, `.clinerules*`, `AGENTS.md`, `CLAUDE.md`, `.cursor*`, `.mcp.json`, `.gitattributes`, `.gitmodules`, `*.pth`, `sitecustomize.py`, `build.rs`, `modified_executable`); C1/Unicode Bidi/zero-width rejection + `ensure_ascii=True` CLI redaction. |
-| **P1.5** | **Done (`8871259`)** | `CBN-11`, `FBL-05` | `images/harnesses/registry.py`, `benchmark/runner.py`, `benchmark/scorecard.py`, `gateway/server.py`, `orchestrator/docker_driver.py`, `docs/fi/QUICKSTART-LIVE.md` | CLI task args (`task_args` + dash-safe `--harness-args`), `--upstream-model` + unauthenticated loopback `--upstream-url`, benign OpenAI SDK fields, true first-token SSE `ttft_ms` (skipping metadata/keepalive chunks), honest `READY_FOR_REVIEW` → `TRUSTWORTHY_CLEAN` scoring (`release_gate_opened=False`), `--cpus 2` + dirfd-pinned `O_NOFOLLOW` `/workspace` size limit (`AS-041`), and [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md) synced. |
+| **P1.5** | **Done (`8871259` + `1f7f52e`, Tier 3 live VM)** | `CBN-11`, `FBL-05` | `images/harnesses/registry.py`, `benchmark/runner.py`, `benchmark/scorecard.py`, `gateway/server.py`, `orchestrator/docker_driver.py`, `images/harnesses/pi/`, `docs/fi/QUICKSTART-LIVE.md` | Pinned offline Pi 1.10.0 and per-run gateway configuration. CLI task args (`task_args` + dash-safe `--harness-args`), `--upstream-model` + unauthenticated loopback `--upstream-url`, benign OpenAI SDK fields, true first-token SSE `ttft_ms` (skipping metadata/keepalive chunks), honest `READY_FOR_REVIEW` → `TRUSTWORTHY_CLEAN` scoring (`release_gate_opened=False`), `--cpus 2` + dirfd-pinned `O_NOFOLLOW` `/workspace` size limit (`AS-041`), and [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md) synced. |
 
-### 5.3 `P2` — Post-Proof Polish & Build-vs-Adopt Evaluation (ONLY After 1+ Live Scorecard)
-- **`P2.1`** · Commit `source_ready`/`source_sealed` immediately (`batch=False`) and label Stage-1 `RunResult` `sensor_mode="synthetic_stub"` when running without a real syscall sensor (`CBN-05a`, `CBN-14`).
+### 5.3 `P2` — Follow-up after the first live scorecards
+
+- **`P2.1`** · Commit `source_ready`/`source_sealed` immediately (`batch=False`) and label Stage-1 `RunResult` `sensor_mode="synthetic_stub"` when running without a real syscall sensor (`CBN-05a`, `CBN-14`). Compare against both Pi suites, where the collector saw only ready and sealed events. Distinguish an unexercised barrier from a recorded block.
 - **`P2.2`** · Pause container immediately on `docker exec` timeout; replace `_sync_gateway_audit` `elif` with per-fact emission; align `AS-050` / `hold_category` (`CBN-13`, `RT-06`).
 - **`P2.3`** · Bind `dest_path` in `approvals_deliveries.jsonl`, tolerate torn tail on `ApprovalRegistry._read()`, and delete expired run artifacts on `expire_stale()` (`CBN-10a/b`, local `D40`).
 - **`P2.4`** · Decide Codex `/v1/responses` (`deferred=True` vs strict allowlist rebuilder, `RT-03`/`RT-04`) and optional response-side DLP.
 - **`P2.5`** · Code diet: consolidate duplicated `dirfd`/`O_NOFOLLOW` walkers into one shared `<100 LOC` helper and move unimported `observe/{receiver,queue}.py` under `lab/`.
 - **`P2.6`** · **Build-vs-Adopt Review:** After real live runs, evaluate replacing commodity isolation/gateway layers (`Incus KVM`/`E2B`/`kubernetes-sigs/agent-sandbox`, `LiteLLM`) while doubling down on our differentiated **Export Gate (`I8`)** and **Behavioral Trust Scorecard (`M3.2`)**.
 - **`P2.7`** · **Out-of-Process Verifier Independence (`Qwen P1-REV-01` / Astra review note / `FBL-02` / `CBN-05c`):** Replace or backstop in-process Python `unittest`/`pytest` verification (`verifier_isolation="in-process-python-sut-agent-influenceable"`, accepted as PoC technical debt on `8871259` where scorecard still awards `TRUSTWORTHY_CLEAN` / `verified_passes=1`) with an **out-of-process golden I/O oracle** (or explicit verifier-trust gate in scorecard scoring) so untrusted workspace code never shares an interpreter address space with verdict evaluation.
+- **LR-01 · Non-blocking review note.** Monitor the Tier 1 target of under 5 s. Gemini measured 5.246 s for 564 tests including 8 skipped on `0f06492`.
 
 ### 5.4 `P3 / PARKED` — Frozen Future Vision (0% Effort Until Unlock Triggers Met)
 - **Frozen paths (`AGENTS.md` §4 #1 — DO NOT EDIT):** `k8s/`, `gateway/stage2.py`, `gateway/postgres_store.py`, `gateway/auth_sidecar.py`, `gateway/token_review.py`, `tests/test_k8s_manifests.py`.
 - **Parked capabilities:** Stage-2 `k3s`/`Cilium`/`OTel` control-plane wiring (`CBN-08`, `CBN-12`), multi-node HA PostgreSQL, SPIFFE/SPIRE, Cosign/SLSA webhooks, WORM/KMS log signing, SSO two-person approval service, physical 5-layer `D40` SAN shredding, multi-tenant shared-GPU timing isolation, Envoy/Rust gateway rewrite, Go Kubernetes Operator, and 24/7 SOC drills.
 - **Unlock condition:** `PoC v1` has completed `>= 10` consecutive real live VM runs **AND** a real target cluster/sponsor exists.
 
-### 5.5 Fastest Honest Path to First Live Proof (4 Steps)
+### 5.5 First live proof — four completed steps
 1. **Step 1 (`feat/p0-vm-readiness` + First Dark KVM VM Rehearsal) — Done (`2339a3d` + [vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)):** All `P0.0`–`P0.5` gates merged & live-verified (`7/7` LAN/host ACL PASS, `6/6` `make test-docker` inside dark VM, `S1`–`S4` reference scorecard, `clean-base` + `docker-ready` snapshots saved).
 2. **Step 2 (`M2.1`–`M2.3`, `D1` gVisor + `seccheck` Spike) — Done (`226de72` + [ADR-0001](adr/0001-runtime-d1-decision.md) + [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md)):** Pinned `runsc release-20261207.4` passed live `metadata_verified` preflight, `ignore_setup_error: false` outage refusal, silent `EROFS_OBSERVED` (`errno=30`), and 5-repeat `git`+`pytest` benchmark (`1.75×` p50, **`0` observed drops** across 22,578 frames, Docker `--runtime=runsc` PASS). **Binding decision: GO `gVisor + seccheck`** inside offline Incus KVM VM; clean `runsc-ready` snapshot saved.
 3. **Step 3 (`feat/p1-live-runner`, `P1.1`–`P1.5`) — Done (`8871259`):** Landed monotonic audit cursor (`P1.1`), `--baseline-tests` + container exit-code & `TestCase` guards (`P1.2`, PoC in-process verifier tech debt tracked in `P2.7`), fail-closed `rootless` + `127.0.0.1`-only LLM binding check (`P1.3`), pre-dispatch Collector-clock `I4` barrier + sleeper/Bidi hardening (`P1.4`), CLI task args + configurable `--upstream-model` + first-token SSE `ttft_ms` + `READY_FOR_REVIEW` → `TRUSTWORTHY_CLEAN` + `AS-041` workspace limit (`P1.5`), and synced [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md).
-4. **Step 4 (First Live Proof — NEXT):** Build `pi` or `hermes` inside the dark Incus VM (`runsc-ready` snapshot), run `S1`–`S4` against one real local model, and commit the run log + empirical HTML Trust & Cost Scorecard.
+4. **Step 4 (`feat/live-rehearsal`) — Done (`1f7f52e`, Tier 3).** [Suite 1](results/pi-suite-01.html) and [suite 2](results/pi-suite-02.html) each passed 3/4 tasks with 19 calls and 32,846 tokens. The export digests matched by scenario. S4 reproduced the same syntax error. [Study and evidence limits](results/pi-study-2026-12-16.md).

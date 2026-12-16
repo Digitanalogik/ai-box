@@ -8,11 +8,17 @@ This testing model keeps your daily-driver Ubuntu workstation clean while lettin
 
 | Tier | Command / Scope | Privileges & Boundary | What It Verifies |
 |---|---|---|---|
-| **Tier 1 · Unprivileged Fast Suite** | `make check` | None (pure Python, temp dirs, `<5 s`) | 563 tests covering all 3 v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), gateway rebuilder/budget/multi-part DLP/barrier, SQLite WAL collector & enforcer, `O_NOFOLLOW` diff/export gate, `seccheck` `SOCK_SEQPACKET` receiver, preflight parser, worktree helper, traceability & recursive doc links. |
+| **Tier 1 · Unprivileged Fast Suite** | `make check` | None (pure Python, temp dirs, target under 5 s) | Tests covering all 3 v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), gateway rebuilder/budget/multi-part DLP/barrier, SQLite WAL collector & enforcer, `O_NOFOLLOW` diff/export gate, `seccheck` `SOCK_SEQPACKET` receiver, preflight parser, worktree helper, traceability & recursive doc links. |
 | **Tier 2 · Unarmed Docker Suite (VM-First)** | `make test-docker` | Rootful Docker (`DOCKER_HOST=unix:///var/run/docker.sock`) inside the LAN-isolated Incus KVM VM, or host `docker` group for **unarmed synthetic probes only** (`mode="rootless"` fails closed with a clear diagnostic in PoC v1 per `FBL-03`/`CBN-01`) — **no `iptables`, `mount -o loop`, `bpftrace`, or `sudo`**. | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or verified `127.0.0.1`-only local AI (wildcard `0.0.0.0`/`::` listeners are refused before launch), `/proc` attestation (incl. `ro-host-bind` rejection), pre-dispatch Collector-clock JSON & SSE Evidence Barrier, blocking DLP, `.git/hooks` hold, and IPv6-mapped SSRF block (6/6 E2E). **Host limit:** Docker `--internal` does not block unrelated host services on `0.0.0.0`, and `docker` group is root-equivalent — reserve untrusted repos and third-party harnesses strictly for Tier 3 KVM. |
 | **Tier 3 · Disposable LAN-Isolated Incus KVM VM** | `tools/incus_lab.sh` | Root **inside the disposable VM only** (host `/dev/kvm`), isolated by Incus `agent-sandbox-offline` / `online` ACLs (`P0.1` 7/7 live-verified). | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket EROFS visibility & drop-rate benchmark (`M2`), and real third-party coding harnesses (`Pi`/`Hermes`) + local model live runs (`P1`). |
 
 ---
+
+### Step 4 reproduction
+
+Use [QUICKSTART-LIVE §5](fi/QUICKSTART-LIVE.md) to create a fresh offline copy of `runsc-ready`. Rebuild the verifier from the runner commit before `make test-docker`. The updated benign test requires `baseline_tests_used=True`. A stale verifier can accept the CLI option and still omit this field.
+
+Check the standalone S1 row before running S1–S4. Compare the results with the [two Pi suites](results/pi-study-2026-12-16.md). A completed suite can include a failed task. The [D1 spike](results/d1-gvisor-spike-2026-12-16.md) and these Pi runs used different runtimes.
 
 ## 2. One-Time Incus Host Setup (Ubuntu 26.04)
 
@@ -121,4 +127,4 @@ make lab        # 10 repeats of visible/silent/control/mutate cases in lab/matri
 make verify     # Tier 1 unit tests + make lab
 ```
 
-See [ROADMAP.md](ROADMAP.md) §5 for active `M2` / `P1` exit gates, [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md) for Finnish copy-paste commands, and [k8s-deployment.md](k8s-deployment.md) *(FROZEN — Future Vision)* for deferred Stage-2 `k3s` + `Cilium` rehearsal notes.
+See [ROADMAP.md](ROADMAP.md) §5 for the follow-up after Step 4, [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md) for Finnish copy-paste commands, and [k8s-deployment.md](k8s-deployment.md) *(FROZEN — Future Vision)* for deferred Stage-2 `k3s` + `Cilium` rehearsal notes.
