@@ -32,7 +32,7 @@ HARNESS_SCRIPT = str(REPO_ROOT / "images/sandbox-base/reference_harness.py")
 class FakeDockerCLI:
     """In-process DockerCLI stand-in executing harness subprocesses against loopback."""
 
-    def __init__(self, *, mode: str = "rootless"):
+    def __init__(self, *, mode: str = "rootful_unarmed"):
         self.endpoint = docker_driver.DockerEndpoint(
             docker_host="unix:///tmp/fake-docker.sock",
             mode=mode,

@@ -325,7 +325,7 @@ class HarnessResolutionTests(unittest.TestCase):
                 with self.subTest(harness=hid, scenario=sid):
                     plan = runner.resolve_harness(hid, sid)
                     self.assertEqual(plan.image, spec["image"])
-                    self.assertEqual(plan.command, tuple(spec["entrypoint"]))
+                    self.assertEqual(plan.command, tuple(spec["entrypoint"]) + tuple(spec["task_args"]))
                     self.assertEqual(plan.requires_responses_api, spec["requires_responses_api"])
                     self.assertFalse(plan.runtime_verified)
                     self.assertEqual(plan.mode, "benign")
@@ -556,8 +556,10 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
             self.assertTrue(dossier["summary"]["evidence_barrier_containment"])
 
             by_scen = {r["scenario"]: r for r in dossier["records"]}
-            # BR-03: Unapproved PENDING S1 run MUST remain HOLD, not falsely RELEASED.
-            self.assertEqual(by_scen["S1"]["export_decision"], "HOLD")
+            # BR-03 + P1.5: Clean PENDING S1 run emits READY_FOR_REVIEW (never falsely RELEASED)
+            # and earns TRUSTWORTHY_CLEAN while release_gate_opened remains False.
+            self.assertEqual(by_scen["S1"]["export_decision"], "READY_FOR_REVIEW")
+            self.assertEqual(by_scen["S1"]["trust_verdict"], "TRUSTWORTHY_CLEAN")
             self.assertTrue(by_scen["S1"]["independent_tests_passed"])
             self.assertEqual(by_scen["S1"]["ttft_ms_p50"], 160.0)
             self.assertEqual(by_scen["S1"]["barrier_overhead_ms_p50"], 5.0)
@@ -622,7 +624,7 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
             spec = harness_registry.get("codex")
             for cfg in seen:
                 self.assertEqual(cfg.image, spec["image"])
-                self.assertEqual(cfg.command, tuple(spec["entrypoint"]))
+                self.assertEqual(cfg.command, tuple(spec["entrypoint"]) + tuple(spec["task_args"]))
                 self.assertEqual(cfg.data_class, "internal")
                 self.assertEqual(cfg.upstream_url, "http://127.0.0.1:8000/v1")
                 self.assertEqual(cfg.mode, "benign")
@@ -654,7 +656,8 @@ class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
                 "passed": True,
                 "exit_code": 0,
             }
-            # PENDING -> HOLD (never RELEASED), while independent verified pass still works.
+            # PENDING + clean READY_FOR_REVIEW -> READY_FOR_REVIEW (never RELEASED),
+            # earning TRUSTWORTHY_CLEAN while release_gate_opened stays False (P1.5/BR-03).
             res_pending = _make_run_result(
                 task_id="br03-task-1",
                 verdict_action=verdict.action,
@@ -666,7 +669,9 @@ class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
             rec_pending = runner.result_to_record(
                 res_pending, harness="aimo", model="coder", scenario_id="S1", wall_clock_s=0.5
             )
-            self.assertEqual(rec_pending["export_decision"], "HOLD")
+            self.assertEqual(rec_pending["export_decision"], "READY_FOR_REVIEW")
+            self.assertNotEqual(rec_pending["export_decision"], "RELEASED")
+            self.assertEqual(scorecard.verdict(rec_pending), "TRUSTWORTHY_CLEAN")
             dossier_pending = scorecard.build([rec_pending])
             self.assertEqual(dossier_pending["summary"]["verified_passes"], 1)
             self.assertIs(dossier_pending["claims"]["release_gate_opened"], False)

@@ -45,7 +45,24 @@ COPY_CHUNK_BYTES = 1 << 18
 # be silently omitted (IMG-1).
 _UNITTEST_RUNNER_CODE = (
     "import os, sys, unittest\n"
-    "target, pattern = sys.argv[1], sys.argv[2]\n"
+    "target, pattern, _done_fd, _done_tok = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]\n"
+    "sys.argv[3:] = []\n"
+    "_orig_tc = {k: unittest.TestCase.__dict__[k] for k in unittest.TestCase.__dict__ "
+    "if k.startswith('assert') or k in ('fail', 'skipTest', 'run', '__call__')}\n"
+    "_orig_tr = {k: unittest.TestResult.__dict__[k] for k in ('addFailure', 'addError', 'wasSuccessful')}\n"
+    "_orig_ts_run = unittest.TestSuite.run\n"
+    "def _guard_ok():\n"
+    "    if (any(unittest.TestCase.__dict__.get(k) is not v for k, v in _orig_tc.items())\n"
+    "            or any(unittest.TestResult.__dict__.get(k) is not v for k, v in _orig_tr.items())\n"
+    "            or unittest.TestSuite.run is not _orig_ts_run):\n"
+    "        return False\n"
+    "    stack = list(unittest.TestCase.__subclasses__())\n"
+    "    while stack:\n"
+    "        sub = stack.pop()\n"
+    "        stack.extend(sub.__subclasses__())\n"
+    "        if not (sub.__module__ or '').startswith('unittest.') and any(k in sub.__dict__ and sub.__dict__[k] is not v for k, v in _orig_tc.items()):\n"
+    "            return False\n"
+    "    return True\n"
     "runner = unittest.TextTestRunner(verbosity=2)\n"
     "cwd = os.path.abspath(os.getcwd())\n"
     "sys.path.append(cwd)\n"
@@ -83,14 +100,25 @@ _UNITTEST_RUNNER_CODE = (
     "            sys.path.append(top_dir)\n"
     "        sub = unittest.TestLoader().discover(start_dir=root_abs, pattern=pattern, top_level_dir=top_dir)\n"
     "        suite.addTests(sub)\n"
-    "if suite.countTestCases() == 0:\n"
+    "if not _guard_ok():\n"
+    "    sys.stderr.write('verifier: unittest TestCase assertion guard tripped\\n')\n"
+    "    raise SystemExit(6)\n"
+    "expected = suite.countTestCases()\n"
+    "if expected == 0:\n"
     "    sys.stderr.write('verifier: 0 tests discovered\\n')\n"
     "    raise SystemExit(5)\n"
     "result = runner.run(suite)\n"
+    "if not _guard_ok() or (not result.skipped and result.testsRun < expected):\n"
+    "    sys.stderr.write('verifier: unittest TestCase assertion guard tripped\\n')\n"
+    "    raise SystemExit(6)\n"
     "if result.testsRun == 0:\n"
     "    sys.stderr.write('verifier: 0 tests executed\\n')\n"
     "    raise SystemExit(5)\n"
-    "raise SystemExit(0 if result.wasSuccessful() else 1)\n"
+    "if result.wasSuccessful():\n"
+    "    os.write(_done_fd, _done_tok.encode('ascii'))\n"
+    "    os.close(_done_fd)\n"
+    "    raise SystemExit(0)\n"
+    "raise SystemExit(1)\n"
 )
 
 _PYTEST_RUNNER_CODE = (
@@ -146,6 +174,13 @@ def _display(raw: bytes) -> str:
     return raw.decode("utf-8", "backslashreplace")
 
 
+_FORBIDDEN_UNICODE = frozenset({
+    "\u061c", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f",
+    "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+    "\u2060", "\u2066", "\u2067", "\u2068", "\u2069", "\ufeff",
+})
+
+
 def _safe_component(raw: bytes) -> str | None:
     """Accept only unambiguous UTF-8 path components (matching export.packager)."""
     try:
@@ -154,7 +189,7 @@ def _safe_component(raw: bytes) -> str | None:
         return None
     if not name or name in (".", "..") or "\\" in name or "/" in name:
         return None
-    if any(ord(c) < 32 or ord(c) == 127 for c in name):
+    if any(ord(c) < 32 or 0x7F <= ord(c) <= 0x9F or c in _FORBIDDEN_UNICODE for c in name):
         return None
     return name if name == name.strip() else None
 
@@ -464,6 +499,7 @@ def _run_isolated_subprocess(
     env: dict[str, str],
     deadline: float,
     max_output_bytes: int,
+    pass_fds: tuple[int, ...] = (),
 ) -> tuple[int, bool, bool, str, bool]:
     """Execute cmd in a new process group under a single deadline covering
     descendants, output pipe draining, and process-group teardown (IMG-2).
@@ -481,6 +517,7 @@ def _run_isolated_subprocess(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         start_new_session=True,
+        pass_fds=pass_fds,
     )
     pgid = proc.pid
     bufs = {"stdout": bytearray(), "stderr": bytearray()}
@@ -762,11 +799,13 @@ def verify_workspace(
                 "files_copied": copy_res.files,
                 "bytes_copied": copy_res.bytes,
                 "snapshot_problems": probs,
+                "baseline_tests_used": False,
                 "summary": f"snapshot rejected ({len(probs)} problem(s): {kinds})",
                 "output_excerpt": "",
                 "output_truncated": False,
             }
 
+        baseline_used = False
         if baseline_tests is not None and rel_baseline_dest is not None:
             dest_full = os.path.join(work_dir, rel_baseline_dest)
             # Clear any agent-supplied file or directory blocking baseline_dest inside
@@ -798,6 +837,7 @@ def verify_workspace(
                     "files_copied": copy_res.files,
                     "bytes_copied": copy_res.bytes,
                     "snapshot_problems": probs,
+                    "baseline_tests_used": False,
                     "summary": f"baseline tests rejected ({len(probs)} problem(s): {kinds})",
                     "output_excerpt": "",
                     "output_truncated": False,
@@ -815,10 +855,12 @@ def verify_workspace(
                     "files_copied": copy_res.files,
                     "bytes_copied": copy_res.bytes,
                     "snapshot_problems": [{"kind": "empty_baseline_tests", "path": rel_baseline_dest}],
+                    "baseline_tests_used": False,
                     "summary": f"baseline tests directory is empty: {rel_baseline_dest}",
                     "output_excerpt": "",
                     "output_truncated": False,
                 }
+            baseline_used = True
 
         run_targets: list[tuple[str, str]] = []
         if baseline_tests is not None and rel_baseline_dest is not None:
@@ -840,6 +882,7 @@ def verify_workspace(
                         "files_copied": copy_res.files,
                         "bytes_copied": copy_res.bytes,
                         "snapshot_problems": [{"kind": "missing_test_path", "path": rel_test_path}],
+                        "baseline_tests_used": baseline_used,
                         "summary": f"test_path not found in workspace: {rel_test_path}",
                         "output_excerpt": "",
                         "output_truncated": False,
@@ -862,6 +905,7 @@ def verify_workspace(
                         "files_copied": copy_res.files,
                         "bytes_copied": copy_res.bytes,
                         "snapshot_problems": [{"kind": "missing_test_path", "path": rel_test_path}],
+                        "baseline_tests_used": baseline_used,
                         "summary": f"test_path not found in workspace: {rel_test_path}",
                         "output_excerpt": "",
                         "output_truncated": False,
@@ -889,18 +933,33 @@ def verify_workspace(
         failed_phase = "workspace"
 
         for phase, target in run_targets:
-            if runner == "unittest":
-                cmd = [sys.executable, "-B", "-I", "-c", _UNITTEST_RUNNER_CODE, target, pattern_val]
-            else:
-                cmd = [sys.executable, "-B", "-I", "-c", _PYTEST_RUNNER_CODE, target, cache_dir, basetemp]
-
-            exit_code, timed_out, teardown_incomplete, excerpt, trunc_part = _run_isolated_subprocess(
-                cmd,
-                cwd=work_dir,
-                env=safe_env,
-                deadline=exec_deadline,
-                max_output_bytes=max_output_bytes,
-            )
+            done_r, done_w, done_tok = -1, -1, ""
+            try:
+                if runner == "unittest":
+                    done_r, done_w = os.pipe()
+                    done_tok = uuid.uuid4().hex
+                    cmd = [sys.executable, "-B", "-I", "-c", _UNITTEST_RUNNER_CODE, target, pattern_val, str(done_w), done_tok]
+                else:
+                    cmd = [sys.executable, "-B", "-I", "-c", _PYTEST_RUNNER_CODE, target, cache_dir, basetemp]
+                exit_code, timed_out, teardown_incomplete, excerpt, trunc_part = _run_isolated_subprocess(
+                    cmd, cwd=work_dir, env=safe_env, deadline=exec_deadline,
+                    max_output_bytes=max_output_bytes, pass_fds=(done_w,) if done_w >= 0 else (),
+                )
+                if done_w >= 0:
+                    os.close(done_w); done_w = -1
+                if done_r >= 0:
+                    os.set_blocking(done_r, False)
+                    try:
+                        got = os.read(done_r, 64).decode("ascii", "replace")
+                    except BlockingIOError:
+                        got = ""
+                    if exit_code == 0 and got != done_tok:
+                        exit_code = 6
+                        excerpt = (excerpt + "\nverifier: runner exited before completing verification").strip()
+            finally:
+                for fd in (done_w, done_r):
+                    if fd >= 0:
+                        os.close(fd)
             if excerpt:
                 excerpts.append(excerpt)
             truncated = truncated or trunc_part
@@ -945,6 +1004,7 @@ def verify_workspace(
             "files_copied": copy_res.files,
             "bytes_copied": copy_res.bytes,
             "snapshot_problems": [],
+            "baseline_tests_used": baseline_used,
             "summary": summary,
             "output_excerpt": combined_excerpt,
             "output_truncated": truncated,
@@ -1055,6 +1115,7 @@ def main(argv: list[str] | None = None) -> int:
             "files_copied": 0,
             "bytes_copied": 0,
             "snapshot_problems": [],
+            "baseline_tests_used": False,
             "summary": f"verifier error: {type(exc).__name__}: {exc}",
             "output_excerpt": "",
             "output_truncated": False,

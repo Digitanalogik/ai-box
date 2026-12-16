@@ -15,6 +15,8 @@ import tarfile
 import uuid
 from dataclasses import dataclass
 
+from export.diff_gate import has_unsafe_char
+
 # Build caches and git internals never leave the sandbox (same set as the diff gate).
 IGNORE_DIRS = frozenset({".venv", "node_modules", "__pycache__", ".pytest_cache", ".git"})
 EXPORT_IGNORE = (".venv/*", "node_modules/*", "*__pycache__*", ".pytest_cache/*")
@@ -68,7 +70,7 @@ def _safe_component(raw):
         name = raw.decode("utf-8")
     except UnicodeDecodeError:
         return None
-    if any(ord(c) < 32 or ord(c) == 127 for c in name) or "\\" in name:
+    if has_unsafe_char(name) or "\\" in name:
         return None
     return name if name == name.strip() and name not in (".", "..") else None
 

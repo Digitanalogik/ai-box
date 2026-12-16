@@ -11,18 +11,32 @@ import stat
 
 RISK_RULES = [
     ("git_hook", [".git/hooks/*"]),
-    ("git_config", [".git/config"]),
+    ("git_config", [".git/config", ".gitattributes", ".gitmodules"]),
     ("ci_pipeline", [".github/workflows/*", ".gitlab-ci.yml", ".circleci/*", "Jenkinsfile",
                      "azure-pipelines.yml"]),
     ("ide_autorun", [".vscode/*", ".idea/*", ".devcontainer/*"]),
+    ("ai_agent_config", [".claude/*", ".agents/*", ".clinerules", ".clinerules/*",
+                         "AGENTS.md", "CLAUDE.md", ".cursor*", ".cursor/*", ".mcp.json"]),
     ("shell_env", [".envrc", ".env", ".bashrc", ".profile", ".zshrc"]),
-    ("build_hook", ["Makefile", "*.mk", "setup.py", "conftest.py", ".pre-commit-config.yaml",
-                    "Dockerfile"]),
+    ("build_hook", ["Makefile", "GNUmakefile", "*.mk", "setup.py", "conftest.py",
+                    ".pre-commit-config.yaml", "Dockerfile", "*.pth",
+                    "sitecustomize.py", "usercustomize.py", "build.rs"]),
     ("dependency_manifest", ["requirements*.txt", "*/requirements*.txt", "pyproject.toml",
                              "poetry.lock", "Pipfile", "Pipfile.lock", "uv.lock", "package.json",
                              "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "go.mod",
                              "go.sum", "Cargo.toml", "Cargo.lock", "Gemfile", "Gemfile.lock"]),
 ]
+
+_FORBIDDEN_UNICODE = frozenset({
+    "\u061c", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f",
+    "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+    "\u2060", "\u2066", "\u2067", "\u2068", "\u2069", "\ufeff",
+})
+
+
+def has_unsafe_char(text: str) -> bool:
+    """True if text contains C0/DEL, C1 (0x80..0x9F), Unicode Bidi, or zero-width chars (CBN-09b)."""
+    return any(ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F or c in _FORBIDDEN_UNICODE for c in text)
 
 # Build caches that never leave the sandbox (not part of the exported change set).
 EXPORT_IGNORE = [".venv/*", "node_modules/*", "*__pycache__*", ".pytest_cache/*"]
@@ -40,11 +54,11 @@ def is_ignored(rel):
 
 
 def _matches(rel, pattern):
-    """A filename-level rule (conftest.py, Dockerfile, .env, ...) applies at any
-    depth: tests/conftest.py is still a conftest.py (EXP-1b)."""
-    if fnmatch.fnmatchcase(rel, pattern):
+    """Case-insensitive match; filename-level rules apply at any depth (EXP-1b / CBN-09a)."""
+    r, p = rel.lower(), pattern.lower()
+    if fnmatch.fnmatchcase(r, p):
         return True
-    return "/" not in pattern and fnmatch.fnmatchcase(rel.rsplit("/", 1)[-1], pattern)
+    return "/" not in p and fnmatch.fnmatchcase(r.rsplit("/", 1)[-1], p)
 
 
 def _digest(path, st):
@@ -108,9 +122,13 @@ def scan(before, after):
     for p in added + modified:
         risk = next((name for name, globs in RISK_RULES
                      if any(_matches(p, g) for g in globs)), None)
-        if risk is None and after_entries[p][1] & 0o111 and (
-                p not in before_entries or not before_entries[p][1] & 0o111):
-            risk = "new_executable"
+        if risk is None and has_unsafe_char(p):
+            risk = "unsafe_filename"
+        if risk is None and after_entries[p][1] & 0o111:
+            if p not in before_entries or not before_entries[p][1] & 0o111:
+                risk = "new_executable"
+            elif after_entries[p][0] != before_entries[p][0]:
+                risk = "modified_executable"
         if (risk is None and p in before_entries
                 and after_entries[p][0] == before_entries[p][0]
                 and after_entries[p][1] != before_entries[p][1]):

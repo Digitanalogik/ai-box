@@ -99,10 +99,12 @@ class Collector:
             self.sql("UPDATE runs SET watermark=? WHERE container=?", (watermark, sandbox))
             self.store.flush()
 
-    def evidence(self, sandbox, t_req):
+    def evidence(self, sandbox, t_req=None):
         with self.store.lock:
+            now = self.clock()
+            t = now if t_req is None else t_req
             row = self._active(sandbox)
-            if not row or self.store.failed or not tick(t_req):
+            if not row or self.store.failed or not tick(t):
                 return {"ready": False}
             run, attempt, _, gap, quarantined, watermark = row
             sealed, = self.sql("""SELECT min(sealed)=1 AND max(sealed)=1 FROM streams
@@ -111,9 +113,8 @@ class Collector:
                 SELECT DISTINCT value FROM decisions, json_each(body, '$.rules')
                 WHERE run=? AND attempt=? ORDER BY value""", row[:2])]
             return dict(run_id=run, attempt=attempt, gap=bool(gap), quarantined=bool(quarantined),
-                        sealed=bool(sealed), rules=rules,
-                        watermark=watermark, ready=not gap and not quarantined
-                        and t_req <= watermark <= self.clock())
+                        sealed=bool(sealed), rules=rules, watermark=watermark, collector_ns=now,
+                        ready=not gap and not quarantined and t <= watermark <= now)
 
     def finalize(self, sandbox):
         """Review eligibility only. Quarantine remains latched independently."""
@@ -276,7 +277,7 @@ class Collector:
             def do_GET(self):
                 try:
                     url = urlsplit(self.path)
-                    pairs = parse_qsl(url.query, strict_parsing=True, max_num_fields=2)
+                    pairs = parse_qsl(url.query, strict_parsing=True, max_num_fields=3)
                     args = dict(pairs)
                     if len(args) != len(pairs):
                         raise ValueError
@@ -293,13 +294,24 @@ class Collector:
                         return self.reply(200 if ok else 503, json.dumps({"ok": ok}).encode())
                     if url.path not in ("/barrier", "/evidence"):
                         return self.send_error(404)
-                    stamp = args.pop("t", "0" if url.path == "/evidence" else "")
-                    if set(args) != {"sandbox_id"} or not re.fullmatch("[0-9]{1,19}", stamp):
-                        raise ValueError
+                    sync = args.pop("sync", None)
+                    if sync is not None:
+                        if url.path != "/barrier" or sync != "1":
+                            raise ValueError
+                        if "t" in args and not re.fullmatch("[0-9]{1,19}", args.pop("t")):
+                            raise ValueError
+                        if set(args) != {"sandbox_id"}:
+                            raise ValueError
+                        req_t = None
+                    else:
+                        stamp = args.pop("t", "0" if url.path == "/evidence" else "")
+                        if set(args) != {"sandbox_id"} or not re.fullmatch("[0-9]{1,19}", stamp):
+                            raise ValueError
+                        req_t = int(stamp)
                     with collector.store.lock:
                         if collector.store.failed:
                             raise sqlite3.OperationalError("journal failed")
-                        data = collector.evidence(args["sandbox_id"], int(stamp))
+                        data = collector.evidence(args["sandbox_id"], req_t)
                     self.reply(200, json.dumps(data).encode())
                 except (ValueError, sqlite3.Error):
                     self.reply(503, b'{"ready":false}')

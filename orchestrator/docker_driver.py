@@ -34,6 +34,7 @@ from dataclasses import asdict, dataclass
 import fcntl
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import os
@@ -47,6 +48,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 
 from controller.policy import POLICY_HASH
@@ -104,6 +106,13 @@ _OCI_RO_PROC_FILES = frozenset({
     "/proc/sysrq-trigger",
 })
 
+_ROOTLESS_UNSUPPORTED_MSG = (
+    "rootless Docker is unsupported in PoC v1 (FBL-03/CBN-01: detached RootlessKit netns "
+    "and subuid remap break gateway binding and /proc attestation); set "
+    "DOCKER_HOST=unix:///var/run/docker.sock and run untrusted harnesses inside the "
+    "disposable Incus KVM VM"
+)
+
 
 class OrchestratorError(RuntimeError):
     """Raised on configuration, staging, or Docker lifecycle failures."""
@@ -143,11 +152,14 @@ class RunConfig:
     mock_chunk_delay_s: float = 0.0
     mock_latency_s: float = 0.05
     upstream_url: str | None = None
+    upstream_model: str | None = None
     egress_enabled: bool = False
     egress_allowlist: tuple[str, ...] = ()
     run_verifier: bool = False
     verifier_runner: str = "unittest"
     verifier_test_path: str | None = None
+    verifier_baseline_tests: str | None = None
+    workspace_max_mib: int = 16
     cleanup_workspace_on_close: bool = False
     extra_docker_args: tuple[str, ...] = ()
     # Escape hatch used ONLY by tests/test_e2e_docker.py to prove pre-key attestation
@@ -180,6 +192,13 @@ class RunConfig:
             raise ValueError("run_verifier must be a bool")
         if self.verifier_runner not in ("unittest", "pytest"):
             raise ValueError("verifier_runner must be 'unittest' or 'pytest'")
+        if self.upstream_model is not None:
+            if (type(self.upstream_model) is not str or not self.upstream_model.strip()
+                    or len(self.upstream_model) > 128
+                    or any(ord(c) < 0x20 or ord(c) >= 0x7F and ord(c) <= 0x9F for c in self.upstream_model)):
+                raise ValueError("upstream_model must be a printable string (1..128 chars)")
+        if type(self.workspace_max_mib) is not int or not 1 <= self.workspace_max_mib <= 1024:
+            raise ValueError("workspace_max_mib must be an integer in 1..1024")
         if self.command is not None:
             if (type(self.command) is not tuple or not self.command
                     or not all(type(c) is str and c and "\x00" not in c for c in self.command)):
@@ -233,7 +252,7 @@ class RunResult:
 
 
 def detect_docker_endpoint(env: dict[str, str] | None = None) -> DockerEndpoint:
-    """Prefer Rootless Docker (/run/user/$UID/docker.sock); fall back honestly to rootful unarmed."""
+    """Detect rootful Docker socket and fail closed on unsupported rootless mode (FBL-03/CBN-01)."""
     cur_env = os.environ if env is None else env
     explicit = (cur_env.get("DOCKER_HOST") or "").strip()
     uid_val = os.getuid()
@@ -246,24 +265,17 @@ def detect_docker_endpoint(env: dict[str, str] | None = None) -> DockerEndpoint:
         if not _is_socket(sock):
             raise OrchestratorError(f"DOCKER_HOST socket unavailable: {sock}")
         is_rootless = os.path.abspath(sock) == os.path.abspath(rootless_sock) or sock.startswith(f"/run/user/{uid_val}/")
+        if is_rootless:
+            raise OrchestratorError(_ROOTLESS_UNSUPPORTED_MSG)
         return DockerEndpoint(
             docker_host=explicit,
-            mode="rootless" if is_rootless else "rootful_unarmed",
+            mode="rootful_unarmed",
             socket_path=sock,
-            boundary_note=(
-                "rootless Docker user-namespace socket"
-                if is_rootless
-                else "rootful Docker socket (unarmed dev/benchmark probes only; root-equivalent daemon)"
-            ),
+            boundary_note="rootful Docker socket (unarmed dev/benchmark probes only; root-equivalent daemon)",
         )
 
     if _is_socket(rootless_sock):
-        return DockerEndpoint(
-            docker_host=f"unix://{rootless_sock}",
-            mode="rootless",
-            socket_path=rootless_sock,
-            boundary_note="rootless Docker user-namespace socket",
-        )
+        raise OrchestratorError(_ROOTLESS_UNSUPPORTED_MSG)
 
     rootful_sock = "/var/run/docker.sock"
     if _is_socket(rootful_sock):
@@ -279,8 +291,85 @@ def detect_docker_endpoint(env: dict[str, str] | None = None) -> DockerEndpoint:
         )
 
     raise OrchestratorError(
-        f"no local Docker socket found at {rootless_sock} or {rootful_sock}"
+        f"no local Docker socket found at {rootful_sock} (set DOCKER_HOST=unix:///var/run/docker.sock)"
     )
+
+
+def _check_local_upstream_binding(base_url: str, *, proc_net_dir: str = "/proc/net") -> None:
+    """Refuse wildcard 0.0.0.0/:: local LLM listeners that bypass the gateway (CBN-01)."""
+    parsed = urllib.parse.urlsplit(base_url)
+    host = (parsed.hostname or "").lower()
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    is_loopback = host == "localhost"
+    is_unspecified = host in ("", "0.0.0.0", "::")
+    if not is_loopback and not is_unspecified:
+        try:
+            ip = ipaddress.ip_address(host)
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            is_unspecified = bool(ip.is_unspecified)
+            is_loopback = bool(ip.is_loopback)
+        except ValueError:
+            pass
+    if is_unspecified:
+        raise OrchestratorError(
+            f"refusing wildcard upstream host {host!r}; bind local LLM to 127.0.0.1 only (CBN-01)"
+        )
+    if not is_loopback:
+        return
+    for name, wildcard in (("tcp", "00000000"), ("tcp6", "0" * 32)):
+        path = os.path.join(proc_net_dir, name)
+        try:
+            with open(path, "r", encoding="ascii", errors="replace") as fh:
+                next(fh, None)
+                for line in fh:
+                    parts = line.split()
+                    if len(parts) < 4 or parts[3] != "0A" or ":" not in parts[1]:
+                        continue
+                    addr_hex, port_hex = parts[1].split(":", 1)
+                    if int(port_hex, 16) == port and addr_hex == wildcard:
+                        raise OrchestratorError(
+                            f"refusing local upstream port {port}: listening on 0.0.0.0/::; "
+                            "bind to 127.0.0.1 only so sandbox containers cannot bypass the gateway (CBN-01)"
+                        )
+        except OSError:
+            continue
+
+
+def _workspace_bytes(root: Path, limit_bytes: int) -> int:
+    """Dirfd-pinned O_NOFOLLOW workspace byte count (I8), stopping once > limit_bytes."""
+    total = 0
+    try:
+        stack = [os.open(str(root), os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)]
+    except OSError:
+        return 0
+    try:
+        while stack:
+            dfd = stack.pop()
+            try:
+                with os.scandir(dfd) as it:
+                    for entry in it:
+                        try:
+                            st = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if stat.S_ISDIR(st.st_mode):
+                            try:
+                                stack.append(os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=dfd))
+                            except OSError:
+                                pass
+                        elif stat.S_ISREG(st.st_mode):
+                            total += st.st_size
+                            if total > limit_bytes:
+                                return total
+            except OSError:
+                pass
+            finally:
+                os.close(dfd)
+    finally:
+        for fd in stack:
+            os.close(fd)
+    return total
 
 
 def _is_socket(path: str) -> bool:
@@ -691,6 +780,7 @@ class DockerCLI:
             "--user", f"{spec.uid}:{spec.gid}",
             "--pids-limit", "128",
             "--memory", "512m",
+            "--cpus", "2",
             "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={spec.tmp_mib}m",
             "--mount", f"type=bind,src={input_dir},dst=/input,readonly",
             "--mount", f"type=bind,src={workspace_dir},dst=/workspace",
@@ -766,6 +856,7 @@ class DockerCLI:
         runner: str,
         test_path: str | None,
         timeout_s: float,
+        baseline_tests: Path | None = None,
     ) -> dict:
         args = [
             "run", "--rm",
@@ -777,19 +868,33 @@ class DockerCLI:
             "--user", "10001:10001",
             "--pids-limit", "128",
             "--memory", "512m",
+            "--cpus", "2",
             "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
             "--mount", f"type=bind,src={workspace_dir},dst=/workspace_ro,readonly",
+        ]
+        if baseline_tests is not None:
+            args.extend(["--mount", f"type=bind,src={baseline_tests},dst=/baseline_tests_ro,readonly"])
+        args.extend([
             image,
             "--workspace", "/workspace_ro",
             "--runner", runner,
             "--timeout", str(int(min(timeout_s, 120))),
-        ]
+        ])
+        if baseline_tests is not None:
+            args.extend(["--baseline-tests", "/baseline_tests_ro"])
         if test_path:
             args.extend(["--test-path", test_path])
         proc = self._run(args, timeout=timeout_s + 15.0, check=False)
         try:
             data = json.loads(proc.stdout)
             if isinstance(data, dict) and data.get("schema") == "sandbox.verifier.v1":
+                rc_ok = (proc.returncode == 0 and type(data.get("exit_code")) is int and data.get("exit_code") == 0)
+                base_ok = (baseline_tests is None or data.get("baseline_tests_used") is True)
+                if data.get("passed") and (type(data.get("passed")) is not bool or not rc_ok or not base_ok):
+                    data["passed"] = False
+                    data["exit_code"] = proc.returncode if proc.returncode != 0 else 1
+                    reason = "baseline_tests_used missing" if not base_ok else f"container rc={proc.returncode}"
+                    data["summary"] = f"verifier failed closed ({reason}): {data.get('summary', '')}"
                 return data
         except ValueError:
             pass
@@ -797,7 +902,8 @@ class DockerCLI:
             "schema": "sandbox.verifier.v1",
             "source": "independent-verifier",
             "passed": False,
-            "exit_code": proc.returncode,
+            "exit_code": proc.returncode if proc.returncode != 0 else 1,
+            "baseline_tests_used": False,
             "summary": "verifier output unparseable",
         }
 
@@ -841,6 +947,8 @@ class DockerOrchestrator:
         else:
             self.endpoint = endpoint or detect_docker_endpoint()
             self.docker = DockerCLI(self.endpoint)
+        if self.endpoint.mode == "rootless":
+            raise OrchestratorError(_ROOTLESS_UNSUPPORTED_MSG)
         self._attest_fn = attest_fn or attest.attest_pid
         self.clock = clock
 
@@ -957,6 +1065,7 @@ class DockerOrchestrator:
         *,
         mock_url: str | None,
         upstream_url: str | None,
+        upstream_model: str | None = None,
     ) -> dict:
         gw_cfg = load_config()
         gw_cfg["dlp_action"] = profile_data["dlp_action"]
@@ -975,7 +1084,12 @@ class DockerOrchestrator:
             if profile_data["data_class"] == "synthetic":
                 gw_cfg["upstreams"]["mock"]["base_url"] = upstream_url
             else:
+                if upstream_url.rstrip("/") != str(gw_cfg["upstreams"]["local"].get("base_url") or "").rstrip("/"):
+                    gw_cfg["upstreams"]["local"]["api_key_env"] = ""
                 gw_cfg["upstreams"]["local"]["base_url"] = upstream_url
+        if upstream_model is not None:
+            dc = profile_data["data_class"]
+            gw_cfg["logical_models"]["coder"][dc][1] = upstream_model
         return gw_cfg
 
     def _make_enforcer_hooks(self, *, admin_sock: str, network: str):
@@ -1067,6 +1181,10 @@ class DockerOrchestrator:
 
         registry = ApprovalRegistryHelper(state_root / "approvals.jsonl")
         input_dir, workspace_dir, input_sha256, before_manifest = self._stage_directories(cfg, run_dir)
+        baseline_tests_dir: Path | None = None
+        if cfg.verifier_baseline_tests is not None:
+            baseline_tests_dir = run_dir / "stage" / "baseline_tests"
+            _safe_stage_tree(cfg.verifier_baseline_tests, baseline_tests_dir, dir_mode=0o755, file_mode=0o644)
 
         net_name = f"sbx-net-{run_id[:12]}"
         container_name = f"sbx-{run_id[:12]}"
@@ -1142,8 +1260,14 @@ class DockerOrchestrator:
 
             # Start hardened LLM Gateway listening ONLY on this run's isolated bridge IP.
             gw_cfg = self._build_gateway_config(
-                profile_data, mock_url=mock_url, upstream_url=cfg.upstream_url
+                profile_data,
+                mock_url=mock_url,
+                upstream_url=cfg.upstream_url,
+                upstream_model=cfg.upstream_model,
             )
+            if cfg.data_class == "internal" or cfg.upstream_url is not None:
+                route_up = gw_cfg["logical_models"]["coder"][cfg.data_class][0]
+                _check_local_upstream_binding(gw_cfg["upstreams"][route_up]["base_url"])
             gw_store = SQLiteStore(gw_db)
             gw_svc = GatewayService(
                 config=gw_cfg,
@@ -1294,19 +1418,34 @@ class DockerOrchestrator:
             if auto_advance_watermark:
                 advance_gate.set()
 
-            seen_audit_ids: set[int] = set()
+            last_audit_seq = 0
+            dropped_audit = 0
+            audit_wrap_reported = False
             seen_req_events: set[tuple[str, str]] = set()
             gw_bridge_lock = threading.Lock()
 
             def _sync_gateway_audit() -> None:
+                nonlocal last_audit_seq, dropped_audit, audit_wrap_reported
                 with gw_bridge_lock:
                     with gw_svc._lock:
                         events = list(gw_svc.audit_events)
+                    if not events:
+                        return
+                    first_seq = events[0].get("seq")
+                    if type(first_seq) is int and first_seq > last_audit_seq + 1:
+                        dropped_audit += first_seq - (last_audit_seq + 1)
+                        if not audit_wrap_reported:
+                            audit_wrap_reported = True
+                            try:
+                                collector.ingest(cid, "gateway", gw_src.emit("coverage_gap", reason="queue_full"))
+                            except EnforcementFailure:
+                                pass
                     for ev in events:
-                        ev_oid = id(ev)
-                        if ev_oid in seen_audit_ids:
-                            continue
-                        seen_audit_ids.add(ev_oid)
+                        seq = ev.get("seq")
+                        if type(seq) is int:
+                            if seq <= last_audit_seq:
+                                continue
+                            last_audit_seq = seq
                         if ev.get("sandbox_id") != cid:
                             continue
                         raw_req_id = str(ev.get("request_id") or "")
@@ -1390,6 +1529,9 @@ class DockerOrchestrator:
             deadline = time.monotonic() + cfg.timeout_s
             timed_out = False
             quarantined_abort = False
+            storage_exceeded = False
+            ws_limit_bytes = cfg.workspace_max_mib * 1024 * 1024
+            next_ws_check = time.monotonic() + 0.25
             bufs = {"stdout": bytearray(), "stderr": bytearray()}
             sel = selectors.DefaultSelector()
 
@@ -1434,7 +1576,19 @@ class DockerOrchestrator:
                         if proc.poll() is None:
                             proc.kill()
                         break
-                    remaining = deadline - time.monotonic()
+                    now_m = time.monotonic()
+                    if now_m >= next_ws_check:
+                        next_ws_check = now_m + 0.25
+                        if _workspace_bytes(workspace_dir, ws_limit_bytes) > ws_limit_bytes:
+                            storage_exceeded = True
+                            self.docker.pause_container(cid)
+                            proc.kill()
+                            try:
+                                collector.ingest(cid, "sensor", sensor_src.emit("storage_limit"))
+                            except EnforcementFailure:
+                                pass
+                            break
+                    remaining = deadline - now_m
                     if remaining <= 0:
                         timed_out = True
                         proc.kill()
@@ -1469,7 +1623,12 @@ class DockerOrchestrator:
                         except OSError:
                             pass
 
-            exit_code = 124 if timed_out else (137 if quarantined_abort and proc.returncode is None else int(proc.returncode or 0))
+            exit_code = (
+                124 if timed_out else (
+                    137 if (quarantined_abort or storage_exceeded) and proc.returncode is None
+                    else int(proc.returncode or 0)
+                )
+            )
             diag_stdout = _scrub_secret(bytes(bufs["stdout"]).decode("utf-8", "replace"), api_key)
             diag_stderr = _scrub_secret(bytes(bufs["stderr"]).decode("utf-8", "replace"), api_key)
 
@@ -1510,6 +1669,9 @@ class DockerOrchestrator:
             self.docker.disconnect_network(net_name, cid)
             self._ensure_frozen(cid, allow_stopped=True)
             _sync_gateway_audit()
+            if not storage_exceeded and _workspace_bytes(workspace_dir, ws_limit_bytes) > ws_limit_bytes:
+                storage_exceeded = True
+                collector.ingest(cid, "sensor", sensor_src.emit("storage_limit"))
 
             # Inspect frozen workspace (diff gate + deterministic O_NOFOLLOW packager).
             after_manifest = diff_gate.manifest(str(workspace_dir))
@@ -1528,7 +1690,7 @@ class DockerOrchestrator:
 
             # Seal telemetry channels and finalize collector decision.
             collector.ingest(cid, "sensor", sensor_src.emit("source_sealed", dropped=0))
-            collector.ingest(cid, "gateway", gw_src.emit("source_sealed", dropped=0))
+            collector.ingest(cid, "gateway", gw_src.emit("source_sealed", dropped=dropped_audit))
             collector.ingest(cid, "exporter", exporter_src.emit("source_sealed", dropped=0))
             collector_decision = collector.finalize(cid)
 
@@ -1541,6 +1703,7 @@ class DockerOrchestrator:
                     runner=cfg.verifier_runner,
                     test_path=cfg.verifier_test_path,
                     timeout_s=min(60.0, cfg.timeout_s),
+                    baseline_tests=baseline_tests_dir,
                 )
 
             ev_final = collector.evidence(cid, 0)
