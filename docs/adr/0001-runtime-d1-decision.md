@@ -15,11 +15,11 @@
 
 - **M2.1 Preflight:** Pinned upstream `runsc release-20261207.4` (SHA-512 verified `gvisor.tar.zstd`, SHA-256 `22d81b72...06d9a8c4`) passed live `tools.runsc_preflight` with `"status": "metadata_verified"`, `0` missing trace points, `0` reasons.
 - **M2.2 Canary & Fail-Closed Outage:** Missing receiver socket refused container boot (`exit 128`, `ignore_setup_error: false`). Live `idle` (`9/9` frames → `IDLE_PATTERN_ONLY`) and `erofs` (`11/11` frames → `EROFS_OBSERVED`, `pathname="/ro/canary"`, `errorno=30`, `result=0`) decoded with `0` wire errors and `dropped: 0` in both headers and `runsc trace list`.
-- **M2.3 Real `git` + `pytest` Workload (5 repeats, `agent-sandbox/base:dev`):**
-  - `runc`: p50 `291.7 ms`, p95 `301.9 ms`
+- **M2.3 Real `git` + `pytest` Workload (5 repeats, fixed order, `agent-sandbox/base:dev`):**
+  - `runc`: p50 `291.7 ms`, p95 `301.9 ms` (`p95 = max` of 5 samples)
   - `runsc` plain: p50 `486.2 ms` (`1.67×`)
-  - `runsc + seccheck` (full Python protobuf decode): p50 `510.4 ms` (**`1.75×`**), p95 `520.3 ms` (**`1.72×`**) — `seccheck` adds only **`+5.0%`** over plain `runsc`.
-  - **22,578 total frames** across 5 runs (`3,759` exact/run) + audit run (`3,783` frames, ~7.4k frames/s): **`0` dropped** (wire header & `runsc trace list`), **`0` decode errors**, `docker --runtime=runsc` (`git 2.39.5`, `pytest 8.3.5`, `python3`) **PASS**.
+  - `runsc + seccheck` (full Python protobuf decode): p50 `510.4 ms` (**`1.75×`**), p95 `520.3 ms` (**`1.72×`**) — `seccheck` adds **`+5.0%`** over plain `runsc`.
+  - **22,578 observed frames, `0` observed drops, `0` decode errors:** `0` wire-header drops across all 5 timed runs (`5 × 3,759 = 18,795` frames) and `0` sink drops in `runsc trace list` (plus `0` header drops) on the dedicated paused audit run (`3,783` frames, ~7.4k frames/s); `docker --runtime=runsc` (`git 2.39.5`, `pytest 8.3.5`, `python3`) **PASS**.
 
 ## Consequences & Honest `I10` Boundaries
 

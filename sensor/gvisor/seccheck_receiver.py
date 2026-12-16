@@ -44,11 +44,18 @@ class SeccheckReceiver:
         self.type_counts: dict[str, int] = {}
         self._last_dropped: dict[int, int] = {}
 
+    @staticmethod
+    def _tune_rcvbuf(sock: socket.socket) -> None:
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+        except OSError:
+            pass  # best-effort buffer hint; restricted sandboxes keep kernel default
+
     def start(self) -> "SeccheckReceiver":
         self.sock_path.parent.mkdir(parents=True, exist_ok=True)
         self.sock_path.unlink(missing_ok=True)
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+        self._tune_rcvbuf(srv)
         srv.bind(str(self.sock_path))
         os.chmod(self.sock_path, 0o600)
         srv.listen(16)
@@ -105,7 +112,7 @@ class SeccheckReceiver:
                             conn, _ = key.fileobj.accept()
                         except OSError:
                             continue
-                        conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+                        self._tune_rcvbuf(conn)
                         conn.setblocking(False)
                         sel.register(conn, selectors.EVENT_READ, data="conn")
                         with self._lock:

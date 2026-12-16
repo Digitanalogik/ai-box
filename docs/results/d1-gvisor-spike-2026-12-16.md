@@ -43,7 +43,8 @@ Executed inside offline `agent-sandbox-lab` via `python3 -B tools/m2_d1_spike.py
 | **`idle` canary** (`O_RDONLY` × 2 on `/ro/canary`) | **`0`** | `[0, 0, 0]` | **`9` / `0` errors** (`CONTAINER_START:1`, `OPEN:4`, `CLOSE:4`) | **`0`** | `SESSIONS (1) / "Default" / Sink: "remote", dropped: 0` | **PASS** — `IDLE_PATTERN_ONLY` |
 | **`erofs` canary** (`O_RDONLY`, `O_WRONLY` on `0666` file in `ro` bind mount, `O_RDONLY`) | **`30` (`EROFS`)** | `[0, 0, 0]` | **`11` / `0` errors** (`CONTAINER_START:1`, `OPEN:6`, `CLOSE:4`) | **`0`** | `SESSIONS (1) / "Default" / Sink: "remote", dropped: 0` | **PASS** — `EROFS_OBSERVED` (`pathname="/ro/canary"`, `flags=1`, `errorno=30`, `result=0`) |
 
-**Key empirical proof:** [lab/vm0/wire.py](../../lab/vm0/wire.py) and [lab/vm0/evidence.py](../../lab/vm0/evidence.py) decoded real upstream gVisor `release-20261207.4` wire frames with **zero decode errors**, confirmed `result: 0, errorno: 30` on gVisor's VFS `EROFS` path, and verified deterministic `pause` → `trace list` → `resume` with `dropped: 0`.
+**Key empirical proof & case coverage:** [lab/vm0/wire.py](../../lab/vm0/wire.py) and [lab/vm0/evidence.py](../../lab/vm0/evidence.py) decoded real upstream gVisor `release-20261207.4` wire frames with **zero decode errors**, confirmed `result: 0, errorno: 30` on gVisor's VFS `EROFS` path, and verified deterministic `pause` → `trace list` → `resume` with `0` observed drops.
+- **Exercised vs. unmeasured M2.2 cases:** `canary.c` is intentionally **silent** (writes nothing to stdout/stderr, proving external `seccheck` observation independent of agent output per `I2`). M2.2 exercised `outage_refusal`, `idle`, and silent `erofs`; a separate stdout-printing ("visible") `EROFS` variant and `truncate`/`ftruncate` denial probes were not separately run.
 
 ---
 
@@ -65,9 +66,12 @@ Executed inside offline `agent-sandbox-lab` via `python3 -B tools/m2_d1_spike.py
 | **Dedicated `trace list` audit run** | — | — | paused before exit (`[0, 0, 0]`) | — | **`3,783`** | **`0`** | **`0`** (`Sink: "remote", dropped: 0`) |
 
 - **Frame breakdown per benchmark iteration (exact across all 5 runs):** `CONTAINER_START: 1`, `SYSCALL_OPEN: 1834`, `SYSCALL_CLOSE: 1434`, `SYSCALL_RAW: 296`, `SYSCALL_WRITE: 194` (`3,759` frames in ~510 ms ≈ **7,360 frames/s** decoded in pure Python!).
-- **Total live frames verified across M2.3:** **`22,578`** frames (`5 × 3,759 + 3,783`) — **`0` dropped**, **`0` truncated**, **`0` decode errors**.
+- **Drop-observation scopes (22,578 total frames, `0` observed drops, `0` truncated, `0` decode errors):**
+  - *Five timed `runsc + seccheck` runs (`5 × 3,759 = 18,795` frames):* observed **`0` wire-header drops** (`max_header_dropped: 0`, `dropped_decreases: 0`); `runsc trace list` is not invoked during timed runs so pause overhead does not distort wall-clock latency.
+  - *Dedicated 6th paused audit run (`3,783` frames):* observed **`0` wire-header drops** AND **`0` sink drops** in `runsc trace list` (`Sink: "remote", dropped: 0`, `pause/list/resume = [0, 0, 0]`).
+- **Statistical & methodology limits (`I10`):** Preliminary `D1` comparison with `n = 5` samples per mode in fixed execution order (`runc` → `runsc` plain → `runsc + seccheck`); reported `p95` is the maximum of the 5 samples (`idx = round(0.95 * (n - 1)) = 4`), and fixed ordering may warm page cache slightly for later modes.
 - **Incremental cost of `seccheck` over plain `runsc`:** **`+24.2 ms` (`+5.0%`)**.
-- **Verdict against `D1` gate (`dropped == 0` and `< 2–3×`):** **CLEAR GO (`1.75×` p50, `0` drops, `0` errors).**
+- **Verdict against `D1` gate (`0` observed drops and `< 2–3×`):** **CLEAR GO (`1.75×` p50, `0` observed drops, `0` errors).**
 
 ---
 

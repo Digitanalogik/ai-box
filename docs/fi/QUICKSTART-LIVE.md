@@ -147,7 +147,7 @@ incus exec agent-sandbox-lab -- bash -lc 'cd /root/sandbox && make test-docker &
 Empiirinen `D1`-päätöskoe on suoritettu ja hyväksytty pimeässä `agent-sandbox-lab`-virtuaalikoneessa ([ADR-0001](../adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](../results/d1-gvisor-spike-2026-12-16.md)):
 - **M2.1:** Lukittu `runsc release-20261207.4` (`sensor/gvisor/pinned.json`) → `"status": "metadata_verified"`, `0` puuttuvaa pistettä.
 - **M2.2:** Puuttuva soketti estää käynnistyksen (`exit 128`, `ignore_setup_error: false`); `idle` → `IDLE_PATTERN_ONLY` (`9/9`), `erofs` → `EROFS_OBSERVED` (`11/11`, `errorno=30`, `result=0`), `dropped: 0`.
-- **M2.3:** Realistinen `git`+`pytest`-kuorma (`agent-sandbox/base:dev`, 5 toistoa): `runc` `291.7 ms` vs. `runsc` `486.2 ms` (`1.67×`) vs. `runsc+seccheck` `510.4 ms` (**`1.75×` p50 / `1.72×` p95**), **22 578 kehystä, `0` pudotusta, `0` dekoodausvirhettä**, Docker `--runtime=runsc` OK.
+- **M2.3:** Realistinen `git`+`pytest`-kuorma (`agent-sandbox/base:dev`, 5 toistoa, kiinteä ajojärjestys): `runc` `291.7 ms` vs. `runsc` `486.2 ms` (`1.67×`) vs. `runsc+seccheck` `510.4 ms` (**`1.75×` p50 / `1.72×` p95**), **22 578 kehystä, `0` havaittua pudotusta** (otsikot 5 ajossa + `runsc trace list` 6. audit-ajossa), `0` dekoodausvirhettä, Docker `--runtime=runsc` OK.
 - **Puhdas snapshot valmiina:** **`runsc-ready`** (otettu ennen yhtään testiajoa).
 
 ### 4.1 Miten `runsc`-pohja rakennetaan puhtaasti alusta (`docker-ready` → `runsc-ready`)
@@ -162,11 +162,11 @@ incus start agent-sandbox-lab
 sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
 sudo iptables -I DOCKER-USER -o incusbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 
-# 3. Ota varmuussnapshot ennen muutoksia, avaa hetkeksi online ja asenna gVisor (gvisor.tar.zstd!):
-#    HUOM: Vanha yksittäinen .../latest/x86_64/runsc URL palauttaa 404 — käytä aina gvisor.tar.zstd!
+# 3. Ota varmuussnapshot ennen muutoksia, avaa hetkeksi online ja asenna lukittu 20261207.4 gVisor (gvisor.tar.zstd!):
+#    HUOM: Vanha yksittäinen .../latest/x86_64/runsc URL palauttaa 404 — käytä lukittua 20261207.4 gvisor.tar.zstd -pakettia!
 bash tools/incus_lab.sh snapshot pre-runsc
 bash tools/incus_lab.sh online
-incus exec agent-sandbox-lab -- bash -lc 'set -euo pipefail; apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev zstd; URL="https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)"; mkdir -p /tmp/gv && cd /tmp/gv; curl -fsSL "$URL/gvisor.tar.zstd" -o gvisor.tar.zstd; curl -fsSL "$URL/gvisor.tar.zstd.sha512" -o gvisor.tar.zstd.sha512; sha512sum -c gvisor.tar.zstd.sha512; tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin; rm -rf /tmp/gv'
+incus exec agent-sandbox-lab -- bash -lc 'set -euo pipefail; apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev zstd; URL="https://storage.googleapis.com/gvisor/releases/release/20261207.4/$(uname -m)"; mkdir -p /tmp/gv && cd /tmp/gv; curl -fsSL "$URL/gvisor.tar.zstd" -o gvisor.tar.zstd; curl -fsSL "$URL/gvisor.tar.zstd.sha512" -o gvisor.tar.zstd.sha512; sha512sum -c gvisor.tar.zstd.sha512; tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin; rm -rf /tmp/gv'
 
 # 4. Lukitse VM heti takaisin offline-tilaan:
 bash tools/incus_lab.sh offline

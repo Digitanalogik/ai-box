@@ -8,7 +8,7 @@ This testing model keeps your daily-driver Ubuntu workstation clean while lettin
 
 | Tier | Command / Scope | Privileges & Boundary | What It Verifies |
 |---|---|---|---|
-| **Tier 1 · Unprivileged Fast Suite** | `make check` | None (pure Python, temp dirs, `<5 s`) | 552 tests covering all 3 v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), gateway rebuilder/budget/multi-part DLP/barrier, SQLite WAL collector & enforcer, `O_NOFOLLOW` diff/export gate, preflight parser, worktree helper, traceability & recursive doc links. |
+| **Tier 1 · Unprivileged Fast Suite** | `make check` | None (pure Python, temp dirs, `<5 s`) | 555 tests covering all 3 v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), gateway rebuilder/budget/multi-part DLP/barrier, SQLite WAL collector & enforcer, `O_NOFOLLOW` diff/export gate, `seccheck` `SOCK_SEQPACKET` receiver, preflight parser, worktree helper, traceability & recursive doc links. |
 | **Tier 2 · Unarmed Docker Suite (VM-First)** | `make test-docker` | Rootful Docker (`DOCKER_HOST=unix:///var/run/docker.sock`) inside the LAN-isolated Incus KVM VM, or host `docker` group for **unarmed synthetic probes only** (`mode="rootless"` is **unsupported** in PoC v1 per `FBL-03`/`CBN-01`) — **no `iptables`, `mount -o loop`, `bpftrace`, or `sudo`**. | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or `127.0.0.1`-bound local AI, `/proc` attestation (incl. `ro-host-bind` rejection), JSON & SSE Evidence Barrier, blocking DLP, `.git/hooks` hold, and IPv6-mapped SSRF block (6/6 E2E). **Host limit:** Docker `--internal` does not block host services on `0.0.0.0`, and `docker` group is root-equivalent — reserve untrusted repos and third-party harnesses strictly for Tier 3 KVM. |
 | **Tier 3 · Disposable LAN-Isolated Incus KVM VM** | `tools/incus_lab.sh` | Root **inside the disposable VM only** (host `/dev/kvm`), isolated by Incus `agent-sandbox-offline` / `online` ACLs (`P0.1` 7/7 live-verified). | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket EROFS visibility & drop-rate benchmark (`M2`), and real third-party coding harnesses (`Pi`/`Hermes`) + local model live runs (`P1`). |
 
@@ -71,7 +71,7 @@ bash tools/incus_lab.sh destroy
 
 ## 4. `M2` Empirical `D1` Spike Runbook (**PASSED 2026-12-16 — GO `gVisor + seccheck`**)
 
-All `M2.1`–`M2.3` gates passed live inside the offline `agent-sandbox-lab` VM ([ADR-0001](adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md): `release-20261207.4`, `metadata_verified`, `outage_refused`, `EROFS_OBSERVED`, `1.75×` p50 overhead, `0` drops across 22,578 frames). The clean **`runsc-ready`** snapshot is saved on `agent-sandbox-lab` for instant 2-second rollback (`bash tools/incus_lab.sh restore runsc-ready`).
+All `M2.1`–`M2.3` gates passed live inside the offline `agent-sandbox-lab` VM ([ADR-0001](adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md): `release-20261207.4`, `metadata_verified`, `outage_refused`, silent `EROFS_OBSERVED`, `1.75×` p50 overhead, `0` observed drops across 22,578 frames — wire headers on 5 timed runs + `runsc trace list` on the paused audit run). The clean **`runsc-ready`** snapshot is saved on `agent-sandbox-lab` for instant 2-second rollback (`bash tools/incus_lab.sh restore runsc-ready`).
 
 ### Reproducing `runsc` Install from `docker-ready` (Copy-Paste Safe, No `\` Line Continuations)
 
@@ -81,11 +81,11 @@ All `M2.1`–`M2.3` gates passed live inside the offline `agent-sandbox-lab` VM 
    bash tools/incus_lab.sh snapshot pre-runsc
    ```
    *(If the Ubuntu host rebooted and has Docker installed, re-apply the two `DOCKER-USER` forwarding rules in §2 before enabling `online`.)*
-2. **Temporarily go `online`, install `gcc`/`zstd` + official `gvisor.tar.zstd` (SHA-512 verified), then lock `offline`:**
-   *(Upstream gVisor no longer serves individual `/runsc` files under `latest/<arch>/` — always fetch `gvisor.tar.zstd`, which unpacks `runsc`, `containerd-shim-runsc-v1`, and `gvisor-bin/` into `/usr/local/bin`.)*
+2. **Temporarily go `online`, install `gcc`/`zstd` + pinned `20261207.4` `gvisor.tar.zstd` (SHA-512 verified), then lock `offline`:**
+   *(Upstream gVisor no longer serves individual `/runsc` files under `latest/<arch>/` — always fetch the pinned point-release `gvisor.tar.zstd`, which unpacks `runsc`, `containerd-shim-runsc-v1`, and `gvisor-bin/` into `/usr/local/bin` and matches `sensor/gvisor/pinned.json`.)*
    ```bash
    bash tools/incus_lab.sh online
-   incus exec agent-sandbox-lab -- bash -lc 'set -euo pipefail; apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev zstd; URL="https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)"; mkdir -p /tmp/gv && cd /tmp/gv; curl -fsSL "$URL/gvisor.tar.zstd" -o gvisor.tar.zstd; curl -fsSL "$URL/gvisor.tar.zstd.sha512" -o gvisor.tar.zstd.sha512; sha512sum -c gvisor.tar.zstd.sha512; tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin; rm -rf /tmp/gv'
+   incus exec agent-sandbox-lab -- bash -lc 'set -euo pipefail; apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev zstd; URL="https://storage.googleapis.com/gvisor/releases/release/20261207.4/$(uname -m)"; mkdir -p /tmp/gv && cd /tmp/gv; curl -fsSL "$URL/gvisor.tar.zstd" -o gvisor.tar.zstd; curl -fsSL "$URL/gvisor.tar.zstd.sha512" -o gvisor.tar.zstd.sha512; sha512sum -c gvisor.tar.zstd.sha512; tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin; rm -rf /tmp/gv'
    bash tools/incus_lab.sh offline
    ```
 3. **Register `runsc` with Docker (`runc` stays default) & save clean `runsc-ready` snapshot BEFORE any test runs:**

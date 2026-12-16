@@ -1,6 +1,6 @@
-/* Adapted from Claude's VM-0. Compile only. For a future disposable guest.
- * One attempted open with no create, truncate or write. The two read-only
- * markers bracket the observation window. No agent, output or network. */
+/* Unarmed M2.2 canary for disposable Incus KVM guest (`runsc` + `seccheck`).
+ * One attempted O_WRONLY open on /ro/canary (no create/truncate/write),
+ * bracketed by two O_RDONLY markers. Silent (no stdout/stderr); never run on host. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
