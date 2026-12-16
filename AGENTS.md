@@ -10,7 +10,7 @@ This file is the **single source of truth** for all human contributors and all f
 
 ## 1. Team Topology & Cross-Model Security Review
 
-Full operating playbook: [docs/TEAM.md](docs/TEAM.md) · Active tracker: [docs/ROADMAP.md](docs/ROADMAP.md) (historical sprint log: [docs/SPRINT.md](docs/SPRINT.md)).
+Full operating playbook: [docs/TEAM.md](docs/TEAM.md) · Active tracker: [docs/ROADMAP.md](docs/ROADMAP.md) · Docs routing map: [docs/README.md](docs/README.md) (historical sprint archive: [SPRINT.md](docs/archive/m1-sprint/SPRINT.md)).
 
 | Role | Developer | Primary Strengths |
 |---|---|---|
@@ -37,7 +37,7 @@ python3 -B tools/wt.py remove m1-gateway        # safe cleanup after merge to ma
 
 ### Per-Session Rules
 1. Verify your worktree & branch before editing: `git rev-parse --show-toplevel`, `git branch --show-current`, `git status --short --branch`.
-2. Edit **only** the file paths assigned in your task card (`docs/tasks/<slice>.md`). Never edit `master`, sibling worktrees, `.git/config`, hooks, or unrelated modules.
+2. Edit **only** the file paths assigned for your slice ([docs/ROADMAP.md](docs/ROADMAP.md) §5 or an explicit slice brief). Never edit `master`, sibling worktrees, `.git/config`, hooks, or unrelated modules.
 3. If a shared contract (`contracts/`, `policy/`) needs a change, stop and propose a minimal prerequisite commit on `master` to the owner first.
 4. Run `make check` locally before handoff (plus Tier-2 Docker tests when touching runtime slices).
 5. Stage files explicitly by name (`git add -- <files>`), verify `git diff --cached --check`, commit with milestone prefix (e.g. `[M1 gateway] ...`), and follow `.agents/skills/slice-handoff/SKILL.md`.
@@ -78,7 +78,7 @@ Maintain state-of-the-art agentic security rigor across every slice:
 5. **No Unmocked Proof, No Merge (Honest Execution Claims):**
    Keep Tier-1 `make check` under `5 s`, and avoid offline runtime mock spirals (`tools/incus_lab.sh`, [docs/testing.md](docs/testing.md)). Passing mocked unit tests is necessary but never sufficient: every handoff and `APPROVE` on runtime/gateway/export/runner code MUST execute and paste output from a concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command). Write `"confirmed"` only for commands actually run; otherwise write `"not run"`.
 6. **Single Active English Tracker (`docs/ROADMAP.md` Only) & Documentation Routing:**
-   Always check [docs/README.md](docs/README.md) before scanning `docs/`. Read **ONLY** `ACTIVE` files for the current slice; skip `FROZEN` and `ARCHIVE` files unless explicitly asked by the Lead. Update **only** [docs/ROADMAP.md](docs/ROADMAP.md) on slice merges (no new briefs, perspectives, or status maps until live runs exist). [docs/SPRINT.md](docs/SPRINT.md) is a frozen historical archive/pointer; Finnish `docs/{backlog,decisions,validation}.md` are frozen Phase-0 baselines (`D1`–`D56`). Record new decisions as `<= 40-line` English ADRs under `docs/adr/`.
+   Always check [docs/README.md](docs/README.md) before scanning `docs/`. Read **ONLY** `ACTIVE` files for the current slice; skip `FROZEN` and `ARCHIVE` files (`docs/archive/`) unless explicitly asked by the Lead. Update **only** [docs/ROADMAP.md](docs/ROADMAP.md) on slice merges (no new briefs, perspectives, or status maps until live runs exist). [SPRINT.md](docs/archive/m1-sprint/SPRINT.md) is a frozen historical archive; Finnish `docs/archive/phase0/{backlog,decisions,validation}.md` are frozen Phase-0 baselines (`D1`–`D56`, machine-checked by `tests/test_traceability.py`). Record new decisions as `<= 40-line` English ADRs under `docs/adr/`.
 7. **Self-Check for Over-Engineering (Stop & Ask Owner):**
    Stop and ask Tatu one concrete question if your diff: handles a failure never observed, serves multiple users/nodes/clusters, adds a simulator for something runnable in the VM, is mostly ceremony for code that has never executed live, or is on a 3rd hardening pass of the same function. When a live run fails, fix the smallest thing and re-run.
 

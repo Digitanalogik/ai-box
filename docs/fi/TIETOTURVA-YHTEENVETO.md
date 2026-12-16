@@ -1,13 +1,13 @@
 # Tietoturva- ja auditointiyhteenveto (Koonti 7 auditointiraportista)
 
-**Päivitetty tila:** `master @ 55d3ced` (sisältää `P0.0–P0.5`-turvakorjaukset, kahden riippumattoman lippulaiva-auditoinnin — *Claude Fable 5.2* ja *Gemini 4 Carbon* — tulokset sekä ensimmäisen pimeän KVM-VM:n live-harjoituksen [vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)).
+**Päivitetty tila:** PoC v1 (sisältää `P0.0–P0.5`-turvakorjaukset `2339a3d`, kahden riippumattoman lippulaiva-auditoinnin — [Claude Fable 5.2](../audit/EXTERNAL-AUDIT-FABLE.md) ja [Gemini 4 Carbon](../audit/EXTERNAL-AUDIT-CARBON.md) — tulokset sekä ensimmäisen pimeän KVM-VM:n live-harjoituksen [vm-rehearsal-2026-12-15.md](../results/vm-rehearsal-2026-12-15.md)).
 **Rehellisyysperiaate (`I10`):** Tämä yhteenveto erottaa tiukasti sen, mikä on todistettu ajetuilla testeillä, siitä mikä odottaa live-mittausta (`runtime_verified=False`).
 
 ---
 
 ## 1. Valmius- ja turvallisuusarvio ympäristöittäin
 
-| Käyttöraja / Ympäristö | Nykyinen tuomio | Perustelu (`master @ 55d3ced`) |
+| Käyttöraja / Ympäristö | Nykyinen tuomio | Perustelu (`PoC v1`) |
 |---|---|---|
 | **1. Kertakäyttöinen LAN-eristetty Incus KVM -laboratorio (`M2.1–M2.3`)** | **`LIVE-TODENNETTU (P0.1 7/7 + 6/6 Docker E2E)`** | Kaikki `P0.0–P0.5`-turvaportit on korjattu ja live-todennettu pimeässä `agent-sandbox-lab` KVM-VM:ssä (isännän SSH ja kotireititin estetty, `clean-base` + `docker-ready` -snapshotit tallessa, 6/6 `make test-docker` ja `S1–S4` referenssiajo vihreänä). |
 | **2. Ensimmäinen oikea koodausagentti + paikallinen kielimalli (`PoC v1 Live`)** | **`EHDOLLINEN (Vaati P1-viipaleen, <= 180 LOC)`** | Eristys, avaimettomuus ja Export Gate ovat kunnossa, mutta 5 tunnettua saumaa (`P1.1–P1.5`) korjataan `M2`-ajanoton jälkeen ennen ensimmäistä täyttä pistekorttiajoa. |
@@ -56,7 +56,7 @@
 
 ## 5. Kahdeksan ehdotonta porttia ennen tulevaa yritysklusteria (Stage 2 Veto Gates)
 
-Kun projekti aikanaan etenee PoC v1:stä yrityksen omaan Kubernetes-klusteriin (`M4.3`), käyttöönotto vaatii näiden kahdeksan portin läpäisyn oikealla klusterilla (`ADVERSARIAL-BRIEF.md`):
+Kun projekti aikanaan etenee PoC v1:stä yrityksen omaan Kubernetes-klusteriin (`M4.3`), käyttöönotto vaatii näiden kahdeksan portin läpäisyn oikealla klusterilla ([ADVERSARIAL-BRIEF.md](../archive/pre-audit/ADVERSARIAL-BRIEF.md)):
 1. **Identiteetti ja eristys:** Jokaisella yrityksellä ulkoinen ennakkotodiste ja yksikäsitteinen Pod/yrityssidonta; nolla avainvuotoa ja nolla luvatonta verkkovirtaa.
 2. **Todisteet ennen luovutusta (`I4`):** Valittu anturi täyttää `D1`-kriteerit; nolla mallitavua ennen sulun kuittausta; valvontakatko palauttaa `503`.
 3. **Varmennettu karanteeni:** Kriittinen pysäytys todennetaan ulkoisesti määräajassa (`D6`); kerääjällä ja SIEMillä on nolla hallintaoikeutta klusteriin (`D44`).

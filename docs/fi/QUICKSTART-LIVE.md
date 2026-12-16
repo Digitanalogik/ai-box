@@ -1,6 +1,6 @@
 # Operatiivinen Live-ajokäsikirja (`QUICKSTART-LIVE`)
 
-Tämä käsikirja kokoaa yhteen suorat terminaalikomennot ja tunnetut sudenkuopat **PoC v1**:n ajamiseen Ubuntu 26.04 -työasemalla ja LAN-eristetyssä **Incus KVM -virtuaalikoneessa** (`master @ 55d3ced`, Taso 3 live-todennettu 2026-12-15: [vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)).
+Tämä käsikirja kokoaa yhteen suorat terminaalikomennot ja tunnetut sudenkuopat **PoC v1**:n ajamiseen Ubuntu 26.04 -työasemalla ja LAN-eristetyssä **Incus KVM -virtuaalikoneessa** (Taso 3 live-todennettu 2026-12-15: [vm-rehearsal-2026-12-15.md](../results/vm-rehearsal-2026-12-15.md)).
 
 ---
 
@@ -77,9 +77,9 @@ python3 -B -m orchestrator.cli run \
 
 ---
 
-## 3. Taso 3 (`M2.1`) — LAN-eristetty Incus KVM -virtuaalikone ja verkkoeston testi
+## 3. Taso 3 — LAN-eristetty Incus KVM -virtuaalikone ja verkkoeston testi
 
-Tämä on **seuraava aktiivinen askel** (`ROADMAP.md` §5.1 & §5.5).
+`P0.1`-verkkoesto ja pimeän VM:n perusajo on jo live-todennettu 2026-12-15 ([vm-rehearsal-2026-12-15.md](../results/vm-rehearsal-2026-12-15.md); `clean-base`- ja `docker-ready`-snapshotit tallessa). Seuraava aktiivinen askel on osio 4 (`M2` `runsc`/D1-koe, [ROADMAP.md](../ROADMAP.md) §5.5). Alla olevilla komennoilla VM:n voi luoda uudelleen puhtaalta pöydältä milloin tahansa:
 
 ### 3.1 Kerta-asennus Ubuntu 26.04 -isännälle (jos ei vielä tehty)
 ```bash
@@ -136,7 +136,7 @@ bash tools/incus_lab.sh offline
 bash tools/incus_lab.sh snapshot docker-ready
 
 # Huom: incus exec ajaa rootina (UID 0), joten make check kohtaa VM:ssä kaksi root/ext4-testihavaintoa
-# (ks. results/vm-rehearsal-2026-12-15.md). Live Docker E2E ja benchmark.runner menevät puhtaasti läpi:
+# (ks. ../results/vm-rehearsal-2026-12-15.md). Live Docker E2E ja benchmark.runner menevät puhtaasti läpi:
 incus exec agent-sandbox-lab -- bash -lc 'cd /root/sandbox && make test-docker && python3 -B -m benchmark.runner --harness reference --data-class synthetic --run-id vm-rehearsal-01'
 ```
 
@@ -157,6 +157,8 @@ Testaa VM:n sisällä lukittu upstream `runsc`:
 ---
 
 ## 5. Ensimmäinen oikea koodausagentin Live-ajo (`P1`-viipaleen jälkeen)
+
+> **Huomio paikallisesta kielimallista pimeässä VM:ssä:** Jos paikallinen kielimalli (`127.0.0.1:8000`) pyörii isäntäkoneen GPU:lla eikä VM:n sisällä, `offline`-ACL estää suoran IP-yhteyden isäntään. `P1`-vaiheen live-ajossa malli kytketään VM:n `127.0.0.1:8000`-osoitteeseen yhdellä porttirajatulla sillalla (esim. `vsock`-tunnelilla pelkälle portille `8000` — älä koskaan avaa kotiverkkoa tai isännän muita portteja).
 
 Kun `P1.1–P1.5` on yhdistetty:
 ```bash

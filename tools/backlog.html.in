@@ -24,15 +24,15 @@ article,section{background:white;border:1px solid #d5e0e5;border-radius:13px;ove
 footer{color:#536979;font-size:13px;margin:20px 0}#detail:empty{display:none}
 @media (max-width:760px){.grid{grid-template-columns:1fr;gap:12px}#list{max-height:26vh}nav button{font-size:14px;padding:8px 9px}.bar input{min-width:100%}select{max-width:60%}main{margin:16px auto}header{padding-top:18px}}
 </style></head>
-<body><header><small>AI AGENT SANDBOX　 /　 UNIFIED META ROADMAP　 /　 M0 COMPLETE</small>
+<body><header><small>AI AGENT SANDBOX　 /　 UNIFIED META ROADMAP　 /　 POC V1</small>
 <h1>The Invisible Box — Meta Roadmap &amp; Traceability</h1>
 <p>Active M0–M4 consolidation plan with direct links to all 58 legacy backlog items, 56 architecture decisions, and 49 verification controls. W02 offline simulators are archived under Git tags.</p>
-</header><main><noscript>Open docs/ROADMAP.md and docs/backlog.md directly in Markdown. This interactive view requires local JavaScript.</noscript>
+</header><main><noscript>Open docs/ROADMAP.md and docs/archive/phase0/backlog.md directly in Markdown. This interactive view requires local JavaScript.</noscript>
 <div class="flow">Milestones <a href="#M0.1">M0 · Clean Slate</a> → <a href="#M1.1">M1 · Workstation Sandbox</a> → <a href="#M2.1">M2 · Incus KVM / runsc</a> → <a href="#M3.1">M3 · Harness Benchmarks</a> → <a href="#M4.1">M4 · Corporate K8s</a></div>
 <nav id="tabs" aria-label="Views"></nav>
 <div class="bar"><input type="search" id="query" aria-label="Search" placeholder="Search by ID, flaw, or keyword"><select id="state" aria-label="Status"></select><select id="phase" aria-label="Phase or Milestone"></select><button id="clear" type="button">Clear</button></div>
 <div class="grid"><section><div id="count" role="status"></div><div id="list"></div></section><article id="detail" aria-live="polite"></article></div>
-<footer>Generated from docs/ROADMAP.md, docs/backlog.md, docs/decisions.md, and docs/validation.md via <code>make backlog</code>. Edit the Markdown source tables directly.</footer>
+<footer>Generated from docs/ROADMAP.md and docs/archive/phase0/{backlog,decisions,validation}.md via <code>make backlog</code>. Edit the Markdown source tables directly.</footer>
 </main>
 <script type="application/json" id="data">@@DATA@@</script>
 <script>

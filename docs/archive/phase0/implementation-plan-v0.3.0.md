@@ -1,6 +1,6 @@
 # Implementation Plan
 
-> Historical Qwen note for the first receiver increment. Its original scope and counts describe the old checkout. The correct control count is 49. Use [W02](docs/next.md), [the integration review](docs/integration.md) and [the backlog](docs/backlog.md) for current work.
+> Historical Qwen note for the first receiver increment (v0.3.0, archived from repo root). Its original scope and counts describe the old checkout. The correct control count is 49. Archived references: [W02](../w01-w02/next.md), [the integration review](integration.md), and [the Phase-0 backlog](backlog.md). For active work, see [ROADMAP.md](../../ROADMAP.md).
 
 ## Overview
 
@@ -25,17 +25,17 @@ Approach: additive modules only. `policy/sandbox.json`, `contracts/`, `docs/resu
 ## Files
 
 New:
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/observe/queue.py` — bounded durable line queue (JSON lines, fsync per append, torn-tail recovery).
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/observe/receiver.py` — `Watchdog`, `HostGate`, `TrustedReceiver`, `HealthEntry`.
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/lab/gvisor.py` — target-runtime scaffolding: `requirements()`, `case_plan()`, `launch()` that always refuses (blocked marker).
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/sensor/gvisor/pinned.json` — empty fail-closed pin manifest.
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/tests/test_receiver.py` — 1.6 experiments: peer binding, crash/disk-error/queue-full/watchdog, drain, seal.
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/tests/test_gvisor.py` — pin manifest, version pinning, preflight record, blocked scaffold.
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/implementation_plan.md` — this document.
+- `observe/queue.py` — bounded durable line queue (JSON lines, fsync per append, torn-tail recovery).
+- `observe/receiver.py` — `Watchdog`, `HostGate`, `TrustedReceiver`, `HealthEntry`.
+- `lab/gvisor.py` — target-runtime scaffolding: `requirements()`, `case_plan()`, `launch()` that always refuses (blocked marker).
+- `sensor/gvisor/pinned.json` — empty fail-closed pin manifest.
+- `tests/test_receiver.py` — 1.6 experiments: peer binding, crash/disk-error/queue-full/watchdog, drain, seal.
+- `tests/test_gvisor.py` — pin manifest, version pinning, preflight record, blocked scaffold.
+- `implementation_plan.md` — this document (now archived here).
 
 Modified:
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/tools/runsc_preflight.py` — add `ROOT`, `PINNED`, `load_manifest()`, `run_preflight()`; rewrite `main()` (manifest first, exact `runsc --version` pin check, CLI digest cross-check, record file in `out/`). `inspect()` and `NEED` unchanged.
-- `/home/tatu/Code/AI/Sandbox/agent-sandbox-v0.3.0/README.md` — one new bullet (receiver/queue) and one updated bullet (preflight pin + gvisor scaffold) under "Mikä on jo ajettavissa?", in Finnish.
+- `tools/runsc_preflight.py` — add `ROOT`, `PINNED`, `load_manifest()`, `run_preflight()`; rewrite `main()` (manifest first, exact `runsc --version` pin check, CLI digest cross-check, record file in `out/`). `inspect()` and `NEED` unchanged.
+- `README.md` — one new bullet (receiver/queue) and one updated bullet (preflight pin + gvisor scaffold) under "Mikä on jo ajettavissa?", in Finnish.
 
 Unchanged (deliberately): `policy/sandbox.json`, `contracts/`, `docs/results/`, `docs/*` tables, `observe/decision.py`, `observe/events.py`, `controller/*`, `gateway/*`, `lab/matrix.py`, `lab/linux.py`, `lab/probe.c`, `sensor/linux.py`, `Makefile`, `requirements.txt`, `.github/`. Backlog task states stay as they are (1.6 remains "Osittain", 0.6 remains "Estynyt") because cluster delivery, peer processes and the trusted binary are still open.
 

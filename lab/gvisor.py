@@ -60,4 +60,4 @@ def launch(*, manifest_path=PINNED, which=shutil.which):
     if not ok:
         raise Blocked("gVisor lab blocked: " + "; ".join(reasons))
     raise Blocked("gVisor seccheck integration not implemented; "
-                  "see docs/backlog.md 1.2 and 1.8")
+                  "see docs/archive/phase0/backlog.md 1.2 and 1.8")

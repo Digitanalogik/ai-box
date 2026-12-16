@@ -29,4 +29,4 @@ make test
 
 **Hyväksyminen.** Vaaditun tiedon puute ei saa tulkintaa hyväksytty. Väärä muoto tai ristiriitainen havainto ei saa avata porttia. Metadata ei koskaan yksin aseta `runtime_verified`-arvoa todeksi. Anna seuraavalle työjaksolle puuttuvien kykyjen luettelo ilman raakadataa.
 
-Käytä commitin alussa `[W01 sensor 0.6]`. Noudata [yhteisiä sääntöjä](../../AGENTS.md) ja [luovutusta](handoff.md).
+Käytä commitin alussa `[W01 sensor 0.6]`. Noudata [yhteisiä sääntöjä](../../../../AGENTS.md) ja [luovutusta](handoff.md).

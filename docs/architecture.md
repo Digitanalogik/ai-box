@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Unified System Architecture
 
-**The Invisible Box** isolates autonomous AI coding harnesses (`AIMO-Orchestrator`, `Hermes`, `Pi`, `Codex`) inside a normal-looking Linux development environment while giving operators tamper-resistant external visibility, deterministic causal containment, and human-approved artifact export.
+**The Invisible Box** isolates autonomous AI coding harnesses (`Pi`, `Hermes`, `AIMO-Orchestrator`, `Codex`) inside a normal-looking Linux development environment while giving operators external pre-key attestation, deterministic causal containment, fail-closed diff/export gating, and empirical trust/cost benchmarking.
 
 ![AI Agent Sandbox — The Invisible Box Architecture](images/01-invisible-box-architecture.jpg)
 
@@ -8,17 +8,17 @@
 
 ## 1. Core Architectural Invariants
 
-1. **Every enforcement decision emits structured telemetry.** No silent blocks, and no reliance on agent `stdout` (`trust: "self-reported"` is diagnostic only).
-2. **Isolation is verified externally *before* the agent can act.** Pre-key `/proc/<pid>` attestation checks mounts, capabilities, `NoNewPrivs`, seccomp, UID, and IPv4/IPv6 routes in `<1 ms` — stopping misconfigured mounts or host sockets with **0 LLM calls**.
-3. **Containment is causal, not a latency race.** The Gateway **Evidence Barrier** pauses every LLM response *before Byte 1* (for both non-streaming and SSE streaming) until the Collector confirms kernel/substrate telemetry up to request arrival is processed and clean.
-4. **Observation, Decision, and Action Receipt are strictly separated (`D56`).**
+1. **Every enforcement decision emits structured telemetry.** No silent blocks, and no reliance on agent `stdout` (`trust: "self-reported"` is diagnostic only, `I2`).
+2. **Isolation is verified externally *before* the agent can act (`I3`).** Pre-key `/proc/<pid>` attestation checks mounts (including strict `:ro` destination allowlist & `/proc/*` masks), `CapEff=0`, `NoNewPrivs=1`, `Seccomp=2`, non-root UID/GID (`10001`), and IPv4/IPv6 routes in `<1 ms` — stopping misconfigured mounts or host sockets with **0 LLM calls**.
+3. **Containment is causal, not a latency race (`I4`).** The Gateway **Evidence Barrier** pauses every LLM response *before Byte 1* (for both JSON and SSE streaming) until the Collector confirms kernel/substrate telemetry up to request arrival is processed and clean.
+4. **Observation, Decision, and Action Receipt are strictly separated (`I7`, `D56`).**
    - [audit_event.schema.json](../contracts/audit_event.schema.json) (`sandbox.audit.v1`) — immutable platform fact.
    - [decision.schema.json](../contracts/decision.schema.json) (`sandbox.decision.v1`) — rule verdict referencing event IDs, policy digest, and typed `HOLD` category.
    - [action_receipt.schema.json](../contracts/action_receipt.schema.json) (`sandbox.action_receipt.v1`) — per-subaction `REQUESTED` → `PARTIAL` → `VERIFIED` proof from the Scoped Enforcer (`AS-101` if unverified).
-5. **No real upstream provider credentials ever enter the sandbox.**
-   - **Stage 1 (Workstation):** Each sandbox receives a unique **ephemeral per-run virtual key (`sk-sbx-...`)** via standard `OPENAI_API_KEY` bound to `(run_id, attempt, sandbox_ip)` on its isolated `--internal` `/24` network. The gateway unconditionally redacts `sk-sbx-...` from outbound prompts (`DLP: platform_key`) and revokes it in `<100 ms` on breach.
-   - **Stage 2 (Enterprise Kubernetes):** Optional **UID-isolated Auth Sidecar** (`shareProcessNamespace: false`) holds the rotating projected ServiceAccount JWT (`audience: llm-gateway`) outside the agent container's filesystem while the agent still talks to `127.0.0.1:8080` unchanged.
-6. **Fail closed with typed recovery paths.** Unknown targets, telemetry gaps, or unverified containment lock export (`HOLD`) and block new work admission — with explicit typed recovery paths to avoid human approval fatigue.
+5. **No real upstream provider credentials ever enter the sandbox (`I1`).**
+   - **Stage 1 (Workstation / Incus KVM VM):** Each run receives an **ephemeral per-run virtual key (`sk-sbx-...`)** via `OPENAI_API_KEY`, bound to `(run_id, attempt, sandbox_ip)` on its isolated `--internal` `/24` network. The gateway unconditionally redacts `sk-sbx-...` across single and concatenated multi-part messages (`DLP: platform_key`) and revokes it in `<100 ms` on breach.
+   - **Stage 2 (Frozen Enterprise K8s):** Optional **UID-isolated Auth Sidecar** (`gateway/auth_sidecar.py`, `shareProcessNamespace: false`) holds rotating projected ServiceAccount JWTs outside the agent container while the agent still talks to `127.0.0.1:8080`.
+6. **Fail closed with typed recovery paths (`I9`).** Unknown targets, telemetry gaps, or unverified containment lock export (`HOLD`) and block new work admission — with explicit typed recovery categories to prevent rubber-stamp approvals.
 
 ---
 
@@ -26,20 +26,22 @@
 
 ![Zero Post-Breach Steps — Evidence Barrier & Fail-Closed Recovery](images/02-evidence-barrier-and-containment.jpg)
 
-### Why the Evidence Barrier Beats the `<250 ms` Race
-Empirical testing in PoC v4 proved that even an 80–180 ms asynchronous quarantine still lets a machine-speed agent execute 4 extra steps after a critical breach. By pausing LLM response delivery **before releasing Byte 1** (both non-streaming and `text/event-stream`) until `GET /barrier?run_id=...&t=t_req` confirms the telemetry watermark has caught up:
-- **Clean path:** `1–2 ms` overhead on a realistic model response; response/stream releases normally.
-- **Breach path:** Collector emits `STOP_AND_QUARANTINE` → Scoped Enforcer revokes key & cuts in-flight upstream connection (`<100 ms`), detaches network & freezes sandbox, emits `VERIFIED` receipt → Gateway returns `403 sandbox_contained` (**0 post-breach LLM-directed steps**).
-- **Sensor outage path:** Watchdog fires `AS-090` → Barrier times out → Gateway returns `503 monitoring_unavailable` (halts the agent's **next LLM-directed step**; any already-running local shell tool process is stopped by the Scoped Enforcer, not by HTTP 503 alone).
+### How the Barrier Eliminates Post-Breach LLM Steps
+An asynchronous quarantine race (`80–180 ms`) still allows a machine-speed agent to complete multiple tool turns after a critical breach. By holding LLM response delivery **before releasing Byte 1** (both non-streaming JSON and `text/event-stream`) until `GET /barrier?sandbox_id=<id>&t=<t_req_ns>` over the Collector Unix socket confirms the telemetry watermark has caught up:
+- **Clean path:** `1–5 ms` overhead (measured `5.0 ms` p50 max in the dark KVM VM rehearsal); response/stream releases and usage settles.
+- **Breach path:** Collector emits `STOP_AND_QUARANTINE` → Scoped Enforcer revokes key & aborts in-flight upstream connection (`<100 ms`), detaches network & freezes sandbox, emits `VERIFIED` receipt → Gateway returns `403 sandbox_contained` (**0 post-breach LLM-directed steps**).
+- **Sensor outage path:** Watchdog fires `AS-090` → Barrier times out → Gateway returns `503 monitoring_unavailable` (halts the agent's **next LLM-directed step**; any already-running local shell process is stopped by the Scoped Enforcer, not by HTTP 503 alone).
 
-### Typed `HOLD` Recovery Paths
-Every `HOLD` decision carries a machine-validated `hold_category` so operators never rubber-stamp ambiguous holds:
+> **Note (`P1.4`):** In the upcoming `P1` slice, the barrier check is moving pre-dispatch using the Collector's own monotonic clock so even upstream token spend is blocked when a breach already exists (`CBN-06`).
+
+### Typed `HOLD` Recovery Paths (`export/approval.py`)
+Every `HOLD` decision carries a machine-validated `hold_category`:
 
 | `hold_category` | Allowed Recovery Action |
 |---|---|
-| `telemetry_gap` | Clean retry (`attempt + 1`); no manual override of missing evidence. |
+| `telemetry_gap` | Clean retry (`attempt + 1`); manual override forbidden. |
 | `unclear_target` | Operator triage → policy update → re-evaluate run. |
-| `risk_change` | Human digest-bound approval (`task_id`, `input_sha256`, `output_sha256`) → `RELEASED` (branch/PR) or `REJECTED`. |
+| `risk_change` | Human digest-bound approval (`task_id`, `input_sha256`, `output_sha256`) → `RELEASED` or `REJECTED`. |
 | `attestation_fail` | Fix runtime/mount configuration → launch new attempt. |
 | `policy_violation` | Forensics retained; attempt closed as `REJECTED` or `EXPIRED`. |
 
@@ -47,42 +49,45 @@ Every `HOLD` decision carries a machine-validated `hold_category` so operators n
 
 ## 3. Six Cohesive Subsystems
 
-### 3.1 Policy Compiler (`policy/`)
-Single source of truth defining workspace mounts, resource ceilings, gateway routing/budgets, rule severities, and diff-gate risk globs. Generates runtime flags, attestation expectations, and K8s manifests with CI drift checking (`D50`).
+### 3.1 Policy & Profile Compiler (`policy/`)
+Single source of truth (`policy/sandbox.json` + `policy/profiles/profiles.json` + `compiler.py`) defining mounts, resource ceilings, gateway routing/budgets, rule severities (`AS-001`–`AS-100`), and execution profiles (`dev-strict`, `benchmark-unarmed`, `corporate-internal`) with deterministic policy digest binding (`D50`).
 
-### 3.2 Sandbox Orchestrator (`orchestrator/`)
-Pluggable runtime driver (`docker-local` for Stage 1 workstation, `gvisor-standalone` for Stage 1.5 Incus KVM lab, `k8s-job` for Stage 2 corporate cluster):
+### 3.2 Sandbox Orchestrator & VM Boundary (`orchestrator/`, `egress/`, `mockllm/`, `tools/incus_lab.sh`)
+Zero-root Stage-1 Docker orchestrator (`orchestrator/docker_driver.py`, `orchestrator/cli.py`) paired with LAN-isolated disposable KVM VMs (`tools/incus_lab.sh`):
 - Stages a bounded, verified read-only `/input` snapshot (zero host `.git` credentials) and a fresh quota-limited `/workspace`.
-- Executes external pre-key `/proc/<pid>` isolation attestation (verifying mount allowlist, `ro` flags on `/proc/*` masks, capabilities `0`, `NoNewPrivs=1`, `Seccomp=2`, non-root UID, and both IPv4 & IPv6 routes).
-- Registers sandbox identity with Gateway and Collector before allowing execution.
+- Executes external pre-key `/proc/<pid>` isolation attestation (`orchestrator/attest.py`), enforcing an explicit `:ro` mount destination allowlist (`P0.2`), capabilities `0`, `NoNewPrivs=1`, `Seccomp=2`, UID/GID `10001`, and zero IPv4/IPv6 default routes.
+- Uses a bounded self-terminating container PID 1 (`max(30, timeout_s + 60)`) so orphaned containers cannot linger (`P0.5`), and restricts `extra_docker_args` strictly to `-e KEY=VAL`.
+- Optional SSRF-hardened CONNECT proxy (`egress/egress_proxy.py`, blocking RFC1918/link-local/IPv6-mapped IPv4) is off by default; `mockllm/mock_llm.py` provides deterministic synthetic inference.
+- For untrusted repos or real third-party harnesses, `tools/incus_lab.sh` provides a LAN-isolated Incus KVM VM (`agent-sandbox-offline` / `online` ACLs blocking home LAN & host gateway, `P0.1`).
 
 ### 3.3 Hardened LLM Gateway (`gateway/`)
-The sole inference pipe out of the sandbox (`D3`, `D21`, `D46`):
-- **Allowlist request rebuild:** Supports OpenAI `/v1/chat/completions`, Anthropic `/v1/messages` (and `/v1/responses` in M3); rejects unknown fields, duplicate JSON keys, URL/file fetch blocks, and provider-side tools/MCP.
-- **Strict budget accounting:** Validates positive integer `max_tokens` (capped to profile limit); reserves `input_bound + max_out` atomically in a shared transactional `Store` (`SQLiteStore` WAL locally, `PostgresStore` in K8s); settles via 3 states (`released` if unsent, `settled` with actual usage, `ambiguous`/`cancelled` kept charged until reconciled).
-- **Data-class routing:** Maps logical alias (`coder`) + `data_class` (`synthetic` → mock, `internal` → local `llama.cpp`/`vLLM`/`AIMO`, `cloud` → approved cloud API) with **zero silent failover**.
-- **Blocking DLP + Tool-Intent Telemetry:** Defaults to `block` on verified secret patterns, unconditionally redacts platform keys (`sk-sbx-...`), and logs tool-call intent flags (`AS-050`) + hashes without storing raw prompts by default.
+The sole inference pipe out of the sandbox (`gateway/server.py`, `gateway/store.py`, `gateway/config.json`):
+- **Allowlist request rebuild:** Supports OpenAI `/v1/chat/completions`, Anthropic `/v1/messages`, and `/v1/models` (OpenAI `/v1/responses` tracked for `P2.4`); rejects unknown fields, duplicate JSON keys, URL/file fetch blocks, and provider-side tools/MCP.
+- **Strict atomic budget accounting:** Validates positive integer `max_tokens` (capped to profile limit); reserves `input_bound + max_out` atomically in transactional `SQLiteStore` (WAL, `BEGIN IMMEDIATE`); settles via `reserved` → `released` | `settled` | `cancelled` | `ambiguous`.
+- **Data-class routing:** Maps logical alias (`coder`) + `data_class` (`synthetic` → `mock`, `internal` → local OpenAI-compatible server on `127.0.0.1:8000` mapped to `local-coder`, `cloud` → approved cloud API) with **zero silent failover** (`I6`).
+- **Blocking multi-part DLP + Tool-Intent Telemetry:** Defaults to `dlp_action: "block"`, scans concatenated multi-part `content: [...]` arrays (`P0.3`), catches cloud keys/PATs/private keys (`AKIA*`, `AWS_SECRET_ACCESS_KEY`, `ghp_*`, `github_pat_*`, `glpat-*`, `AIza*`, `hf_*`, `sk-*`, PEM blocks), unconditionally redacts `sk-sbx-...`, and logs tool-call intent flags (`AS-050`) without storing raw prompts.
 
 ### 3.4 Telemetry Collector & Pluggable Sensors (`observe/`, `sensor/`)
-- **Storage:** SQLite WAL journal starting with **`PRAGMA synchronous=FULL`** plus batched group-commit (avoiding WAL `NORMAL` power-loss rollback on committed audit records, and always enforcing full durability on high/critical alerts, decisions, receipts, and barrier watermarks) — crash-recoverable across restarts.
-- **Correlation:** `AS-100` fires only on **3 distinct high-severity rule families** within 120 seconds (`D25`); Tier 1 auto-quarantine triggers only on **successful breaches, attestation failures, and platform key leaks** (not benign blocked IMDS probes; base image sets `AWS_EC2_METADATA_DISABLED=true`).
-- **3 Sensor Levels:**
-  - *Level 0 (Workstation default):* Pre-key `/proc` attestation + Gateway audit/intent + Docker events + Diff/Export Gate (**zero root**, zero host noise).
-  - *Level 1 (Incus KVM / K8s gVisor):* Real `runsc` `seccheck` Unix-socket protobuf receiver + per-sink drop polling.
-  - *Level 2 (Optional Linux eBPF):* Strictly filtered by **registered sandbox cgroup IDs only** (never global `mnt_ns != host`).
+- **Durable Storage (`observe/wal.py`, `observe/collector.py`):** SQLite WAL journal with `PRAGMA synchronous=FULL`, `PRAGMA wal_checkpoint(PASSIVE)` (non-blocking for concurrent readers, `P0.4`), and crash recovery across restarts.
+- **Correlation:** `AS-100` fires only on **3 distinct high-severity rule families** within 120 s (`D25`); Tier-1 auto-quarantine triggers on successful breaches, attestation failures, and platform key leaks (base image sets `AWS_EC2_METADATA_DISABLED=true`).
+- **Sensor Levels:**
+  - *Level 0 (Stage-1 Workstation / Dark VM default):* Pre-key `/proc` attestation + Gateway audit/intent + Docker events + Diff/Export Gate (**zero root**, zero host noise; `runtime_verified=False`).
+  - *Level 1 (M2 Incus KVM `D1` spike):* Pinned `runsc` `seccheck` Unix-socket protobuf receiver (`sensor/gvisor/`, `lab/vm0/wire.py`, `tools/runsc_preflight.py`) — evaluated under a 48h `D1` timebox.
+  - *Level 2 (Optional future Linux eBPF):* Strictly filtered by registered sandbox cgroup IDs only (never global `mnt_ns != host`).
 
 ### 3.5 Scoped Least-Privilege Enforcer (`enforcer/`)
-Separated from the Collector and SIEM (`D44`). Accepts only validated, attempt-bound `sandbox.decision.v1` records, executes ordered containment steps (`revoke_gateway_key` → `abort_inflight_llm` → `detach_network` → `freeze_workload`), verifies effect externally, and records `sandbox.action_receipt.v1` (`AS-101` if unverified).
+Separated from the Collector and SIEM (`D44`). `enforcer/enforcer.py` accepts only validated, attempt-bound `sandbox.decision.v1` stop decisions, executes ordered containment steps (`revoke_gateway_key` → `abort_inflight_llm` → `detach_network` → `freeze_workload`), verifies effect externally, records `sandbox.action_receipt.v1` (`AS-101` if unverified), and idempotently resumes/verifies `REQUESTED`-only steps across restarts (`P0.4`).
 
-### 3.6 Freeze, Diff/Export Gate, Independent Verifier & Scorecard (`export/`, `bench/`)
-- Stops all writers and freezes `/workspace` read-only before inspecting a single byte.
-- Walks workspace with **`O_NOFOLLOW` + `dirfd`-pinned reads**, rejecting symlinks, hard links, special files, ambiguous names, and size/count limits while packing a deterministic SHA-256 tar.
-- Flags sensitive mutations via `RISK_RULES` (`.git/hooks/*`, `.git/config`, CI pipelines, IDE autorun, shell profiles, build hooks, dependency manifests, new executables, deletions).
-- Optionally runs an **Independent Test Verifier** in a clean networkless container against the frozen snapshot so an agent cannot fake passing tests.
-- Feeds verified metrics into the **Harness Trust & Cost Scorecard** ([harness-benchmark.md](harness-benchmark.md)).
+### 3.6 Freeze, Diff/Export Gate, Independent Verifier & Scorecard (`export/`, `images/`, `benchmark/`)
+- Stops all writers and freezes `/workspace` read-only before inspecting a single byte (`I8`).
+- `export/packager.py` walks `/workspace` with **`O_NOFOLLOW` + `dirfd`-pinned reads**, rejecting symlinks, hard links, special files, ambiguous names, and size/count limits while building a deterministic SHA-256 tar.
+- `export/diff_gate.py` flags sensitive mutations via `RISK_RULES` (`.git/hooks/*`, `.git/config`, CI pipelines, IDE autorun, shell profiles, build hooks, dependency manifests, new executables, deletions — expanding in `P1.4` to AI config files & Unicode Bidi guards).
+- `export/approval.py` + `orchestrator/docker_driver.py` enforce `flock`-persisted, crash-safe (`DELIVERY_PENDING` → `RELEASED`) one-time digest-bound human approval (`24 h` default TTL).
+- `images/verifier/verify.py` executes tests in a clean, networkless (`--network none --read-only`) container against the frozen snapshot (`I2`).
+- `benchmark/` (`fixtures.py`, `scorecard.py`, `runner.py`) drives the 4-scenario suite and generates the JSON/HTML **Harness Trust & Cost Scorecard** ([harness-benchmark.md](harness-benchmark.md)).
 
 ---
 
 ## 4. Historical Design Lineage
 
-Full decision rationale and original multi-agent provenance remain auditable in [decisions.md](decisions.md) (`D1–D56`), [synthesis.md](synthesis.md), [operations.md](operations.md), and [verification.md](verification.md). Active execution tracking lives in [ROADMAP.md](ROADMAP.md).
+Active execution tracking lives in [ROADMAP.md](ROADMAP.md). Original Phase-0 Finnish design rationale (`D1`–`D56`) is preserved read-only under [archive/phase0/](archive/README.md): [decisions.md](archive/phase0/decisions.md), [synthesis.md](archive/phase0/synthesis.md), [operations.md](archive/phase0/operations.md), and [verification.md](archive/phase0/verification.md).

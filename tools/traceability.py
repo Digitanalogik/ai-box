@@ -6,12 +6,13 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
+PHASE0 = DOCS / "archive" / "phase0"
 SOURCE_SHA256 = "241f500634dc4099f2edf77647c0c53ac6de2a6cdb322b422ce07405b1299141"
 
 
-def rows(name, pattern, width):
+def rows(name, pattern, width, *, base=DOCS):
     records = {}
-    for line in (DOCS / name).read_text(encoding="utf-8").splitlines():
+    for line in (base / name).read_text(encoding="utf-8").splitlines():
         if not line.startswith("| "):
             continue
         key, *data = [item.strip() for item in line.split("|")[1:-1]]
@@ -24,9 +25,9 @@ def rows(name, pattern, width):
 
 
 def index():
-    return (rows("decisions.md", r"D\d+", 6),
-            rows("backlog.md", r"\d+\.\d+", 6),
-            rows("validation.md", r"[GBA]\d+", 4))
+    return (rows("decisions.md", r"D\d+", 6, base=PHASE0),
+            rows("backlog.md", r"\d+\.\d+", 6, base=PHASE0),
+            rows("validation.md", r"[GBA]\d+", 4, base=PHASE0))
 
 
 def check_private_export(path):

@@ -43,7 +43,7 @@
 - [open](https://man7.org/linux/man-pages/man2/open.2.html) palauttaa tiedostokahvan. Se ei yksin osoita tavujen kirjoittamista. Luonti ja typistys voivat kuitenkin jo muuttaa tiedostoa. [write](https://man7.org/linux/man-pages/man2/write.2.html) voi onnistua osittain. [mmap](https://man7.org/linux/man-pages/man2/mmap.2.html) ja PROT_WRITE eivät yksin osoita muutosta tiedostoon, etenkin yksityisellä kuvauksella. Kerää operaation tulos ja erota todellinen sisältö-, nimi- ja metatietomuutos.
 - Tapahtuman lähettäjä ei saa päättää omaa luottamustaan tai ajon vapautusta. Sallitut lähteet rekisteröidään ennen työn aloitusta. Aikaleima ja IP kelpaavat lisätiedoiksi. Ristiriitainen tunnistus lukitsee kaikki mahdollisesti osalliset ajot ja vaatii selvityksen. Paikallinen istuntomalli käsittelee yhden yrityksen kerrallaan.
 - Korkeimman prioriteetin pysäytys käyttää ennalta hyväksyttyä päätössääntöä. Se sivuuttaa etäkierroksen. Toteutuneet havainnot, päätökset ja kuittaukset säilytetään erillisinä tietueina tavoitejärjestelmässä. Jos paikallinen kirjaus ei onnistu, toiminta katkaistaan ja puute jää selvitettäväksi ulkoisen valvojan avulla.
-- `max_tokens` ei ole informatiivinen. Käytä pakotettua, mallikohtaista enimmäismäärää ja ota huomioon syöte sekä piilokulut. SSE on hylätty ensimmäisestä sopimuksesta. Havaintojen ja työkalukutsujen eheys testataan ennen sen sallimista. [Sopimus](../contracts/harness.md).
+- `max_tokens` ei ole informatiivinen. Käytä pakotettua, mallikohtaista enimmäismäärää ja ota huomioon syöte sekä piilokulut. SSE on hylätty ensimmäisestä sopimuksesta. Havaintojen ja työkalukutsujen eheys testataan ennen sen sallimista. [Sopimus](../../../contracts/harness.md).
 
 ## 5–9. Toteutusjärjestys ja avoimet kohdat
 

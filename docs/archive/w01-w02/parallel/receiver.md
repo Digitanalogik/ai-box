@@ -28,4 +28,4 @@ make test
 
 **Hyväksyminen.** Palautettu ketju ja virhetilanteet voidaan todentaa itsenäisesti ilman verkkokuuntelijaa. Tuotantotason vertaisvarmennus, käytännön levyhäiriö, ulkoinen vahti ja oikea työnjaon esto jäävät avoimiksi. 1.6 on edelleen osittainen.
 
-Käytä commitin alussa `[W01 receiver 1.6]`. Noudata [yhteisiä sääntöjä](../../AGENTS.md) ja [luovutusta](handoff.md).
+Käytä commitin alussa `[W01 receiver 1.6]`. Noudata [yhteisiä sääntöjä](../../../../AGENTS.md) ja [luovutusta](handoff.md).

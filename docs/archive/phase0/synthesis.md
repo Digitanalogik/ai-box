@@ -4,7 +4,7 @@
 
 ## Kolme kuvaa, yksi toteutus
 
-Ensimmäisessä kuvauksessa näkyivät lähtöaineisto, muutostarkastus ja ihminen. B:n ensimmäinen kaavio nosti esiin politiikan, hälytykset ja orkestroinnin. PDF tarkensi työtilan elinkaarta. Kuvien tarkkaa syntyjärjestystä ei tarvita toteutukseen. [Arkkitehtuurin](architecture.md) ensimmäinen kaavio näyttää aineiston ja hyväksynnän kulun. Toisessa näkyvät paikallinen vaste ja auditointi. [Toimintamalli](operations.md) kertoo neljän vastuualueen valtuudet.
+Ensimmäisessä kuvauksessa näkyivät lähtöaineisto, muutostarkastus ja ihminen. B:n ensimmäinen kaavio nosti esiin politiikan, hälytykset ja orkestroinnin. PDF tarkensi työtilan elinkaarta. Kuvien tarkkaa syntyjärjestystä ei tarvita toteutukseen. [Arkkitehtuurin](../../architecture.md) ensimmäinen kaavio näyttää aineiston ja hyväksynnän kulun. Toisessa näkyvät paikallinen vaste ja auditointi. [Toimintamalli](operations.md) kertoo neljän vastuualueen valtuudet.
 
 **Tarkastettu syöte tarkoittaa tunnettua versiota ja sallittua sisältörajausta.** Lähdekoodin, ohjetekstin ja asennusskriptien suorittaminen voi edelleen olla vaarallista. Samaa periaatetta sovelletaan agentin tuotokseen. Onnistunut muutos saa olla työtilassa, vaikka sitä ei koskaan hyväksyttäisi siirrettäväksi toiseen ympäristöön.
 

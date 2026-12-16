@@ -3,7 +3,7 @@ import json
 import re
 import unittest
 
-from tools.traceability import DOCS, ROOT, index
+from tools.traceability import DOCS, PHASE0, ROOT, index
 from observe.events import validate
 from controller.policy import POLICY_HASH
 
@@ -36,17 +36,24 @@ class ProjectRecords(unittest.TestCase):
             self.assertIn(task, self.tasks)
 
     def test_docs_link_only_to_available_paths(self):
-        for folder in (ROOT, ROOT / "contracts", DOCS):
-            for file in folder.glob("*.md"):
-                for link in re.findall(r"\]\(([^)]+)\)", file.read_text(encoding="utf-8")):
-                    if link.startswith(("https://", "#")):
-                        continue
-                    target = (file.parent / link.split("#")[0]).resolve()
-                    self.assertTrue(target.is_relative_to(ROOT) and target.is_file(), link)
+        files = [
+            *ROOT.glob("*.md"),
+            *(ROOT / "contracts").glob("*.md"),
+            *DOCS.rglob("*.md"),
+        ]
+        for file in files:
+            for link in re.findall(r"\]\(([^)]+)\)", file.read_text(encoding="utf-8")):
+                if link.startswith(("https://", "http://", "#")):
+                    continue
+                target = (file.parent / link.split("#")[0]).resolve()
+                self.assertTrue(
+                    target.is_relative_to(ROOT) and target.is_file(),
+                    f"{file.relative_to(ROOT)} -> {link}",
+                )
 
     def test_saved_sample_matches_policy_and_schema(self):
-        example = json.loads((DOCS / "results/mutation-example.json").read_text())
-        result = json.loads((DOCS / "results/linux-summary.json").read_text())
+        example = json.loads((PHASE0 / "results/mutation-example.json").read_text())
+        result = json.loads((PHASE0 / "results/linux-summary.json").read_text())
         self.assertFalse(result["release_enabled"])
         self.assertFalse(result["actual_quarantine_tested"])
         self.assertEqual(result["policy_digest"], POLICY_HASH)

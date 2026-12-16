@@ -1,6 +1,8 @@
-# Architecture Visuals & Nano Banana (3 / Pro) Prompt Pack
+# Architecture Visuals & Regeneration Prompts
 
-All three architectural diagrams committed under `docs/images/` were generated directly via **Google Antigravity's built-in Nano Banana (`image-generator`)** and visually QA-checked for arrow routing and label accuracy. Keep these master prompts in version control so diagrams can be regenerated cleanly whenever the architecture evolves.
+This directory holds five architectural diagrams:
+- **English raster blueprints (`01`–`03`, `.jpg`):** Generated via **Google Antigravity Nano Banana (`image-generator`)** and visually QA-checked for orthogonal routing and label accuracy. Master regeneration prompts are preserved below.
+- **Finnish vector diagrams (`04`–`05`, `.svg`):** Hand-crafted scalable SVGs ([04-ylatason-arkkitehtuuri-fi.svg](04-ylatason-arkkitehtuuri-fi.svg), [05-kerroseristys-ja-eteneminen-fi.svg](05-kerroseristys-ja-eteneminen-fi.svg)) embedded in [../fi/KAAVIOT.md](../fi/KAAVIOT.md).
 
 ---
 
@@ -15,7 +17,7 @@ All three architectural diagrams committed under `docs/images/` were generated d
 
 ## Prompt 1 — The Invisible Box Architecture (`01-invisible-box-architecture.jpg`)
 
-![AI Agent Sandbox — The Invisible Box Architecture](images/01-invisible-box-architecture.jpg)
+![AI Agent Sandbox — The Invisible Box Architecture](01-invisible-box-architecture.jpg)
 
 ```text
 Create a high-resolution, 16:9 widescreen, enterprise software architecture diagram.
@@ -51,7 +53,7 @@ EXACT SPATIAL LAYOUT (4 clean zones):
 
 ## Prompt 2 — Causal Evidence Barrier & Fail-Closed Recovery (`02-evidence-barrier-and-containment.jpg`)
 
-![Zero Post-Breach Steps — Evidence Barrier & Fail-Closed Recovery](images/02-evidence-barrier-and-containment.jpg)
+![Zero Post-Breach Steps — Evidence Barrier & Fail-Closed Recovery](02-evidence-barrier-and-containment.jpg)
 
 ```text
 Create a high-resolution, 16:9 widescreen, enterprise software architecture sequence and state-flow diagram.
@@ -77,7 +79,7 @@ TWO-PANEL LAYOUT (Top 62%, Bottom 38%):
 
 ## Prompt 3 — Two-Stage Promotion Topology (`03-two-stage-promotion-topology.jpg`)
 
-![Two-Stage Promotion Topology — Workstation to Enterprise Kubernetes](images/03-two-stage-promotion-topology.jpg)
+![Two-Stage Promotion Topology — Workstation to Enterprise Kubernetes](03-two-stage-promotion-topology.jpg)
 
 ```text
 Create a high-resolution, 16:9 widescreen, enterprise deployment topology diagram.

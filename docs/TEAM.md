@@ -1,84 +1,71 @@
 # AI Lead Developer Playbook — 4-Developer Multi-Agent Operating Model
 
-This document defines the modern engineering management workflow used to coordinate **four distinct AI developers** under one human **AI Lead / Principal Engineer (Tatu)**. It is designed to scale directly from this workstation project to corporate AI-assisted software factories.
+This playbook defines the engineering workflow used to coordinate **four specialized AI developers** under one human **AI Lead / Release Authority (Tatu)**, incorporating the post-audit **Reality-Reset guardrails** (`AGENTS.md` §4).
 
 ---
 
 ## 1. The 5-Person Team (1 Human Lead + 4 Specialized AI Developers)
 
-Treating four frontier models as interchangeable generalists wastes both credits and specialized strengths. Instead, assign lanes by verified capability:
+Assign work by verified strength rather than treating frontier models as interchangeable generalists:
 
 | Team Member | Tooling & Rule Auto-Load | Assigned Role | Best Used For | Guardrail |
 |---|---|---|---|---|
-| **Tatu (Human)** | Terminal / IDE / `master` | **AI Lead & Release Authority** | Architecture sign-off, sprint assignment, PR diff inspection, `--no-ff` merges, ADR tie-breakers, security release gates | Never delegates `master` merge authority or corporate cluster deployment blindly |
-| **Gemini 4 Neon** | Google Antigravity (`AGENTS.md` + `.agents/skills/`) | **Principal Architect & Integrator** | Cross-subsystem architecture, integration glue, core Python modules, docs, Nano Banana visuals, sprint/backlog health | Must still receive cross-model security review on security-critical PRs |
-| **Claude Opus 5.5** | Claude Code (`CLAUDE.md` → `AGENTS.md`) | **Systems & Security Implementer** | High-leverage core builds (Gateway, Attestation, `seccheck` receiver, K8s manifests) & runtime debugging | Preserve Opus credits: assign high-impact core implementation, never boilerplate or mock loops |
-| **ChatGPT 6.3 Astra** | OpenAI Codex (`AGENTS.md` + `.agents/skills/`) | **Adversarial Security Auditor & Contract Engineer** | Ruthless threat-model PR reviews, boundary/race/SSRF/budget exploits, JSON Schemas, adversarial E2E tests | Bound by Anti-Yak-Shaving Contract: review real worktrees locally, `<=150 LOC` reproducers, max 2 rounds |
-| **Qwen4-35B-A3B** | VSCode / Cline (`.clinerules/01-project.md` → `AGENTS.md`) | **Scoped Feature & Tooling Developer** | Well-specified modules with strict file ownership (Export Gate, CLI, benchmark fixtures, unit test coverage) | Always give an explicit task card (`docs/tasks/`), concrete test command, and mandatory peer review |
+| **Tatu (Human)** | Terminal / IDE / `master` | **AI Lead & Release Authority** | Architecture sign-off, slice assignment, diff review, `--no-ff` merges (`GO!`), ADR tie-breakers, live VM runs | Never delegates `master` merge authority or security sign-off blindly |
+| **Gemini 4 Neon** | Google Antigravity (`AGENTS.md` + `.agents/skills/`) | **Principal Architect & Integrator** | Cross-subsystem architecture, integration glue, core Python modules, docs, Nano Banana visuals, `GO!` integration | Security-critical PRs still require cross-model review |
+| **Claude Opus 5.5** | Claude Code (`CLAUDE.md` → `AGENTS.md`) | **Systems & Security Implementer** | High-leverage core implementation (Gateway, Attestation, `seccheck` receiver, runtime debugging) & deep peer review | Preserve credits for high-leverage systems code — never mock spirals |
+| **ChatGPT 6.3 Astra** | OpenAI Codex (`AGENTS.md` + `.agents/skills/`) | **Adversarial Security Auditor & Contract Engineer** | Threat-model PR reviews, boundary/race/SSRF/budget exploits, JSON Schemas, concise `<=150 LOC` reproducers | Solo-PoC proportionality filter; max 2 review rounds |
+| **Qwen4-35B-A3B** | VSCode / Cline (`.clinerules/01-project.md` → `AGENTS.md`) | **Scoped Feature & Tooling Developer** | Well-specified modules with strict file ownership (Export Gate, CLI, benchmark fixtures, unit tests) | Explicit target paths in `ROADMAP.md` §5, concrete tests, mandatory peer review |
 
 ---
 
-## 2. How Every Tool Auto-Discovers Project Rules
+## 2. Zero-Boilerplate Rule & Skill Auto-Discovery
 
-Zero copy-pasting of 150-word boilerplate prompts. Every session automatically loads the repository's rules:
+Every AI tool automatically loads the same project constitution and skills:
 
 ```text
-AGENTS.md                            # Canonical rules (auto-loaded by Codex & Antigravity)
-├── CLAUDE.md                        # Thin pointer -> AGENTS.md (auto-loaded by Claude Code)
-├── .clinerules/01-project.md        # Thin pointer -> AGENTS.md (auto-loaded by VSCode / Cline)
+AGENTS.md                            # Canonical rules, I1–I10 invariants & §4 Reality-Reset (Codex & Antigravity)
+├── CLAUDE.md                        # Thin pointer -> AGENTS.md + docs/README.md (Claude Code)
+├── .clinerules/01-project.md        # Thin pointer -> AGENTS.md + docs/README.md (VSCode / Cline)
 └── .agents/skills/
     ├── security-review/SKILL.md     # Cross-model adversarial cybersecurity review rubric
-    └── slice-handoff/SKILL.md       # Pre-handoff checklist & structured report format
+    ├── slice-handoff/SKILL.md       # Pre-handoff checklist & structured report format
+    └── slice-integrate/SKILL.md     # Owner-authorized "GO!" merge, cleanup & ROADMAP update
 ```
 
-Launching any developer in its sibling worktree takes **one single line**:
-> *"Read AGENTS.md and `docs/tasks/M1.1-gateway.md`. Verify your worktree and branch, implement the slice, pass `make check`, and prepare your slice handoff."*
+Always check [README.md](README.md) (`docs/README.md`) first and read **only** `ACTIVE` docs needed for the assigned slice.
 
 ---
 
-## 3. The 5-Step AI Lead Cadence (Per Milestone Wave)
+## 3. Reality-Reset Cadence (2-Agent Default Loop)
 
-### Step 1 · Contract First (On `master`, Lead + Architect)
-Before fanning out parallel workers, freeze shared interfaces (`contracts/*.json`, `policy/`, shared dataclasses) in a small green commit on `master`. Disjoint module boundaries eliminate merge conflicts.
+Post-audit Standing Orders (`AGENTS.md` §4) replace 4-model fan-out with a lean, high-velocity loop:
 
-### Step 2 · Fan-Out Sibling Worktrees (Lead)
-Create one isolated worktree per slice from green `master`:
+### Step 1 · Scope One Small Slice (`<= 400 LOC` Product Cap)
+Every slice must close a `P0`/`P1`/`M2` item in [ROADMAP.md](ROADMAP.md) §5 or fix a bug observed in a live VM run, and name the exact live run it unblocks. Frozen Stage-2 paths (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) are strictly off-limits.
+
+### Step 2 · Create Sibling Worktree Off Green `master`
 ```bash
-python3 -B tools/wt.py create m1-gateway
-python3 -B tools/wt.py create m1-observe
-python3 -B tools/wt.py create m1-export
+python3 -B tools/wt.py create <slice>   # -> ../agent-sandbox-poc-<slice> (feat/<slice>)
 python3 -B tools/wt.py list
 ```
-Update [SPRINT.md](SPRINT.md) so every developer knows its exact owned paths, read-only dependencies, and assigned reviewer.
 
-### Step 3 · Parallel Implementation (Assigned Developers)
-Each developer works strictly in its own worktree directory (`../agent-sandbox-poc-<slice>`), runs `make check` locally, writes both positive and adversarial negative tests, commits cleanly, and produces a structured handoff (`slice-handoff` skill).
+### Step 3 · Implement & Produce Unmocked Proof (Builder)
+- Edit only assigned paths inside `../agent-sandbox-poc-<slice>`.
+- Run `make check` (`<5 s`), targeted tests, and at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command).
+- Stage files explicitly (`git add -- <files>`), check `git diff --cached --check`, commit cleanly, and hand off per `.agents/skills/slice-handoff/SKILL.md`.
 
-### Step 4 · Mandatory Cross-Model Adversarial Review (Reviewer ≠ Author)
-Point a **different model** (usually Codex/Astra or Claude Code) at the same worktree in read-only audit mode:
-> *"Review branch `feat/m1-gateway` against `master` using `.agents/skills/security-review/SKILL.md` and `docs/tasks/M1.1-gateway.md`. Report only verified findings tagged CRITICAL / HIGH / MEDIUM / NIT."*
+### Step 4 · Single Cross-Model Adversarial Review (`Author != Reviewer`)
+Point one different model at the worktree in read-only audit mode using `.agents/skills/security-review/SKILL.md`:
+- Only `CRITICAL` and `HIGH` findings matching the **Solo-PoC Proportionality Filter** block merge.
+- Reviewer executes and pastes its own unmocked proof / reproducer (`<=150 LOC` for blocking findings).
+- Maximum **1 fix commit (2 review rounds)**; escalate any remaining disagreement directly to Tatu for a binding decision.
 
-- Only `CRITICAL` and `HIGH` findings block merge.
-- Author fixes blocking findings on the same branch (max **2 review rounds**).
-- If any disagreement remains after round 2, **Tatu (Lead)** makes a 1-minute binding decision.
-
-### Step 5 · Lead Integration & Cleanup (On `master`)
+### Step 5 · Owner-Authorized Integration (`GO!`)
+After `APPROVE` and Tatu's `GO!`, run `.agents/skills/slice-integrate/SKILL.md` on `master`:
 ```bash
-# In main repo (master):
-python3 -B tools/wt.py check m1-gateway
-git diff master..feat/m1-gateway
-git merge --no-ff -m "[M1.1] Merge hardened LLM Gateway" feat/m1-gateway
-make check
-python3 -B tools/wt.py remove m1-gateway
+BASE="$(git merge-base master feat/<slice>)"
+python3 -B tools/wt.py check <slice> --base "$BASE"
+git merge --no-ff -m "[<Scope>] Merge <summary>" feat/<slice>
+python3 -B tools/wt.py remove <slice>
 ```
-Update `docs/ROADMAP.md` & `docs/SPRINT.md`, regenerate `make backlog`, and open the next wave.
-
----
-
-## 4. Why This Scales to Your Corporate AI Software Factory
-
-Every practice above maps 1:1 to enterprise AI-assisted engineering governance:
-- **Deterministic boundaries** (Git worktrees + owned paths + immutable contracts) prevent multi-agent chaos.
-- **Cross-model adversarial review** catches single-model blind spots (e.g., Codex catching Claude's negative `max_tokens` bug; Gemini catching the streaming Evidence Barrier bypass).
-- **Automated Tier 1 / Tier 2 / Tier 3 gates** keep human review focused on architecture and risk rather than syntax or lint trivia.
-- **The Anti-Yak-Shaving Contract** guarantees high cybersecurity standards stay attached to *shippable, real-runtime systems* instead of drifting into theoretical simulations.
+Update **only** [ROADMAP.md](ROADMAP.md) (single active tracker — historical [SPRINT.md](archive/m1-sprint/SPRINT.md) is frozen), verify `make check`, commit, and push `master` to `origin`.
