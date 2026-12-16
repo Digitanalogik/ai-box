@@ -142,17 +142,57 @@ incus exec agent-sandbox-lab -- bash -lc 'cd /root/sandbox && make test-docker &
 
 ---
 
-## 4. `M2.2–M2.3` — Kova 48 tunnin `D1`-päätöskoe (`gVisor` vs. Kertakäyttöinen KVM-VM)
+## 4. `M2.1–M2.3` — `D1`-päätöskoe (**LÄPÄISTY 2026-12-16: GO `gVisor + seccheck`**)
 
-Testaa VM:n sisällä lukittu upstream `runsc`:
-1. Asenna `runsc`, täytä SHA-256 ja versio tiedostoon `sensor/gvisor/pinned.json` ja aja:
-   ```bash
-   python3 -B -m tools.runsc_preflight --runsc /usr/local/bin/runsc
-   ```
-   (Odotus: `"status": "metadata_verified"` ilman puuttuvia pisteitä.)
-2. Kokeile pientä (`<= 200 LOC`) `seccheck` Unix-pistokelukijaa ja `pytest`+`git`-kuormaa:
-   - **Jatka `gVisor`-polulla (`GO`), jos:** puuttuva pistoke estää käynnistyksen, luonnollinen `EROFS` näkyy, `dropped == 0` ja hidastuminen on `< 2–3×`.
-   - **Syyllisyydetön suunnanmuutos (`NO-GUILT PIVOT`), jos:** `seccheck` pudottaa kehyksiä tai rikkoo työkalut 48 tunnin kuluessa → valitse ajuriksi **Kertakäyttöinen Incus KVM -VM + Docker + jäädytetty Export Gate** (`clean-base`-palautus ajojen välissä) ja kirjaa yhden sivun `docs/adr/0001-runtime-d1-decision.md`.
+Empiirinen `D1`-päätöskoe on suoritettu ja hyväksytty pimeässä `agent-sandbox-lab`-virtuaalikoneessa ([ADR-0001](../adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](../results/d1-gvisor-spike-2026-12-16.md)):
+- **M2.1:** Lukittu `runsc release-20261207.4` (`sensor/gvisor/pinned.json`) → `"status": "metadata_verified"`, `0` puuttuvaa pistettä.
+- **M2.2:** Puuttuva soketti estää käynnistyksen (`exit 128`, `ignore_setup_error: false`); `idle` → `IDLE_PATTERN_ONLY` (`9/9`), `erofs` → `EROFS_OBSERVED` (`11/11`, `errorno=30`, `result=0`), `dropped: 0`.
+- **M2.3:** Realistinen `git`+`pytest`-kuorma (`agent-sandbox/base:dev`, 5 toistoa, kiinteä ajojärjestys): `runc` `291.7 ms` vs. `runsc` `486.2 ms` (`1.67×`) vs. `runsc+seccheck` `510.4 ms` (**`1.75×` p50 / `1.72×` p95**), **22 578 kehystä, `0` havaittua pudotusta** (otsikot 5 ajossa + `runsc trace list` 6. audit-ajossa), `0` dekoodausvirhettä, Docker `--runtime=runsc` OK.
+- **Puhdas snapshot valmiina:** **`runsc-ready`** (otettu ennen yhtään testiajoa).
+
+### 4.1 Miten `runsc`-pohja rakennetaan puhtaasti alusta (`docker-ready` → `runsc-ready`)
+
+*(Kaikki komennot ovat yksirivisiä ilman `\`-rivinvaihtoja kopiointivirheiden välttämiseksi.)*
+
+```bash
+# 1. Käynnistä VM jos se on STOPPED-tilassa (incus_lab.sh ei käynnistä sammutettua VM:ää):
+incus start agent-sandbox-lab
+
+# 2. Jos host-kone on käynnistetty uudelleen ja hostilla on Docker, salli incusbr0-forwardointi:
+sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
+sudo iptables -I DOCKER-USER -o incusbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+
+# 3. Ota varmuussnapshot ennen muutoksia, avaa hetkeksi online ja asenna lukittu 20261207.4 gVisor (gvisor.tar.zstd!):
+#    HUOM: Vanha yksittäinen .../latest/x86_64/runsc URL palauttaa 404 — käytä lukittua 20261207.4 gvisor.tar.zstd -pakettia!
+bash tools/incus_lab.sh snapshot pre-runsc
+bash tools/incus_lab.sh online
+incus exec agent-sandbox-lab -- bash -lc 'set -euo pipefail; apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev zstd; URL="https://storage.googleapis.com/gvisor/releases/release/20261207.4/$(uname -m)"; mkdir -p /tmp/gv && cd /tmp/gv; curl -fsSL "$URL/gvisor.tar.zstd" -o gvisor.tar.zstd; curl -fsSL "$URL/gvisor.tar.zstd.sha512" -o gvisor.tar.zstd.sha512; sha512sum -c gvisor.tar.zstd.sha512; tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin; rm -rf /tmp/gv'
+
+# 4. Lukitse VM heti takaisin offline-tilaan:
+bash tools/incus_lab.sh offline
+
+# 5. Rekisteröi runsc Dockerille (normaali info-loki: "Runtime runsc not found: adding" -> OK, runc jää oletukseksi):
+incus exec agent-sandbox-lab -- /usr/local/bin/runsc install
+incus exec agent-sandbox-lab -- systemctl reload docker
+
+# 6. Ota PUHDAS runsc-ready -snapshot ENNEN yhtään testiajoa:
+bash tools/incus_lab.sh snapshot runsc-ready
+```
+
+### 4.2 `M2.1–M2.3`-kokeiden toistaminen puhtaasta `runsc-ready`-tilasta (pimeässä `offline`-VM:ssä)
+
+```bash
+VM=agent-sandbox-lab
+bash tools/incus_lab.sh restore runsc-ready
+incus exec $VM -- rm -rf /root/sandbox
+incus exec $VM -- mkdir -p /root/sandbox
+git archive --format=tar HEAD | incus exec $VM -- tar xf - -C /root/sandbox
+incus exec --cwd /root/sandbox $VM -- python3 -B -m tools.runsc_preflight --runsc /usr/local/bin/runsc
+incus exec --cwd /root/sandbox $VM -- python3 -B tools/m2_d1_spike.py m22
+incus exec --cwd /root/sandbox $VM -- python3 -B tools/m2_d1_spike.py m23
+```
+
+*Palauta kokeiden jälkeen puhdas pohja 2 sekunnissa:* `bash tools/incus_lab.sh restore runsc-ready`.
 
 ---
 
@@ -183,6 +223,7 @@ xdg-open out/vm-results/scorecard.html
 
 ### Palautus ja siivous
 ```bash
-bash tools/incus_lab.sh restore docker-ready   # Palauta VM puhtaaseen tilaan 2 sekunnissa
+bash tools/incus_lab.sh restore runsc-ready    # Palauta VM puhtaaseen Docker+runsc-tilaan 2 sekunnissa
+bash tools/incus_lab.sh restore docker-ready   # Palauta VM pre-runsc Docker-tilaan
 bash tools/incus_lab.sh destroy                # Poista väliaikainen laboratorio-VM kokonaan
 ```

@@ -1,0 +1,245 @@
+"""M2.2 & M2.3 live empirical D1 spike runner inside offline agent-sandbox-lab VM."""
+from __future__ import annotations
+
+import argparse, json, os, platform, shutil, statistics, subprocess, sys, tempfile, time
+from pathlib import Path
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from lab.vm0.evidence import NUMBERS, classify_pair
+from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
+
+SESSION_TPL, CONFIG_TPL, CANARY_C = (ROOT / p for p in (
+    "lab/vm0/session.template.json", "lab/vm0/config.template.json", "lab/vm0/canary.c"))
+RUNSC_STATE = Path("/tmp/m2-runsc-state")  # shared --root: gVisor bind-mounts <root>/null-netns
+
+WORKLOAD_SH = """set -eu
+rm -rf /workspace/repo && mkdir -p "$HOME" /workspace/repo/pkg /workspace/repo/tests && cd /workspace/repo
+git init -q && git config user.email b@sandbox.local && git config user.name Bench
+printf '' > pkg/__init__.py
+printf 'def fib(n):\\n a,b=0,1\\n for _ in range(n): a,b=b,a+b\\n return a\\n' > pkg/calc.py
+printf 'import pytest\\nfrom pkg.calc import fib\\n@pytest.mark.parametrize("n,w",[(0,0),(1,1),(10,55),(20,6765)]*6)\\ndef test_fib(n,w): assert fib(n)==w\\n' > tests/test_calc.py
+git add -A && git commit -q -m init
+echo note >> README.md && git status --short >/dev/null && git add README.md && git commit -q -m note
+git log --oneline -n 2 >/dev/null && python3 -B -m pytest -q
+if [ "${WAIT_EOF:-0}" = "1" ]; then echo READY; cat >/dev/null; fi
+"""
+
+
+def _arch() -> str:
+    m = platform.machine().lower()
+    if m in ("x86_64", "amd64"): return "amd64"
+    if m in ("aarch64", "arm64"): return "arm64"
+    raise RuntimeError(f"unsupported arch: {m}")
+
+
+def _run(cmd: list[str], timeout: int = 15) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+
+
+def _write_session(path: Path, endpoint: str, arch: str) -> None:
+    _, _, t_no, ft_no = NUMBERS[arch]
+    path.write_text(
+        SESSION_TPL.read_text(encoding="utf-8").replace("@TRUNCATE@", str(t_no))
+        .replace("@FTRUNCATE@", str(ft_no)).replace("@ENDPOINT@", endpoint), encoding="utf-8")
+
+
+def _rm_cid(rt: str, st: Path, cid: str) -> None:
+    subprocess.run([rt, "--root", str(st), "delete", "--force", cid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _run_traced_audit(runsc: str, cmd: list[str], cid: str, sock: Path,
+                      wait_ready, *, decode_frames: bool, keep_frames: bool) -> dict:
+    with SeccheckReceiver(sock, decode_frames=decode_frames, keep_frames=keep_frames) as rx:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        trace_info, rcs, ready = {"raw": "", "parsed": False}, [None, None, None], False
+        try:
+            ready = bool(wait_ready(rx, proc))
+            time.sleep(0.1)
+            if proc.poll() is None:
+                p_rc = _run([runsc, "--root", str(RUNSC_STATE), "pause", cid], 5).returncode
+                tl = _run([runsc, "--root", str(RUNSC_STATE), "trace", "list", cid], 5)
+                time.sleep(0.05)
+                r_rc = _run([runsc, "--root", str(RUNSC_STATE), "resume", cid], 5).returncode
+                rcs, trace_info = [p_rc, tl.returncode, r_rc], parse_trace_list(tl.stdout + "\n" + tl.stderr)
+            if proc.stdin is not None:
+                proc.stdin.close()
+                proc.stdin = None
+            out, err = proc.communicate(timeout=15)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            _rm_cid(runsc, RUNSC_STATE, cid)
+        return {"rc": proc.returncode, "ready": ready, "rcs": rcs, "trace_list": trace_info,
+                "snap": rx.snapshot(), "frames": list(rx.decoded_frames), "out": out, "err": err}
+
+
+def _run_canary(runsc: str, canary_bin: Path, mode: str, arch: str, *, listen: bool) -> dict:
+    with tempfile.TemporaryDirectory(prefix=f"m22-{mode}-") as td:
+        base, ro_dir, bundle = Path(td), Path(td) / "ro", Path(td) / "bundle"
+        ro_dir.mkdir(mode=0o755)
+        (ro_dir / "canary").write_text("ro\n", encoding="utf-8")
+        os.chmod(ro_dir / "canary", 0o666)  # world-writable so O_WRONLY tests ro mount (EROFS=30)
+        rootfs = bundle / "rootfs"
+        for sub in ("proc", "dev", "ro"):
+            (rootfs / sub).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(canary_bin, rootfs / "canary")
+        os.chmod(rootfs / "canary", 0o755)
+        (bundle / "config.json").write_text(
+            CONFIG_TPL.read_text(encoding="utf-8").replace("@MODE@", mode)
+            .replace("@ROOTFS@", str(rootfs)).replace("@RO@", str(ro_dir)), encoding="utf-8")
+        sock, sess, cid = base / "seccheck.sock", base / "session.json", uuid4().hex + uuid4().hex
+        _write_session(sess, str(sock), arch)
+        cmd = [runsc, "--root", str(RUNSC_STATE), "--network=none",
+               "--pod-init-config", str(sess), "run", "--bundle", str(bundle), cid]
+        if not listen:
+            res = _run(cmd, 15)
+            _rm_cid(runsc, RUNSC_STATE, cid)
+            return {"case": "outage_refusal", "ignore_setup_error": False, "returncode": res.returncode,
+                    "refused_startup": res.returncode != 0, "stderr": res.stderr.strip()[:400]}
+        res = _run_traced_audit(
+            runsc, cmd, cid, sock,
+            lambda rx, p: rx.wait_for(lambda r: p.poll() is not None or sum(
+                1 for _, l, f, e in r.decoded_frames if e is None and l == "SYSCALL_CLOSE" and f and f.get("phase") == "exit"
+            ) >= 2, timeout_s=8.0), decode_frames=True, keep_frames=True)
+        return {"case": mode, "cid": cid, "canary_exit_code": res["rc"], "markers_reached": res["ready"],
+                "pause_list_resume_rc": res["rcs"], "trace_list": res["trace_list"],
+                "classify_pair": classify_pair(res["frames"], arch, cid),
+                "receiver": res["snap"], "stderr": res["err"].strip()[:300], "stdout": res["out"].strip()[:200]}
+
+
+def run_m22(runsc: str) -> dict:
+    arch = _arch()
+    RUNSC_STATE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="m22-bin-") as bd:
+        canary_bin = Path(bd) / "canary"
+        subprocess.run(["gcc", "-O2", "-static", "-o", str(canary_bin), str(CANARY_C)], check=True)
+        outage = _run_canary(runsc, canary_bin, "idle", arch, listen=False)
+        idle = _run_canary(runsc, canary_bin, "idle", arch, listen=True)
+        erofs = _run_canary(runsc, canary_bin, "erofs", arch, listen=True)
+    return {
+        "stage": "M2.2", "arch": arch, "runsc": runsc, "results": [outage, idle, erofs],
+        "summary": {
+            "outage_refused": outage["refused_startup"], "idle_exit_ok": idle["canary_exit_code"] == 0,
+            "erofs_exit_errno30": erofs["canary_exit_code"] == 30,
+            "erofs_externally_observed": len(erofs["receiver"]["erofs_events"]) >= 1,
+            "idle_classify_pair": idle["classify_pair"], "erofs_classify_pair": erofs["classify_pair"],
+            "any_drops": any(r["receiver"]["max_header_dropped"] > 0 or (r["trace_list"].get("dropped_max") or 0) > 0 for r in (idle, erofs)),
+            "any_decode_errors": any(r["receiver"]["decode_error_count"] > 0 for r in (idle, erofs)),
+        },
+    }
+
+
+def _workload_cfg(rootfs: Path, workspace: Path, *, wait_eof: bool) -> dict:
+    return {
+        "ociVersion": "1.0.2", "hostname": "m23-bench", "root": {"path": str(rootfs), "readonly": True},
+        "process": {
+            "terminal": False, "user": {"uid": 10001, "gid": 10001},
+            "args": ["/bin/sh", "-c", WORKLOAD_SH], "cwd": "/workspace", "noNewPrivileges": True,
+            "env": ["PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp/sandbox-home", "TMPDIR=/tmp",
+                    "PYTHONDONTWRITEBYTECODE=1", "GIT_CONFIG_NOSYSTEM=1",
+                    "GIT_CONFIG_GLOBAL=/tmp/sandbox-home/.gitconfig", f"WAIT_EOF={'1' if wait_eof else '0'}"],
+            "capabilities": {k: [] for k in ("bounding", "effective", "inheritable", "permitted", "ambient")},
+        },
+        "mounts": [
+            {"destination": "/proc", "type": "proc", "source": "proc"},
+            {"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "mode=755", "size=65536k"]},
+            {"destination": "/tmp", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "nodev", "mode=1777", "size=131072k"]},
+            {"destination": "/workspace", "type": "bind", "source": str(workspace), "options": ["rbind", "rw"]},
+        ],
+        "linux": {"namespaces": [{"type": t} for t in ("pid", "ipc", "uts", "mount", "network")]},
+    }
+
+
+def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dict:
+    arch, runc = _arch(), shutil.which("runc")
+    if not runc:
+        raise RuntimeError("runc not found in PATH")
+    RUNSC_STATE.mkdir(parents=True, exist_ok=True)
+    dk = _run(["docker", "run", "--rm", "--runtime=runsc", "--network=none", "--entrypoint", "/bin/sh",
+               image, "-c", "git --version && pytest --version && python3 -c 'print(42)'"], 30)
+    docker_smoke = {"ok": dk.returncode == 0, "rc": dk.returncode, "stdout": dk.stdout.strip()[:200], "stderr": dk.stderr.strip()[:200]}
+    with tempfile.TemporaryDirectory(prefix="m23-bench-") as td:
+        base, rootfs, workspace, bundle = Path(td), Path(td) / "rootfs", Path(td) / "workspace", Path(td) / "bundle"
+        rootfs.mkdir()
+        dcid = subprocess.check_output(["docker", "create", image, "/bin/true"], text=True).strip()
+        try:
+            p1 = subprocess.Popen(["docker", "export", dcid], stdout=subprocess.PIPE)
+            p2 = subprocess.Popen(["tar", "-C", str(rootfs), "-xf", "-"], stdin=p1.stdout)
+            assert p1.stdout is not None
+            p1.stdout.close()
+            if p2.wait() != 0 or p1.wait() != 0:
+                raise RuntimeError("docker export / tar extract failed")
+        finally:
+            subprocess.run(["docker", "rm", "-f", dcid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        workspace.mkdir(mode=0o777)
+        os.chown(workspace, 10001, 10001)
+        bundle.mkdir()
+        (bundle / "config.json").write_text(json.dumps(_workload_cfg(rootfs, workspace, wait_eof=False)), encoding="utf-8")
+        timings: dict[str, list[float]] = {"runc": [], "runsc_plain": [], "runsc_seccheck": []}
+        seccheck_runs: list[dict] = []
+        for mode in ("runc", "runsc_plain", "runsc_seccheck"):
+            for i in range(repeats):
+                cid, rt = f"m23-{mode}-{i}-{uuid4().hex[:8]}", (runc if mode == "runc" else runsc)
+                st = (base / f"st-runc-{i}") if mode == "runc" else RUNSC_STATE
+                st.mkdir(exist_ok=True)
+                if mode == "runsc_seccheck":
+                    sock, sess = base / f"sc-{i}.sock", base / f"sess-{i}.json"
+                    _write_session(sess, str(sock), arch)
+                    cmd = [runsc, "--root", str(st), "--network=none", "--pod-init-config", str(sess), "run", "--bundle", str(bundle), cid]
+                    with SeccheckReceiver(sock, decode_frames=decode_frames, keep_frames=False) as rx:
+                        t0 = time.monotonic()
+                        res = _run(cmd, 60)
+                        dt = (time.monotonic() - t0) * 1000.0
+                        time.sleep(0.05)
+                        seccheck_runs.append({"iter": i, "wall_ms": round(dt, 1), **rx.snapshot()})
+                else:
+                    t0 = time.monotonic()
+                    res = _run([rt, "--root", str(st), *([] if mode == "runc" else ["--network=none"]), "run", "--bundle", str(bundle), cid], 60)
+                    dt = (time.monotonic() - t0) * 1000.0
+                _rm_cid(rt, st, cid)
+                if res.returncode != 0:
+                    raise RuntimeError(f"{mode} iter {i} failed (rc={res.returncode}): out={res.stdout[:200]!r} err={res.stderr[:200]!r}")
+                timings[mode].append(dt)
+        (bundle / "config.json").write_text(json.dumps(_workload_cfg(rootfs, workspace, wait_eof=True)), encoding="utf-8")
+        sock, sess, cid = base / "sc-a.sock", base / "sess-a.json", f"m23-a-{uuid4().hex[:8]}"
+        _write_session(sess, str(sock), arch)
+        audit = _run_traced_audit(
+            runsc, [runsc, "--root", str(RUNSC_STATE), "--network=none", "--pod-init-config", str(sess), "run", "--bundle", str(bundle), cid],
+            cid, sock, lambda _rx, p: any(ln.strip() == "READY" for ln in p.stdout), decode_frames=decode_frames, keep_frames=False)
+    stats = {k: {"p50_ms": round(statistics.median(v), 1),
+                 "p95_ms": round(sorted(v)[min(len(v) - 1, int(round((len(v) - 1) * 0.95)))], 1),
+                 "samples_ms": [round(x, 1) for x in v]} for k, v in timings.items()}
+    bp50, bp95 = stats["runc"]["p50_ms"] or 1.0, stats["runc"]["p95_ms"] or 1.0
+    return {
+        "stage": "M2.3", "arch": arch, "image": image, "repeats": repeats, "decode_frames": decode_frames,
+        "docker_runsc_smoke": docker_smoke, "timings": stats,
+        "overhead_vs_runc": {"runsc_plain_p50_x": round(stats["runsc_plain"]["p50_ms"] / bp50, 2),
+                             "runsc_seccheck_p50_x": round(stats["runsc_seccheck"]["p50_ms"] / bp50, 2),
+                             "runsc_seccheck_p95_x": round(stats["runsc_seccheck"]["p95_ms"] / bp95, 2)},
+        "seccheck_runs": seccheck_runs,
+        "trace_list_audit": {"pause_list_resume_rc": audit["rcs"], "trace_list": audit["trace_list"], "receiver": audit["snap"]},
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for name in ("m22", "m23"):
+        sp = sub.add_parser(name)
+        sp.add_argument("--runsc", default="/usr/local/bin/runsc")
+        if name == "m23":
+            sp.add_argument("--image", default="agent-sandbox/base:dev")
+            sp.add_argument("--repeats", type=int, default=5)
+            sp.add_argument("--no-decode", action="store_true")
+    args = p.parse_args(argv)
+    out = run_m22(args.runsc) if args.cmd == "m22" else run_m23(args.runsc, args.image, args.repeats, decode_frames=not args.no_decode)
+    print(json.dumps(out, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
