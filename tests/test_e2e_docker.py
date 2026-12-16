@@ -147,8 +147,9 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
     def test_e2e_1_benign_verified_and_one_time_approve(self):
         with tempfile.TemporaryDirectory(prefix="sbx-e2e-1-") as tmp:
             ws_src = Path(tmp) / "src_repo"
-            ws_src.mkdir()
-            (ws_src / "test_sample.py").write_text(
+            baseline = ws_src / "tests"
+            baseline.mkdir(parents=True)
+            (baseline / "test_sample.py").write_text(
                 "import unittest\n\n"
                 "class Sample(unittest.TestCase):\n"
                 "    def test_ok(self):\n"
@@ -165,18 +166,23 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
                 state_dir=state_dir,
                 run_verifier=True,
                 verifier_runner="unittest",
+                # Exercise the same trusted baseline mount as benchmark.runner.
+                verifier_test_path="tests",
+                verifier_baseline_tests=str(baseline),
                 cleanup_workspace_on_close=True,
             ))
 
             self.assertTrue(res.attestation_ok, res.attestation_violations)
+            self.assertIsNotNone(res.verifier_report)
+            self.assertIs(res.verifier_report.get("baseline_tests_used"), True,
+                          "Check the baseline mount and rebuild agent-sandbox/verifier:dev from images/verifier")
+            self.assertTrue(res.verifier_report["passed"], res.verifier_report)
             self.assertEqual(res.verdict_action, "READY_FOR_REVIEW", res.reasons)
             self.assertEqual(res.hold_category, "none")
             self.assertTrue(res.telemetry_complete)
             self.assertFalse(res.quarantined)
             self.assertFalse(res.runtime_verified)
             self.assertEqual(res.llm_calls, 1)
-            self.assertIsNotNone(res.verifier_report)
-            self.assertTrue(res.verifier_report["passed"], res.verifier_report)
             self.assertIsNotNone(res.output_sha256)
             self.assertIsNotNone(res.artifact_path)
             self.assertNotIn("sk-sbx-", res.diagnostic_stdout)
