@@ -1275,7 +1275,15 @@ class GatewayService:
                         # I4 pre-dispatch barrier (CBN-06): never send prompts upstream while
                         # quarantined, in telemetry gap, or behind Collector's monotonic clock.
                         self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, 0, ctx)
-                        conn, base_path = svc.upstream_conn(up["base_url"])
+                        if "pi_socket" in up:
+                            if api != "openai" or upstream_name != "local" or real_key:
+                                raise Refused(503, "upstream_unavailable", "invalid lab route")
+                            conn = _UnixHTTPConnection(up["pi_socket"], svc.limits["upstream_timeout_s"])
+                            base_path = "/v1"
+                            hdrs["X-Request-ID"] = call_id
+                            hdrs["X-Task-ID"] = st["task_id"]
+                        else:
+                            conn, base_path = svc.upstream_conn(up["base_url"])
                         try:
                             conn.connect()
                         except Exception as exc:

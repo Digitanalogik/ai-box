@@ -155,6 +155,7 @@ class RunConfig:
     max_tokens: int | None = None
     stream_probe: bool = False
     seccheck: bool = False
+    pi_socket: str | None = None
     command: tuple[str, ...] | None = None
     mock_scenario: str = "benign"
     mock_chunk_delay_s: float = 0.0
@@ -1276,6 +1277,12 @@ class DockerOrchestrator:
                 upstream_url=cfg.upstream_url,
                 upstream_model=cfg.upstream_model,
             )
+            if cfg.pi_socket is not None:
+                if (cfg.data_class != "internal" or cfg.upstream_model != "qwen4"
+                        or cfg.upstream_url or not cfg.seccheck or os.environ.get("LOCAL_AI_API_KEY")):
+                    raise OrchestratorError("invalid private Pi route")
+                gw_cfg["upstreams"]["local"]["pi_socket"] = cfg.pi_socket
+                gw_cfg["limits"]["max_inflight_per_key"] = 1
             if cfg.data_class == "internal" or cfg.upstream_url is not None:
                 route_up = gw_cfg["logical_models"]["coder"][cfg.data_class][0]
                 _check_local_upstream_binding(gw_cfg["upstreams"][route_up]["base_url"])
@@ -1727,7 +1734,8 @@ class DockerOrchestrator:
                 sensor_counts["sink_dropped"] = trace["dropped_max"]
                 if not (drained and healthy and sensor_counts["frames"]
                         and trace["sessions"] == ["Default"] and trace["dropped_values"] == [0]):
-                    sensor_event("coverage_gap", reason="lost")
+                    if not collector.evidence(cid, 0).get("gap"):
+                        sensor_event("coverage_gap", reason="lost")
                 rx.stop()
                 rx = None
 

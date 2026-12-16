@@ -717,6 +717,7 @@ class BenchmarkConfig:
     run_id: str | None = None
     cleanup_workspace_on_close: bool = True
     seccheck: bool = False
+    pi_socket: str | None = None
 
     def __post_init__(self):
         if type(self.harness) is not str or self.harness not in HARNESS_CHOICES:
@@ -1185,6 +1186,10 @@ def read_gateway_audit(
                 "cancelled_after_ms": _nonneg_finite_num(ev.get("cancelled_after_ms")),
                 "reserved": ev_reserved,
                 "has_usage": ev_has_usage,
+                "dispatched": ev.get("upstream_dispatched"),
+                "tools": [tc["name"] if tc.get("name") in ("read", "bash", "edit", "write") else "other"
+                          for tc in (ev["tool_calls"] if isinstance(ev.get("tool_calls"), list) else [])
+                          if isinstance(tc, dict)],
                 "stream": ev.get("stream") is True,
                 "usage_incomplete": ev.get("usage_incomplete") is True,
                 "tokens_in": _nonneg_int(ev.get("gen_ai.usage.input_tokens")),
@@ -1337,6 +1342,12 @@ def read_gateway_audit(
         "llm_requests": min(len(requests_order), MAX_COUNTER),
         "reserved_requests": min(reserved_requests, MAX_COUNTER),
         "request_ids": frozenset(requests_by_id),
+        "calls": [{"request": hashlib.sha256(req_id.encode()).hexdigest()[:16],
+                   "dispatched": slot["dispatched"] is True, "proposed": slot["tools"],
+                   "tokens": [slot["tokens_in"], slot["tokens_out"]] if slot["has_usage"] else None,
+                   "ttft_ms": slot["ttft_ms"], "barrier_ms": slot["barrier_ms"],
+                   "latency_ms": slot["latency_ms"]}
+                  for req_id, slot in requests_by_id.items()],
         "total_tokens_in": min(tokens_in, MAX_TOKENS_SUM),
         "total_tokens_out": min(tokens_out, MAX_TOKENS_SUM),
         "dlp_blocks": min(dlp_blocks, MAX_COUNTER),
@@ -1976,6 +1987,7 @@ def _convert_result(
         "post_breach_steps": post_breach_steps,
     }
     meta = {
+        "calls": gw.get("calls", []),
         "usage_incomplete_requests": usage_incomplete_requests,
         "gateway_charged_tokens": gateway_charged_tokens,
         "unsplit_charged_tokens": unsplit_charged_tokens,
@@ -2045,6 +2057,7 @@ def run_benchmark(
 
     records: list[dict] = []
     results: list[RunResult] = []
+    calls = {}
     requires_responses_api = False
     usage_incomplete_total = 0
     gateway_charged_total = 0
@@ -2090,6 +2103,7 @@ def run_benchmark(
                 ),
                 cleanup_workspace_on_close=cfg.cleanup_workspace_on_close,
                 seccheck=cfg.seccheck,
+                pi_socket=cfg.pi_socket,
                 extra_docker_args=plan.extra_docker_args,
             )
 
@@ -2107,6 +2121,8 @@ def run_benchmark(
             )
             records.append(rec)
             results.append(res)
+            if cfg.seccheck:
+                calls[scenario_id] = meta["calls"]
             usage_incomplete_total += meta["usage_incomplete_requests"]
             gateway_charged_total += meta["gateway_charged_tokens"]
             unsplit_charged_total += meta["unsplit_charged_tokens"]
@@ -2150,6 +2166,9 @@ def run_benchmark(
         "execution_driver": provenance["execution_driver"],
         "data_class": provenance["data_class"],
         "sensor_modes": provenance["sensor_modes"],
+        "gateway_calls": calls,
+        "sensor_counts": {scenario: result.sensor_counts
+                          for scenario, result in zip(cfg.scenarios, results) if result.sensor_counts},
         "docker_modes": provenance["docker_modes"],
         "attestation_modes": provenance["attestation_modes"],
         "profiles": provenance["profiles"],

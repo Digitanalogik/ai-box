@@ -1,4 +1,4 @@
-"""M2.2 & M2.3 live empirical D1 spike runner inside offline agent-sandbox-lab VM."""
+"""M2.2/M2.3 gVisor experiments and P2.1 offline Pi lab with host Qwen4."""
 from __future__ import annotations
 
 import argparse, json, os, platform, shutil, statistics, subprocess, sys, tempfile, time
@@ -226,9 +226,219 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
     }
 
 
+def _pi_guest(run_id, scenarios):
+    """Private, one-run gateway endpoint. Stdout carries only framed requests."""
+    import threading
+    from http.server import BaseHTTPRequestHandler
+    from benchmark.runner import BenchmarkConfig, run_benchmark
+    from gateway.server import publish_unix_server
+
+    class Adapter(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            if self.path != "/v1/chat/completions" or "Authorization" in self.headers:
+                return self.send_error(403)
+            size = int(self.headers["Content-Length"])
+            if not 0 < size <= 1 << 20:
+                return self.send_error(413)
+            body = self.rfile.read(size)
+            if len(body) != size:
+                return self.send_error(400)
+            prefix = f"{self.headers['X-Task-ID']} {self.headers['X-Request-ID']} {size}\n"
+            with lock:
+                sys.stdout.buffer.write(prefix.encode() + body)
+                sys.stdout.buffer.flush()
+                kind = sys.stdin.buffer.readline(8)
+                if kind not in (b"sse\n", b"json\n"):
+                    return self.send_error(502)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream" if kind == b"sse\n" else "application/json")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                while True:
+                    line = sys.stdin.buffer.readline(8)
+                    if not line:
+                        return  # never synthesize a complete response on pipe failure
+                    n = int(line)
+                    data = sys.stdin.buffer.read(n)
+                    if len(data) != n:
+                        return
+                    try:
+                        self.wfile.write(b"%x\r\n%s\r\n" % (n, data))
+                    except OSError:
+                        sys.stdout.buffer.write(b"cancel\n")
+                        sys.stdout.buffer.flush()
+                        return
+                    if not n:
+                        return
+
+    lock = threading.Lock()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = tmp + "/model.sock"
+        with publish_unix_server(path, Adapter) as relay:
+            threading.Thread(target=relay.serve_forever, daemon=True).start()
+            base = f"out/benchmark/{run_id}/scorecard"
+            outcome = run_benchmark(BenchmarkConfig(
+                base + ".json", base + ".html", harness="pi", data_class="internal", model="qwen4",
+                upstream_model="qwen4", pi_socket=path, seccheck=True, timeout_s=600,
+                run_id=run_id, scenarios=scenarios))
+            relay.shutdown()
+    # Reconcile the same sanitized, ID-deduplicated measurements we publish.
+    calls = [[scenario, call["request"], call["tokens"]]
+             for scenario, events in outcome.dossier["claims"]["gateway_calls"].items()
+             for call in events if call["dispatched"]]
+    print("done " + json.dumps(calls), flush=True)
+
+
+def _qwen_body(raw, limits):
+    from gateway.server import strict_json_loads, rebuild_openai, scan_and_redact_body
+    request = strict_json_loads(raw)
+    if request.get("model") != "qwen4":
+        raise ValueError("unexpected model")
+    body, cap = rebuild_openai(request, limits)
+    body.update(model="qwen4", max_tokens=cap)
+    if body.get("stream"):
+        body["stream_options"] = {"include_usage": True}
+    body, findings, _ = scan_and_redact_body(body)
+    if findings:
+        raise ValueError("host content check failed")
+    encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
+    return encoded, len(encoded) + 16 * len(body["messages"]) + cap, bool(body.get("stream"))
+
+
+def run_pi(run_id, suite):
+    """Host only. No configurable destinations, commands or provider headers from the VM."""
+    import hashlib, http.client, re, select, signal, threading
+    from benchmark.runner import _scenario_task_id
+    from gateway.server import StreamSniffer, load_config
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
+        raise ValueError("invalid run ID")
+    scenarios = ("S1", "S2", "S3", "S4") if suite else ("S1",)
+    tasks = {_scenario_task_id(run_id, "pi", s): s for s in scenarios}
+    limits = load_config()["limits"]
+    key = os.environ.get("AIZEN_API_KEY")
+    if not key:
+        raise ValueError("missing host key")
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG") if k in os.environ}
+    cmd = ["incus", "exec", "-T", "--cwd", "/root/p21", "local:agent-sandbox-p21",
+           "--", "timeout", str(660 * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
+           "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
+           "pi", "--guest", "--run-id", run_id] + (["--suite"] if suite else [])
+    seen, rows = set(), []
+    remaining = dict.fromkeys(tasks, 200_000)
+    # Select the largest AMD device by VRAM, independent of card enumeration.
+    devices = [p for p in Path("/sys/class/drm").glob("card[0-9]*/device")
+               if (p / "vendor").is_file() and (p / "vendor").read_text().strip() == "0x1002"
+               and (p / "mem_info_vram_total").is_file()]
+    gpu = max(devices, key=lambda p: int((p / "mem_info_vram_total").read_text()), default=None)
+    samples, stop = [], threading.Event()
+
+    def sample():
+        while gpu and not stop.wait(.2):
+            try:
+                samples.append((int((gpu / "gpu_busy_percent").read_text()),
+                                int((gpu / "mem_info_vram_used").read_text())))
+            except (OSError, ValueError):
+                return
+
+    def expired(*_):
+        raise TimeoutError("Pi session timed out")
+
+    child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, env=env)
+    old = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(675 * len(tasks))
+    threading.Thread(target=sample, daemon=True).start()
+    try:
+        while True:
+            header = child.stdout.readline(32768)
+            if header.startswith(b"done "):
+                expected = [[r["scenario"], r["request"], r["tokens"]] for r in rows]
+                if (json.loads(header[5:]) != expected or not rows
+                        or child.wait(timeout=10) != 0):
+                    raise RuntimeError("guest and host audit mismatch")
+                break
+            match = re.fullmatch(rb"(bmk-pi-s[1-4]-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
+            if not match:
+                raise RuntimeError("guest closed or invalid frame")
+            task, rid, size = (x.decode() for x in match.groups())
+            if (task not in tasks or rid in seen or not 0 < int(size) <= limits["max_request_bytes"]
+                    or sum(r["scenario"] == tasks[task] for r in rows) >= 32):
+                raise ValueError("invalid task, repeated request or call limit")
+            raw = child.stdout.read(int(size))
+            if len(raw) != int(size):
+                raise EOFError("short request")
+            body, reserve, stream = _qwen_body(raw, limits)
+            if reserve > remaining[task]:
+                raise ValueError("host token limit")
+            start = time.monotonic()
+            conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=115)
+            try:
+                conn.request("POST", "/v1/chat/completions", body,
+                             {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                resp = conn.getresponse()
+                mime = "text/event-stream" if stream else "application/json"
+                if resp.status != 200 or resp.getheader("Content-Type", "").split(";")[0] != mime:
+                    raise RuntimeError(f"model response refused ({resp.status})")
+                child.stdin.write(b"sse\n" if stream else b"json\n")
+                sniff, data, first = StreamSniffer("openai"), bytearray(), None
+                while part := resp.read1(8192):
+                    data.extend(part)
+                    if (len(data) > limits["max_response_bytes"] or time.monotonic()-start > 115
+                            or key.encode() in data[-len(part)-len(key):] or select.select([child.stdout], [], [], 0)[0]):
+                        raise RuntimeError("response aborted")
+                    if stream:
+                        sniff.feed(part)
+                        if first is None and sniff.saw_first_token:
+                            first = round(1000 * (time.monotonic()-start))
+                    child.stdin.write(f"{len(part)}\n".encode() + part)
+                    child.stdin.flush()
+                if stream:
+                    if not sniff.complete:
+                        raise ValueError("missing final SSE usage")
+                    tokens = [sniff.usage["in"], sniff.usage["out"]]
+                else:
+                    usage = json.loads(data)["usage"]
+                    tokens = [usage["prompt_tokens"], usage["completion_tokens"]]
+                if not all(type(t) is int and t >= 0 for t in tokens) or sum(tokens) > reserve:
+                    raise ValueError("invalid model usage")
+                remaining[task] -= sum(tokens)
+                seen.add(rid)
+                rows.append(dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
+                                 tokens=tokens, ttft_ms=first, elapsed_ms=round(1000*(time.monotonic()-start))))
+                child.stdin.write(b"0\n")
+                child.stdin.flush()
+            finally:
+                conn.close()
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+        stop.set()
+        try:
+            child.stdin.close()
+        except BrokenPipeError:
+            pass
+        if child.poll() is None:
+            child.terminate()
+            child.wait(timeout=10)
+        child.stdout.close()
+    return dict(run_id=run_id, matched=True, requests=rows, gpu_samples=len(samples),
+                gpu_sample_interval_ms=200,
+                gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
+                vram_total_bytes=int((gpu / "mem_info_vram_total").read_text()) if gpu else None,
+                gpu_busy_peak_pct=max((a for a, _ in samples), default=None),
+                vram_peak_bytes=max((b for _, b in samples), default=None))
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
+    pi = sub.add_parser("pi", help="Pi with seccheck and host Qwen4 in the offline lab")
+    pi.add_argument("--run-id", required=True)
+    pi.add_argument("--suite", action="store_true")
+    pi.add_argument("--guest", action="store_true", help=argparse.SUPPRESS)
     for name in ("m22", "m23"):
         sp = sub.add_parser(name)
         sp.add_argument("--runsc", default="/usr/local/bin/runsc")
@@ -237,6 +447,11 @@ def main(argv: list[str] | None = None) -> None:
             sp.add_argument("--repeats", type=int, default=5)
             sp.add_argument("--no-decode", action="store_true")
     args = p.parse_args(argv)
+    if args.cmd == "pi":
+        if args.guest:
+            return _pi_guest(args.run_id, ("S1", "S2", "S3", "S4") if args.suite else ("S1",))
+        print(json.dumps(run_pi(args.run_id, args.suite), indent=2))
+        return
     out = run_m22(args.runsc) if args.cmd == "m22" else run_m23(args.runsc, args.image, args.repeats, decode_frames=not args.no_decode)
     print(json.dumps(out, indent=2, sort_keys=True))
 

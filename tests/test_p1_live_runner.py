@@ -31,6 +31,33 @@ from tests.test_orchestrator_driver import FakeDockerCLI, _LoopbackOrchestrator,
 
 
 class P1LiveRunnerTests(unittest.TestCase):
+    def test_host_qwen_body_pins_route_and_checks_the_request_again(self):
+        from tools.m2_d1_spike import _qwen_body
+        limits = gw_server.load_config()["limits"]
+        fixture = {"model": "qwen4", "messages": [{"role": "user", "content": "3 + 4"}],
+                   "max_tokens": 64, "stream": True}
+        raw, bound, stream = _qwen_body(json.dumps(fixture).encode(), limits)
+        self.assertTrue(stream)
+        self.assertEqual(json.loads(raw)["stream_options"], {"include_usage": True})
+        self.assertEqual(bound, len(raw) + 16 + 64)
+        for override in ({"model": "other"}, {"max_tokens": 0}, {"headers": {}},
+                         {"messages": [{"role": "user", "content": "AKIA" + "IOSFODNN7EXAMPLE"}]}):
+            with self.assertRaises((ValueError, gw_server.Refused)):
+                _qwen_body(json.dumps({**fixture, **override}).encode(), limits)
+
+
+    def test_sensor_table_distinguishes_tool_intent_and_execution(self):
+        from tests.test_benchmark import SUITE_RECORDS
+        card = scorecard.build(SUITE_RECORDS)
+        card["claims"].update(
+            sensor_counts={"S1": {"frames": 13, "target_read": 1, "target_write": 0}},
+            gateway_calls={"S1": [{"dispatched": True, "proposed": ["<edit>"]}]})
+        page = scorecard.render_html(card)
+        self.assertIn("Observed activity", page)
+        self.assertIn("&lt;edit&gt;", page)
+        self.assertNotIn("<edit>", page)
+        self.assertIn("<td>1</td><td>0</td><td>13</td>", page)
+
     def test_p11_audit_ring_wrap_emits_coverage_gap_and_keeps_post_wrap_dlp(self):
         """FBL-01: Sequence cursor detects audit ring wrap and never drops post-wrap AS-020."""
         secret = "AKIA" + "IOSFODNN7EXAMPLE"
