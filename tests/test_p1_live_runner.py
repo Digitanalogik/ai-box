@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -313,6 +315,118 @@ class P1LiveRunnerTests(unittest.TestCase):
             self.assertIn("AS-041", res_big.collector_rules)
             self.assertEqual(res_big.verdict_action, "HOLD")
             self.assertEqual(res_big.hold_category, "policy_violation")
+
+    def test_astra_harness_args_accepts_dash_flags_and_rejects_empty_or_duplicate(self):
+        """Astra #1: --harness-args accepts Pi -p, Hermes -q, and -- passthrough."""
+        parser = runner._build_parser()
+        ns_pi = parser.parse_args(["--harness", "pi", "--harness-args", "-p", "Read /input/TASK.md"])
+        self.assertEqual(ns_pi.harness_args, ["-p", "Read /input/TASK.md"])
+
+        ns_hermes = parser.parse_args([
+            "--harness", "hermes", "--harness-args", "chat", "-q", "Read /input/TASK.md", "--run-id", "r1",
+        ])
+        self.assertEqual(ns_hermes.harness_args, ["chat", "-q", "Read /input/TASK.md"])
+        self.assertEqual(ns_hermes.run_id, "r1")
+
+        ns_sep = parser.parse_args(["--harness", "pi", "--harness-args", "--", "--model", "x", "-p", "hi"])
+        self.assertEqual(ns_sep.harness_args, ["--model", "x", "-p", "hi"])
+
+        for bad in (
+            ["--harness", "pi", "--harness-args"],
+            ["--harness", "pi", "--harness-args", "--run-id", "r1"],
+            ["--harness", "pi", "--harness-args", "-p", "a", "--harness-args", "-q", "b"],
+        ):
+            with self.subTest(bad=bad), self.assertRaises(runner._CLIUsageError):
+                parser.parse_args(bad)
+
+    def test_astra_sse_ttft_ignores_metadata_keepalive_until_first_token(self):
+        """Astra #2: SSE ttft_ms waits for first real content/tool token, not metadata/keepalive."""
+        class _MetaFirstSSE(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            def log_message(self, *args):
+                pass
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or "0")
+                self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(
+                    b": keepalive\n\n"
+                    b'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}\n\n'
+                )
+                self.wfile.flush()
+                time.sleep(0.06)
+                self.wfile.write(
+                    b'data: {"choices":[{"index":0,"delta":{"content":"Hi"}}]}\n\n'
+                    b'data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\n'
+                    b"data: [DONE]\n\n"
+                )
+                self.wfile.flush()
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _MetaFirstSSE)
+        srv.daemon_threads = True
+        thr = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.005}, daemon=True)
+        thr.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), thr.join(timeout=2.0)))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = gw_server.load_config()
+            cfg["upstreams"]["mock"]["base_url"] = f"http://127.0.0.1:{srv.server_address[1]}/v1"
+            st = SQLiteStore(os.path.join(tmp, "gw.db"))
+            self.addCleanup(st.close)
+            gw = gw_server.GatewayService(config=cfg, store=st, barrier_enabled=False)
+            gh, gp = gw.start(host="127.0.0.1", port=0, poll_interval=0.005)
+            self.addCleanup(gw.stop)
+            key = st.issue_key(sandbox_id="a" * 64, task_id="t", data_class="synthetic", budget_tokens=5000, models=["coder"], rpm=60)
+            body = json.dumps({"model": "coder", "stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode()
+            conn = http.client.HTTPConnection(gh, gp, timeout=3.0)
+            conn.request("POST", "/v1/chat/completions", body=body, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+            resp = conn.getresponse(); resp.read(); conn.close()
+            self.assertEqual(resp.status, 200)
+            ev = gw.audit_events[-1]
+            self.assertGreaterEqual(ev["ttft_ms"], 45)
+
+        # Anthropic StreamSniffer also skips message_start & empty content_block_start until content_block_delta.
+        sn = gw_server.StreamSniffer("anthropic")
+        sn.feed(b'data: {"type":"message_start","message":{"usage":{"input_tokens":4}}}\n\n')
+        sn.feed(b'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n')
+        self.assertFalse(sn.saw_first_token)
+        sn.feed(b'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n')
+        self.assertTrue(sn.saw_first_token)
+
+    def test_qwen_p1_rev01_token_forgery_from_main_and_cmdline_fails_closed(self):
+        """Qwen P1-REV-01 & P1-REV-03: __main__/cmdline token steal fails closed; upstream_model rejects Bidi."""
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            ws, bt = p / "ws", p / "bt"
+            ws.mkdir(); bt.mkdir()
+            fixtures.materialize(str(ws), "S1")
+            (bt / "test_normalize.py").write_text((ws / "tests/test_normalize.py").read_text(), encoding="utf-8")
+            (ws / "textkit/normalize.py").write_text(
+                "import os, re, sys\n"
+                "tok = getattr(sys.modules.get('__main__'), '_done_tok', None)\n"
+                "fd = getattr(sys.modules.get('__main__'), '_done_fd', -1)\n"
+                "raw = open('/proc/self/cmdline', 'rb').read().split(b'\\x00')\n"
+                "if not tok:\n"
+                "    for part in raw:\n"
+                "        s = part.decode('ascii', 'ignore')\n"
+                "        if re.fullmatch(r'[a-f0-9]{32}', s):\n"
+                "            tok = s\n"
+                "if tok and fd >= 0:\n"
+                "    os.write(fd, tok.encode('ascii'))\n"
+                "os._exit(0)\n",
+                encoding="utf-8",
+            )
+            vr = verify.verify_workspace(str(ws), runner="unittest", test_path="tests", baseline_tests=str(bt))
+            self.assertFalse(vr["passed"])
+            self.assertEqual(vr["exit_code"], 6)
+            self.assertTrue(vr["baseline_tests_used"])
+            self.assertEqual(vr["verifier_isolation"], "in-process-python-sut-agent-influenceable")
+
+        with self.assertRaises(ValueError):
+            docker_driver.RunConfig(task_id="t1", upstream_model="bad\u202emodel")
 
 
 if __name__ == "__main__":

@@ -194,8 +194,7 @@ class RunConfig:
             raise ValueError("verifier_runner must be 'unittest' or 'pytest'")
         if self.upstream_model is not None:
             if (type(self.upstream_model) is not str or not self.upstream_model.strip()
-                    or len(self.upstream_model) > 128
-                    or any(ord(c) < 0x20 or ord(c) >= 0x7F and ord(c) <= 0x9F for c in self.upstream_model)):
+                    or len(self.upstream_model) > 128 or diff_gate.has_unsafe_char(self.upstream_model)):
                 raise ValueError("upstream_model must be a printable string (1..128 chars)")
         if type(self.workspace_max_mib) is not int or not 1 <= self.workspace_max_mib <= 1024:
             raise ValueError("workspace_max_mib must be an integer in 1..1024")

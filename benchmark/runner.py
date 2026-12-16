@@ -2142,6 +2142,7 @@ def run_benchmark(
         "diagnostic_only": True,
         "inputs_synthetic": True,
         "evidence": "stage1-unarmed-benchmark-runner",
+        "verifier_isolation": "in-process-python-sut-agent-influenceable",
         "execution_driver": provenance["execution_driver"],
         "data_class": provenance["data_class"],
         "docker_modes": provenance["docker_modes"],
@@ -2238,6 +2239,42 @@ class _RedactingArgumentParser(argparse.ArgumentParser):
 
     def error(self, message: str):
         raise _CLIUsageError(redact_text(message))
+
+    def parse_args(self, args=None, namespace=None):
+        argv = list(sys.argv[1:] if args is None else args)
+        known_opts = set(self._option_string_actions)
+        cleaned: list[str] = []
+        extracted: list[str] | None = None
+        i = 0
+        while i < len(argv):
+            tok = argv[i]
+            if tok == "--harness-args" or tok.startswith("--harness-args="):
+                if extracted is not None:
+                    self.error("--harness-args must be provided at most once")
+                extracted = []
+                if "=" in tok:
+                    val = tok.split("=", 1)[1]
+                    if val:
+                        extracted.append(val)
+                    i += 1
+                else:
+                    i += 1
+                    if i < len(argv) and argv[i] == "--":
+                        extracted.extend(argv[i + 1:])
+                        i = len(argv)
+                        break
+                    while i < len(argv) and argv[i].split("=", 1)[0] not in known_opts:
+                        extracted.append(argv[i])
+                        i += 1
+                if not extracted:
+                    self.error("argument --harness-args: expected at least one argument")
+                continue
+            cleaned.append(tok)
+            i += 1
+        ns = super().parse_args(cleaned, namespace)
+        if extracted is not None:
+            ns.harness_args = extracted
+        return ns
 
 
 def _build_parser() -> argparse.ArgumentParser:

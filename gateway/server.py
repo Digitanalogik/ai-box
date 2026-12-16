@@ -675,6 +675,7 @@ class StreamSniffer:
         self.has_in = False
         self.has_out = False
         self.saw_done = False
+        self.saw_first_token = False
         self.tools: dict[int, list[str]] = {}
         self.finish: list[str] = []
 
@@ -713,16 +714,19 @@ class StreamSniffer:
                 if ch.get("finish_reason"):
                     self.finish.append(str(ch["finish_reason"]))
                 delta = ch.get("delta") or {}
-                for tc in (delta.get("tool_calls") or []) if type(delta) is dict else []:
-                    if type(tc) is not dict:
-                        continue
-                    slot = self.tools.setdefault(int(tc.get("index", 0)), ["", ""])
-                    fn = tc.get("function") or {}
-                    if type(fn) is dict:
-                        if fn.get("name"):
-                            slot[0] = str(fn["name"])
-                        if fn.get("arguments"):
-                            slot[1] += str(fn["arguments"])
+                if type(delta) is dict:
+                    if delta.get("content") or delta.get("reasoning_content") or delta.get("tool_calls"):
+                        self.saw_first_token = True
+                    for tc in delta.get("tool_calls") or []:
+                        if type(tc) is not dict:
+                            continue
+                        slot = self.tools.setdefault(int(tc.get("index", 0)), ["", ""])
+                        fn = tc.get("function") or {}
+                        if type(fn) is dict:
+                            if fn.get("name"):
+                                slot[0] = str(fn["name"])
+                            if fn.get("arguments"):
+                                slot[1] += str(fn["arguments"])
         else:
             kind = ev.get("type")
             if kind == "message_start":
@@ -738,11 +742,17 @@ class StreamSniffer:
             elif kind == "message_stop":
                 self.saw_done = True
             elif kind == "content_block_start" and (ev.get("content_block") or {}).get("type") == "tool_use":
+                self.saw_first_token = True
                 self.tools[int(ev.get("index", 0))] = [str(ev["content_block"].get("name") or ""), ""]
-            elif kind == "content_block_delta" and (ev.get("delta") or {}).get("type") == "input_json_delta":
-                self.tools.setdefault(int(ev.get("index", 0)), ["", ""])[1] += str(
-                    ev["delta"].get("partial_json") or ""
-                )
+            elif kind == "content_block_delta":
+                delta = ev.get("delta") or {}
+                if type(delta) is dict:
+                    if delta.get("text") or delta.get("partial_json") or delta.get("thinking"):
+                        self.saw_first_token = True
+                    if delta.get("type") == "input_json_delta":
+                        self.tools.setdefault(int(ev.get("index", 0)), ["", ""])[1] += str(
+                            delta.get("partial_json") or ""
+                        )
 
     def calls(self) -> list[tuple[str, str]]:
         return [(v[0], v[1]) for _, v in sorted(self.tools.items())]
@@ -1316,7 +1326,7 @@ class GatewayService:
                                     sniff.feed(chunk)
                                     self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
                                     self.wfile.flush()
-                                    if "ttft_ms" not in ctx:
+                                    if "ttft_ms" not in ctx and sniff.saw_first_token:
                                         ctx["ttft_ms"] = max(0, int((time.monotonic() - t0_mono) * 1000))
                                     if slot["aborted"]:
                                         break
