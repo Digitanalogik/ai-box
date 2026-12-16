@@ -1346,9 +1346,10 @@ class DockerOrchestrator:
 
             if not attest_res.ok:
                 # Attestation failed BEFORE key issuance or agent execution (0 LLM calls).
-                self.docker.remove_container(cid)
                 cid_recorded = cid
-                cid = None
+                if not cfg.seccheck:
+                    self.docker.remove_container(cid)
+                    cid = None
                 inputs = approval.RunInputs(
                     task_id=cfg.task_id,
                     input_sha256=input_sha256,
@@ -1865,7 +1866,19 @@ class DockerOrchestrator:
                 bridge_thread.join(timeout=2.0)
             if rx:
                 rx.stop()
-            if cid is not None or container_attempted:
+            teardown_error = None
+            if cfg.seccheck and cid:
+                # A paused Sentry rejects signals. Docker rm -f timed out
+                # after 10s and left both Docker and runsc records behind.
+                # Destroy only this sandbox, without resuming its writers.
+                try:
+                    _runsc("delete", "--force", cid)
+                    self.docker._run(["wait", cid], timeout=10)
+                    self.docker._run(["rm", cid], timeout=10)
+                except (OSError, subprocess.SubprocessError, OrchestratorError) as exc:
+                    teardown_error = exc
+                    self.docker.remove_container(cid)
+            elif cid is not None or container_attempted:
                 self.docker.remove_container(cid or container_name)
             if gw_svc is not None:
                 gw_svc.stop()
@@ -1888,6 +1901,8 @@ class DockerOrchestrator:
                 self.docker.remove_network(net_name)
             if cfg.cleanup_workspace_on_close and workspace_dir.exists():
                 self.cleanup_workspace(workspace_dir, image=cfg.image)
+            if teardown_error:
+                raise OrchestratorError("runsc cleanup failed") from teardown_error
 
     def cleanup_workspace(self, workspace_dir: Path, *, image: str = DEFAULT_IMAGE) -> None:
         """Remove a staged workspace directory cleanly without sudo even if UID 10001 created subdirs."""

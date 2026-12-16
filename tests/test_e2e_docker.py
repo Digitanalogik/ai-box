@@ -240,6 +240,9 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
 
             lost = orch.run(docker_driver.RunConfig(task_id="lost", seccheck=True, state_dir=state),
                             on_ready_hook=disconnect)
+            for result in (extra, control, lost):
+                self.assertEqual(orch.docker._run(
+                    ["ps", "-aq", "--filter", f"id={result.container_id}"]).stdout.strip(), "")
             self.assertIn("AS-090", lost.collector_rules)
             self.assertFalse(lost.telemetry_complete)
             self.assertEqual(lost.verdict_action, "HOLD")
