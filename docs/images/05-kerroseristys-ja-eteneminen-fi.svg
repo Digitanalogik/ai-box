@@ -21,7 +21,7 @@
   <!-- Kerros 3: Kontti & Attestaatio -->
   <rect x="80" y="244" width="496" height="280" rx="10" fill="#0D1F2D" stroke="#22D3EE" stroke-width="1.8" />
   <text x="100" y="270" fill="#A5F3FC" font-size="13" font-weight="700">3. KONTTIRAJA: --read-only, CapDrop ALL, --internal /24, UID 10001</text>
-  <text x="100" y="288" fill="#67E8F9" font-size="11">Ulkoinen &lt;1 ms /proc-attestaatio (P0.2 :ro-sallintalista) ennen avaimen luontia</text>
+  <text x="100" y="288" fill="#67E8F9" font-size="11">Ulkoinen /proc-attestaatio (P0.2 :ro-sallintalista) ennen avaimen luontia</text>
 
   <!-- Kerros 4: LLM-portti & Evidence Barrier -->
   <rect x="102" y="306" width="452" height="198" rx="8" fill="#221A0F" stroke="#F59E0B" stroke-width="1.8" />

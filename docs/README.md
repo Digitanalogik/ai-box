@@ -17,7 +17,7 @@
 | **[results/vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)** | Agents & Lead | First live dark Incus KVM VM rehearsal log (`P0.1` 7/7 ACL PASS, `make test-docker` 6/6, `S1`–`S4` reference scorecard, observed live findings). |
 | **[adr/0001-runtime-d1-decision.md](adr/0001-runtime-d1-decision.md)** | Agents & Lead | Binding empirical `D1` decision: **GO `gVisor (runsc) + seccheck`** inside the LAN-isolated Incus KVM VM (`1.75×` p50 overhead, `0` drops over 22,578 frames). |
 | **[results/d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md)** | Agents & Operator | Full `M2.1`–`M2.3` live gVisor/`seccheck` benchmark log, exact versions/SHAs, and operational lessons learned. |
-| **[results/attest-latency-2026-12-16.md](results/attest-latency-2026-12-16.md)** | Agents & Lead | Measured pre-key attestation latency behind the `I3` sub-millisecond check: scope definition (freeze orchestration excluded), commands, p50/p95/max, and honest limits. |
+| **[results/attest-latency-2026-12-17.md](results/attest-latency-2026-12-17.md)** | Agents & Lead | Measured pre-key attestation latency on real held containers behind the `I3` "about 1 ms" claim (p50 ~0.92 ms, p95 1.0–1.2 ms): scope, command, raw output, honest limits. Not a release gate. |
 
 ---
 

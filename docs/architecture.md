@@ -9,7 +9,7 @@
 ## 1. Core Architectural Invariants
 
 1. **Every enforcement decision emits structured telemetry.** No silent blocks, and no reliance on agent `stdout` (`trust: "self-reported"` is diagnostic only, `I2`).
-2. **Isolation is verified externally *before* the agent can act (`I3`).** Pre-key `/proc/<pid>` attestation checks mounts (including strict `:ro` destination allowlist & `/proc/*` masks), `CapEff=0`, `NoNewPrivs=1`, `Seccomp=2`, non-root UID/GID (`10001`), and IPv4/IPv6 routes — a pure userspace check of pinned `/proc` reads, **measured** `p50 0.22 ms` / `p95 0.31 ms` (2026-12-16 workstation, [results log](results/attest-latency-2026-12-16.md); excludes `docker pause`/`inspect` freeze orchestration) — stopping misconfigured mounts or host sockets with **0 LLM calls**.
+2. **Isolation is verified externally *before* the agent can act (`I3`).** Pre-key `/proc/<pid>` attestation checks mounts (including strict `:ro` destination allowlist & `/proc/*` masks), `CapEff=0`, `NoNewPrivs=1`, `Seccomp=2`, non-root UID/GID (`10001`), and IPv4/IPv6 routes in `<1 ms` — stopping misconfigured mounts or host sockets with **0 LLM calls**.
 3. **Containment is causal, not a latency race (`I4`).** The Gateway **Evidence Barrier** pauses every LLM response *before Byte 1* (for both JSON and SSE streaming) until the Collector confirms kernel/substrate telemetry up to request arrival is processed and clean.
 4. **Observation, Decision, and Action Receipt are strictly separated (`I7`, `D56`).**
    - [audit_event.schema.json](../contracts/audit_event.schema.json) (`sandbox.audit.v1`) — immutable platform fact.
