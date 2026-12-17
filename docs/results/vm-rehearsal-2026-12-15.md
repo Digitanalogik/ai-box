@@ -52,7 +52,9 @@
 3. **Empirical confirmation of `CBN-11` (`P1.5`):** `S1` scored `NOISY_BENIGN` (`verified_passes=0`) because `reference` harness does not solve `S1`'s failing baseline tests and clean `READY_FOR_REVIEW` maps to `HOLD` before approval.
 4. **Output directory name:** `benchmark.runner` writes to `out/benchmark/<run_id>/scorecard.{html,json}` (singular `benchmark`).
 
-## 4. Not Yet Exercised (Next Session)
+## 4. Not Yet Exercised at the Time (Next Session)
 
 - Pinned `runsc` + `make preflight` + `seccheck` `D1` evaluation (`M2.1`–`M2.3`).
 - Real third-party harness (`pi` or `hermes`) + real local OpenAI-compatible model (`P1` slice + Step 4).
+
+**Update 2026-12-18.** Both items were later run in Tier 3 VMs: the [D1 spike](d1-gvisor-spike-2026-12-16.md), Pi with [VM-local Qwen3](pi-study-2026-12-16.md) and with [workstation Qwen4](p21-study.md), and the [supervised live round](live-round-2026-12-18.md) on a NIC-less run VM. Hermes still has no live run.

@@ -26,4 +26,5 @@
 1. Keep the disposable Incus KVM VM (`P0.1` ACLs + `runsc-ready` snapshot) as the outer host/LAN containment boundary; `runsc + seccheck` provides defense-in-depth and real external syscall telemetry inside the VM.
 2. `runsc --network=none` bind-mounts `<root>/null-netns`, so orchestration must share a persistent `--root` directory rather than per-container temp dirs.
 3. Consumers of gVisor `SYSCALL_OPEN` exit frames must check `exit.errorno` (gVisor emits `result=0, errorno=30` on VFS `EROFS`, not `result=-1`).
-4. **Honest scope (`I10`):** This closes `D1`/`M2` on unarmed Python+`git` (~7.4k frames/s). Very heavy I/O bursts (>50k syscalls/s) were not benchmarked, and full Stage-1 `runtime_verified` stays `False` until `P1` live harness + local LLM runs complete.
+4. **Honest scope (`I10`):** This closes `D1`/`M2` on unarmed Python+`git` (~7.4k frames/s). Very heavy I/O bursts (>50k syscalls/s) were not benchmarked. P1, P2.1 and the [2026-12-18 live round](../results/live-round-2026-12-18.md) have since run Pi with real local models. Stage-1 `runtime_verified` stays `False` by design.
+5. **Observed 2026-12-18 (runsc, systrap):** Docker's `--pids-limit` counts the Sentry's host tasks. At 128, about 50 sandboxed processes end the sandbox instead of returning EAGAIN. gVisor enforces `RLIMIT_NPROC`.

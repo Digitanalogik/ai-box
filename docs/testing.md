@@ -10,7 +10,7 @@ This testing model keeps your daily-driver Ubuntu workstation clean while lettin
 |---|---|---|---|
 | **Tier 1 · Unprivileged Fast Suite** | `make check` | None (pure Python, temp dirs, target under 5 s) | Tests covering all 3 v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), gateway rebuilder/budget/multi-part DLP/barrier, SQLite WAL collector & enforcer, `O_NOFOLLOW` diff/export gate, `seccheck` `SOCK_SEQPACKET` receiver, preflight parser, worktree helper, traceability & recursive doc links. |
 | **Tier 2 · Unarmed Docker Suite (VM-First)** | `make test-docker` | Rootful Docker (`DOCKER_HOST=unix:///var/run/docker.sock`) inside the LAN-isolated Incus KVM VM, or host `docker` group for **unarmed synthetic probes only** (`mode="rootless"` fails closed with a clear diagnostic in PoC v1 per `FBL-03`/`CBN-01`) — **no `iptables`, `mount -o loop`, `bpftrace`, or `sudo`**. | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or loopback-only local AI (check the binding explicitly, the driver rejects wildcard `0.0.0.0`/`::` listeners it detects in the same namespace), `/proc` attestation (incl. `ro-host-bind` rejection), pre-dispatch Collector-clock JSON & SSE Evidence Barrier, blocking DLP, `.git/hooks` hold, and IPv6-mapped SSRF block (6/6 E2E). **Host limit:** Docker `--internal` does not block unrelated host services on `0.0.0.0`, and `docker` group is root-equivalent — reserve untrusted repos and third-party harnesses strictly for Tier 3 KVM. |
-| **Tier 3 · Disposable LAN-Isolated Incus KVM VM** | `tools/incus_lab.sh` | Root **inside the disposable VM only** (host `/dev/kvm`), isolated by Incus `agent-sandbox-offline` / `online` ACLs (`P0.1` 7/7 live-verified). | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket EROFS visibility & drop-rate benchmark (`M2`), Pi with VM-local Qwen3 (P1), and the [instrumented Pi and workstation Qwen4 run](#reproduce-the-pi-and-qwen4-experiment) with a seventh Docker control test enabled (P2.1). Hermes has no recorded live suite here. |
+| **Tier 3 · Disposable LAN-Isolated Incus KVM VM** | `tools/incus_lab.sh` | Root **inside the disposable VM only** (host `/dev/kvm`), isolated by Incus `agent-sandbox-offline` / `online` ACLs (`P0.1` 7/7 live-verified). | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket EROFS visibility & drop-rate benchmark (`M2`), Pi with VM-local Qwen3 (P1), and the [instrumented Pi and workstation Qwen4 run](#reproduce-the-pi-and-qwen4-experiment) with a seventh Docker control test enabled (P2.1), and the [supervised round](results/live-round-2026-12-18.md) on a NIC-less run VM with an inside-out probe and fault injection. Hermes has no recorded live suite here. |
 
 ---
 
@@ -87,6 +87,8 @@ card "$id"
 
 Check for successful host exit, `matched=true`, nonempty requests, complete usage, `sensor_modes=["runsc_seccheck"]`, nonzero target reads and writes and zero receiver, sink and decode losses. Require passed attestation, a single changed file, passed verifier, successful exit and `READY_FOR_REVIEW` before the full suite. Stop on any mismatch. The HTML report is a local rendering of the JSON.
 
+The host JSON also records what the provider reported for each call: finish reasons, reasoning and cached tokens, server timings and the request's sampling fields. Per session it records the served model file, the default sampling settings and Radiance's load and wait counters. In the scorecard, `claims.execution_host` should show `nic_devices: []` and no default routes, and `claims.phases` the order of each run.
+
 ```bash
 id=p21-q4-suite-05
 python3 -B tools/m2_d1_spike.py pi --vm "$VM" --suite --run-id "$id" > "out/research/$id-host.json"
@@ -94,6 +96,17 @@ card "$id"
 ```
 
 After collecting the measurements, stop only this ephemeral copy with `incus stop "$VM"`. The [VM-local Qwen3 baseline](results/pi-live-2026-12-16.md) uses the regular benchmark command. Add `--seccheck` for the instrumented run after installing the witness. The default `runc` result is labelled `synthetic_stub`.
+
+**Exercised end to end on 2026-12-18.** The [supervised live round](results/live-round-2026-12-18.md) followed this section in a NIC-less copy. It ran the Docker suite (7/7), one S1 and two suites (9/9 tasks, 54 matched calls), plus the checks below.
+
+```bash
+# In the VM as root: inside-out probe through the real orchestrator, plus 10 attestation timings.
+incus exec --cwd /root/p21 "$VM" -- env DOCKER_HOST=unix:///var/run/docker.sock python3 -B -m tools.box_probe drive --repeat 10
+# The same probe ending in a 60-child fork burst: expect HOLD with AS-090 and a returned result.
+incus exec --cwd /root/p21 "$VM" -- env DOCKER_HOST=unix:///var/run/docker.sock python3 -B -m tools.box_probe drive --forks 60
+```
+
+Require `expected_met: true` and `blind_spots_unchanged` all true. For the sensor-outage control, start [`outage_watch.py`](../reviews/0fc7bc0-live/outage_watch.py) in the VM before a host S1. The host must report only the calls dispatched before the outage, and the scorecard must show AS-090. An interrupted host session leaves the guest sandbox running until its PID 1 bound (timeout + 60 s). Stop the run VM after any interrupted session.
 
 ## 2. One-Time Incus Host Setup (Ubuntu 26.04)
 

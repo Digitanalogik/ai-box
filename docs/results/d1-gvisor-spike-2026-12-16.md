@@ -8,7 +8,7 @@
   - `docker-ready` — + `agent-sandbox/{base,verifier}:dev` images built (`offline`)
   - `pre-runsc` — clean pre-gVisor checkpoint taken before `M2.1` (`offline`)
   - **`runsc-ready`** — clean post-install checkpoint (`runsc release-20261207.4` + `containerd-shim-runsc-v1` + `gvisor-bin/` + `gcc`/`libc6-dev`/`zstd` + Docker `runsc` runtime registered, **taken in `offline` mode BEFORE any test runs**)
-- **Honest `I10` Scope:** Proves `M2.1`–`M2.3` (`D1` runtime & external `seccheck` sensor gate) live inside the offline KVM VM against unarmed `canary.c` and `git` + `pytest` workloads. Full-stack `runtime_verified` remains `False` until `P1` runs a real third-party coding harness (`pi`/`hermes`) against a real local LLM.
+- **Honest `I10` Scope:** Proves `M2.1`–`M2.3` (`D1` runtime & external `seccheck` sensor gate) live inside the offline KVM VM against unarmed `canary.c` and `git` + `pytest` workloads. Full-stack `runtime_verified` remained `False` here. *Update 2026-12-18:* P1, P2.1 and the [live round](live-round-2026-12-18.md) have since run Pi against real local models. `runtime_verified` is still `False` by design: the runner never sets it, and the verifier, sensor coverage and producer-side fence limits remain open.
 
 ---
 
