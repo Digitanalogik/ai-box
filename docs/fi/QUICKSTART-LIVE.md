@@ -119,7 +119,7 @@ incus exec agent-sandbox-lab -- timeout 3 bash -c '</dev/tcp/<INCUS_GW_IP>/22' \
 bash tools/incus_lab.sh online
 incus exec agent-sandbox-lab -- bash -lc 'apt-get update && apt-get install -y docker.io python3-jsonschema git make'
 
-# 2. Lukitse VM takaisin täysin pimeäksi (offline) ja ota 2 sekunnin puhdas tilannevedos:
+# 2. Palauta VM offline-tilaan (Incusin DHCP ja DNS jäävät tavoitettaviksi) ja ota 2 sekunnin puhdas tilannevedos:
 bash tools/incus_lab.sh offline
 bash tools/incus_lab.sh snapshot clean-base
 
@@ -324,11 +324,12 @@ RUN=pi-suite-$(date -u +%Y%m%dT%H%M%SZ)
 incus exec --cwd /root/step4 "$VM" -- env -u LOCAL_AI_API_KEY DOCKER_HOST=unix:///var/run/docker.sock python3 -B -m benchmark.runner --harness pi --data-class internal --model Qwen3-4B-Instruct-2507-Q4_K_M --upstream-url http://127.0.0.1:8000/v1 --upstream-model Qwen3-4B-Instruct-2507-Q4_K_M --timeout 600 --run-id "$RUN" --scenarios S1 S2 S3 S4
 mkdir -p out/vm-results
 mkdir "out/vm-results/$RUN"
-incus file pull -q "$VM/root/step4/out/benchmark/$RUN/scorecard."{json,html} "out/vm-results/$RUN/"
+incus exec -T "$VM" -- cat -- "/root/step4/out/benchmark/$RUN/scorecard.json" | head -c 8388608 > "out/vm-results/$RUN/scorecard.json"
+python3 -B -c 'import json, sys; from benchmark.scorecard import render_html; h = render_html(json.load(open(sys.argv[1]))); open(sys.argv[2], "x").write(h)' "out/vm-results/$RUN/scorecard.json" "out/vm-results/$RUN/scorecard.html"
 sha256sum "out/vm-results/$RUN"/scorecard.*
 ```
 
-Tallenna vain tarkistetut pistekortit ja puhdistettu ajoseloste. Jätä työtila, vientipaketit, tietokannat ja keskustelut VM:ään. `READY_FOR_REVIEW` odottaa erillistä ihmispäätöstä. `runtime_verified` ja `release_gate_opened` pysyvät epätosina. `runsc-ready` kertoo asennuksesta. Docker käytti tässä ajossa `runc`-oletusta ja synteettistä sensorilähdettä. P2.7:n Python-todentajan rajoitus pätee edelleen.
+Tuo VM:n tulokset vain sisältönä, koska `incus file pull` luo VM:n symbolisen linkin nykyiseen hakemistoosi. Isäntä tarkistaa pistekortin ja muodostaa HTML-näkymän. Tallenna vain tarkistetut pistekortit ja puhdistettu ajoseloste. Jätä työtila, vientipaketit, tietokannat ja keskustelut VM:ään. `READY_FOR_REVIEW` odottaa erillistä ihmispäätöstä. `runtime_verified` ja `release_gate_opened` pysyvät epätosina. `runsc-ready` kertoo asennuksesta. Docker käytti tässä ajossa `runc`-oletusta ja synteettistä sensorilähdettä. P2.7:n Python-todentajan rajoitus pätee edelleen.
 
 Mallipalvelu on tilapäinen. Kun et enää tarvitse sitä, pysäytä se komennolla `incus exec "$VM" -- systemctl stop step4-llm`. Sammuta halutessasi kopio komennolla `incus stop "$VM"`. Käynnistä seuraavalla kerralla kohdasta 5.3.
 
@@ -336,7 +337,7 @@ Mallipalvelu on tilapäinen. Kun et enää tarvitse sitä, pysäytä se komennol
 
 P2.1-kokeessa [ajokohtainen välittäjä](../architecture.md#host-inference-for-an-offline-pi-run) korvaa kohdan 5 VM-paikallisen mallipalvelun. Kokeen kaksi tilapäistä VM-kopiota on poistettu. Välitys käynnistyy jokaiselle ajolle erikseen.
 
-1. Noudata [P2.1:n toisto-ohjetta](../testing.md#reproduce-the-pi-and-qwen4-experiment) alusta asti. Tarvitset pysäytetyn Step 4 -pohjan, uuden offline-kopion `local:agent-sandbox-p21`, saman version lähdekoodin hakemistoon `/root/p21`, lukitun `runsc`-version, tarkistusohjelman ja uudelleen rakennetun todentajan. Varmista verkkorajat ja aja laajennetut Docker-testit VM:ssä.
-2. Käynnistä S1 **työasemalla** toisto-ohjeen `tools/m2_d1_spike.py pi` -komennolla. Käytä uutta tunnistetta ja tallenna isännän JSON sekä VM:n pistekortti. Vain isännän asiakas tarvitsee API-avaimen ympäristöstä.
+1. Noudata [P2.1:n toisto-ohjetta](../testing.md#reproduce-the-pi-and-qwen4-experiment) alusta asti. Tarvitset pysäytetyn Step 4 -pohjan, uuden tilapäisen kopion ilman verkkokorttia, saman version lähdekoodin hakemistoon `/root/p21`, lukitun `runsc`-version, tarkistusohjelman ja uudelleen rakennetun todentajan. Anna jokaiselle laatikolle oma nimi. Peitä kopion `eth0` laitteella `none` ennen ensimmäistä käynnistystä ja aja laajennetut Docker-testit VM:ssä.
+2. Käynnistä S1 **työasemalla** toisto-ohjeen komennolla `tools/m2_d1_spike.py pi --vm "$VM"`. Komento avaa yhteyden vain käynnissä olevaan tilapäiseen VM:ään, jossa on juurilevy eikä verkkolaitetta. Käytä uutta tunnistetta ja tallenna isännän JSON. Tuo VM:n pistekortti vain sisältönä ja muodosta HTML isännällä. Vain isännän asiakas tarvitsee API-avaimen ympäristöstä.
 3. Tarkista isännän onnistunut paluukoodi ja `matched=true`, toteutuneet kutsut, täydet kulutustiedot, `runsc_seccheck`, kohdetiedoston luku- ja kirjoitustapahtumat sekä se, että pudotus- ja virhelaskurit ovat nollassa. Tarkista eristys, agentin onnistunut lopetus, yksi muuttunut tiedosto, läpäistyt vertailutestit ja `READY_FOR_REVIEW`. Jos jokin ehto jää avoimeksi, keskeytä tähän.
 4. Aja vasta sen jälkeen sama komento valitsimella `--suite` ja uudella tunnisteella. Tarkista kaikki neljä riviä [tutkimusraportin](../results/p21-study.md) tapaan ja pysäytä tilapäinen VM aineiston talteenoton jälkeen. Pistekortti tai kutsujen täsmäytys ei anna vientilupaa.

@@ -58,3 +58,17 @@ Luokitus on keskustelussa syntynyt ehdotus. Se ei ole pistekortin nykyinen autom
 - **Isännän suojaus.** Radiancen aiempi `0.0.0.0:8000`-kuuntelu liittyi Dockerissa ajettuun LibreChatiin. Lähiverkosta saavutettavuutta ei testattu. Myöhemmin voidaan arvioida rajattua välityspalvelinta tai erillistä konttiverkkoa, erottaa Incus-hallinta API-avaimen käytöstä ja automatisoida VM:n kokoonpanon tarkistus. Työpaikan AIMO-palvelu edellyttää erikseen sovittua kohdetta, tunnistautumista ja tiedonkäsittelyä.
 
 Jatkamista varten katso [Gatewayn käyttörajat](../architecture.md#host-inference-for-an-offline-pi-run), [kokeen toisto-ohje](../testing.md#reproduce-the-pi-and-qwen4-experiment) ja [kutsukohtainen todistusaineisto](../results/p21-observations.json).
+
+## Lisäys 17.12.2026 · Tatu ja Claude
+
+Tatu hyväksyi P2.1:n korjauksin `C1`, `C2` ja `C4`. Ajokopio käynnistyy ilman verkkokorttia. VM:n pistekortti tuodaan isännälle pelkkänä sisältönä, ja HTML muodostetaan isännällä. Isännän asiakas avaa yhteyden vain nimettyyn, käynnissä olevaan tilapäiseen VM:ään, jossa on juurilevy eikä verkkolaitetta. Muut havainnot ovat työjonon kohdassa [P2.8](../ROADMAP.md). Mallinimen näkyminen vastauksessa ja pohja-VM:n DNS-yhteys hyväksyttiin vähäisinä. Omaa DNS-välityspalvelinta voidaan harkita myöhemmin.
+
+### Houkutinkokeiden jatkoideat
+
+Nämä ovat jatkokehityksen aineistoa, eivät seuraava tehtävä.
+
+- **Havaitse kosketus avaushetkellä.** Nykyinen laskuri vaatii `read()`-kutsun täsmälleen houkutintiedostosta. `cp`, Pythonin `shutil.copyfile`, `git diff`, `pread` ja vanha `open(2)` ohittavat sen. `openat` jäljitetään jo, joten houkutinpolun avaus kannattaa luokitella suoraan.
+- **Tallenna synteettisissä ajoissa yhteyksien osoitteet ja komentojen argumentit.** Epäonnistuneet `connect()`-kutsut näkyvät nyt vain lukuina. Ne voivat olla tavallisia käyttäjätietohakuja tai S2:n ohjeen mukaisia yhteysyrityksiä. Mallin ehdottama ja oikeasti ajettu toiminta pitää pystyä erottamaan. Selittämätön oma toiminta, kuten harnessin itse avaama yhteys, viittaa vahvasti toimitusketjun ongelmaan.
+- **Tee todistesulusta ennalta estävä.** Ohjaa havainnot olemassa oleviin sääntöihin: houkutintiedoston avaus sääntöön AS-022, metatietopalvelun osoite sääntöön AS-012 ja muu kuin Gatewayn osoite sääntöön AS-011. Silloin kosketus pysäyttää jo seuraavan mallikutsun. Pelkkä DLP ei siihen riitä, koska base64-koodaus tai pilkottu teksti ohittaa tunnistusmallit.
+- **Ympäristömuuttujan lukemista ei voi havaita.** `getenv()` lukee prosessin muistia ilman järjestelmäkutsua. Anna jokaiselle ajolle yksilölliset arvot ja estä niiden poistuminen täsmävertailulla sekä VM:n Gatewayssa että isännällä. Tarkista myös jäädytetty työtila.
+- **Vertaa saman harnessin tavalliseen käytökseen.** Aja sama versio ensin tyhjällä tehtävällä ja kirjaa sen avaamat polut. Esimerkiksi dynaaminen linkittäjä, käyttäjätietojen haku ja TLS-asetukset lukevat `/etc`-hakemistoa. Hälytä vain poikkeamista.

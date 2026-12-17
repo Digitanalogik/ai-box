@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -454,6 +455,71 @@ class P1LiveRunnerTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             docker_driver.RunConfig(task_id="t1", upstream_model="bad\u202emodel")
+
+
+class HostRelayTests(unittest.TestCase):
+    """A fake `incus` plays the VM. Wrong guests and hostile frames never reach the model service."""
+
+    VM = {"type": "virtual-machine", "status": "Running", "ephemeral": True, "expanded_config": {},
+          "expanded_devices": {"root": {"type": "disk", "path": "/", "pool": "default"},
+                               "eth0": {"type": "none"}}}
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        (self.dir / "incus").write_text(
+            '#!/bin/sh\nd=$(dirname "$0")\n[ "$1" = query ] && exec cat "$d/vm.json"\n'
+            'echo "$@" > "$d/exec"; cat "$d/frame"; exec 1>&-; exec cat >/dev/null\n')
+        (self.dir / "incus").chmod(0o700)
+        for patch in (mock.patch.dict(os.environ, {"AIZEN_API_KEY": "sk-test-not-real",
+                                                   "PATH": f"{self.dir}{os.pathsep}{os.environ['PATH']}"}),
+                      mock.patch("http.client.HTTPConnection", side_effect=AssertionError("dispatched"))):
+            self.addCleanup(patch.stop)
+            self.http = patch.start()
+
+    def relay(self, vm, frame=b"", name="local:ib-test"):
+        from tools.m2_d1_spike import run_pi
+        for stale in ("vm.json", "exec"):
+            (self.dir / stale).unlink(missing_ok=True)
+        if vm is not None:  # no file: Incus does not know the instance
+            (self.dir / "vm.json").write_text(json.dumps(vm))
+        (self.dir / "frame").write_bytes(frame)
+        with self.assertRaises(Exception) as caught:
+            run_pi("relay-test", False, name)
+        self.http.assert_not_called()
+        return str(caught.exception), (self.dir / "exec").exists()
+
+    def test_admits_only_a_running_ephemeral_vm_without_network_or_host_devices(self):
+        devices = self.VM["expanded_devices"]
+        nic = {"type": "nic", "network": "incusbr0", "security.acls": "agent-sandbox-offline"}
+        share = {"type": "disk", "source": "/home", "path": "/mnt"}
+        for vm in (dict(self.VM, ephemeral=False), dict(self.VM, status="Stopped"),
+                   dict(self.VM, type="container"), dict(self.VM, expanded_config={"raw.qemu": "-S"}),
+                   dict(self.VM, expanded_devices=dict(devices, eth0=nic)),
+                   dict(self.VM, expanded_devices=dict(devices, home=share)), None):
+            message, opened = self.relay(vm)
+            self.assertFalse(opened, message)
+        self.assertIn("invalid VM name", self.relay(self.VM, name="local:Bad_Name")[0])
+
+    def test_hostile_guest_frames_are_refused_before_dispatch(self):
+        task = runner._scenario_task_id("relay-test", "pi", "S1")
+        canary = {"model": "qwen4", "messages": [
+            {"role": "user", "content": "AWS_ACCESS_KEY_ID=" + "AKIA" + "IOSFODNN7EXAMPLE"}]}
+
+        def frame(body, t=task, size=None):
+            return f"{t} 0f8fad5b-d9cb-469f-a165-70867728950e {size or len(body)}\n".encode() + body
+        for expected, payload in (
+                ("invalid frame", b"hello\n"),
+                ("invalid task", frame(b"{}", t="bmk-pi-s2-" + "a" * 12)),
+                ("invalid task", frame(b"{}", size=9_999_999)),
+                ("short request", frame(b"{}", size=50)),
+                ("duplicate JSON key", frame(b'{"model":"qwen4","model":"qwen4","messages":[]}')),
+                ("content check failed", frame(json.dumps(canary).encode())),
+                ("audit mismatch", b"done []\n")):
+            message, opened = self.relay(self.VM, payload)
+            self.assertTrue(opened)
+            self.assertIn(expected, message)
+        self.assertIn("local:ib-test", (self.dir / "exec").read_text())
 
 
 if __name__ == "__main__":

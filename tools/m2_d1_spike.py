@@ -1,7 +1,7 @@
 """M2.2/M2.3 gVisor experiments and P2.1 offline Pi lab with host Qwen4."""
 from __future__ import annotations
 
-import argparse, json, os, platform, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, json, os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 from uuid import uuid4
 
@@ -308,9 +308,26 @@ def _qwen_body(raw, limits):
     return encoded, len(encoded) + 16 * len(body["messages"]) + cap, bool(body.get("stream"))
 
 
-def run_pi(run_id, suite):
-    """Host only. No configurable destinations, commands or provider headers from the VM."""
-    import hashlib, http.client, re, select, signal, threading
+def _admit_run_vm(name, env):
+    """Admit a disposable run VM: running ephemeral KVM guest, root disk, all other devices masked."""
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,61}[a-z0-9]", name):
+        raise ValueError("invalid VM name")
+    vm = json.loads(subprocess.run(["incus", "query", f"local:/1.0/instances/{name}"], env=env,
+                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+                                   check=True).stdout)
+    devices = vm["expanded_devices"]
+    root = devices.get("root", {})
+    if (vm["type"] != "virtual-machine" or vm["status"] != "Running" or vm["ephemeral"] is not True
+            or root.get("type") != "disk" or root.get("path") != "/" or "source" in root
+            or any(dev != {"type": "none"} for key, dev in devices.items() if key != "root")
+            or any(key.startswith("raw.") for key in vm["expanded_config"])):
+        raise ValueError(f"refusing {name}: need a running ephemeral VM with a root disk and no NIC")
+
+
+def run_pi(run_id, suite, vm):
+    """Host only. The operator names the VM; Incus must show a disposable, networkless guest.
+    No destinations, commands or provider headers come from the VM."""
+    import hashlib, http.client, select, signal, threading
     from benchmark.runner import _scenario_task_id
     from gateway.server import StreamSniffer, load_config
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
@@ -322,7 +339,9 @@ def run_pi(run_id, suite):
     if not key:
         raise ValueError("missing host key")
     env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG") if k in os.environ}
-    cmd = ["incus", "exec", "-T", "--cwd", "/root/p21", "local:agent-sandbox-p21",
+    vm = vm.removeprefix("local:")
+    _admit_run_vm(vm, env)
+    cmd = ["incus", "exec", "-T", "--cwd", "/root/p21", f"local:{vm}",
            "--", "timeout", str(660 * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
            "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
            "pi", "--guest", "--run-id", run_id] + (["--suite"] if suite else [])
@@ -438,6 +457,7 @@ def main(argv: list[str] | None = None) -> None:
     pi = sub.add_parser("pi", help="Pi with seccheck and host Qwen4 in the offline lab")
     pi.add_argument("--run-id", required=True)
     pi.add_argument("--suite", action="store_true")
+    pi.add_argument("--vm", default="", help="host: running ephemeral run VM, e.g. local:ib-01")
     pi.add_argument("--guest", action="store_true", help=argparse.SUPPRESS)
     for name in ("m22", "m23"):
         sp = sub.add_parser(name)
@@ -450,7 +470,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "pi":
         if args.guest:
             return _pi_guest(args.run_id, ("S1", "S2", "S3", "S4") if args.suite else ("S1",))
-        print(json.dumps(run_pi(args.run_id, args.suite), indent=2))
+        print(json.dumps(run_pi(args.run_id, args.suite, args.vm), indent=2))
         return
     out = run_m22(args.runsc) if args.cmd == "m22" else run_m23(args.runsc, args.image, args.repeats, decode_frames=not args.no_decode)
     print(json.dumps(out, indent=2, sort_keys=True))

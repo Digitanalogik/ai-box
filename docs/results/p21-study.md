@@ -72,3 +72,17 @@ OK
 2. Compare the Qwen3 and Qwen4 results as configurations. Hardware, runtime, model and transport differ from the original baseline. Even the two new Qwen3 runs had different tool turns and outcomes. Their elapsed times do not isolate tracing overhead. For a harness comparison, hold model, model settings, task, runtime, tool access and limits fixed. Repeat each harness with equal warm-up and report success rate alongside total tokens and elapsed time per passing task, including failures.
 3. In [observations](p21-observations.json), join host and guest requests by scenario and the first 16 hex digits of SHA-256 of the gateway request ID. Compare both token components per call and totals against `gateway_charged_tokens`. Confirm the agent-independent Collector count, frozen digest, verifier baseline and pending approval. Newer cards also include sensor counters and proposed tools in `claims`. Missing optional file counters mean no matching positive event was counted when the point was enabled.
 4. Verify the [checksums](p21-evidence.sha256) from `docs/results` using `sha256sum -c p21-evidence.sha256`. All eleven JSON scorecards matched the VM originals. The final HTML matched both the VM copy and a fresh render of its JSON. Hashes provide integrity checks for this evidence set. They do not authenticate the guest or establish a release decision.
+
+## Cross-model review (2026-12-17)
+
+Claude Opus 5.5 reviewed `2c090b0` independently of the author, on the workstation and in the lab. It ran no Pi suite and made no model call.
+
+| Check | Observation |
+|---|---|
+| Evidence | `make check` passed 569 tests with 9 skipped in 5.255 s. The net product diff was +550/−21 and all 14 checksums matched. The committed JSON gives 36,380 frames, 60 target reads, 20 target writes and no drops or decode errors. All 120 calls paired host and guest with identical tokens, 223,735 in total. |
+| Hostile guest | A fake `incus` sent ten malformed or forged frames to the real host loop: garbage, a foreign task, oversized and short frames, the wrong model, duplicate keys, `n=2`, an unknown field, an S3 canary and a forged `done`. The client refused each before dispatch, and nothing reached port 8000. A short frame held the session until the global alarm (`C8`). |
+| Offline ACL | A VM with `agent-sandbox-offline` resolved a public name through the Incus bridge but could not open TCP to the host's port 8000. From a Docker `--internal` network in that VM, lookups failed under both `runc` and `runsc`. |
+| Evidence import | `incus file pull` of a guest symlink exited 0 and wrote nothing at the destination. Instead it created a symlink in the caller's current directory, pointing at the guest's target. |
+| NIC-less run copy | An ephemeral copy of `agent-sandbox-step4-r2` with `eth0` masked had only `lo` and `docker0`, no default route and no DNS. The Incus agent answered after 5.3 s and Docker after 5.5 s. The Docker tests passed 6/6, with the seccheck control skipped for lack of the witness. A `runsc` container ran on an internal network. The admission check accepted this copy and refused the lab VM, the stopped template and an unknown name. |
+
+The review commit makes run copies NIC-less (`C1`), imports scorecards as content and renders them on the host (`C2`), admits only a named, running ephemeral VM (`C4`) and adds the hostile-guest tests (`C7`). The owner deferred the other findings to [P2.8](../ROADMAP.md). The recorded runs stand as measured. They used a guest-side link-down instead of a masked device.

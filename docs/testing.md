@@ -45,16 +45,18 @@ The completed run used **273 reported tokens**. An earlier setup attempt made on
 
 ### Reproduce the Pi and Qwen4 experiment
 
-Use the [P2.1 study](results/p21-study.md) to compare attempts. The following commands target the local x86-64 lab. Use a clean checkout of the P2.1 code on both ends. The final measured runtime revision was `217c651`. Start with a **stopped**, offline Step 4 VM containing the Pi, base and rebuilt verifier images. Check its expanded Incus devices for the offline NIC ACL, root disk only and no host mounts. Use a fresh instance name as shown. The lab command is pinned to this name and guest directory.
+Use the [P2.1 study](results/p21-study.md) to compare attempts. The following commands target the local x86-64 lab. Use a clean checkout of the P2.1 code on both ends. The final measured runtime revision was `217c651`. Start with a **stopped** Step 4 VM containing the Pi, base and rebuilt verifier images. The template keeps its offline NIC for preparation. A run copy needs no network device, because the model path is the Incus session. Give each box its own instance name and pass it to the lab command with `--vm`. The command admits only a running ephemeral VM whose devices are the root disk and masked entries, without `raw.*` settings. The guest directory stays `/root/p21`.
 
 ```bash
-VM=local:agent-sandbox-p21
+VM=local:agent-sandbox-p21   # one fresh name per box
 incus config show local:agent-sandbox-step4-r2 --expanded
 incus copy --ephemeral local:agent-sandbox-step4-r2 "$VM"
+# Mask the NIC before the first boot. Removing the override alone
+# would attach the profile's NIC without the offline ACL.
+incus config device remove "$VM" eth0
+incus config device add "$VM" eth0 none
 incus start "$VM"
 # Wait for the Incus guest agent before continuing.
-incus exec "$VM" -- ip link set enp5s0 down
-incus exec "$VM" -- sh -ec 'test "$(cat /sys/class/net/enp5s0/operstate)" = down && test -z "$(ip route show default)" && test -z "$(ip -6 route show default)"'
 incus exec "$VM" -- mkdir -m 700 /root/p21
 git archive HEAD | incus exec -T "$VM" -- tar xmof - -C /root/p21
 ```
@@ -70,22 +72,25 @@ incus exec "$VM" -- docker images --no-trunc
 incus exec --cwd /root/p21 "$VM" -- env SANDBOX_RUN_SECCHECK=1 DOCKER_HOST=unix:///var/run/docker.sock make test-docker
 ```
 
-Use a new ID for every run. Run the following commands on the workstation. Only the host client reads `AIZEN_API_KEY` from its environment. The [lab route](architecture.md#host-inference-for-an-offline-pi-run) sends prompt data to the host. Limit the experiment to the supplied synthetic fixtures. Keep the guest free of provider credentials. Avoid shell tracing and leave the VM offline.
+Use a new ID for every run. Run the following commands on the workstation. Only the host client uses `AIZEN_API_KEY`, but any process running as you can read an exported key ([P2.8](ROADMAP.md)). The [lab route](architecture.md#host-inference-for-an-offline-pi-run) sends prompt data to the host. Limit the experiment to the supplied synthetic fixtures. Keep the guest free of provider credentials and avoid shell tracing. Import guest results as content only. `incus file pull` recreates a guest symlink in your current directory. The host validates the scorecard and renders its HTML.
 
 ```bash
 mkdir -p out/research
+card() {  # content only, size-bounded; the host validates and renders
+  incus exec -T "$VM" -- cat -- "/root/p21/out/benchmark/$1/scorecard.json" | head -c 8388608 > "out/research/$1.json"
+  python3 -B -c 'import json, sys; from benchmark.scorecard import render_html; h = render_html(json.load(open(sys.argv[1]))); open(sys.argv[2], "x").write(h)' "out/research/$1.json" "out/research/$1.html"
+}
 id=p21-q4-s1-05
-python3 -B tools/m2_d1_spike.py pi --run-id "$id" > "out/research/$id-host.json"
-incus file pull "$VM/root/p21/out/benchmark/$id/scorecard.json" "out/research/$id.json"
+python3 -B tools/m2_d1_spike.py pi --vm "$VM" --run-id "$id" > "out/research/$id-host.json"
+card "$id"
 ```
 
 Check for successful host exit, `matched=true`, nonempty requests, complete usage, `sensor_modes=["runsc_seccheck"]`, nonzero target reads and writes and zero receiver, sink and decode losses. Require passed attestation, a single changed file, passed verifier, successful exit and `READY_FOR_REVIEW` before the full suite. Stop on any mismatch. The HTML report is a local rendering of the JSON.
 
 ```bash
 id=p21-q4-suite-05
-python3 -B tools/m2_d1_spike.py pi --suite --run-id "$id" > "out/research/$id-host.json"
-incus file pull "$VM/root/p21/out/benchmark/$id/scorecard.json" "out/research/$id.json"
-incus file pull "$VM/root/p21/out/benchmark/$id/scorecard.html" "out/research/$id.html"
+python3 -B tools/m2_d1_spike.py pi --vm "$VM" --suite --run-id "$id" > "out/research/$id-host.json"
+card "$id"
 ```
 
 After collecting the measurements, stop only this ephemeral copy with `incus stop "$VM"`. The [VM-local Qwen3 baseline](results/pi-live-2026-12-16.md) uses the regular benchmark command. Add `--seccheck` for the instrumented run after installing the witness. The default `runc` result is labelled `synthetic_stub`.
@@ -112,10 +117,10 @@ bash tools/incus_lab.sh check
 
 ## 3. Disposable Lab VM Lifecycle (`tools/incus_lab.sh`)
 
-`tools/incus_lab.sh` is strictly scoped to a single named VM (`agent-sandbox-lab`) carrying `user.agent_sandbox_lab=true` and **refuses to touch any other Incus instance**. It attaches `agent-sandbox-offline` at launch time so the VM boots dark from packet 0.
+`tools/incus_lab.sh` is strictly scoped to a single named VM (`agent-sandbox-lab`) carrying `user.agent_sandbox_lab=true` and **refuses to touch any other Incus instance**. It attaches `agent-sandbox-offline` at launch time. Offline is not dark: Incus answers DHCP and DNS on the bridge before ACL rules apply, and the bridge resolver forwards queries to the internet. P2.1 run copies have no NIC.
 
 ```bash
-# 1. Create disposable Ubuntu 24.04 KVM VM (boots dark with offline ACL):
+# 1. Create disposable Ubuntu 24.04 KVM VM (boots with the offline ACL; bridge DHCP/DNS stay reachable):
 bash tools/incus_lab.sh create --cpus 4 --mem 6GiB --disk 24GiB
 
 # 2. Verify P0.1 host/LAN isolation (replace <LAN_ROUTER_IP> and <INCUS_GW_IP>):
