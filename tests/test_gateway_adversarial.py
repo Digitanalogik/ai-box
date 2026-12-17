@@ -675,6 +675,9 @@ class GatewayEvidenceBarrierAndMultiReplicaTests(unittest.TestCase):
         self.assertRegex(self.collector.requests[-1]["query"]["t"], r"^[0-9]{1,19}$")
         self.assertEqual(store.list_calls("sbx-bar")[-1]["state"], "cancelled")
 
+        self.assertEqual(store.list_calls("sbx-bar")[-1]["actual"], 0)
+        self.assertIs(svc.audit_events[-1]["upstream_dispatched"], False)
+
         # 2. SSE streaming quarantined -> 403 sandbox_contained, ZERO SSE bytes reach client!
         req_sse = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}], "stream": True}).encode("utf-8")
         status, raw = _post_raw(host, port, "/v1/chat/completions", hdrs, req_sse)

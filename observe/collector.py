@@ -203,7 +203,11 @@ class Collector:
         if gap:
             name = name or "coverage_gap"
         if not name:
-            self._save_event(target, event, False, batch=True)
+            lifecycle = kind in ("source_ready", "source_sealed")
+            self._save_event(target, event, False, batch=not lifecycle)
+            if lifecycle:
+                # batch=False also serves decisions, which commit separately.
+                self.store.flush()
             return
         code, level, action = RULES[name]
         rules = {code}

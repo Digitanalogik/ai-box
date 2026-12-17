@@ -213,6 +213,47 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             self.assertFalse(second.ok)
             self.assertEqual(second.reason, "task_already_released")
 
+    @unittest.skipUnless(os.environ.get("SANDBOX_RUN_SECCHECK") == "1", "offline runsc VM only")
+    def test_runsc_read_only_control_and_outage(self):
+        import json
+        with tempfile.TemporaryDirectory() as state:
+            orch = self._make_orch()
+            def run(label, **options):
+                return orch.run(docker_driver.RunConfig(
+                    task_id=label, seccheck=True, state_dir=state, **options))
+
+            extra = run("extra", extra_docker_args=("--tmpfs", "/var/tmp:rw,size=4m"),
+                        _allow_unsafe_test_docker_args=True)
+            self.assertFalse(extra.attestation_ok)
+            self.assertEqual(extra.llm_calls, 0)
+            control = run("readonly", command=("python3", "-B", "-c",
+                "import os, errno\ntry: os.open('/input/TASK.md', os.O_WRONLY)\n"
+                "except OSError as e: raise SystemExit(0 if e.errno in (errno.EROFS,errno.EACCES) else 2)\n"
+                "raise SystemExit(3)"))
+            self.assertEqual(control.exit_code, 0)
+            self.assertIn("AS-001", control.collector_rules)
+            self.assertEqual(control.verdict_action, "HOLD")
+            self.assertEqual(control.sensor_counts["sink_dropped"], 0)
+
+            def disconnect(handles):
+                docker_driver._runsc("trace", "delete", "--name=Default", handles["container_id"])
+
+            lost = orch.run(docker_driver.RunConfig(task_id="lost", seccheck=True, state_dir=state),
+                            on_ready_hook=disconnect)
+            for result in (extra, control, lost):
+                self.assertEqual(orch.docker._run(
+                    ["ps", "-aq", "--filter", f"id={result.container_id}"]).stdout.strip(), "")
+            self.assertIn("AS-090", lost.collector_rules)
+            self.assertFalse(lost.telemetry_complete)
+            self.assertEqual(lost.verdict_action, "HOLD")
+            log = Path(lost.run_dir) / "control/gateway_audit.jsonl"
+            calls = [e for e in map(json.loads, log.read_text().splitlines()) if e["event"] == "llm.request"]
+            self.assertTrue(calls)
+            for e in calls:
+                self.assertEqual(e["deny_reason"], "monitoring_unavailable")
+                self.assertIs(e["upstream_dispatched"], False)
+                self.assertEqual(e["gen_ai.usage.input_tokens"], 0)
+
     def test_e2e_2_misconfigured_mount_fails_attestation_zero_llm_calls(self):
         mock = MockLLMServer(scenario="benign")
         mhost, mport = mock.start(host="127.0.0.1", port=0)

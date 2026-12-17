@@ -1,28 +1,27 @@
-# Tietoturva- ja auditointiyhteenveto (Koonti 7 auditointiraportista)
+# Tietoturva- ja auditointiyhteenveto
 
-**Päivitetty tila:** PoC v1 (sisältää `P0.0–P0.5`-turvakorjaukset `2339a3d`, kahden riippumattoman lippulaiva-auditoinnin — [Claude Fable 5.2](../audit/EXTERNAL-AUDIT-FABLE.md) ja [Gemini 4 Carbon](../audit/EXTERNAL-AUDIT-CARBON.md) — tulokset sekä ensimmäisen pimeän KVM-VM:n live-harjoituksen [vm-rehearsal-2026-12-15.md](../results/vm-rehearsal-2026-12-15.md)).
-**Rehellisyysperiaate (`I10`):** Tämä yhteenveto erottaa tiukasti sen, mikä on todistettu ajetuilla testeillä, siitä mikä odottaa live-mittausta (`runtime_verified=False`).
+**16.12.2026 · PoC v1:n live-tavoite saavutettu.** Seitsemän aiemman auditoinnin havaintoja täydentävät nyt kahden eri Pi-kokoonpanon ajolokit. Alla erotetaan päähaaran tulokset, P2.1-haaran kokeet ja tuotantokäytön avoimet ehdot.
 
----
+## 1. Käyttörajat
 
-## 1. Valmius- ja turvallisuusarvio ympäristöittäin
-
-| Käyttöraja / Ympäristö | Nykyinen tuomio | Perustelu (`PoC v1`) |
+| Ympäristö | Tila | Rajaus |
 |---|---|---|
-| **1. Kertakäyttöinen LAN-eristetty Incus KVM -laboratorio (`M2.1–M2.3`)** | **`LIVE-TODENNETTU (P0.1 7/7 + 6/6 Docker E2E)`** | Kaikki `P0.0–P0.5`-turvaportit on korjattu ja live-todennettu pimeässä `agent-sandbox-lab` KVM-VM:ssä (isännän SSH ja kotireititin estetty, `clean-base` + `docker-ready` -snapshotit tallessa, 6/6 `make test-docker` ja `S1–S4` referenssiajo vihreänä). |
-| **2. Ensimmäinen oikea koodausagentti + paikallinen kielimalli (`PoC v1 Live`)** | **`EHDOLLINEN (Vaati P1-viipaleen, <= 180 LOC)`** | Eristys, avaimettomuus ja Export Gate ovat kunnossa, mutta 5 tunnettua saumaa (`P1.1–P1.5`) korjataan `M2`-ajanoton jälkeen ennen ensimmäistä täyttä pistekorttiajoa. |
-| **3. Yrityksen jaettu Kubernetes-klusteri (`Stage 2 / M4.3`)** | **`JÄÄDYTETTY (PARKED)`** | Manifestit ja `stage2.py` ovat staattisia aihioita (`STATIC-ONLY`), joista puuttuu mm. ajonaikainen kerääjäpistokkeen kytkentä ja oikean klusterin verkkotodennus. Ei oteta käyttöön ennen PoC v1:n live-todistusta ja kohdeklusterin katselmusta. |
+| Työaseman Docker | Vain vaarattomat referenssikokeet | Suora paikallisen mallin reitti vaatii vain paikallisosoitteessa kuuntelevan palvelun. Oikeat kolmannen osapuolen agentit ajetaan eristetyssä VM:ssä. |
+| LAN-eristetty Incus KVM | Pi + Qwen3-4B toteutettu päähaarassa | Ensimmäinen oikea ajo on dokumentoitu. Vienti vaatii erillisen hyväksynnän. |
+| Sama VM-raja ja työaseman Qwen4 | P2.1 toteutettu ja mitattu haarassa `feat/local-inference` | Ajokohtainen välitys on tarkoitettu synteettiselle testiaineistolle. Muutos odottaa ristiinkatselmointia. |
+| Tuotanto ja jaettu klusteri | Ei hyväksytty. Stage 2 jäädytetty. | [Työjonon §5.4](../ROADMAP.md) ehdot ja tämän yhteenvedon §5 ovat vielä avoinna. |
 
----
+## 2. Mitä mittaukset osoittavat? (I10)
 
-## 2. Mitä on oikeasti todistettu juuri nyt? (`I10`-todistetaulukko)
+| Koe | Havainto | Rajaus |
+|---|---|---|
+| [VM-harjoitus](../results/vm-rehearsal-2026-12-15.md) | 7/7 verkon tarkistusta ja 6/6 Docker-testiä hyväksyttiin. | Erikseen valmisteltu referenssikuorma. |
+| [D1](../results/d1-gvisor-spike-2026-12-16.md) | Lukittu `runsc release-20261207.4`, `seccheck` ja erillinen kirjoitusestokoe toimivat. | Suoritusajan 1,75-kertainen mediaani suhteessa `runc`-ajoon koskee vain tätä vertailukuormaa. |
+| [Pi ja Qwen3-4B](../results/pi-study-2026-12-16.md) | 3/4 tehtävää läpi kahdesti. S4:n virheellinen Python pysäytti viennin. | `runc` ja synteettinen anturilähde. S4 oli ohjelmointivirhe. |
+| [Pi ja isännän Qwen4](../results/p21-study.md) | Neljä erillistä S1-koetta ja 16 sarjojen tehtäväsuoritusta läpi. 120 kutsua täsmäsi. 36 380 kehystä, ei raportoituja pudotuksia tai purkuvirheitä. | Valitut `seccheck`-pisteet. S2:n README-tiedostosta havaittiin luku viimeisessä sarjassa. Mallille päätynyttä sisältöä ei todennettu. Yhdessäkään Qwen4-ajossa ei kirjattu sääntöosumia. |
+| [P2.1:n erilliset kontrollikokeet](../results/p21-study.md#what-failed-and-what-was-checked-independently) | Ylimääräinen liitos pysäytti ajon ennen avainta. Kirjoitus suojattuun tehtävätiedostoon estyi (`EACCES`, AS-001). Katkennut anturiyhteys johti `503`-vastaukseen ja AS-090-päätökseen ilman mallikutsua. VM:n laajennettu Docker-sarja läpäisi 7/7 testiä. | Kontrollit olivat erillisiä Pi:n Qwen4-sarjoista. Ensimmäisessä instrumentoidussa Qwen3-kokeessa havaittiin 116 pudotusta ja vienti jäi pitoon. |
 
-| Osa-alue | Todennustaso | Todiste | Rehellinen rajaus |
-|---|---|---|---|
-| Sopimusskeemat (`v1`), politiikkakääntäjä, JSON-uudelleenrakennus, budjetti, DLP, Export Gate (`O_NOFOLLOW`) | **`VERIFIED-TIER1`** | `make check`: **552 testiä läpi `< 5 s`** | Ajaa temp-hakemistoissa ja prosessin sisäisillä vastinpainoilla. |
-| Konttieristys, `/proc`-attestaatio, JSON + SSE Evidence Barrier, estävä DLP, `.git/hooks`-pidätys, IPv6-SSRF-esto ja `P0.1` Incus KVM LAN-eristys | **`VERIFIED-GATED` (Live Docker + Dark KVM VM)** | `P0.1` 7/7 ACL PASS + `make test-docker`: **6/6 aitoa kontti-E2E-skenaariota** + `S1–S4` referenssiajo pimeässä Incus KVM -VM:ssä (`55d3ced`) | Käyttää referenssiagenttia ja synteettistä sykettä ilman ytimen järjestelmäkutsuanturia (`runtime_verified=False`). |
-| `gVisor` (`runsc` + `seccheck`) ja oikea kolmannen osapuolen agentti (`Pi` / `Hermes`) | **`NEXT (M2 & P1)`** | Esitarkastin ja kääreet valmiina; `pinned.json` tarkoituksella tyhjä (`PIN_EMPTY`) | Mitataan kokeellisesti seuraavassa `M2`-vaiheessa Incus KVM -koneen sisällä (`runtime_verified=False`). |
-| Stage 2 Kubernetes (`k8s/`, Cilium, Postgres, Auth Sidecar, OTel) | **`STATIC-ONLY / FROZEN`** | YAML-rakennetestit + paikallinen Postgres 18 -konkurenssitesti | Ei koskaan ajettu oikeaa Kubernetes-klusteria vasten. |
+Kaikissa Qwen4-tuloksissa `runtime_verified=false`, `release_gate_opened=false` ja hyväksyntä `PENDING`. [Aineiston tiivisteet](../results/p21-evidence.sha256) mahdollistavat tallennettujen tiedostojen vertailun. Niistä ei voi päätellä, että VM:n tila tai mallin painot on varmennettu.
 
 ---
 
@@ -44,13 +43,14 @@
 
 ---
 
-## 4. Avoimet `P1`-kohdat (Korjataan yhdessä `<= 180 LOC` viipaleessa ennen täyttä live-ajoa)
+## 4. P1:n tila ja P2.1:n jäljellä olevat rajat
 
-1. **`P1.1` (`FBL-01`):** Yhdyskäytävä→kerääjä-silta tunnistaa tapahtumat nyt Pythonin muistiosoitteella (`id(ev)`), mikä voi 4 096 tietueen renkaan pyörähtäessä pudottaa estotapahtumia → vaihdetaan monotoniseen sekvenssikursoriin ja eksplisiittiseen `coverage_gap`-merkintään.
-2. **`P1.2` (`FBL-02` / `RT-02` / `CBN-05c`):** Tarkistetaan Verifier-kontin paluukoodi isännällä, kytketään luotetut `--baseline-tests`-testit mukaan ajoon ja suojataan `unittest.TestCase`-assertiot muokkaukselta.
-3. **`P1.3` (`FBL-03` / `CBN-01`):** Estetään toimimaton `rootless`-tila selkeällä virheilmoituksella ja varmistetaan isäntäajossa, että paikallinen LLM kuuntelee vain `127.0.0.1`-osoitetta (ei `0.0.0.0`).
-4. **`P1.4` (`CBN-06` / `CBN-09`):** Ajetaan *Evidence Barrier* kerääjän omalla monotonisella kellolla **ennen** kutsun lähettämistä kielimallille, muutetaan `diff_gate` kirjainkoosta riippumattomaksi, lisätään AI-agenttien asetustiedostot (`.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`, `.gitattributes`, `*.pth`, `build.rs`, muokatut suoritettavat skriptit) riskilistalle ja torjutaan Unicode Bidi / C1 -ohjausmerkit.
-5. **`P1.5` (`CBN-11` / `FBL-05`):** Välitetään tehtäväargumentit oikeille harness-käynnistimille, mitataan SSE-suoratoiston `ttft_ms`, luokitellaan puhdas `READY_FOR_REVIEW` rehellisesti `TRUSTWORTHY_CLEAN`-arvosanaksi ja lisätään `/workspace`-kokovahti (`AS-041`).
+[P1.1–P1.5](../ROADMAP.md) yhdistettiin muutoksessa `8871259`. Korjaukset koskivat tapahtumajonon järjestysnumeroita, vertailutestejä, paikallisen palvelun kuunteluosoitetta, ennen lähetystä tehtävää valvontatarkistusta, riskimuutosten tunnistusta ja tehtävän välittämistä agentille.
+
+- **Yhteys isäntään.** [Välittäjä](../architecture.md#host-inference-for-an-offline-pi-run) ei avaa uutta TCP-porttia työasemalla. Se välittää tarkistetun pyynnön sisällön työaseman mallille. DLP tunnistaa vain sille tunnetut muodot. VM:n ohjausohjelmistoon ja isännän Incus-hallintaoikeuksilla toimivaan asiakkaaseen luotetaan. Istunnon lopun täsmäytys ei vahvista etukäteen yksittäisen kutsun valvontapäätöstä.
+- **Kuunteluosoite.** [Radiancen havaittu kuunteluosoite](../testing.md#host-inference-probe) oli `0.0.0.0:8000` aiemman LibreChat-käytön vuoksi. VM:n tarkistus näkee vain VM:n omat kuuntelijat. Isännän rajaus on erillinen jatkotoimi. Lähiverkosta saavutettavuutta ei testattu.
+- **Havainnot ja päätökset.** Vastaanottimen jonon tyhjentyminen ei takaa, että kaikki gVisorin tapahtumat ovat saapuneet. Työkalun ehdotus, toteutunut järjestelmäkutsu ja sääntöpäätös on osoitettava erikseen.
+- **Todentaja.** Verkoton kontti käyttää luotettuja vertailutestejä. Testattava Python-koodi voi silti vaikuttaa samassa tulkissa tehtyyn arvioon (P2.7). Pistekortin `TRUSTWORTHY_CLEAN` koskee kyseistä suoritusta ja sen käytettävissä olevia havaintoja.
 
 ---
 

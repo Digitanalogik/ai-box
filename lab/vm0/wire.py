@@ -30,6 +30,9 @@ SCHEMAS = {
         5: ("fd_path", "s"), 6: ("pathname", "s"), 7: ("flags", "u"), 8: ("mode", "u")},
     8: {1: ("context_data", CTX), 2: ("exit", EXIT), 3: ("sysno", "u"), 4: ("fd", "i"),
         5: ("fd_path", "s")},
+    9: {1: ("context_data", CTX), 2: ("exit", EXIT), 3: ("sysno", "u"), 4: ("fd", "i"),
+        5: ("fd_path", "s"), 6: ("count", "u"), 7: ("has_offset", "b"), 8: ("offset", "i"),
+        9: ("flags", "u")},
     34: {1: ("context_data", CTX), 2: ("exit", EXIT), 3: ("sysno", "u"), 4: ("fd", "i"),
          5: ("fd_path", "s"), 6: ("count", "u"), 7: ("has_offset", "b"), 8: ("offset", "i"),
          9: ("flags", "u")},
@@ -142,7 +145,7 @@ def decode_frame(data):
         fields = decode(memoryview(data)[size:], schema)
     except (ValueError, IndexError) as exc:
         return header, name, None, f"decode: {exc}"[:200]
-    if mtype in (6, 7, 8, 34):
+    if mtype in (6, 7, 8, 9, 34):
         fields["phase"] = "exit" if "exit" in fields else "enter"
         if "exit" in fields:
             fields["exit"].setdefault("result", 0)

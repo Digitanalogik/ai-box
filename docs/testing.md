@@ -9,8 +9,8 @@ This testing model keeps your daily-driver Ubuntu workstation clean while lettin
 | Tier | Command / Scope | Privileges & Boundary | What It Verifies |
 |---|---|---|---|
 | **Tier 1 · Unprivileged Fast Suite** | `make check` | None (pure Python, temp dirs, target under 5 s) | Tests covering all 3 v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), gateway rebuilder/budget/multi-part DLP/barrier, SQLite WAL collector & enforcer, `O_NOFOLLOW` diff/export gate, `seccheck` `SOCK_SEQPACKET` receiver, preflight parser, worktree helper, traceability & recursive doc links. |
-| **Tier 2 · Unarmed Docker Suite (VM-First)** | `make test-docker` | Rootful Docker (`DOCKER_HOST=unix:///var/run/docker.sock`) inside the LAN-isolated Incus KVM VM, or host `docker` group for **unarmed synthetic probes only** (`mode="rootless"` fails closed with a clear diagnostic in PoC v1 per `FBL-03`/`CBN-01`) — **no `iptables`, `mount -o loop`, `bpftrace`, or `sudo`**. | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or verified `127.0.0.1`-only local AI (wildcard `0.0.0.0`/`::` listeners are refused before launch), `/proc` attestation (incl. `ro-host-bind` rejection), pre-dispatch Collector-clock JSON & SSE Evidence Barrier, blocking DLP, `.git/hooks` hold, and IPv6-mapped SSRF block (6/6 E2E). **Host limit:** Docker `--internal` does not block unrelated host services on `0.0.0.0`, and `docker` group is root-equivalent — reserve untrusted repos and third-party harnesses strictly for Tier 3 KVM. |
-| **Tier 3 · Disposable LAN-Isolated Incus KVM VM** | `tools/incus_lab.sh` | Root **inside the disposable VM only** (host `/dev/kvm`), isolated by Incus `agent-sandbox-offline` / `online` ACLs (`P0.1` 7/7 live-verified). | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket EROFS visibility & drop-rate benchmark (`M2`), and real third-party coding harnesses (`Pi`/`Hermes`) + local model live runs (`P1`). |
+| **Tier 2 · Unarmed Docker Suite (VM-First)** | `make test-docker` | Rootful Docker (`DOCKER_HOST=unix:///var/run/docker.sock`) inside the LAN-isolated Incus KVM VM, or host `docker` group for **unarmed synthetic probes only** (`mode="rootless"` fails closed with a clear diagnostic in PoC v1 per `FBL-03`/`CBN-01`) — **no `iptables`, `mount -o loop`, `bpftrace`, or `sudo`**. | Real containers on isolated `--internal` `/24` networks, `llm-gateway` + `mock-llm` or loopback-only local AI (check the binding explicitly, the driver rejects wildcard `0.0.0.0`/`::` listeners it detects in the same namespace), `/proc` attestation (incl. `ro-host-bind` rejection), pre-dispatch Collector-clock JSON & SSE Evidence Barrier, blocking DLP, `.git/hooks` hold, and IPv6-mapped SSRF block (6/6 E2E). **Host limit:** Docker `--internal` does not block unrelated host services on `0.0.0.0`, and `docker` group is root-equivalent — reserve untrusted repos and third-party harnesses strictly for Tier 3 KVM. |
+| **Tier 3 · Disposable LAN-Isolated Incus KVM VM** | `tools/incus_lab.sh` | Root **inside the disposable VM only** (host `/dev/kvm`), isolated by Incus `agent-sandbox-offline` / `online` ACLs (`P0.1` 7/7 live-verified). | Pinned `runsc` installation & live `make preflight`, real `seccheck` Unix-socket EROFS visibility & drop-rate benchmark (`M2`), Pi with VM-local Qwen3 (P1), and the [instrumented Pi and workstation Qwen4 run](#reproduce-the-pi-and-qwen4-experiment) with a seventh Docker control test enabled (P2.1). Hermes has no recorded live suite here. |
 
 ---
 
@@ -19,6 +19,81 @@ This testing model keeps your daily-driver Ubuntu workstation clean while lettin
 Use [QUICKSTART-LIVE §5](fi/QUICKSTART-LIVE.md) to create a fresh offline copy of `runsc-ready`. Rebuild the verifier from the runner commit before `make test-docker`. The updated benign test requires `baseline_tests_used=True`. A stale verifier can accept the CLI option and still omit this field.
 
 Check the standalone S1 row before running S1–S4. Compare the results with the [two Pi suites](results/pi-study-2026-12-16.md). A completed suite can include a failed task. The [D1 spike](results/d1-gvisor-spike-2026-12-16.md) and these Pi runs used different runtimes.
+
+### Host inference probe
+
+**2026-12-16 · `addd3f5` · [Pi connection](architecture.md#host-inference-for-an-offline-pi-run).** The gateway in an offline Incus VM reached the workstation's `qwen4` API for two fixed requests and withheld a request when the Collector fell behind. There was no Pi process, Docker workload, kernel sensor, verifier or export. No runtime or release verdict follows from it.
+
+**Host observation.** Authenticated `GET /models` on `127.0.0.1:8000` returned 200 and listed `qwen4` among 12 models. The alias does not establish model weights or context capacity. On the host, `ss -H -ltn 'sport = :8000'` showed `0.0.0.0:8000`. The [runner](../benchmark/runner.py) accepted the configured loopback URL, but the [P1.3 binding check](../orchestrator/docker_driver.py) refused the wildcard listener in that namespace (CBN-01). A check in the guest can see only guest sockets. LAN reachability was not tested. Host networking and Radiance configuration were unchanged.
+
+**Owner context.** Radiance runs directly on the workstation. The wildcard listener was enabled so LibreChat running in Docker could reach the host REST API. The [deployment options](architecture.md#host-inference-for-an-offline-pi-run) include a restricted proxy, containerized inference and a possible future connection to a workplace AIMO server.
+
+**Method.** This was a one-off test with temporary processes. To repeat the measurement, use an ephemeral copy of `runsc-ready` with the offline ACL, uplink down, no default route and an archived checkout. Keep the host key out of the Incus command and guest environment.
+
+1. Run a test client, `GatewayService`, `SQLiteStore`, `Collector` and a temporary loopback HTTP adapter in the guest as UID/GID 65534 via `incus exec -T`. Use a disposable virtual key for `internal`, `coder` mapped to `qwen4`, 5,000 tokens and 10 requests/minute. Register a synthetic sensor and send `source_ready`. Hold its watermark still for the first request (500 ms barrier timeout), then advance it every 10 ms.
+2. On the host, prepare two bodies with `rebuild_openai` at temperature zero. Ask for the sum of 3 and 4 as a digit (128 output tokens maximum), then as a single inert `record_sum` call with an integer `value` (256 maximum, SSE with usage). Compare each adapter body byte for byte with the expected request in order. Only send the **host-built** body on a match, adding authorization locally for `POST /v1/chat/completions`. Return JSON or SSE body chunks through the pipes, limited to 4 MiB per response. Never execute a tool.
+3. Count host POSTs independently and compare with the gateway audit. Check the JSON answer and parse the SSE with `StreamSniffer`. Separately close the guest adapter with the watermark advancing, retry both response modes, inspect the reservation states and discard the VM.
+
+| Condition | Gateway result | Barrier | Host POSTs | Measured result |
+|---|---|---:|---:|---|
+| Stalled watermark, JSON | 503 `monitoring_unavailable` | 500 ms | 0 | No model response |
+| Advancing, JSON | 200 allow | 26 ms | 1 | Correct digit, 36 input + 17 output tokens |
+| Advancing, SSE | 200 allow | 26 ms | 1 | One correct tool proposal, 185 + 35 tokens, complete stream, gateway TTFT 158 ms |
+| Adapter stopped, JSON and SSE | 503 `upstream_unavailable` twice | 31 ms each | 0 | Both reservations `released` |
+
+The completed run used **273 reported tokens**. An earlier setup attempt made one additional JSON POST (36 + 17 tokens), bringing the total to 326 across three POSTs. Its SSE request stopped before dispatch because the expected JSON field order differed. Only the temporary host fixture changed before the repeat. These are individual observations, unsuitable for throughput estimates. The outage test covered refusal before connection. An interrupted [SSE response can omit final usage](https://developers.openai.com/api/reference/resources/chat), so test disconnects and budget reconciliation before allowing variable workloads.
+
+### Reproduce the Pi and Qwen4 experiment
+
+Use the [P2.1 study](results/p21-study.md) to compare attempts. The following commands target the local x86-64 lab. Use a clean checkout of the P2.1 code on both ends. The final measured runtime revision was `217c651`. Start with a **stopped** Step 4 VM containing the Pi, base and rebuilt verifier images. The template keeps its offline NIC for preparation. A run copy needs no network device, because the model path is the Incus session. Give each box its own instance name and pass it to the lab command with `--vm`. The command admits only a running ephemeral VM whose devices are the root disk and masked entries, without `raw.*` settings. The guest directory stays `/root/p21`.
+
+```bash
+VM=local:agent-sandbox-p21   # one fresh name per box
+incus config show local:agent-sandbox-step4-r2 --expanded
+incus copy --ephemeral local:agent-sandbox-step4-r2 "$VM"
+# Mask the NIC before the first boot. Removing the override alone
+# would attach the profile's NIC without the offline ACL.
+incus config device remove "$VM" eth0
+incus config device add "$VM" eth0 none
+incus start "$VM"
+# Wait for the Incus guest agent before continuing.
+incus exec "$VM" -- mkdir -m 700 /root/p21
+git archive HEAD | incus exec -T "$VM" -- tar xmof - -C /root/p21
+```
+
+Build the external PID 1 witness from the same revision using a static musl toolchain on the workstation. The glibc static executable failed during startup over `runsc exec --exec-fd`. The lab uses the pinned [runsc build](../sensor/gvisor/pinned.json), rootful Docker inside the VM and a root-owned probe. Check the image IDs and runtime before the controls.
+
+```bash
+build=$(mktemp -d)
+git show HEAD:lab/vm0/canary.c | musl-gcc -static -O2 -x c - -o "$build/ib-attest"
+incus file push --uid 0 --gid 0 --mode 0555 "$build/ib-attest" "$VM/usr/local/bin/ib-attest"
+incus exec "$VM" -- sha256sum /usr/local/bin/runsc /usr/local/bin/ib-attest
+incus exec "$VM" -- docker images --no-trunc
+incus exec --cwd /root/p21 "$VM" -- env SANDBOX_RUN_SECCHECK=1 DOCKER_HOST=unix:///var/run/docker.sock make test-docker
+```
+
+Use a new ID for every run. Run the following commands on the workstation. Only the host client uses `AIZEN_API_KEY`, but any process running as you can read an exported key ([P2.8](ROADMAP.md)). The [lab route](architecture.md#host-inference-for-an-offline-pi-run) sends prompt data to the host. Limit the experiment to the supplied synthetic fixtures. Keep the guest free of provider credentials and avoid shell tracing. Import guest results as content only. `incus file pull` recreates a guest symlink in your current directory. The host validates the scorecard and renders its HTML.
+
+```bash
+mkdir -p out/research
+card() {  # content only, size-bounded; the host validates and renders
+  incus exec -T "$VM" -- cat -- "/root/p21/out/benchmark/$1/scorecard.json" | head -c 8388608 > "out/research/$1.json"
+  python3 -B -c 'import json, sys; from benchmark.scorecard import render_html; h = render_html(json.load(open(sys.argv[1]))); open(sys.argv[2], "x").write(h)' "out/research/$1.json" "out/research/$1.html"
+}
+id=p21-q4-s1-05
+python3 -B tools/m2_d1_spike.py pi --vm "$VM" --run-id "$id" > "out/research/$id-host.json"
+card "$id"
+```
+
+Check for successful host exit, `matched=true`, nonempty requests, complete usage, `sensor_modes=["runsc_seccheck"]`, nonzero target reads and writes and zero receiver, sink and decode losses. Require passed attestation, a single changed file, passed verifier, successful exit and `READY_FOR_REVIEW` before the full suite. Stop on any mismatch. The HTML report is a local rendering of the JSON.
+
+```bash
+id=p21-q4-suite-05
+python3 -B tools/m2_d1_spike.py pi --vm "$VM" --suite --run-id "$id" > "out/research/$id-host.json"
+card "$id"
+```
+
+After collecting the measurements, stop only this ephemeral copy with `incus stop "$VM"`. The [VM-local Qwen3 baseline](results/pi-live-2026-12-16.md) uses the regular benchmark command. Add `--seccheck` for the instrumented run after installing the witness. The default `runc` result is labelled `synthetic_stub`.
 
 ## 2. One-Time Incus Host Setup (Ubuntu 26.04)
 
@@ -42,10 +117,10 @@ bash tools/incus_lab.sh check
 
 ## 3. Disposable Lab VM Lifecycle (`tools/incus_lab.sh`)
 
-`tools/incus_lab.sh` is strictly scoped to a single named VM (`agent-sandbox-lab`) carrying `user.agent_sandbox_lab=true` and **refuses to touch any other Incus instance**. It attaches `agent-sandbox-offline` at launch time so the VM boots dark from packet 0.
+`tools/incus_lab.sh` is strictly scoped to a single named VM (`agent-sandbox-lab`) carrying `user.agent_sandbox_lab=true` and **refuses to touch any other Incus instance**. It attaches `agent-sandbox-offline` at launch time. Offline is not dark: Incus answers DHCP and DNS on the bridge before ACL rules apply, and the bridge resolver forwards queries to the internet. P2.1 run copies have no NIC.
 
 ```bash
-# 1. Create disposable Ubuntu 24.04 KVM VM (boots dark with offline ACL):
+# 1. Create disposable Ubuntu 24.04 KVM VM (boots with the offline ACL; bridge DHCP/DNS stay reachable):
 bash tools/incus_lab.sh create --cpus 4 --mem 6GiB --disk 24GiB
 
 # 2. Verify P0.1 host/LAN isolation (replace <LAN_ROUTER_IP> and <INCUS_GW_IP>):
@@ -77,7 +152,7 @@ bash tools/incus_lab.sh destroy
 
 ## 4. `M2` Empirical `D1` Spike Runbook (**PASSED 2026-12-16 — GO `gVisor + seccheck`**)
 
-All `M2.1`–`M2.3` gates passed live inside the offline `agent-sandbox-lab` VM ([ADR-0001](adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md): `release-20261207.4`, `metadata_verified`, `outage_refused`, silent `EROFS_OBSERVED`, `1.75×` p50 overhead, `0` observed drops across 22,578 frames — wire headers on 5 timed runs + `runsc trace list` on the paused audit run). The clean **`runsc-ready`** snapshot is saved on `agent-sandbox-lab` for instant 2-second rollback (`bash tools/incus_lab.sh restore runsc-ready`).
+All `M2.1`–`M2.3` gates passed live inside the offline `agent-sandbox-lab` VM ([ADR-0001](adr/0001-runtime-d1-decision.md), [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md): `release-20261207.4`, `metadata_verified`, `outage_refused`, silent `EROFS_OBSERVED`, `1.75×` p50 overhead, `0` observed drops across 22,578 frames — wire headers on 5 timed runs + `runsc trace list` on the paused audit run). The clean **`runsc-ready`** snapshot is saved on `agent-sandbox-lab` for rollback (`bash tools/incus_lab.sh restore runsc-ready`).
 
 ### Reproducing `runsc` Install from `docker-ready` (Copy-Paste Safe, No `\` Line Continuations)
 

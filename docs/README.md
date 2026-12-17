@@ -10,8 +10,9 @@
 |---|---|---|
 | **[ROADMAP.md](ROADMAP.md)** | Agents & Lead | **Sole active work tracker.** Section 5 (`P0` → `M2` → `P1` → `P2` → `P3/PARKED`) governs all upcoming work; Section 3 feeds `make backlog`. |
 | **[architecture.md](architecture.md)** | Agents & Humans | Core 6-subsystem blueprint, pre-key `/proc` attestation, Evidence Barrier, 3-schema audit pipeline (`D56`), and typed `HOLD` recovery. |
-| **[testing.md](testing.md)** | Agents & Operator | 3-Tier safe testing strategy (`make check`, `make test-docker`, `tools/incus_lab.sh`), `P0.1` LAN/host ACL verification, and `M2` 48h `D1` spike checklist. |
+| **[testing.md](testing.md)** | Agents & Operator | 3-Tier safe testing strategy (`make check`, `make test-docker`, `tools/incus_lab.sh`), `P0.1` LAN/host ACL verification, and D1 results and instructions for Pi with VM-local Qwen3 or host Qwen4. |
 | **[harness-benchmark.md](harness-benchmark.md)** | Agents & Humans | Pluggable harness contract (`reference`, `pi`, `hermes`, `aimo`, `codex`), unarmed `S1`–`S4` fixtures, Independent Verifier, CLI usage, and Trust & Cost Scorecard. |
+| **[Pi, Qwen4 and seccheck](results/p21-study.md)** | Agents & Operator | P2.1 live study, four passing S1–S4 suites, control failures and retries, [measured activity](results/p21-q4-suite-04.html) and [checksums](results/p21-evidence.sha256). |
 | **[Pi research report](results/pi-study-2026-12-16.md)** | Agents & Operator | Step 4 conclusions, limitations, review provenance and [evidence checksums](results/pi-evidence-2026-12-16.sha256). |
 | **[Pi run log](results/pi-live-2026-12-16.md)** | Agents & Operator | VM setup, verifier rebuild and [first](results/pi-suite-01.html) and [repeat](results/pi-suite-02.html) Pi + Qwen3 suites. S1–S3 passed twice. S4 stayed on hold. |
 | **[results/vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)** | Agents & Lead | First live dark Incus KVM VM rehearsal log (`P0.1` 7/7 ACL PASS, `make test-docker` 6/6, `S1`–`S4` reference scorecard, observed live findings). |
@@ -36,14 +37,14 @@ See **[fi/README.md](fi/README.md)**:
 - **[fi/ESITTELY.md](fi/ESITTELY.md)** — Executive & architectural overview.
 - **[fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md)** — Copy-paste terminal guide for local Docker, local LLM, and LAN-isolated Incus KVM VM runs.
 - **[fi/KAAVIOT.md](fi/KAAVIOT.md)** — 5-level visual architecture & Mermaid sequence/process/state diagrams.
-- **[fi/TIETOTURVA-YHTEENVETO.md](fi/TIETOTURVA-YHTEENVETO.md)** — Distilled security & 7-audit synthesis (`I10` proof table, closed `F01–F11`/`P0`, open `P1`, Stage-2 veto gates).
+- **[fi/TIETOTURVA-YHTEENVETO.md](fi/TIETOTURVA-YHTEENVETO.md)** — Distilled security & 7-audit synthesis (`I10` proof table, P1 results, P2.1 limits, Stage-2 veto gates).
 - **[fi/AI-JOHTAMINEN.md](fi/AI-JOHTAMINEN.md)** — Multi-agent AI leadership case study & Reality-Reset retrospective.
 
 ---
 
 ## 4. `FROZEN — FUTURE VISION` (Do NOT Edit Until Stage-2 Unlock)
 
-- **[k8s-deployment.md](k8s-deployment.md)** — Stage 2 Enterprise Kubernetes (`k8s/`, Cilium, Postgres, Auth Sidecar, OTel). Kept at this path because frozen `k8s/README.md` links here. **Frozen per `AGENTS.md` §4 #1** until `PoC v1` completes `>= 10` real live VM runs and a target cluster exists.
+- **[k8s-deployment.md](k8s-deployment.md)** — Stage 2 Enterprise Kubernetes (`k8s/`, Cilium, Postgres, Auth Sidecar, OTel). Kept at this path because frozen `k8s/README.md` links here. **Frozen per `AGENTS.md` §4 #1** until `PoC v1` completes `>= 10` consecutive real live VM runs and a real target cluster or sponsor exists.
 
 ---
 

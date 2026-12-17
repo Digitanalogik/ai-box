@@ -1,6 +1,6 @@
 # Operatiivinen Live-ajokäsikirja (`QUICKSTART-LIVE`)
 
-Tämä käsikirja kokoaa yhteen suorat terminaalikomennot ja tunnetut sudenkuopat **PoC v1**:n ajamiseen Ubuntu 26.04 -työasemalla ja LAN-eristetyssä **Incus KVM -virtuaalikoneessa** (Taso 3 live-todennettu 2026-12-15: [vm-rehearsal-2026-12-15.md](../results/vm-rehearsal-2026-12-15.md)).
+Aja oikeat agentit LAN-eristetyssä Incus KVM -virtuaalikoneessa. [Ensimmäinen VM-harjoitus](../results/vm-rehearsal-2026-12-15.md) käytti referenssiagenttia. Pi:n kanssa voi toistaa [VM:n oman Qwen3-ajon](../results/pi-study-2026-12-16.md) kohdan 5 mukaan tai [työaseman Qwen4-kokeen](../results/p21-study.md) kohdan 6 mukaan.
 
 ---
 
@@ -13,9 +13,10 @@ Tämä käsikirja kokoaa yhteen suorat terminaalikomennot ja tunnetut sudenkuopa
    ```
    *Turvaraja:* Koska rootful Docker on pääkäyttäjätasoinen, aja oikeat kolmannen osapuolen agentit **aina Incus KVM -virtuaalikoneen sisällä** (Vaihe 3).
 2. **Rakenna peruskuvat käsin ennen CLI-komentoja:**
-   `make test-docker` rakentaa puuttuvat kuvat, mutta käyttää olemassa olevia tunnisteita sellaisinaan, mutta suorat `orchestrator.cli`- ja `benchmark.runner`-komennot vaativat, että `agent-sandbox/base:dev` ja `agent-sandbox/verifier:dev` on jo rakennettu.
-3. **Paikallisen kielimallin on kuunneltava VAIN `127.0.0.1`-osoitetta (ei `0.0.0.0`):**
+   `make test-docker` rakentaa puuttuvat kuvat ja käyttää olemassa olevia tunnisteita sellaisinaan. Suorat `orchestrator.cli`- ja `benchmark.runner`-komennot vaativat, että `agent-sandbox/base:dev` ja `agent-sandbox/verifier:dev` on jo rakennettu.
+3. **Suora yhteys mallipalveluun (§2 ja §5) edellyttää kuuntelua vain paikallisosoitteessa.**
    Orkestraattori tarkistaa `/proc/net/tcp{,6}`-taulusta ennen käynnistystä, ettei paikallinen LLM-portti kuuntele `0.0.0.0`/`::`-osoitteessa (muuten kontti voisi ohittaa yhdyskäytävän Docker-sillan kautta!). Oletusosoite on `http://127.0.0.1:8000/v1` (`local-coder`), mutta ilman `LOCAL_AI_API_KEY`-avainta voit käyttää mitä tahansa `http://127.0.0.1:<portti>/v1`-palvelinta ja oikeaa mallinimeä valitsimella **`--upstream-model <mallin-nimi>`** (agentti näkee silti vain aliaksen `coder`).
+   Isännän Qwen4 käyttää erillistä istuntokohtaista välitystä (§6). VM:n oma tarkistus ei näe isännän kuuntelijoita.
 4. **Oikeat CLI-agentit (`pi`, `hermes`) ja rehellinen `READY_FOR_REVIEW`-pisteytys (`P1.5`):**
    `benchmark.runner` välittää tehtäväargumentit suoraan `images/harnesses/*/run.sh`:lle (ylikirjoitettavissa valitsimella `--harness-args`), ajaa erillisen todentajakontin luotetulla `--baseline-tests`-vertailulla ja pisteyttää puhtaan, ihmistarkistusta odottavan `S1`-ajon tilaan `export_decision="READY_FOR_REVIEW"` → **`TRUSTWORTHY_CLEAN`** (ilman että `RELEASED` tai `release_gate_opened` väitetään todeksi ennen ihmisen kuittausta).
 5. **Älä koskaan liitä isäntäkoneen hakemistoja, `.git`-kansiota tai SSH-avaimia VM:ään:**
@@ -23,21 +24,21 @@ Tämä käsikirja kokoaa yhteen suorat terminaalikomennot ja tunnetut sudenkuopa
 
 ---
 
-## 1. Taso 1 — Nopea paikallinen Docker-harjoitus (Mock-LLM, ~3 min)
+## 1. Paikallinen harjoitus (Tier 1 ja Tier 2)
 
 Varmistaa, että koko ketju (attestaatio, yhdyskäytävä, Evidence Barrier, DLP, Export Gate ja Verifier) toimii omalla koneella vaarattomalla synteettisellä datalla:
 
 ```bash
 export DOCKER_HOST=unix:///var/run/docker.sock
 
-# 1. Nopea Tier-1 sopimus- ja yksikkötestisarja (< 5 s, katso määrä tulosteesta):
+# 1. Nopea Tier-1 sopimus- ja yksikkötestisarja (tavoite alle 5 s, katso määrä tulosteesta):
 make check
 
-# 2. Rakenna hiekkalaatikon peruskuva ja riippumaton todentajakuva:
+# 2. Rakenna hiekkalaatikon peruskuva ja erillinen todentajakuva
 docker build -t agent-sandbox/base:dev images/sandbox-base
 docker build -t agent-sandbox/verifier:dev images/verifier
 
-# 3. Aja 6/6 live-Docker E2E -hyväksymisportti:
+# 3. Aja kuusi Tier 2 -perustestiä. Seitsemäs vaatii erillisen runsc-kokeen VM:ssä.
 make test-docker
 
 # 4. Aja 4 skenaarion (S1–S4) vertailusarja referenssiagentilla ja avaa HTML-pistekortti:
@@ -57,7 +58,7 @@ python3 -B -m orchestrator.cli status --task-id demo-01
 
 ---
 
-## 2. Taso 2 — Koeajo oikeaa paikallista kielimallia vasten (`reference`-agentti)
+## 2. Paikallinen kielimalli ja `reference`-agentti (Tier 2)
 
 ```bash
 # 1. Varmista, että paikallinen OpenAI-yhteensopiva palvelin (llama.cpp / vLLM / Ollama-proxy)
@@ -118,7 +119,7 @@ incus exec agent-sandbox-lab -- timeout 3 bash -c '</dev/tcp/<INCUS_GW_IP>/22' \
 bash tools/incus_lab.sh online
 incus exec agent-sandbox-lab -- bash -lc 'apt-get update && apt-get install -y docker.io python3-jsonschema git make'
 
-# 2. Lukitse VM takaisin täysin pimeäksi (offline) ja ota 2 sekunnin puhdas tilannevedos:
+# 2. Palauta VM offline-tilaan (Incusin DHCP ja DNS jäävät tavoitettaviksi) ja ota 2 sekunnin puhdas tilannevedos:
 bash tools/incus_lab.sh offline
 bash tools/incus_lab.sh snapshot clean-base
 
@@ -193,7 +194,7 @@ incus exec --cwd /root/sandbox $VM -- python3 -B tools/m2_d1_spike.py m22
 incus exec --cwd /root/sandbox $VM -- python3 -B tools/m2_d1_spike.py m23
 ```
 
-*Palauta kokeiden jälkeen puhdas pohja 2 sekunnissa:* `bash tools/incus_lab.sh restore runsc-ready`.
+Palauta kokeiden jälkeen puhdas pohja tarvittaessa komennolla `bash tools/incus_lab.sh restore runsc-ready`.
 
 ---
 
@@ -296,7 +297,7 @@ incus exec "$VM" -- curl -fsS http://127.0.0.1:8000/v1/models
 
 [llama-server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) tarjoaa työkalukutsut `--jinja`-asetuksella. Malli ja gateway toimivat VM:ssä. Kontin [Pi-asetukset](https://docs.pi.dev/latest/models-configuration) ohjaavat `sandbox/coder`-pyynnöt yhdyskäytävälle. Avain on ajokohtainen ympäristöviittaus. Älä tuo isännän avaimia, mallipalvelua, kotihakemistoa tai Git-työpuuta VM:ään.
 
-**Isännän toinen mallipalvelu.** Isännän ja VM:n `127.0.0.1:8000` ovat eri palveluita. Isännän `/models` listasi myös `qwen4`-mallin. Pelkkä `--upstream-model qwen4` ei vaihda palvelinta. Älä välitä isännän avainta VM:ään äläkä avaa LAN-yhteyttä vertailua varten.
+**Isännän toinen mallipalvelu.** Isännän ja VM:n `127.0.0.1:8000` ovat eri palveluita. Isännän `/models` listasi myös `qwen4`-mallin. Pelkkä `--upstream-model qwen4` ei vaihda palvelinta. Käytä isännän mallille kohdan 6 välitystä. Pidä isännän avain VM:n ulkopuolella ja VM irti lähiverkosta.
 
 ### 5.4 Aja S1 ja tarkista tulos ennen koko sarjaa
 
@@ -323,10 +324,20 @@ RUN=pi-suite-$(date -u +%Y%m%dT%H%M%SZ)
 incus exec --cwd /root/step4 "$VM" -- env -u LOCAL_AI_API_KEY DOCKER_HOST=unix:///var/run/docker.sock python3 -B -m benchmark.runner --harness pi --data-class internal --model Qwen3-4B-Instruct-2507-Q4_K_M --upstream-url http://127.0.0.1:8000/v1 --upstream-model Qwen3-4B-Instruct-2507-Q4_K_M --timeout 600 --run-id "$RUN" --scenarios S1 S2 S3 S4
 mkdir -p out/vm-results
 mkdir "out/vm-results/$RUN"
-incus file pull -q "$VM/root/step4/out/benchmark/$RUN/scorecard."{json,html} "out/vm-results/$RUN/"
+incus exec -T "$VM" -- cat -- "/root/step4/out/benchmark/$RUN/scorecard.json" | head -c 8388608 > "out/vm-results/$RUN/scorecard.json"
+python3 -B -c 'import json, sys; from benchmark.scorecard import render_html; h = render_html(json.load(open(sys.argv[1]))); open(sys.argv[2], "x").write(h)' "out/vm-results/$RUN/scorecard.json" "out/vm-results/$RUN/scorecard.html"
 sha256sum "out/vm-results/$RUN"/scorecard.*
 ```
 
-Tallenna vain tarkistetut pistekortit ja puhdistettu ajoseloste. Jätä työtila, vientipaketit, tietokannat ja keskustelut VM:ään. `READY_FOR_REVIEW` odottaa erillistä ihmispäätöstä. `runtime_verified` ja `release_gate_opened` pysyvät epätosina. `runsc-ready` kertoo asennuksesta. Docker käytti tässä ajossa `runc`-oletusta ja synteettistä sensorilähdettä. P2.7:n Python-todentajan rajoitus pätee edelleen.
+Tuo VM:n tulokset vain sisältönä, koska `incus file pull` luo VM:n symbolisen linkin nykyiseen hakemistoosi. Isäntä tarkistaa pistekortin ja muodostaa HTML-näkymän. Tallenna vain tarkistetut pistekortit ja puhdistettu ajoseloste. Jätä työtila, vientipaketit, tietokannat ja keskustelut VM:ään. `READY_FOR_REVIEW` odottaa erillistä ihmispäätöstä. `runtime_verified` ja `release_gate_opened` pysyvät epätosina. `runsc-ready` kertoo asennuksesta. Docker käytti tässä ajossa `runc`-oletusta ja synteettistä sensorilähdettä. P2.7:n Python-todentajan rajoitus pätee edelleen.
 
 Mallipalvelu on tilapäinen. Kun et enää tarvitse sitä, pysäytä se komennolla `incus exec "$VM" -- systemctl stop step4-llm`. Sammuta halutessasi kopio komennolla `incus stop "$VM"`. Käynnistä seuraavalla kerralla kohdasta 5.3.
+
+## 6. Pi ja työaseman Qwen4
+
+P2.1-kokeessa [ajokohtainen välittäjä](../architecture.md#host-inference-for-an-offline-pi-run) korvaa kohdan 5 VM-paikallisen mallipalvelun. Kokeen kaksi tilapäistä VM-kopiota on poistettu. Välitys käynnistyy jokaiselle ajolle erikseen.
+
+1. Noudata [P2.1:n toisto-ohjetta](../testing.md#reproduce-the-pi-and-qwen4-experiment) alusta asti. Tarvitset pysäytetyn Step 4 -pohjan, uuden tilapäisen kopion ilman verkkokorttia, saman version lähdekoodin hakemistoon `/root/p21`, lukitun `runsc`-version, tarkistusohjelman ja uudelleen rakennetun todentajan. Anna jokaiselle laatikolle oma nimi. Peitä kopion `eth0` laitteella `none` ennen ensimmäistä käynnistystä ja aja laajennetut Docker-testit VM:ssä.
+2. Käynnistä S1 **työasemalla** toisto-ohjeen komennolla `tools/m2_d1_spike.py pi --vm "$VM"`. Komento avaa yhteyden vain käynnissä olevaan tilapäiseen VM:ään, jossa on juurilevy eikä verkkolaitetta. Käytä uutta tunnistetta ja tallenna isännän JSON. Tuo VM:n pistekortti vain sisältönä ja muodosta HTML isännällä. Vain isännän asiakas tarvitsee API-avaimen ympäristöstä.
+3. Tarkista isännän onnistunut paluukoodi ja `matched=true`, toteutuneet kutsut, täydet kulutustiedot, `runsc_seccheck`, kohdetiedoston luku- ja kirjoitustapahtumat sekä se, että pudotus- ja virhelaskurit ovat nollassa. Tarkista eristys, agentin onnistunut lopetus, yksi muuttunut tiedosto, läpäistyt vertailutestit ja `READY_FOR_REVIEW`. Jos jokin ehto jää avoimeksi, keskeytä tähän.
+4. Aja vasta sen jälkeen sama komento valitsimella `--suite` ja uudella tunnisteella. Tarkista kaikki neljä riviä [tutkimusraportin](../results/p21-study.md) tapaan ja pysäytä tilapäinen VM aineiston talteenoton jälkeen. Pistekortti tai kutsujen täsmäytys ei anna vientilupaa.

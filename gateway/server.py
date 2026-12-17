@@ -1274,8 +1274,16 @@ class GatewayService:
                     try:
                         # I4 pre-dispatch barrier (CBN-06): never send prompts upstream while
                         # quarantined, in telemetry gap, or behind Collector's monotonic clock.
-                        self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, None, ctx)
-                        conn, base_path = svc.upstream_conn(up["base_url"])
+                        self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, 0, ctx)
+                        if "pi_socket" in up:
+                            if api != "openai" or upstream_name != "local" or real_key:
+                                raise Refused(503, "upstream_unavailable", "invalid lab route")
+                            conn = _UnixHTTPConnection(up["pi_socket"], svc.limits["upstream_timeout_s"])
+                            base_path = "/v1"
+                            hdrs["X-Request-ID"] = call_id
+                            hdrs["X-Task-ID"] = st["task_id"]
+                        else:
+                            conn, base_path = svc.upstream_conn(up["base_url"])
                         try:
                             conn.connect()
                         except Exception as exc:
@@ -1292,7 +1300,7 @@ class GatewayService:
                                 conn.close()
                             except Exception:
                                 pass
-                            svc.store.finish(call_id, "cancelled")
+                            svc.store.finish(call_id, "cancelled", 0)
                             ctx["withheld_after_revoke"] = True
                             raise Refused(403, "key_revoked",
                                           "access revoked during the call; the answer was withheld")
@@ -1300,6 +1308,7 @@ class GatewayService:
                             sent = True
                             upstream_path = base_path + ("/chat/completions" if api == "openai" else "/messages")
                             conn.request("POST", upstream_path, body=out_bytes, headers=hdrs)
+                            ctx["upstream_dispatched"] = True
                             resp = conn.getresponse()
                             resp_status = resp.status
                             ctype = resp.getheader("Content-Type", "")
@@ -1426,6 +1435,8 @@ class GatewayService:
                 except Refused as err:
                     if reserved and not sent:
                         svc.store.finish(call_id, "released", 0)
+                        ctx.update({"upstream_dispatched": False, "gen_ai.usage.input_tokens": 0,
+                                    "gen_ai.usage.output_tokens": 0})
                     if headers_out:
                         ctx.update({"decision": "deny", "deny_reason": err.code, "http.status": err.status})
                         svc.audit(ctx)

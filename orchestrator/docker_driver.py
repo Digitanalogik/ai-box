@@ -62,6 +62,7 @@ from observe.collector import Collector
 from observe.events import Binding, LocalSource, uid
 from observe.wal import Journal
 from orchestrator import attest
+from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 from policy.profiles.compiler import Artifact, compile_profile, verify_profile
 
 DEFAULT_IMAGE = "agent-sandbox/base:dev"
@@ -114,6 +115,12 @@ _ROOTLESS_UNSUPPORTED_MSG = (
 )
 
 
+def _runsc(*args, **kwargs):
+    return subprocess.check_output(
+        ["/usr/local/bin/runsc", "--root=/run/docker/runtime-runc/moby", *args],
+        stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10, **kwargs)
+
+
 class OrchestratorError(RuntimeError):
     """Raised on configuration, staging, or Docker lifecycle failures."""
 
@@ -147,6 +154,8 @@ class RunConfig:
     timeout_s: float = 90.0
     max_tokens: int | None = None
     stream_probe: bool = False
+    seccheck: bool = False
+    pi_socket: str | None = None
     command: tuple[str, ...] | None = None
     mock_scenario: str = "benign"
     mock_chunk_delay_s: float = 0.0
@@ -246,6 +255,8 @@ class RunResult:
     diagnostic_stdout: str
     diagnostic_stderr: str
     runtime_verified: bool = False  # I10: Stage 1 Docker never claims verified kernel isolation
+    sensor_mode: str = "synthetic_stub"
+    sensor_counts: dict | None = None
     state_dir: str = ""
     run_dir: str = ""
 
@@ -1199,6 +1210,8 @@ class DockerOrchestrator:
         collector_srv = None
         collector_thread: threading.Thread | None = None
         sock_dir_obj: tempfile.TemporaryDirectory | None = None
+        rx = None
+        sensor_counts = None
         bridge_stop = threading.Event()
         bridge_thread: threading.Thread | None = None
 
@@ -1264,6 +1277,12 @@ class DockerOrchestrator:
                 upstream_url=cfg.upstream_url,
                 upstream_model=cfg.upstream_model,
             )
+            if cfg.pi_socket is not None:
+                if (cfg.data_class != "internal" or cfg.upstream_model != "qwen4"
+                        or cfg.upstream_url or not cfg.seccheck or os.environ.get("LOCAL_AI_API_KEY")):
+                    raise OrchestratorError("invalid private Pi route")
+                gw_cfg["upstreams"]["local"]["pi_socket"] = cfg.pi_socket
+                gw_cfg["limits"]["max_inflight_per_key"] = 1
             if cfg.data_class == "internal" or cfg.upstream_url is not None:
                 route_up = gw_cfg["logical_models"]["coder"][cfg.data_class][0]
                 _check_local_upstream_binding(gw_cfg["upstreams"][route_up]["base_url"])
@@ -1295,9 +1314,19 @@ class DockerOrchestrator:
                 workspace_dir=workspace_dir,
                 run_id=run_id,
                 task_id=cfg.task_id,
-                extra_args=cfg.extra_docker_args,
+                extra_args=(("--runtime=runsc",) if cfg.seccheck else ()) + cfg.extra_docker_args,
                 timeout_s=cfg.timeout_s,
             )
+            if cfg.seccheck:
+                # The guest kernel sees the Sentry process. Read virtual PID 1
+                # with our static executable, before running any harness code.
+                with open("/usr/local/bin/ib-attest", "rb") as probe:
+                    fd = probe.fileno()
+                    meta = os.fstat(fd)
+                    if meta.st_uid != 0 or meta.st_mode & 0o022 or not stat.S_ISREG(meta.st_mode):
+                        raise OrchestratorError("require a root-owned, protected static witness")
+                    proc_data = _runsc("exec", "--user=10001:10001", f"--exec-fd={fd}",
+                                       cid, "ib-attest", "snapshot", pass_fds=(fd,))
             inspect_data = self._ensure_frozen(cid, allow_stopped=False)
             pid = int((inspect_data.get("State") or {}).get("Pid") or 0)
             net_info = ((inspect_data.get("NetworkSettings") or {}).get("Networks") or {}).get(net_name) or {}
@@ -1306,13 +1335,21 @@ class DockerOrchestrator:
                 raise OrchestratorError("container has no IP address on isolated internal network")
 
             expected_mounts = {"/input": input_dir, "/workspace": workspace_dir}
-            attest_res, attest_mode = self._attest_container(pid, profile_artifact.spec, inspect_data, expected_mounts)
+            if cfg.seccheck:
+                attest_mode = "runsc_exec_fd"
+                if not os.path.samefile(f"/proc/{pid}/exe", "/usr/local/bin/gvisor-bin/gvisor_sentry"):
+                    raise OrchestratorError("unexpected Sentry executable")
+                attest_res = attest.attest_runsc(proc_data, profile_artifact.spec, inspect_data,
+                                                 expected_mounts, json.loads(_runsc("state", cid)))
+            else:
+                attest_res, attest_mode = self._attest_container(pid, profile_artifact.spec, inspect_data, expected_mounts)
 
             if not attest_res.ok:
                 # Attestation failed BEFORE key issuance or agent execution (0 LLM calls).
-                self.docker.remove_container(cid)
                 cid_recorded = cid
-                cid = None
+                if not cfg.seccheck:
+                    self.docker.remove_container(cid)
+                    cid = None
                 inputs = approval.RunInputs(
                     task_id=cfg.task_id,
                     input_sha256=input_sha256,
@@ -1332,6 +1369,7 @@ class DockerOrchestrator:
                     policy_digest=profile_artifact.digest,
                     data_class=cfg.data_class,
                     docker_mode=self.endpoint.mode,
+                    sensor_mode="not_started",
                     attestation_mode=attest_mode,
                     attestation_ok=False,
                     attestation_violations=attest_res.violations,
@@ -1386,11 +1424,21 @@ class DockerOrchestrator:
                 "gateway": gw_src.epoch,
                 "exporter": exporter_src.epoch,
             }
+            sensor_lock = threading.Lock()
+
+            def sensor_event(name, **fields):
+                with sensor_lock:
+                    collector.ingest(cid, "sensor", sensor_src.emit(name, **fields))
+
+            if cfg.seccheck:
+                rx = SeccheckReceiver(sock_dir / "trace.sock", keep_frames=False).start()
+                rx.observe = sensor_event
+                rx.attach(cid, _runsc)
             collector.register(binding, channels)
             collector.ingest(cid, "sensor", sensor_src.emit("source_ready"))
             collector.ingest(cid, "gateway", gw_src.emit("source_ready"))
             collector.ingest(cid, "exporter", exporter_src.emit("source_ready"))
-            if auto_advance_watermark:
+            if auto_advance_watermark and not rx:
                 collector.advance(cid, self.clock())
 
             # Issue single-run virtual key via 0o660 admin Unix socket bound to container IP + 64-hex cid.
@@ -1476,7 +1524,14 @@ class DockerOrchestrator:
                         ev = collector.evidence(cid, 0)
                         if not ev.get("quarantined") and not ev.get("gap"):
                             try:
-                                collector.advance(cid, self.clock())
+                                watermark = self.clock()
+                                if rx:
+                                    healthy, watermark, _ = rx.live_status()
+                                    if not healthy:
+                                        sensor_event("coverage_gap", reason="lost")
+                                        advance_gate.clear()
+                                        continue
+                                collector.advance(cid, watermark)
                             except ValueError:
                                 pass
 
@@ -1583,7 +1638,7 @@ class DockerOrchestrator:
                             self.docker.pause_container(cid)
                             proc.kill()
                             try:
-                                collector.ingest(cid, "sensor", sensor_src.emit("storage_limit"))
+                                sensor_event("storage_limit")
                             except EnforcementFailure:
                                 pass
                             break
@@ -1670,7 +1725,20 @@ class DockerOrchestrator:
             _sync_gateway_audit()
             if not storage_exceeded and _workspace_bytes(workspace_dir, ws_limit_bytes) > ws_limit_bytes:
                 storage_exceeded = True
-                collector.ingest(cid, "sensor", sensor_src.emit("storage_limit"))
+                sensor_event("storage_limit")
+
+            if rx:
+                cut = self.clock()
+                trace = parse_trace_list(_runsc("trace", "list", cid).decode())
+                drained = rx.wait_for(lambda r: r.drained_ns >= cut, timeout_s=2)
+                healthy, _, sensor_counts = rx.live_status()
+                sensor_counts["sink_dropped"] = trace["dropped_max"]
+                if not (drained and healthy and sensor_counts["frames"]
+                        and trace["sessions"] == ["Default"] and trace["dropped_values"] == [0]):
+                    if not collector.evidence(cid, 0).get("gap"):
+                        sensor_event("coverage_gap", reason="lost")
+                rx.stop()
+                rx = None
 
             # Inspect frozen workspace (diff gate + deterministic O_NOFOLLOW packager).
             after_manifest = diff_gate.manifest(str(workspace_dir))
@@ -1688,7 +1756,7 @@ class DockerOrchestrator:
                 )
 
             # Seal telemetry channels and finalize collector decision.
-            collector.ingest(cid, "sensor", sensor_src.emit("source_sealed", dropped=0))
+            sensor_event("source_sealed", dropped=(sensor_counts or {}).get("dropped", 0))
             collector.ingest(cid, "gateway", gw_src.emit("source_sealed", dropped=dropped_audit))
             collector.ingest(cid, "exporter", exporter_src.emit("source_sealed", dropped=0))
             collector_decision = collector.finalize(cid)
@@ -1782,6 +1850,8 @@ class DockerOrchestrator:
                 gateway_audit_count=len(gw_svc.audit_events),
                 egress_address=egress_addr,
                 exit_code=effective_exit,
+                sensor_mode="runsc_seccheck" if cfg.seccheck else "synthetic_stub",
+                sensor_counts=sensor_counts,
                 diagnostic_stdout=diag_stdout,
                 diagnostic_stderr=diag_stderr,
                 runtime_verified=False,
@@ -1794,7 +1864,21 @@ class DockerOrchestrator:
             bridge_stop.set()
             if bridge_thread is not None:
                 bridge_thread.join(timeout=2.0)
-            if cid is not None or container_attempted:
+            if rx:
+                rx.stop()
+            teardown_error = None
+            if cfg.seccheck and cid:
+                # A paused Sentry rejects signals. Docker rm -f timed out
+                # after 10s and left both Docker and runsc records behind.
+                # Destroy only this sandbox, without resuming its writers.
+                try:
+                    _runsc("delete", "--force", cid)
+                    self.docker._run(["wait", cid], timeout=10)
+                    self.docker._run(["rm", cid], timeout=10)
+                except (OSError, subprocess.SubprocessError, OrchestratorError) as exc:
+                    teardown_error = exc
+                    self.docker.remove_container(cid)
+            elif cid is not None or container_attempted:
                 self.docker.remove_container(cid or container_name)
             if gw_svc is not None:
                 gw_svc.stop()
@@ -1817,6 +1901,8 @@ class DockerOrchestrator:
                 self.docker.remove_network(net_name)
             if cfg.cleanup_workspace_on_close and workspace_dir.exists():
                 self.cleanup_workspace(workspace_dir, image=cfg.image)
+            if teardown_error:
+                raise OrchestratorError("runsc cleanup failed") from teardown_error
 
     def cleanup_workspace(self, workspace_dir: Path, *, image: str = DEFAULT_IMAGE) -> None:
         """Remove a staged workspace directory cleanly without sudo even if UID 10001 created subdirs."""

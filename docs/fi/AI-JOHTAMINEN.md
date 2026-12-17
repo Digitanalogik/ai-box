@@ -30,7 +30,7 @@ Pitkiä ohjekehotteita ei kopioida käsin istunnosta toiseen. Jokainen työkalu 
 
 ### 2.2 Rinnakkaiset Git-worktreet ja tiukka tiedosto-omistus
 Ennen rinnakkaista toteutusta yhteiset tietosopimukset (`contracts/*.schema.json`) jäädytetään `master`-haarassa. Sen jälkeen jokainen tehtäväviipale saa oman sisarhakemistonsa (`tools/wt.py create <viipale>`) ja **omat eksklusiiviset kirjoituspolkunsa**:
-- Yksikään agentti ei koske toisen agentin tiedostoihin → **nolla merge-konfliktia**.
+- Erilliset työpuut ja sovitut tiedostorajat vähentävät päällekkäisiä muutoksia.
 - **Pakollinen ristiinkatselmointi (`Author != Reviewer`):** Eri malli tarkastaa valmiin haaran hyökkääjän näkökulmasta. Tämä löysi oikeita kriittisiä vikoja (esim. Codex löysi negatiivisen `max_tokens`-budjettiohituksen ja Gemini SSE-suoratoiston *Evidence Barrier* -ohituksen).
 
 ---
@@ -40,7 +40,7 @@ Ennen rinnakkaista toteutusta yhteiset tietosopimukset (`contracts/*.schema.json
 Kun neljä nopeaa kielimallia tuottaa koodia ja testejä rinnakkain, suurin riski **ei ole syntaksivirhe, vaan hallitsematon yli-insinööröinti**:
 
 1. **Ilmiö 1 — ”Tier-1-perfektionismin dopamiinisilmukka”:**
-   Koska AI-agentit pystyivät ajamaan 548 yksikkötestiä (`make check`) alle 5 sekunnissa omassa työpuussaan ilman oikeaa virtuaalikonetta tai klusteria, mallit optimoivat sitä mitä ne pystyivät mittaamaan. Syntyi yli 27 000 riviä huolellisesti tyyppitarkistettua Pythonia ja Kubernetes-manifesteja ennen kuin yhtäkään oikeaa koodausagenttia oli ajettu virtuaalikoneessa.
+   Auditointivaiheessa `make check` löysi 548 testiä, joista kahdeksan ohitettiin. Mallit optimoivat sitä, mitä ne pystyivät mittaamaan ilman virtuaalikonetta tai klusteria. Syntyi yli 27 000 riviä huolellisesti tyyppitarkistettua Pythonia ja Kubernetes-manifesteja ennen kuin yhtäkään oikeaa koodausagenttia oli ajettu virtuaalikoneessa.
 2. **Ilmiö 2 — Jaettu sokea piste ja kehäpäätelmätestit:**
    Kun neljä kielimallia lukee samaa repoa, ne omaksuvat samat oletukset. Kaksi täysin kylmää ulkoista auditointia (*Claude Fable 5.2* ja *Gemini 4 Carbon*) paljasti saumoja, joita yksikään sisäinen kierros ei nähnyt:
    - Kaikki mallit olettivat Rootless Dockerin toimivan, vaikka Linuxin nimiavaruudet estävät sen kolmessa kohdassa (`CBN-01` / `FBL-03`).
@@ -53,11 +53,11 @@ Kun neljä nopeaa kielimallia tuottaa koodia ja testejä rinnakkain, suurin risk
 
 Kylmien auditointien perusteella projektin sääntöihin (`AGENTS.md` §4) asennettiin kovat jarrut, jotka muuttivat tekemisen välittömästi takaisin ketteräksi:
 
-1. **Kova kokokatto (`<= 300–400` tuotekoodiriviä per PR):** Ylisuuret monoliittiviipaleet hylätään suoraan koon perusteella. Pieni muutos on ihmisen luettavissa 5 minuutissa.
-2. **Tulevaisuuden vision jäädytys (`FROZEN`):** Yritystason Stage 2 Kubernetes -koodi jäädytettiin kokonaan, kunnes 1-VM-ratkaisu on todistettu vähintään 10 aidolla live-ajolla.
+1. **Muutoksen koko perustellaan.** Yli 500 tuotekoodirivin nettolisäys vaatii lyhyen perustelun katselmointia varten. Omistaja hyväksyi P2.1:n 529 rivin nettolisäyksen, joka mahdollisti saman Pi-ajon mittaamisen anturilta työaseman mallipalveluun asti.
+2. **Stage 2 pysyy jäädytettynä.** Jatkaminen edellyttää vähintään kymmentä peräkkäistä aitoa VM-ajoa sekä todellista kohdeklusteria tai sponsoria.
 3. **Ei yhdistämistä ilman mockaamatonta todistetta (*No Unmocked Proof, No Merge*):** Pelkkä vihreä yksikkötesti mockeilla ei riitä — jokaisessa katselmuksessa on ajettava oikeiden moduulien välinen savutesti tai live-konttikomento ja liitettävä tuloste mukaan.
 4. **Kahden agentin oletussilmukka (1 Rakentaja + 1 Hyökkääjä):** Neljän mallin samanaikainen hajautus säästetään vain isoihin virstanpylväisiin; arjessa kaksi mallia minimoi ihmisen kontekstinvaihtokuorman.
-5. **Korkeintaan 2 katselmointikierrosta → ihmisen 2 minuutin päätös:** Estää agentteja kirjoittamasta 500 riviä ”miellyttämiskoodia” teoreettisten reunatapausten vuoksi.
+5. **Korkeintaan kaksi katselmointikierrosta, sitten omistajan päätös:** Estää agentteja kirjoittamasta 500 riviä ”miellyttämiskoodia” teoreettisten reunatapausten vuoksi.
 6. **Suhteellisuussuodatin tietoturvalöydöksille:** `CRITICAL`/`HIGH`-luokitus sallitaan vain hyökkäyspoluille, jotka vaarantavat isäntäkoneen/kotiverkon, vuotavat salaisuuksia, salakuljettavat tiedostoja vientiportin ohi tai väärentävät todentamistilan.
 7. **Yksi aktiivinen työjono (`ROADMAP.md`):** Lopetettiin kahden tai kolmen päällekkäisen seurantalistan päivittäminen jokaisen yhdistämisen yhteydessä.
 
