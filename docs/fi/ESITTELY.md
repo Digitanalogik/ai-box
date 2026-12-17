@@ -55,7 +55,7 @@ P2.1:n jatkokokeessa (`feat/local-inference`) isännän ja VM:n kirjanpito täsm
 
 - **Havaintojen kattavuus.** Qwen4-ajoissa kirjattiin 20 muokkausehdotusta ja 20 onnistunutta kirjoitusta kohdetiedostoon. Lukumäärät eivät yksilöi, mikä ehdotus johti mihinkin järjestelmäkutsuun.
 - **Estojen toiminta.** Qwen4-ajoissa `controls_observed=[]`. Erillisissä kontrollikokeissa nähtiin kirjoitusesto ja anturiyhteyden katketessa mallikutsun esto. [Tietoturvayhteenveto](TIETOTURVA-YHTEENVETO.md) erittelee kokeet.
-- **Käyttövalmius.** P2.1 odottaa katselmointia ja yhdistämistä päähaaraan. Pistekorteissa `runtime_verified=false` ja `release_gate_opened=false`. Stage 2 pysyy jäädytettynä. [Työjonon](../ROADMAP.md) ehtoihin kuuluvat vähintään kymmenen peräkkäistä aitoa VM-ajoa ja todellinen kohdeklusteri tai sponsori. Tehtäväsuoritusten määrä ei osoita tämän ehdon täyttyneen.
+- **Käyttövalmius.** P2.1 on katselmoitu ja yhdistetty päähaaraan. Pistekorteissa `runtime_verified=false` ja `release_gate_opened=false`. Stage 2 pysyy jäädytettynä. [Työjonon](../ROADMAP.md) ehtoihin kuuluvat vähintään kymmenen peräkkäistä aitoa VM-ajoa ja todellinen kohdeklusteri tai sponsori. Tehtäväsuoritusten määrä ei osoita tämän ehdon täyttyneen.
 
 ## 3. Miten Pi käyttää työaseman Qwen4-mallia?
 

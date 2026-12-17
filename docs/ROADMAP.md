@@ -2,7 +2,7 @@
 
 **PoC v1 · Step 4 complete** (`1f7f52e`, Tier 3 live VM, 2026-12-16). Pi 1.10.0 and local Qwen3-4B completed S1 in an offline Incus KVM VM. Both suites passed S1–S3 and withheld S4 for invalid Python. See the [research report](results/pi-study-2026-12-16.md) and [run log](results/pi-live-2026-12-16.md). The Step 4 Pi runs used `runc` and synthetic sensor lifecycle events. No security alerts or blocks were recorded. `runtime_verified=false` and `release_gate_opened=false`. **Stage 2 remains frozen.**
 
-**P2.1 · Live measurements complete on `feat/local-inference`. The owner approved it with the cross-model review fixes; merge pending.** Pi used the [host Qwen4 route](architecture.md#host-inference-for-an-offline-pi-run) and real `runsc` / `seccheck` telemetry. See [the study](results/p21-study.md) and §4 for the limits. Review follow-ups are in `P2.8`.
+**P2.1 · Done (`f1833e1`, Tier 3 live VM), integrated from `feat/local-inference`.** Pi used the [host Qwen4 route](architecture.md#host-inference-for-an-offline-pi-run) and real `runsc` / `seccheck` telemetry. See [the study](results/p21-study.md) and §4 for the limits. Review follow-ups are in `P2.8`.
 
 This roadmap supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to frozen Phase-0 legacy IDs in [backlog.md](archive/phase0/backlog.md), [decisions.md](archive/phase0/decisions.md), and [validation.md](archive/phase0/validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
@@ -80,11 +80,11 @@ Every verified flaw identified during the principal-architect audit of both this
 
 ---
 
-## 4. Next step — review the P2.1 evidence and host connection
+## 4. Next step — supervised live round on NIC-less run VMs
 
 The [study](results/p21-study.md) covers a Qwen3 `runc` baseline, a traced attempt with 116 dropped frames and a passing retry. On Qwen4, four standalone S1 checks and four S1–S4 suites passed the baseline in two offline VMs. The Gateway and host agreed on 120 calls and 223,735 tokens. No policy trigger was recorded in the Qwen4 tasks. Separate Docker controls recorded a denied write and loss of trace coverage. No agent output was released.
 
-Review the [host and guest trust boundaries](architecture.md#host-inference-for-an-offline-pi-run), [reproduction steps](testing.md#reproduce-the-pi-and-qwen4-experiment) and [evidence checksums](results/p21-evidence.sha256) before integration. Keep future comparisons on benign fixtures. To compare harnesses, fix the model, settings, runtime, task and limits, and report attempts, verified outcomes, tokens and time together. These runs differ in model, placement and hardware. They cannot isolate sensor overhead or rank harnesses.
+The next live round repeats this workload with Claude supervising. Copy each run VM from a golden snapshot (`P2.8`, `C5`), mask its NIC and follow the [updated runbook](testing.md#reproduce-the-pi-and-qwen4-experiment). On 2026-12-17 that path passed the extended Docker suite 7/7 in a NIC-less copy, including the seccheck control. Keep future comparisons on benign fixtures. To compare harnesses, fix the model, settings, runtime, task and limits, and report attempts, verified outcomes, tokens and time together. These runs differ in model, placement and hardware. They cannot isolate sensor overhead or rank harnesses.
 
 ---
 
@@ -117,7 +117,7 @@ P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 
 
 ### 5.3 `P2` — Follow-up after the first live scorecards
 
-- **`P2.1` · Implemented, exercised and reviewed; merge pending** (`CBN-05a`, `CBN-14`). `e9e181d` commits lifecycle events immediately and labels `synthetic_stub` versus `runsc_seccheck`. `b8f3480` adds a per-run Incus connection and reconciles host and guest calls. `217c651` fixes paused runtime teardown. [Evidence](results/p21-study.md) in `ec6a863` includes the VM Docker run (7/7) and [final suite](results/p21-q4-suite-04.html). The selected syscall exits and receiver drain progress provide partial coverage. `runtime_verified` and `release_gate_opened` remain false. [Cross-model review](results/p21-study.md#cross-model-review-2026-12-17) (Claude, 2026-12-17): approved by the owner with fixes `C1`, `C2`, `C4` and `C7`; follow-ups in `P2.8`.
+- **`P2.1` · Done (`f1833e1`, Tier 3 live VM)** (`CBN-05a`, `CBN-14`). `e9e181d` commits lifecycle events immediately and labels `synthetic_stub` versus `runsc_seccheck`. `b8f3480` adds a per-run Incus connection and reconciles host and guest calls. `217c651` fixes paused runtime teardown. [Evidence](results/p21-study.md) in `ec6a863` includes the VM Docker run (7/7) and [final suite](results/p21-q4-suite-04.html). The selected syscall exits and receiver drain progress provide partial coverage. `runtime_verified` and `release_gate_opened` remain false. [Cross-model review](results/p21-study.md#cross-model-review-2026-12-17) (Claude, 2026-12-17): approved by the owner with fixes `C1`, `C2`, `C4` and `C7`; follow-ups in `P2.8`.
 - **`P2.2`** · Pause container immediately on `docker exec` timeout; replace `_sync_gateway_audit` `elif` with per-fact emission; align `AS-050` / `hold_category` (`CBN-13`, `RT-06`).
 - **`P2.3`** · Bind `dest_path` in `approvals_deliveries.jsonl`, tolerate torn tail on `ApprovalRegistry._read()`, and delete expired run artifacts on `expire_stale()` (`CBN-10a/b`, local `D40`).
 - **`P2.4`** · Decide Codex `/v1/responses` (`deferred=True` vs strict allowlist rebuilder, `RT-03`/`RT-04`) and optional response-side DLP.
@@ -138,8 +138,9 @@ P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 
 - **Parked capabilities:** Stage-2 `k3s`/`Cilium`/`OTel` control-plane wiring (`CBN-08`, `CBN-12`), multi-node HA PostgreSQL, SPIFFE/SPIRE, Cosign/SLSA webhooks, WORM/KMS log signing, SSO two-person approval service, physical 5-layer `D40` SAN shredding, multi-tenant shared-GPU timing isolation, Envoy/Rust gateway rewrite, Go Kubernetes Operator, and 24/7 SOC drills.
 - **Unlock condition:** `PoC v1` has completed `>= 10` consecutive real live VM runs **AND** a real target cluster/sponsor exists.
 
-### 5.5 First live proof — four completed steps
+### 5.5 First live proof — five completed steps
 1. **Step 1 (`feat/p0-vm-readiness` + First Dark KVM VM Rehearsal) — Done (`2339a3d` + [vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)):** All `P0.0`–`P0.5` gates merged & live-verified (`7/7` LAN/host ACL PASS, `6/6` `make test-docker` inside dark VM, `S1`–`S4` reference scorecard, `clean-base` + `docker-ready` snapshots saved).
 2. **Step 2 (`M2.1`–`M2.3`, `D1` gVisor + `seccheck` Spike) — Done (`226de72` + [ADR-0001](adr/0001-runtime-d1-decision.md) + [d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md)):** Pinned `runsc release-20261207.4` passed live `metadata_verified` preflight, `ignore_setup_error: false` outage refusal, silent `EROFS_OBSERVED` (`errno=30`), and 5-repeat `git`+`pytest` benchmark (`1.75×` p50, **`0` observed drops** across 22,578 frames, Docker `--runtime=runsc` PASS). **Binding decision: GO `gVisor + seccheck`** inside offline Incus KVM VM; clean `runsc-ready` snapshot saved.
 3. **Step 3 (`feat/p1-live-runner`, `P1.1`–`P1.5`) — Done (`8871259`):** Landed monotonic audit cursor (`P1.1`), `--baseline-tests` + container exit-code & `TestCase` guards (`P1.2`, PoC in-process verifier tech debt tracked in `P2.7`), fail-closed `rootless` + `127.0.0.1`-only LLM binding check (`P1.3`), pre-dispatch Collector-clock `I4` barrier + sleeper/Bidi hardening (`P1.4`), CLI task args + configurable `--upstream-model` + first-token SSE `ttft_ms` + `READY_FOR_REVIEW` → `TRUSTWORTHY_CLEAN` + `AS-041` workspace limit (`P1.5`), and synced [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md).
 4. **Step 4 (`feat/live-rehearsal`) — Done (`1f7f52e`, Tier 3).** [Suite 1](results/pi-suite-01.html) and [suite 2](results/pi-suite-02.html) each passed 3/4 tasks with 19 calls and 32,846 tokens. The export digests matched by scenario. S4 reproduced the same syntax error. [Study and evidence limits](results/pi-study-2026-12-16.md).
+5. **Step 5 (`feat/local-inference`, `P2.1`) — Done (`f1833e1`, Tier 3).** Pi used workstation Qwen4 over the Incus session with real `runsc` / `seccheck` telemetry. It passed four S1 checks and four S1–S4 suites: 20/20 tasks and 120 reconciled calls. The cross-model review added NIC-less run copies, VM admission by name and content-only evidence import. [Study](results/p21-study.md).

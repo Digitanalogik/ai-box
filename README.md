@@ -16,7 +16,7 @@ An isolated, observable execution environment and behavioral benchmark platform 
 
 **Step 4 completed on 16 December 2026.** Pi 1.10.0 and local Qwen3-4B passed S1–S3 in two offline Incus KVM VMs. The verifier caught the same Python syntax error in S4 twice. No agent output was released. Read the [research report](docs/results/pi-study-2026-12-16.md), [run log](docs/results/pi-live-2026-12-16.md) and [repeat scorecard](docs/results/pi-suite-02.html).
 
-**P2.1 measured on `feat/local-inference`, awaiting review.** With [workstation Qwen4](docs/architecture.md#host-inference-for-an-offline-pi-run) and gVisor, Pi passed four standalone S1 checks and all 16 tasks in four repeated suites. The [study](docs/results/p21-study.md) links the [final scorecard](docs/results/p21-q4-suite-04.html) and [per-call observations](docs/results/p21-observations.json). All exports remained pending.
+**P2.1 integrated (`f1833e1`).** With [workstation Qwen4](docs/architecture.md#host-inference-for-an-offline-pi-run) and gVisor, Pi passed four standalone S1 checks and all 16 tasks in four repeated suites. The [study](docs/results/p21-study.md) links the [final scorecard](docs/results/p21-q4-suite-04.html) and [per-call observations](docs/results/p21-observations.json). All exports remained pending.
 
 ### Evidence and limits
 
@@ -32,7 +32,7 @@ An isolated, observable execution environment and behavioral benchmark platform 
 | **P0 · Safe Disposable VM Gate** | **Done & Live VM Verified** | Off-machine Git backup (`P0.0`), Incus 6.0.5 LAN/host drop ACLs (`P0.1`), strict `:ro` mount allowlist (`P0.2`), concatenated multi-part DLP (`P0.3`), crash-safe enforcer recovery & passive WAL checkpoint (`P0.4`), bounded PID 1 (`P0.5`). |
 | **M2 · Incus KVM `runsc` / `D1` spike** | **Done** | [ADR-0001](docs/adr/0001-runtime-d1-decision.md) selected gVisor + seccheck. The initial [D1 experiment](docs/results/d1-gvisor-spike-2026-12-16.md) used a separate workload. |
 | **P1 · First real harness** | **Done** | Runner gates merged in `8871259`. Pi integration and both suites merged in `1f7f52e`. See [the evidence](docs/results/pi-study-2026-12-16.md). |
-| **P2.1 · Live Pi observations** | **Pending review** | [Host Qwen4, runsc and seccheck](docs/results/p21-study.md) in the offline VM lab. |
+| **P2.1 · Live Pi observations** | **Done** | [Host Qwen4, runsc and seccheck](docs/results/p21-study.md) in the offline VM lab. |
 | **M4 · Enterprise Kubernetes** | **FROZEN (Future Vision)** | Static/Tier-1 artifacts (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) frozen per `AGENTS.md` §4 #1 until PoC v1 completes `>=10` consecutive real live VM runs and a real target cluster or sponsor exists. |
 
 Start with the single active execution tracker in [docs/ROADMAP.md](docs/ROADMAP.md) (especially §5) and the routing map in [docs/README.md](docs/README.md).

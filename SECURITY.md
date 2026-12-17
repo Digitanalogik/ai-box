@@ -49,7 +49,7 @@ Use platform observations for enforcement. Check verifier isolation, coverage ga
 
 - **Baseline.** The [VM rehearsal](docs/results/vm-rehearsal-2026-12-15.md) recorded 7/7 ACL checks and 6/6 Docker tests. The [D1 experiment](docs/results/d1-gvisor-spike-2026-12-16.md) measured gVisor on a separate workload. P1.1–P1.5 merged in `8871259`.
 - **Step 4 complete.** [Pi with VM-local Qwen3](docs/results/pi-study-2026-12-16.md) passed S1–S3 twice. The verifier withheld S4 twice. These were `runc` runs with a synthetic sensor lifecycle.
-- **P2.1 measured, pending review.** [Pi with host Qwen4](docs/results/p21-study.md) passed four standalone S1 checks and four S1–S4 suites. Selected gVisor syscall exits were observed. No control was recorded as triggered by those tasks. Separate controls in the extended Docker suite (7/7) showed mount rejection, a denied write and a pre-dispatch refusal on sensor disconnect.
+- **P2.1 integrated.** [Pi with host Qwen4](docs/results/p21-study.md) passed four standalone S1 checks and four S1–S4 suites. Selected gVisor syscall exits were observed. No control was recorded as triggered by those tasks. Separate controls in the extended Docker suite (7/7) showed mount rejection, a denied write and a pre-dispatch refusal on sensor disconnect.
 - **Still open.** Receiver progress cannot establish that all producer events arrived. End-of-session matching cannot authenticate guest decisions. Baseline tests still share a Python interpreter with workspace code. Both `runtime_verified` and `release_gate_opened` remain false. Stage 2 stays frozen.
 
 ---
