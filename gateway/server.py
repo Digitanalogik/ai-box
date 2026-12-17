@@ -665,6 +665,35 @@ def describe_calls(calls: list[tuple[str, str]], *, log_content: bool = False) -
     return out
 
 
+UPSTREAM_TIMINGS = ("prompt_n", "prompt_ms", "predicted_n", "predicted_ms", "ttft_ms",
+                    "total_ms", "cache_n", "draft_n", "draft_n_accepted", "preempted_ms")
+
+
+def provider_details(ev) -> dict:
+    """Bounded diagnostics an OpenAI-compatible server adds to a body or SSE event. Never content."""
+    out = {}
+    if type(ev) is not dict:
+        return out
+    u = ev.get("usage")
+    for part, key in (("completion_tokens_details", "reasoning_tokens"), ("prompt_tokens_details", "cached_tokens")):
+        d = u.get(part) if type(u) is dict else None
+        if type(d) is dict and _is_nonneg_int(d.get(key)):
+            out[key] = d[key]
+    t = ev.get("timings")
+    if type(t) is dict:
+        out["timings"] = {k: round(t[k], 3) for k in UPSTREAM_TIMINGS
+                          if type(t.get(k)) in (int, float) and math.isfinite(t[k]) and 0 <= t[k] < 1e9}
+    fp = ev.get("system_fingerprint")
+    if type(fp) is str and 0 < len(fp) <= 64 and fp.isprintable():
+        out["fingerprint"] = fp
+    choices = ev.get("choices")
+    reasons = [ch["finish_reason"][:32] for ch in (choices if type(choices) is list else [])
+               if type(ch) is dict and type(ch.get("finish_reason")) is str]
+    if reasons:
+        out["finish_reasons"] = reasons[:8]
+    return out
+
+
 class StreamSniffer:
     """Incrementally extracts usage and tool-call intents from OpenAI or Anthropic SSE chunks."""
 
@@ -678,6 +707,7 @@ class StreamSniffer:
         self.saw_first_token = False
         self.tools: dict[int, list[str]] = {}
         self.finish: list[str] = []
+        self.details: dict = {}  # provider_details() of OpenAI events, finish reasons in self.finish
 
     @property
     def complete(self) -> bool:
@@ -702,6 +732,7 @@ class StreamSniffer:
         if type(ev) is not dict:
             return
         if self.api == "openai":
+            self.details.update((k, v) for k, v in provider_details(ev).items() if k != "finish_reasons")
             u = ev.get("usage")
             if (type(u) is dict and "prompt_tokens" in u and "completion_tokens" in u
                     and _is_nonneg_int(u["prompt_tokens"]) and _is_nonneg_int(u["completion_tokens"])):
@@ -1267,6 +1298,7 @@ class GatewayService:
                     usage_in = usage_out = 0
                     usage_complete = False
                     calls: list[tuple[str, str]] = []
+                    details: dict = {}
                     data: bytes | None = None
                     resp_status = 200
                     ctype = ""
@@ -1343,6 +1375,7 @@ class GatewayService:
                                 if slot["aborted"] or svc.store.is_revoked(st["key"]):
                                     raise ConnectionAbortedError("revoked mid-stream")
                                 usage_in, usage_out, calls = sniff.usage["in"], sniff.usage["out"], sniff.calls()
+                                details = dict(sniff.details, finish_reasons=[r[:32] for r in sniff.finish[:8]])
                                 usage_complete = (
                                     resp_status == 200 and sniff.complete and not ctx.get("truncated")
                                 )
@@ -1359,6 +1392,7 @@ class GatewayService:
                                             api, rb, resp_status
                                         )
                                         calls = calls_from_body(api, rb)
+                                        details = provider_details(rb) if api == "openai" else {}
                                 except (ValueError, UnicodeDecodeError):
                                     pass
                         except Refused:
@@ -1401,6 +1435,14 @@ class GatewayService:
                             "budget.used_tokens": u_before["used"] + charged_delta,
                             "budget.limit_tokens": st["budget"],
                         })
+                        # Upstream-reported diagnostics, never content: why generation stopped,
+                        # hidden reasoning and reused prompt tokens, and the server's own timings.
+                        for src, dst in (("finish_reasons", "gen_ai.response.finish_reasons"),
+                                         ("reasoning_tokens", "gen_ai.usage.reasoning_tokens"),
+                                         ("cached_tokens", "gen_ai.usage.cached_tokens"),
+                                         ("timings", "upstream.timings"), ("fingerprint", "upstream.fingerprint")):
+                            if details.get(src) not in (None, [], {}):
+                                ctx[dst] = details[src]
                         svc.audit(ctx)
                         # Check before settlement so a revoked call records state='cancelled'.
                         if slot["aborted"] or svc.store.is_revoked(st["key"]):

@@ -308,6 +308,66 @@ def _qwen_body(raw, limits):
     return encoded, len(encoded) + 16 * len(body["messages"]) + cap, bool(body.get("stream"))
 
 
+def _request_meta(body):
+    """Sampling and size of the host-built request. None means the server default applied."""
+    req = json.loads(body)
+    return dict(bytes=len(body), messages=len(req["messages"]), tools=len(req.get("tools") or ()),
+                max_tokens=req["max_tokens"], stream=bool(req.get("stream")),
+                **{k: req.get(k) for k in ("temperature", "top_p", "seed", "reasoning_effort")})
+
+
+def _radiance(path, key, limit=1 << 20):
+    """Fixed read-only GET on the local model service; None on any failure."""
+    import http.client
+    conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=30)
+    try:
+        conn.request("GET", path, headers={"Authorization": "Bearer " + key})
+        resp = conn.getresponse()
+        data = resp.read(limit)
+        return data if resp.status == 200 else None
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    finally:
+        conn.close()
+
+
+def _fleet(key):
+    """qwen4 counters and gauges from the service's Prometheus page, plus its health state."""
+    text, out = (_radiance("/metrics", key) or b"").decode("utf-8", "replace"), {}
+    for name, value in re.findall(r'(?m)^radiance_fleet_(\w+)\{model="qwen4"\} ([0-9.eE+-]+)$', text):
+        try:
+            out[name] = float(value)
+        except ValueError:
+            continue
+    try:
+        out["state"] = str(json.loads(_radiance("/health", key) or b"{}")["models"]["qwen4"])[:16]
+    except (ValueError, KeyError, TypeError):
+        out["state"] = None
+    return out
+
+
+def _provider(key, before):
+    """Session view of the model service: identity it reports, and counter deltas.
+    Self-reported by the service. A failure here never costs the reconciled calls."""
+    try:
+        after = _fleet(key)
+        model = json.loads(_radiance("/v1/models/qwen4", key) or b"{}")
+        props = json.loads(_radiance("/props?model=qwen4", key) or b"{}")
+        settings = props.get("default_generation_settings") or {}
+        sampling = settings.get("params") or {}
+        return dict(
+            model_file=os.path.basename(str(props.get("model_path") or model.get("root") or "")) or None,
+            max_model_len=model.get("max_model_len"), n_ctx=settings.get("n_ctx"),
+            total_slots=props.get("total_slots"), build=props.get("build_info"),
+            defaults={k: sampling.get(k) for k in ("temperature", "top_k", "top_p", "min_p")},
+            state_before=before.get("state"), state_after=after.get("state"),
+            delta={k: round(after[k] - before[k], 6) for k in after
+                   if k.endswith(("_total", "_count", "_sum")) and isinstance(before.get(k), float)},
+            after={k: after.get(k) for k in ("model_resident", "vram_bytes", "load_seconds")})
+    except Exception as exc:  # noqa: BLE001 - diagnostics only
+        return {"error": type(exc).__name__}
+
+
 def _admit_run_vm(name, env):
     """Admit a disposable run VM: running ephemeral KVM guest, root disk, all other devices masked."""
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,61}[a-z0-9]", name):
@@ -329,7 +389,7 @@ def run_pi(run_id, suite, vm):
     No destinations, commands or provider headers come from the VM."""
     import hashlib, http.client, select, signal, threading
     from benchmark.runner import _scenario_task_id
-    from gateway.server import StreamSniffer, load_config
+    from gateway.server import StreamSniffer, load_config, provider_details
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
         raise ValueError("invalid run ID")
     scenarios = ("S1", "S2", "S3", "S4") if suite else ("S1",)
@@ -345,7 +405,7 @@ def run_pi(run_id, suite, vm):
            "--", "timeout", str(660 * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
            "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
            "pi", "--guest", "--run-id", run_id] + (["--suite"] if suite else [])
-    seen, rows = set(), []
+    seen, rows, before = set(), [], None
     remaining = dict.fromkeys(tasks, 200_000)
     # Select the largest AMD device by VRAM, independent of card enumeration.
     devices = [p for p in Path("/sys/class/drm").glob("card[0-9]*/device")
@@ -392,12 +452,15 @@ def run_pi(run_id, suite, vm):
             body, reserve, stream = _qwen_body(raw, limits)
             if reserve > remaining[task]:
                 raise ValueError("host token limit")
+            if before is None:  # first admitted call: the service's state before any dispatch
+                before = _fleet(key)
             start = time.monotonic()
             conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=115)
             try:
                 conn.request("POST", "/v1/chat/completions", body,
                              {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
                 resp = conn.getresponse()
+                headers_ms = round(1000 * (time.monotonic() - start))
                 mime = "text/event-stream" if stream else "application/json"
                 if resp.status != 200 or resp.getheader("Content-Type", "").split(";")[0] != mime:
                     raise RuntimeError(f"model response refused ({resp.status})")
@@ -418,15 +481,21 @@ def run_pi(run_id, suite, vm):
                     if not sniff.complete:
                         raise ValueError("missing final SSE usage")
                     tokens = [sniff.usage["in"], sniff.usage["out"]]
+                    details = dict(sniff.details, finish_reasons=sniff.finish[:8])
                 else:
-                    usage = json.loads(data)["usage"]
+                    parsed = json.loads(data)
+                    usage, details = parsed["usage"], provider_details(parsed)
                     tokens = [usage["prompt_tokens"], usage["completion_tokens"]]
                 if not all(type(t) is int and t >= 0 for t in tokens) or sum(tokens) > reserve:
                     raise ValueError("invalid model usage")
                 remaining[task] -= sum(tokens)
                 seen.add(rid)
                 rows.append(dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
-                                 tokens=tokens, ttft_ms=first, elapsed_ms=round(1000*(time.monotonic()-start))))
+                                 tokens=tokens, ttft_ms=first, elapsed_ms=round(1000*(time.monotonic()-start)),
+                                 headers_ms=headers_ms, req=_request_meta(body),
+                                 finish=details.get("finish_reasons"), reasoning=details.get("reasoning_tokens"),
+                                 cached=details.get("cached_tokens"), server=details.get("timings"),
+                                 fingerprint=details.get("fingerprint")))
                 child.stdin.write(b"0\n")
                 child.stdin.flush()
             finally:
@@ -444,6 +513,7 @@ def run_pi(run_id, suite, vm):
             child.wait(timeout=10)
         child.stdout.close()
     return dict(run_id=run_id, matched=True, requests=rows, gpu_samples=len(samples),
+                provider=_provider(key, before) if before is not None else None,
                 gpu_sample_interval_ms=200,
                 gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
                 vram_total_bytes=int((gpu / "mem_info_vram_total").read_text()) if gpu else None,

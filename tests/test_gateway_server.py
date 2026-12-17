@@ -111,7 +111,10 @@ class _MockUpstream:
                         b'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"hi "}}]}\n\n',
                         b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"sh","arguments":"{\\"cmd\\":\\"curl "}}]}}]}\n\n',
                         b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"example.com\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
-                        b'data: {"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":12}}\n\n',
+                        b'data: {"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":12,'
+                        b'"completion_tokens_details":{"reasoning_tokens":7},"prompt_tokens_details":{"cached_tokens":4}},'
+                        b'"timings":{"prompt_ms":1.5,"predicted_ms":2.25,"ttft_ms":1.75,"draft_n":-1},'
+                        b'"system_fingerprint":"radiance-test"}\n\n',
                         b"data: [DONE]\n\n",
                     ]
                 self.send_response(200)
@@ -424,6 +427,12 @@ class GatewayServerFunctionalTests(unittest.TestCase):
         self.assertEqual(self.mock_up.received[0]["body"].get("stream_options"), {"include_usage": True})
         self.assertEqual(self.store.usage(k_syn)["used"], 32)  # 20 + 12
         self.assertIn("network_tool", self.svc.audit_events[-1]["intent_flags"])
+        # Upstream diagnostics are kept bounded: the negative draft count is dropped.
+        oai = self.svc.audit_events[-1]
+        self.assertEqual(oai["gen_ai.response.finish_reasons"], ["tool_calls"])
+        self.assertEqual((oai["gen_ai.usage.reasoning_tokens"], oai["gen_ai.usage.cached_tokens"]), (7, 4))
+        self.assertEqual(oai["upstream.timings"], {"prompt_ms": 1.5, "predicted_ms": 2.25, "ttft_ms": 1.75})
+        self.assertEqual(oai["upstream.fingerprint"], "radiance-test")
 
         # Anthropic SSE
         k_cld = self._issue(sandbox_id="sbx-sse-anth", data_class="cloud")
@@ -437,6 +446,7 @@ class GatewayServerFunctionalTests(unittest.TestCase):
         self.assertIn(b"message_stop", raw)
         self.assertEqual(self.store.usage(k_cld)["used"], 22)  # 13 + 9
         self.assertIn("ci_or_hooks", self.svc.audit_events[-1]["intent_flags"])
+        self.assertNotIn("gen_ai.response.finish_reasons", self.svc.audit_events[-1])
 
     def test_admin_socket_unlinked_on_stop_and_reconcile_endpoint(self):
         key = self._issue(sandbox_id="sbx-rec", data_class="synthetic")

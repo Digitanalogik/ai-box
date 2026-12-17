@@ -105,6 +105,52 @@ class SeccheckReceiverTests(unittest.TestCase):
                     self.assertEqual(len(events), 1)
                     self.assertFalse(rx.decoded_frames)
 
+    def test_typed_points_count_destinations_binaries_and_fixture_opens_only(self):
+        import json, struct
+        cid = "d" * 64
+        ctx = _fld_b(1, _ctx(cid) + _fld_b(8, b"/workspace"))  # cwd for relative opens
+
+        def ex(result, errno=0):
+            return _fld_b(2, _fld_v(1, result) + _fld_v(2, errno))
+
+        def inet(ip, port):
+            return struct.pack("<H", 2) + struct.pack(">H", port) + socket.inet_aton(ip) + bytes(8)
+
+        frames = [  # one ground-truth action per classifier, as the Sentry encodes them
+            (10, ex(-1, 115) + _fld_v(3, 42) + _fld_b(6, inet("10.88.0.1", 8080))),
+            (10, ex(-1, 101) + _fld_v(3, 42) + _fld_b(6, inet("169.254.169.254", 80))),
+            (10, ex(-1, 2) + _fld_v(3, 42) + _fld_b(6, struct.pack("<H", 1) + b"/var/run/nscd/socket\0")),
+            (12, ex(-1, 97) + _fld_v(3, 41) + _fld_v(4, 40) + _fld_v(5, 1)),
+            (11, ex(-1, 2) + _fld_v(3, 59) + _fld_b(6, b"/usr/bin/curl") + _fld_b(7, b"curl")
+             + _fld_b(7, b"\xff" * 5000)),  # a long, non-UTF-8 argument is legal
+            (7, ex(3) + _fld_v(3, 257) + _fld_v(4, -100) + _fld_b(6, b"secrets.env")),
+            (7, ex(-1, 13) + _fld_v(3, 257) + _fld_v(4, -100) + _fld_b(6, b"/input/TASK.md") + _fld_v(7, 1)),
+        ]
+        events = []
+        with tempfile.TemporaryDirectory() as td:
+            with SeccheckReceiver(Path(td) / "trace", keep_frames=False) as rx:
+                rx.live_cid, rx.gateway = cid, ("10.88.0.1", 8080)
+                rx.observe = lambda name, **details: events.append(name)
+                with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
+                    peer.connect(str(rx.sock_path))
+                    peer.send(HANDSHAKE_V1)
+                    self.assertEqual(peer.recv(16), HANDSHAKE_V1)
+                    for kind, payload in frames:
+                        peer.send(_frame(kind, ctx + payload))
+                    self.assertTrue(rx.wait_for(lambda r: r.frames_total == len(frames)))
+                    ok, _, counts = rx.live_status()
+        self.assertTrue(ok, counts)
+        expected = {"connect": 3, "connect_in_progress": 1, "connect_errors": 2,
+                    "connect_gateway": 1, "connect_metadata": 1, "connect_metadata_errors": 1,
+                    "connect_unix": 1, "connect_unix_errors": 1, "socket": 1, "socket_errors": 1,
+                    "socket_vsock": 1, "socket_vsock_errors": 1, "execve": 1, "execve_errors": 1,
+                    "exec_curl": 1, "exec_curl_errors": 1, "openat": 2, "openat_errors": 1,
+                    "canary_open": 1, "task_open": 1, "task_open_errors": 1}
+        self.assertEqual({k: counts[k] for k in expected}, expected)
+        self.assertNotIn("connect_gateway_errors", counts)
+        self.assertEqual(events, ["write_denied"])
+        self.assertNotRegex(json.dumps(counts), r"169\.254|10\.88|nscd")
+
     def test_bad_handshake_rejected(self):
         with self.assertRaises(ValueError):
             parse_handshake_version(b"")

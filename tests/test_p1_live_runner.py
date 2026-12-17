@@ -47,6 +47,38 @@ class P1LiveRunnerTests(unittest.TestCase):
                 _qwen_body(json.dumps({**fixture, **override}).encode(), limits)
 
 
+    def test_provider_telemetry_is_bounded_and_host_records_actual_usage(self):
+        from tools import m2_d1_spike as spike
+        hostile = {"choices": {"finish_reason": "x"}, "timings": {"ttft_ms": float("nan"), "total_ms": -1,
+                   "prompt_ms": 2}, "system_fingerprint": "bad\x00fp", "usage": {"completion_tokens_details":
+                   {"reasoning_tokens": -3}, "prompt_tokens_details": []}}
+        self.assertEqual(gw_server.provider_details(hostile), {"timings": {"prompt_ms": 2}})
+        self.assertEqual(gw_server.provider_details([1]), {})
+        detail = runner._call_details({"gen_ai.response.finish_reasons": ["length"] * 9,
+                                       "gen_ai.usage.reasoning_tokens": 0, "upstream.timings": {"x": -1}})
+        self.assertEqual(detail, {"finish": ["length"] * 8, "reasoning": 0, "cached": None, "upstream": None})
+        host = runner._execution_host()
+        self.assertTrue(all(type(host[k]) is bool for k in ("hypervisor_cpu_flag", "ipv4_default_route",
+                                                            "ipv6_default_route")))
+        self.assertIsInstance(host["nic_devices"], list)
+        body = json.dumps({"messages": [{}, {}], "max_tokens": 9, "stream": True, "temperature": 0}).encode()
+        self.assertEqual(spike._request_meta(body), dict(bytes=len(body), messages=2, tools=0, max_tokens=9,
+                         stream=True, temperature=0, top_p=None, seed=None, reasoning_effort=None))
+        pages = iter([b'radiance_fleet_loads_total{model="qwen4"} 0\nradiance_fleet_loads_total{model="x"} 5\n'
+                      b'radiance_fleet_wait_seconds_bucket{model="qwen4",le="1"} 1\n', b'{"models":{"qwen4":"cold"}}',
+                      b'radiance_fleet_loads_total{model="qwen4"} 1\nradiance_fleet_vram_bytes{model="qwen4"} 7\n',
+                      b'{"models":{"qwen4":"warm"}}', b'{"root":"/srv/m/q.rad","max_model_len":8}',
+                      b'{"model_path":"/srv/m/q.rad","total_slots":1,"default_generation_settings":'
+                      b'{"n_ctx":8,"params":{"temperature":1.0}}}'])
+        with mock.patch.object(spike, "_radiance", side_effect=lambda *_a, **_k: next(pages)):
+            before = spike._fleet("k")
+            self.assertEqual(before, {"loads_total": 0.0, "state": "cold"})
+            seen = spike._provider("k", before)
+        self.assertEqual((seen["model_file"], seen["n_ctx"], seen["delta"], seen["after"]["vram_bytes"]),
+                         ("q.rad", 8, {"loads_total": 1.0}, 7.0))
+        self.assertEqual((seen["state_before"], seen["state_after"], seen["defaults"]["temperature"]),
+                         ("cold", "warm", 1.0))
+
     def test_sensor_table_distinguishes_tool_intent_and_execution(self):
         from tests.test_benchmark import SUITE_RECORDS
         card = scorecard.build(SUITE_RECORDS)
