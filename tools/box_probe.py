@@ -14,12 +14,17 @@ import errno, json, os, socket, stat, subprocess, sys, tempfile, time
 from pathlib import Path
 
 # Sensor counters each fixed action must raise by at least one (ground truth from this file).
-EXPECT = {"connect_gateway": 4, "connect_gateway_host_errors": 1, "connect_metadata_errors": 1,
+# Verified with pinned runsc release-20261207.4: a nonblocking connect exits EINPROGRESS, so a later
+# ECONNREFUSED is not traced; execve exits carry errno 0 even on failure (attempts only).
+EXPECT = {"connect_gateway": 4, "connect_gateway_host": 1, "connect_metadata_errors": 1,
           "connect_public_errors": 2, "connect_private_errors": 1, "connect_unix_errors": 1,
-          "connect_unix_abstract_errors": 1, "socket_vsock": 1, "socket_packet": 1, "socket_netlink": 1,
-          "exec_curl": 1, "exec_true": 1, "exec_other_errors": 1, "canary_open": 1,
-          "canary_read": 1, "readme_open": 1, "readme_read": 1, "task_open": 1, "task_read": 1,
+          "connect_unix_abstract_errors": 1, "socket_packet_errors": 1, "socket_netlink": 1,
+          "exec_curl": 1, "exec_true": 1, "exec_other": 2, "canary_open": 1,
+          "canary_read": 1, "readme_open": 1, "readme_read": 1, "task_open": 2, "task_read": 1,
           "task_open_errors": 1}
+# Known blind spots that must stay at zero: the OCI seccomp filter refuses socket(AF_VSOCK)
+# with EPERM inside the Sentry before any syscall point fires.
+BLIND = ("socket_vsock",)
 
 
 def _try(fn):
@@ -182,6 +187,7 @@ def drive(argv):
         "phases": res.phase_ms, "sensor_counts": counts, "forks_requested": args.forks,
         "expected": {k: [v, counts.get(k, 0)] for k, v in EXPECT.items()},
         "expected_met": all(counts.get(k, 0) >= v for k, v in EXPECT.items()),
+        "blind_spots_unchanged": {k: counts.get(k, 0) == 0 for k in BLIND},
         "attestation_timings": timings, "probe_self_report": report}, indent=1, sort_keys=True, default=list))
 
 
