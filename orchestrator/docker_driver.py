@@ -1748,7 +1748,11 @@ class DockerOrchestrator:
 
             if rx:
                 cut = self.clock()
-                trace = parse_trace_list(_runsc("trace", "list", cid).decode())
+                try:
+                    trace = parse_trace_list(_runsc("trace", "list", cid).decode())
+                except (OSError, subprocess.SubprocessError):
+                    # A dead Sentry has no session left: record the gap, keep the run's evidence.
+                    trace = parse_trace_list("")
                 drained = rx.wait_for(lambda r: r.drained_ns >= cut, timeout_s=2)
                 healthy, _, sensor_counts = rx.live_status()
                 sensor_counts["sink_dropped"] = trace["dropped_max"]

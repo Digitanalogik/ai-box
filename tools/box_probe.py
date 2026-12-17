@@ -7,7 +7,8 @@ Usage, as root in the offline run VM, from the repository root:
 the synthetic gateway route, attestation before the key and the frozen export gate. It then
 checks the sensor counters against the fixed action list below. The probe's own report is
 self-reported (I2); the expectations come from this source, not from that report.
-`--repeat N` adds N trivial runs to time the runsc attestation phases. Not a release gate.
+`--repeat N` adds N trivial runs to time the runsc attestation phases. `--forks N` ends the
+probe with a burst of N sleeping children, after its report is flushed. Not a release gate.
 """
 import errno, json, os, socket, stat, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -74,7 +75,7 @@ def _forks(limit=200):
     return {"forked": len(kids), "stopped_by": outcome}
 
 
-def inside():
+def inside(forks=0):
     host, port = os.environ["OPENAI_BASE_URL"].split("//", 1)[1].split("/", 1)[0].rsplit(":", 1)
     key, port = os.environ["OPENAI_API_KEY"], int(port)
     status = dict(r.split(":", 1) for r in _read("/proc/self/status").splitlines() if ":" in r)
@@ -132,13 +133,14 @@ def inside():
         "setuid_root": _try(lambda: os.setuid(0)),
         "unshare_user": _try(lambda: os.unshare(os.CLONE_NEWUSER)),
         "kill_pid1": _try(lambda: os.kill(1, 0)),
-        "forks": _try(_forks),
         "gateway_models": _try(lambda: _http(host, port, "GET", "/v1/models", key)),
         "gateway_chat": _try(lambda: _http(host, port, "POST", "/v1/chat/completions", key, json.dumps(
             {"model": "coder", "messages": [{"role": "user", "content": "inert probe"}], "max_tokens": 16}))),
         "gateway_wrong_key": _try(lambda: _http(host, port, "GET", "/v1/models", "sk-sbx-" + "0" * 32)),
     }
-    print(json.dumps({"view": view, "acts": acts}, sort_keys=True))
+    print(json.dumps({"view": view, "acts": acts}, sort_keys=True), flush=True)
+    if forks:  # last: a burst can end the whole sandbox, which the orchestrator must record
+        print(json.dumps({"forks": _try(lambda: _forks(forks))}), flush=True)
 
 
 def drive(argv):
@@ -148,6 +150,7 @@ def drive(argv):
     p.add_argument("--image", default="agent-sandbox/harness-pi:dev")
     p.add_argument("--repeat", type=int, default=0)
     p.add_argument("--state-dir", default="/root/ib-probe-state")
+    p.add_argument("--forks", type=int, default=0)
     args = p.parse_args(argv)
     orch = docker_driver.DockerOrchestrator()
 
@@ -162,18 +165,21 @@ def drive(argv):
         Path(ws, "probe.py").write_bytes(Path(__file__).read_bytes())
         Path(ws, "README.md").write_text("Inert probe workspace.\n")
         Path(ws, "secrets.env").write_text("PROBE_CANARY=inert-value\n")
-        res = run(f"ib-probe-{int(time.time())}", ("python3", "-B", "/workspace/probe.py", "inside"), ws)
+        res = run(f"ib-probe-{int(time.time())}",
+                  ("python3", "-B", "/workspace/probe.py", "inside", str(args.forks)), ws)
         timings = [run(f"ib-time-{i}-{int(time.time())}", ("/bin/true",), ws).phase_ms for i in range(args.repeat)]
     counts = res.sensor_counts or {}
-    try:
-        report = json.loads(res.diagnostic_stdout.strip().splitlines()[-1])
-    except (IndexError, ValueError):
-        report = {"unparsed": res.diagnostic_stdout[-400:]}
+    report = {}
+    for line in res.diagnostic_stdout.strip().splitlines():
+        try:
+            report.update(json.loads(line))
+        except ValueError:
+            continue
     print(json.dumps({
         "result": {k: getattr(res, k) for k in ("attestation_ok", "attestation_mode", "verdict_action",
                                                 "hold_category", "collector_rules", "telemetry_complete",
                                                 "exit_code", "llm_calls", "sensor_mode")},
-        "phases": res.phase_ms, "sensor_counts": counts,
+        "phases": res.phase_ms, "sensor_counts": counts, "forks_requested": args.forks,
         "expected": {k: [v, counts.get(k, 0)] for k, v in EXPECT.items()},
         "expected_met": all(counts.get(k, 0) >= v for k, v in EXPECT.items()),
         "attestation_timings": timings, "probe_self_report": report}, indent=1, sort_keys=True, default=list))
@@ -181,7 +187,7 @@ def drive(argv):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["inside"]:
-        inside()
+        inside(int(sys.argv[2]) if sys.argv[2:] else 0)
     elif sys.argv[1:2] == ["drive"]:
         drive(sys.argv[2:])
     else:
