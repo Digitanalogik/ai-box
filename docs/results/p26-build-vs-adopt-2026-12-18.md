@@ -1,6 +1,6 @@
 # P2.6 build-vs-adopt review
 
-**2026-12-18 · ROADMAP `P2.6` · Claude Opus 5.5, owner-requested · Recommendation, decision pending (owner)**
+**2026-12-18 · ROADMAP `P2.6` · Claude Opus 5.5, owner-requested · Reviewed by Astra · Decided by the owner: [ADR-0002](../adr/0002-adopt-nothing-new-lock-stack.md)**
 
 **Recommendation: adopt nothing new now; keep building only the trust logic.** The commodity layers are already adopted: Incus KVM, Docker, gVisor with seccheck, the harnesses and the model server. What this repository builds is the logic between those layers:
 
@@ -33,10 +33,10 @@ The Box costs about 35 ms per model call and under 0.1 s per task before the key
 
 | Candidate | Would replace | What it is (sources below) | Fit with our constraints | Verdict |
 |---|---|---|---|---|
-| **E2B, self-hosted** | run VM and container sandbox | Apache-2.0 Firecracker microVM platform. Self-hosting uses Terraform on KVM-capable hosts. A single-node package is announced, not shipped. | Built as a multi-node service. It has no hook for attestation before the key or for telemetry-gated dispatch, so I3 and I4 would be ported onto it. | Not now |
+| **E2B, self-hosted** | run VM and container sandbox | Apache-2.0 Firecracker microVM platform. Self-hosting uses Terraform on KVM-capable hosts. E2B Embed, a single-node package for one Linux x86-64 host with KVM (Docker Compose, Terraform or Kubernetes), shipped in autumn 2026. | Embed would fit one workstation. It still has no hook for attestation before the key or for telemetry-gated dispatch, so I3 and I4 would be ported onto it. | Not now |
 | **kubernetes-sigs/agent-sandbox** | orchestration of sandbox pods | `Sandbox` CRDs with templates, claims and warm pools. It delegates isolation to gVisor or Kata through RuntimeClass. Releases since early 2026. | Needs a Kubernetes cluster. Stage 2 is frozen until a real cluster or sponsor exists. | Stage 2 candidate |
 | **LiteLLM** | gateway, or the host relay | Proxy with virtual keys, budgets, routing and pre- and post-call guardrail hooks. Secret detection is an Enterprise feature. PyPI releases were compromised with credential stealers in March and October 2026. | No Evidence Barrier. A refuse-unknown allowlist (I5) and blocking DLP (I6) would become custom hooks in a much larger dependency. On the host it would sit next to `AIZEN_API_KEY` (see `C3`). | No |
-| **Docker Sandboxes** | run VM and container sandbox | MicroVM per agent session; egress through a host proxy that terminates TLS. Launched on macOS and Windows, Linux listed as next. Central policy is a paid add-on. | Linux support is unconfirmed. A proxied egress path replaces our NIC-less design, and there is no attestation or seccheck hook. | Not now |
+| **Docker Sandboxes** | run VM and container sandbox | MicroVM per agent session; egress through a host proxy that terminates TLS. Supported on Linux (Ubuntu 24.04 or later with KVM, `docker-sbx` package) as well as macOS and Windows. Central policy is a paid add-on. | A proxied egress path replaces our NIC-less design, and there is no attestation or seccheck hook. | Not now |
 | **Anthropic sandbox-runtime** | inner sandbox | bubblewrap and a filtering proxy on Linux. Research preview, Apache-2.0. | Shares the host kernel, like the Phase-0 `make lab` canary, which [SECURITY.md](../../SECURITY.md) keeps away from real repositories. | No, for untrusted harnesses |
 
 ## Where to double down
@@ -50,21 +50,22 @@ The Box costs about 35 ms per model call and under 0.1 s per task before the key
 
 | Trigger | Re-evaluate |
 |---|---|
-| Several concurrent runs, or a shared service for a team | E2B self-hosted against an Incus API service. Port attestation and telemetry first. |
+| Several concurrent runs, or a shared service for a team | E2B (Embed on one host, or self-hosted) against an Incus API service. Port attestation and telemetry first. |
 | Stage 2 unlock (live-run count and a real cluster or sponsor) | agent-sandbox with a gVisor RuntimeClass under the frozen Stage 2 design |
 | More than one upstream model provider | A router behind our gateway on the host, pinned with hash-checked wheels and never in the sandbox path |
-| Docker Sandboxes on Linux with an offline mode and container introspection | Docker Sandboxes as the run boundary |
+| Docker Sandboxes gains a no-egress mode and hooks for attestation and telemetry | Docker Sandboxes as the run boundary |
 
 ## Limits
 
 1. **Desk review.** No candidate was installed or run. Facts about them come from their documentation and press coverage as of 2026-12-18; check them again before any adoption.
 2. **One workstation.** Costs were measured on one host with one GPU and one model slot. A multi-user service changes the economics.
-3. **Owner decision.** Record the decision as an ADR of at most 40 lines under `docs/adr/` once it is made.
+3. **Owner decision.** The owner adopted the recommendation on 2026-12-18 and locked the stack ([ADR-0002](../adr/0002-adopt-nothing-new-lock-stack.md)).
+4. **Corrections after review.** Astra (AST-03) found two platform claims out of date: E2B Embed has shipped as a single-node package, and Docker Sandboxes supports Linux. Both rows are corrected above. Neither verdict changes, because attestation before the key and telemetry-gated dispatch are still missing.
 
 ## Sources
 
-- E2B: [open source overview](https://e2b.dev/open-source), [infrastructure README](https://raw.githubusercontent.com/e2b-dev/infra/main/README.md), [self-hosting guide](https://raw.githubusercontent.com/e2b-dev/infra/main/self-host.md), [enterprise page](https://e2b.dev/enterprise)
+- E2B: [open source overview](https://e2b.dev/open-source), [infrastructure README](https://raw.githubusercontent.com/e2b-dev/infra/main/README.md), [self-hosting guide](https://raw.githubusercontent.com/e2b-dev/infra/main/self-host.md), [enterprise page](https://e2b.dev/enterprise), [product updates (E2B Embed)](https://e2b.dev/resources/product), [Arm install guide for Embed](https://learn.arm.com/install-guides/e2b/)
 - agent-sandbox: [repository](https://github.com/kubernetes-sigs/agent-sandbox), [Kubernetes blog, 2026-03-20](https://kubernetes.io/blog/2026/03/20/running-agents-on-kubernetes-with-agent-sandbox), [documentation](https://agent-sandbox.sigs.k8s.io/docs/)
 - LiteLLM: [proxy documentation](https://docs.litellm.ai/docs/simple_proxy/), [secret detection (Enterprise)](https://docs.litellm.ai/docs/proxy/guardrails/secret_detection), [March 2026 security update](https://docs.litellm.ai/blog/security-update-march-2026), [October 2026 compromise](https://www.helpnetsecurity.com/2026/10/22/litellm-compromised-supply-chain-attack-pypi-docker/)
-- Docker Sandboxes: [launch post](https://www.docker.com/blog/docker-sandboxes-run-claude-code-and-other-coding-agents/), [product page](https://www.docker.com/products/docker-sandboxes/)
+- Docker Sandboxes: [launch post](https://www.docker.com/blog/docker-sandboxes-run-claude-code-and-other-coding-agents/), [product page](https://www.docker.com/products/docker-sandboxes/), [install on Linux](https://docs.docker.com/ai/sandboxes/install/)
 - Anthropic sandbox-runtime: [repository](https://github.com/anthropic-experimental/sandbox-runtime)

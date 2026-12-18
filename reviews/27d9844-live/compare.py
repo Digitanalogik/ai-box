@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd()))
 from gateway.server import prompt_cache_state  # noqa: E402
+from tools.m2_d1_spike import _usage_check  # noqa: E402
 
 R = Path("docs/results")
 SUITES = {h: [f"hc-q4-{h}-suite-0{i}" for i in (1, 2, 3)] for h in ("pi", "hermes")}
@@ -21,9 +22,11 @@ for run in SESSIONS:
     data[run] = host, card
     harness, prov, claims = run.split("-")[2], host["provider"], card["claims"]
     guest = {c["request"]: c for cs in claims["gateway_calls"].values() for c in cs}
+    # Recompute settlement from the per-call ledger and the recorded counter deltas (Astra AST-01).
+    settle = _usage_check(host["requests"], prov["delta"])
     fails += [f"{run}: {k}" for k, ok in {
-        "session": host["matched"] and host["usage_check"]["settled"] and host["harness"] == harness
-                   and len(guest) == len(host["requests"]),
+        "session": host["matched"] and settle["settled"] and settle == host["usage_check"]
+                   and host["harness"] == harness and len(guest) == len(host["requests"]),
         "resident": prov["state_before"] == prov["state_after"] == "resident" and prov["delta"]["loads_total"] == 0,
         "sensor": claims["sensor_modes"] == ["runsc_seccheck"] and all(
             c[k] == 0 for c in claims["sensor_counts"].values() for k in ("dropped", "sink_dropped", "decode_errors")),
@@ -35,7 +38,7 @@ for run in SESSIONS:
                        and len(r["scenario_manifest_sha256"]) == 64 for r in card["records"]),
         "calls": all(g["dispatched"] is True and g["tokens"] == r["tokens"]
                      and (r["req"]["temperature"], r["req"]["top_p"]) == (0.0, 1.0) == (g["temperature"], g["top_p"])
-                     and all(k in r["req"] and k in g for k in NEW)
+                     and all(k in r["req"] and k in g and r["req"][k] == g[k] for k in NEW)
                      and r["cache_state"] == g["cache_state"] == prompt_cache_state(r["cached"], r["server"])
                      for r in host["requests"] for g in [guest[r["request"]]]),
     }.items() if not ok]
@@ -49,6 +52,14 @@ tasks = json.loads((R / "hc-task-records.json").read_text())
 p21 = json.loads((R / "p21-observations.json").read_text())["p21-q4-suite-04"]["guest"]
 digest = {(v["run"], v["scenario"]): r["output_sha256"]
           for r in tasks["records"] for v in [tasks["task_runs"][r["task_id"]]]}
+# Every live task (the mock validation run excluded) must freeze P2.1's full digest for its scenario
+# and wait for approval with complete telemetry (Astra AST-02).
+live = [(v, r) for r in tasks["records"] for v in [tasks["task_runs"][r["task_id"]]] if v["run"] in SESSIONS]
+fails += [] if len(live) == 25 else [f"{len(live)} live task records, expected 25"]
+fails += [f"{v['run']} {v['scenario']}: {k}" for v, r in live for k, ok in {
+    "output": r["output_sha256"] == p21[v["scenario"]]["output_sha256"],
+    "task_record": r["verdict_action"] == "READY_FOR_REVIEW" and r["approval_state"] == "PENDING"
+                   and r["telemetry_complete"] is True}.items() if not ok]
 table, totals = {}, {}
 for h, runs in SUITES.items():
     calls_all = []

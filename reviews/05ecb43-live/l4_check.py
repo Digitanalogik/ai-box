@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd()))
 from gateway.server import prompt_cache_state  # noqa: E402
+from tools.m2_d1_spike import _usage_check  # noqa: E402
 
 R = Path("docs/results")
 RUNS = ("l4-q4-s1-01", "l4-q4-s1-02", "l4-q4-suite-01", "l4-q4-suite-02")
@@ -19,8 +20,11 @@ for run in RUNS:
     host, card = (json.loads((R / f"{run}{s}.json").read_text()) for s in ("-host", ""))
     guest = {c["request"]: c for cs in card["claims"]["gateway_calls"].values() for c in cs}
     prov, claims = host["provider"], card["claims"]
+    # Recompute settlement from the per-call ledger and the recorded counter deltas (Astra AST-01).
+    settle = _usage_check(host["requests"], prov["delta"])
     fails += [f"{run}: {k}" for k, ok in {
-        "session": host["matched"] and host["usage_check"]["settled"] and len(guest) == len(host["requests"]),
+        "session": host["matched"] and settle["settled"] and settle == host["usage_check"]
+                   and len(guest) == len(host["requests"]),
         "resident": prov["state_before"] == prov["state_after"] == "resident" and prov["delta"]["loads_total"] == 0,
         "sensor": claims["sensor_modes"] == ["runsc_seccheck"] and all(
             c[k] == 0 for c in claims["sensor_counts"].values() for k in ("dropped", "sink_dropped", "decode_errors")),

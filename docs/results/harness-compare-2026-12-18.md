@@ -76,6 +76,18 @@ Pi repeated one prompt-token sequence per scenario in all three suites. Hermes p
 4. **One host and one model.** Time includes Python and runtime startup under gVisor on one workstation, and the model served one request at a time.
 5. **Integrity.** [Checksums](hc-evidence.sha256) cover the committed files. The HTML was rendered on the host from imported JSON. Task records were read field by field, and agent output was not imported. Neither authenticates the guest.
 
+## Cross-model review (2026-12-18)
+
+Astra (Codex) reviewed the branch at `5377f34` and approved it with no critical or high finding. Astra independently reproduced the reconciliation (11/11 sessions settled, 210/210 calls), the output digests (35/35 live tasks), the checksums and the regenerated JSON. Its three medium findings are fixed:
+
+| Astra ID | Finding | Resolution |
+|---|---|---|
+| AST-01 | `l4_check.py` and `compare.py` trusted the stored `usage_check.settled`. A changed provider counter still passed. | Both recompute settlement with the relay's own `_usage_check()` from the per-call ledger and the recorded counter deltas, and require the stored result to match. |
+| AST-02 | `compare.py` checked only that the four sampling fields were present, and reported output equality without enforcing it. A changed guest `seed` or output digest still passed. | It now requires equal host and guest values and P2.1's full digest for each of the 25 live tasks, with each task ready for review and pending approval. |
+| AST-03 | Two platform claims in the [P2.6 review](p26-build-vs-adopt-2026-12-18.md) were out of date. | Corrected: E2B Embed shipped as a single-node package, and Docker Sandboxes supports Linux. Neither verdict changes. |
+
+Astra's four inconsistent-evidence cases now make the checkers exit 1 and name the failure: a changed provider counter in L4 or in the comparison, a changed output digest and a changed guest `seed`. The committed evidence passes, and `hc-comparison.json` regenerates byte for byte. Astra's verdict on the comparison is the same: the benchmark supports keeping Pi as the preferred harness for these fixtures. It does not rank the harnesses on injection resistance, secret handling or complex coding work.
+
 ## Reproduce
 
 Follow the [runbook](../testing.md#reproduce-the-pi-and-qwen4-experiment) with a copy of a template that holds both images. Load the model first. Run each suite with `python3 -B tools/m2_d1_spike.py pi --harness <pi|hermes> --suite --vm "$VM" --run-id <id>`, in the order above. From the repository root, `python3 -B reviews/27d9844-live/compare.py` must exit 0, and `python3 -B reviews/0fc7bc0-live/calibrate.py docs/results <the seven run IDs>` rebuilds the calibration. From `docs/results`, run `sha256sum -c hc-evidence.sha256`.

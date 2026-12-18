@@ -14,6 +14,8 @@ An isolated, observable execution environment and behavioral benchmark platform 
 
 ## Current state · PoC v1
 
+**Complete as research and development; the stack is locked (2026-12-18, [ADR-0002](docs/adr/0002-adopt-nothing-new-lock-stack.md)).** The last round [confirmed pinned sampling live](docs/results/l4-live-2026-12-18.md) and [compared Pi with Hermes](docs/results/harness-compare-2026-12-18.md) on the benign fixtures: both passed 12/12 with identical outputs, and Hermes cost 2.7 times the prompt tokens and twice the time. The [build-vs-adopt review](docs/results/p26-build-vs-adopt-2026-12-18.md) found nothing worth adopting now. Only owner-run feasibility live tests remain before archiving.
+
 **Step 4 completed on 16 December 2026.** Pi 1.10.0 and local Qwen3-4B passed S1–S3 in two offline Incus KVM VMs. The verifier caught the same Python syntax error in S4 twice. No agent output was released. Read the [research report](docs/results/pi-study-2026-12-16.md), [run log](docs/results/pi-live-2026-12-16.md) and [repeat scorecard](docs/results/pi-suite-02.html).
 
 **P2.1 integrated (`f1833e1`).** With [workstation Qwen4](docs/architecture.md#host-inference-for-an-offline-pi-run) and gVisor, Pi passed four standalone S1 checks and all 16 tasks in four repeated suites. The [study](docs/results/p21-study.md) links the [final scorecard](docs/results/p21-q4-suite-04.html) and [per-call observations](docs/results/p21-observations.json). All exports remained pending.
