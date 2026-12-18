@@ -12,7 +12,7 @@ USER root
 COPY mistral-vibe-wheels.tar.gz /tmp/mistral-vibe-wheels.tar.gz
 RUN set -eux; \
     test "$VIBE_VERSION" = "3.2.7"; \
-    echo "6295f5e8ff00bd86294c892984b3fc02f397a0b838b53af409b2117a9c2bd225  /tmp/mistral-vibe-wheels.tar.gz" | sha256sum -c -; \
+    echo "8a6d449520651c1719827c6ba73ef3c2577587e4cd943480ce981cbabf191321  /tmp/mistral-vibe-wheels.tar.gz" | sha256sum -c -; \
     mkdir -p /tmp/vibe-wheels; \
     tar --no-same-owner -xzf /tmp/mistral-vibe-wheels.tar.gz -C /tmp/vibe-wheels; \
     python3 -m pip install --no-cache-dir --disable-pip-version-check \

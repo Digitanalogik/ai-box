@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -335,14 +336,25 @@ class DockerfileSecurityTests(unittest.TestCase):
         # Offline wheelhouse: no package index at build time (D18, D53).
         self.assertIn("--no-index --find-links=", image)
         self.assertIn('test "$VIBE_VERSION" = "3.2.7"', image)
-        self.assertIn("6295f5e8ff00bd86294c892984b3fc02f397a0b838b53af409b2117a9c2bd225", image)
+        self.assertIn("8a6d449520651c1719827c6ba73ef3c2577587e4cd943480ce981cbabf191321", image)
         run_sh = (directory / "run.sh").read_text()
         self.assertIn("VIBE_HOME=$(mktemp -d /tmp/", run_sh)
         self.assertIn('api_key_env_var = "OPENAI_API_KEY"', run_sh)
         self.assertIn("enable_telemetry = false", run_sh)
         self.assertIn("enable_update_checks = false", run_sh)
         self.assertIn("agent_max_output_tokens = 2048", run_sh)
-        self.assertIn("max_context_length = 12288", run_sh)
+        # Run the real generator: a string match cannot see a value Vibe refuses.
+        with tempfile.TemporaryDirectory() as home:
+            script = run_sh.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+            subprocess.run([sys.executable, "-B", "-c", script], check=True,
+                           env={"VIBE_HOME": home, "OPENAI_BASE_URL": "http://10.0.0.5:8080/v1/"})
+            config = tomllib.loads((Path(home) / "config.toml").read_text())
+        self.assertEqual(config["providers"][0]["api_base"], "http://10.0.0.5:8080/v1")
+        self.assertEqual(config["agent_max_output_tokens"], 2048)
+        # Vibe 3.2.7 exits before any request below 13,334 tokens (completion_profile/bounds.py).
+        self.assertEqual(config["models"][0]["max_context_length"], 65536)
+        self.assertTrue(config["strict_config"])
+        self.assertFalse(config["enable_subagents"] or config["enable_background_processes"])
         # The key name is referenced, never assigned (I1).
         self.assertNotIn("OPENAI_API_KEY=", run_sh)
 

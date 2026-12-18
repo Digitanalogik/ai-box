@@ -386,7 +386,10 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
                 calls = []
                 for j, tc in enumerate(m["tool_calls"]):
                     tc_where = f"{where}.tool_calls[{j}]"
-                    _check_unknown(tc, {"id", "type", "function"}, tc_where)
+                    _check_unknown(tc, {"id", "type", "function", "index"}, tc_where)
+                    # Vibe replays the stream delta's position. Validate it, never forward it.
+                    if "index" in tc and (type(tc["index"]) is not int or tc["index"] < 0):
+                        raise Refused(400, "invalid_value", f"{tc_where}.index must be a non-negative integer")
                     if tc.get("type", "function") != "function":
                         raise Refused(400, "tool_type_not_allowed", f"{tc_where}: only function tool calls")
                     fn = tc.get("function")

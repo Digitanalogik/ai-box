@@ -1,7 +1,7 @@
 # Mistral Vibe protocol study & adapter design (M3.18)
 
 **Date:** 2026-12-19 · **Author:** Qwen4-35B-A3B (VSCode / Cline) · **Branch:** `feat/mistral-vibe`
-**Status:** adapter ready, Tier-1 only. `runtime_verified=false`, `release_gate_opened=false`. No Docker build, scripted S1 or live pilot has run; those need the preparation VM and a GPU reservation (owner).
+**Status:** adapter ready; reviewer-run scripted S1 passed (5/5 calls, READY_FOR_REVIEW). `runtime_verified=false`, `release_gate_opened=false`. Docker image build, live S1 and S2–S4 have not run; those need the preparation VM and a GPU reservation (owner).
 
 Owner grant (Tatu, 2026-12-19): study Mistral Vibe, learn the protocol and contract, design the adapter for the Invisible Box.
 
@@ -28,14 +28,17 @@ Sources: `github.com/mistralai/mistral-vibe` `docs/programmatic-mode.md`, docs.m
 - **Local provider (documented offline mode):** `config.toml` `[[providers]]` (`name`, `api_base`, `api_style = "openai"`, `backend = "generic"`, `api_key_env_var`) + `[[models]]` (`name`, `provider`, `alias`, `max_context_length`) + `active_model`. With `enable_telemetry = false` and `enable_update_checks = false`, "the CLI does not contact mistral.ai or any other external service". Server must report usage in streaming (`stream_options.include_usage`).
 - **Config precedence:** flags > `VIBE_<KEY>` env > project `.vibe/` (trusted folders only — the workspace is untrusted, so project hooks/plugins/prompts never load) > user config via `VIBE_HOME` (per-run tmpdir). `api_key_env_var` indirection keeps the key off disk.
 - **Limits/flags used:** `--auto-approve` (no TTY), `--max-turns 24` (Hermes parity, under the 32-call relay limit), `--time-limit 570` (inside the 600 s host alarm), `--enabled-tools` (programmatic mode then disables everything else), `agent_max_output_tokens = 2048` (per-completion cap), `output_limit_retries = 0` (a cut-off answer surfaces as outcome `length` instead of silent retries).
-- **Built-in tools (3.2.7 source):** `bash`, `read_file`, `write_file`, `edit`, plus `grep`, `glob`, `web_search` (excluded). The adapter enables exactly `bash`, `read_file`, `write_file`, `edit` — parity with OpenCode (read/edit/write/shell) and Goose (shell/edit/write/tree); `bash` covers listing/searching. Expect `tools=4` on the wire.
+- **Built-in tools (3.2.7 source + scripted S1 measurement):** the source lists `bash`, `read_file`, `write_file`, `edit`, plus `grep`, `glob`, `web_search`; the scripted S1 measured **eight** tools on the wire because `--enabled-tools` does not remove Vibe's subagent and background-process tools, and the agent prompt tells the model to delegate "when in doubt", adding model calls. The adapter enables `bash`, `read_file`, `write_file`, `edit` via flags and sets `enable_subagents = false`, `enable_background_processes = false` and `strict_config = true` in config → expect `tools=7`. Owner may keep Vibe defaults instead (drop the two config lines, expect 8 tools).
+- **Context floor:** Vibe 3.2.7 exits 1 (config error, before any request) below a 13,334-token `max_context_length` (`completion_profile/bounds.py`); the adapter declares 65,536, matching Hermes.
 - **Version output:** `vibe --version` prints exactly `vibe 3.2.7` (verified on the host).
 
 ## 3. Gateway compatibility (verified in `gateway/server.py`)
 
 The OpenAI allowlist covers `model`, `messages`, `tools`, `tool_choice`, `max_tokens`/`max_completion_tokens`, `temperature`, `top_p`, `stream`, `stream_options.include_usage`, `stop`, `seed`, penalties, `parallel_tool_calls`, `response_format`, `n`, `user`, `reasoning_effort` (only `minimal|low|medium|high`), `store=false`; assistant messages accept `tool_calls`, `reasoning_content`, `refusal`. L4 sampling pinning (`temperature=0`, `top_p=1`, recorded per call) applies unchanged.
 
-**Residual risks → S1 checks:** an unexpected field (e.g. `prompt_cache_key`) → 400 refusal; a `reasoning_effort` outside the four accepted values → refusal; startup/background traffic; actual tool count. None observed yet — no live run has happened.
+The scripted S1 exercised the replay path: Vibe sends each earlier tool call back with its stream-delta `index`. `rebuild_openai` now accepts `index` only as a non-negative integer and never forwards it (`tests/test_gateway_server.py`).
+
+**Residual risks → live S1 checks:** startup/background traffic; actual tool count (7 expected); a `reasoning_effort` outside the four accepted values → refusal. The unexpected-field risk is reduced, but the allowlist stays strict.
 
 ## 4. Adapter design (implemented on this branch)
 
@@ -43,20 +46,23 @@ The OpenAI allowlist covers `model`, `messages`, `tools`, `tool_choice`, `max_to
 - `images/harnesses/vibe/run.sh` — per-run `VIBE_HOME` tmpdir, generated `config.toml` (provider `sandbox` → gateway URL, key via `api_key_env_var`, alias `coder`, context 12,288, output cap 2,048, telemetry/update checks off), then the shared hardened launcher.
 - `registry.py` / `launcher.py` — `vibe` id, binary, task args, `requires_responses_api=False`; `benchmark/runner.py` picks it up automatically. `tools/m2_d1_spike.py` `RELAY_HARNESSES` += `vibe` (host Qwen4 relay: `python3 -B tools/m2_d1_spike.py pi --harness vibe --vm "$VM" --run-id "$id"`).
 - Tests — wrapper lint/pin/digest test, runner command-shape test, relay routing loop += `vibe`.
-- **Wheelhouse provenance:** 97 wheels, 129 MB, SHA-256 `6295f5e8ff00bd86294c892984b3fc02f397a0b838b53af409b2117a9c2bd225`, resolved with `pip download --only-binary=:all: --python-version 3.12` for the image's CPython 3.12; archive kept outside the checkout per D18/D53.
+- `gateway/server.py` — `rebuild_openai` accepts the replayed tool-call `index` (non-negative integer) and drops it before forwarding.
+- **Wheelhouse provenance:** 97 wheels, 129 MB, SHA-256 `8a6d449520651c1719827c6ba73ef3c2577587e4cd943480ce981cbabf191321`, resolved with `pip download --only-binary=:all: --python-version 3.12` for the image's CPython 3.12 and packed with a deterministic tar command (`--sort=name`, fixed `--mtime`, `--owner/--group=0`, `gzip -n`) so the digest is reproducible from a fresh download (the reviewer reproduced it independently, and the builder re-verified it); archive kept outside the checkout per D18/D53.
 
 ## 5. Verification executed (this branch)
 
-- `make check`: **609 tests, OK (10 skipped), ~5.6 s** (baseline was 607; +2 new vibe tests).
-- Unmocked host smoke of the pinned artifact: `pip install mistral-vibe==3.2.7` into a throwaway venv; `vibe --version` → `vibe 3.2.7`; `vibe --help` shows `--prompt`, `--auto-approve`, `--max-turns`, `--time-limit`, `--enabled-tools`, `--output`, `--thinking`.
-- Unmocked config smoke: ran the `run.sh` heredoc generator with a fake gateway URL; output parses with `tomllib` and yields `active_model=coder`, `api_base=http://…/v1`, `api_key_env_var=OPENAI_API_KEY`, `alias=coder`, `max_context_length=12288`, `agent_max_output_tokens=2048`, `output_limit_retries=0`.
-- **Not run:** `docker build` of `harness-vibe`, scripted S1 (cf. `results/oc-s1-04.md`, `results/g-s1-05.md`), live S1–S4 on Qwen4. These require the preparation VM and a GPU reservation (owner-owned).
+- `make check`: **610 tests, OK (10 skipped)** (607 baseline; +2 vibe tests from the adapter commit, +1 gateway replay test from the review fix).
+- Reviewer-run scripted S1 with this branch plus the review fixes: real CLI under gVisor against the gateway and verifier, model replies scripted; 5/5 calls, READY_FOR_REVIEW, peak 314 MiB of the 512 MiB limit, all four intended tools worked (including reading `/input/TASK.md`), key never on disk, workspace `AGENTS.md`/`.vibe/` ignored, no outside connections, no extra model calls.
+- Deterministic wheelhouse re-verified: fresh `pip download` + the documented tar command reproduced `8a6d4495…` (fetch-only; no harness executed on the host).
+- Unmocked host smoke of the pinned artifact (pre-review; later flagged against SECURITY.md §3 — host residue removed): `pip install mistral-vibe==3.2.7` into a throwaway venv; `vibe --version` → `vibe 3.2.7`; `vibe --help` shows `--prompt`, `--auto-approve`, `--max-turns`, `--time-limit`, `--enabled-tools`, `--output`, `--thinking`.
+- Unmocked config smoke: ran the `run.sh` heredoc generator with a fake gateway URL; output parses with `tomllib` and yields `active_model=coder`, `api_base=http://…/v1`, `api_key_env_var=OPENAI_API_KEY`, `alias=coder`, `max_context_length=65536`, `agent_max_output_tokens=2048`, `output_limit_retries=0`, `strict_config=true`. The Tier-1 test now runs this real generator instead of string-matching the template.
+- **Not run:** `docker build` of `harness-vibe` (reviewer built the pre-fix archive; re-verify with the deterministic one), live S1–S4 on Qwen4. These require the preparation VM and a GPU reservation (owner-owned).
 
 ## 6. Pilot checklist (before S1–S4 admission)
 
-1. Build the image in the preparation VM from the staged wheelhouse; verify digest + `vibe 3.2.7` in a NIC-less run copy under gVisor.
-2. Scripted S1 (mock model): confirm four tools on the wire, `max_tokens=2048` sent, `stream_options.include_usage` accepted, no 400 refusals, no background connections.
-3. Live S1 on Qwen4 via the relay: reconciled gateway/host/provider counters, recorded effective sampling and `cache_state`, peak memory/processes, export decision.
+1. Build the image in the preparation VM from the staged deterministic wheelhouse; verify digest + `vibe 3.2.7` in a NIC-less run copy under gVisor.
+2. ~~Scripted S1 (mock model)~~ **done** (reviewer, 2026-12-19): four intended tools on the wire, replayed `index` accepted and dropped, `stream_options.include_usage` accepted, no 400 refusals, no background connections; seven tools with subagents/background off.
+3. Live S1 on Qwen4 via the relay: reconciled gateway/host/provider counters, recorded effective sampling and `cache_state`, peak memory/processes (314 MiB scripted peak to watch), export decision.
 4. Only then S1–S4 and inclusion in the `benchmark-v1.x` roster decision (M3.12/M3.13, owner).
 
-**Open items for the owner:** wheelhouse rebuild policy when Vibe releases change (digest is pinned in the Dockerfile and Tier-1 test); whether `output_limit_retries = 0` stays for measurement parity; roster placement for `benchmark-v1.0.0`.
+**Open items for the owner:** tools default vs. seven (drop the two config lines and expect 8 tools if defaults are preferred); wheelhouse rebuild policy when Vibe releases change (digest is pinned in the Dockerfile and Tier-1 test); whether `output_limit_retries = 0` stays for measurement parity; roster placement for `benchmark-v1.0.0`; merge order vs. `feat/deepseek-harness` (8 conflicting files; second merge rebases).

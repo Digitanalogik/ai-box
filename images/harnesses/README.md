@@ -219,12 +219,13 @@ CPython 3.12 and keep the archive outside the checkout:
 ```bash
 python3 -m pip download "mistral-vibe==3.2.7" --only-binary=:all: \
     --python-version 3.12 -d vibe-wheels/
-tar -czf mistral-vibe-wheels.tar.gz -C vibe-wheels .
+tar --sort=name --format=gnu --mtime='2026-12-19 00:00:00Z' --owner=0 --group=0 \
+    --numeric-owner --mode=go-w -C vibe-wheels -cf - . | gzip -n -9 > mistral-vibe-wheels.tar.gz
 ```
 
 Stage `mistral-vibe-wheels.tar.gz` in the preparation VM's
 `images/harnesses/` directory. The current pinned set is 97 wheels, 129 MB,
-SHA-256 `6295f5e8ff00bd86294c892984b3fc02f397a0b838b53af409b2117a9c2bd225`;
+SHA-256 `8a6d449520651c1719827c6ba73ef3c2577587e4cd943480ce981cbabf191321`;
 the Dockerfile verifies the digest and the pin before installing
 `--no-index` from the staged wheels.
 
@@ -241,15 +242,20 @@ fresh run ID.
 
 `vibe --prompt` runs one headless task and exits; `--auto-approve`,
 `--max-turns 24` and `--time-limit 570` match the other Chat wrappers, and
-`--enabled-tools` keeps only `bash`, `read_file`, `write_file` and `edit`
-(expect four tools on the wire). The per-run `VIBE_HOME` config points the
-`sandbox` provider at the gateway URL, reads the virtual key through
-`api_key_env_var` so the value never touches disk, caps each completion at
-2,048 output tokens in a declared 12,288-token context, and disables
-telemetry and update checks, which Vibe documents as the fully offline
-contract. `output_limit_retries = 0` surfaces a cut-off answer as outcome
-`length` instead of silent retries. Check startup traffic in the NIC-less VM
-and reconcile gateway calls, host dispatches and provider usage before the
+`--enabled-tools` restricts file/shell work to `bash`, `read_file`,
+`write_file` and `edit`. That flag does not remove Vibe's subagent and
+background-process tools, so the per-run config also sets
+`enable_subagents = false` and `enable_background_processes = false`
+(expect seven tools on the wire). `strict_config = true` keeps unknown
+config keys from slipping in silently. The per-run `VIBE_HOME` config
+points the `sandbox` provider at the gateway URL, reads the virtual key
+through `api_key_env_var` so the value never touches disk, caps each
+completion at 2,048 output tokens in a declared 65,536-token context
+(Vibe refuses anything below 13,334), and disables telemetry and update
+checks, which Vibe documents as the fully offline contract.
+`output_limit_retries = 0` surfaces a cut-off answer as outcome `length`
+instead of silent retries. Check startup traffic in the NIC-less VM and
+reconcile gateway calls, host dispatches and provider usage before the
 S1–S4 pilot. See the [protocol study](../../docs/results/vibe-design-2026-12-19.md).
 
 ## 4. Verification Scope (`I10`)

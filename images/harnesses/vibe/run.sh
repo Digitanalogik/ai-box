@@ -20,6 +20,9 @@ config = (
     'enable_update_checks = false\n'
     'agent_max_output_tokens = 2048\n'
     'output_limit_retries = 0\n'
+    'strict_config = true\n'
+    'enable_subagents = false\n'
+    'enable_background_processes = false\n'
     '\n'
     '[[providers]]\n'
     'name = "sandbox"\n'
@@ -32,7 +35,7 @@ config = (
     'name = "coder"\n'
     'provider = "sandbox"\n'
     'alias = "coder"\n'
-    'max_context_length = 12288\n'
+    'max_context_length = 65536\n'
 )
 (home / "config.toml").write_text(config)
 PY
