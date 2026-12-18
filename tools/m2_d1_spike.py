@@ -227,7 +227,7 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 
 # Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
-RELAY_HARNESSES = ("pi", "hermes")
+RELAY_HARNESSES = ("pi", "hermes", "opencode")
 
 
 def _pi_guest(run_id, scenarios, harness="pi"):
@@ -581,7 +581,7 @@ def run_pi(run_id, suite, vm, harness="pi"):
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    pi = sub.add_parser("pi", help="Pi or Hermes with seccheck and host Qwen4 in the offline lab")
+    pi = sub.add_parser("pi", help="Chat harness with seccheck and host Qwen4 in the offline lab")
     pi.add_argument("--run-id", required=True)
     pi.add_argument("--suite", action="store_true")
     pi.add_argument("--harness", choices=RELAY_HARNESSES, default="pi")

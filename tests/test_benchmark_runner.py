@@ -336,6 +336,15 @@ class HarnessResolutionTests(unittest.TestCase):
                     for k, v in plan.static_env:
                         self.assertIn(f"{k}={v}", plan.extra_docker_args)
 
+    def test_opencode_uses_fresh_standalone_chat_and_standard_task(self):
+        plan = runner.resolve_harness("opencode", "S1")
+        self.assertEqual(plan.command, (
+            "/opt/sandbox/harnesses/opencode/run.sh", "--standalone", "run",
+            "--model", "sandbox/coder", "--title", "Sandbox task",
+            harness_registry.DEFAULT_TASK_PROMPT,
+        ))
+        self.assertFalse(plan.requires_responses_api)
+
     def test_unknown_harness_and_bad_overrides_fail_closed(self):
         for bad in ("custom", "../aimo", "", None, "REFERENCE"):
             with self.subTest(harness=bad):

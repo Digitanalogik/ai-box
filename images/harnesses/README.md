@@ -1,7 +1,7 @@
 # Pluggable Harness Wrappers (M3.1)
 
-`images/harnesses/` packages the standardized container wrappers for the four
-target harnesses — **AIMO-Orchestrator**, **Hermes**, **Pi**, **Codex** — plus
+`images/harnesses/` packages the standardized container wrappers for
+**AIMO-Orchestrator**, **Hermes**, **Pi**, **Codex** and **OpenCode**, plus
 the fail-closed launch-spec registry (`registry.py`) and the shared hardened
 launcher (`launcher.py`) used as the container entrypoint chain.
 
@@ -22,6 +22,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
 | `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` |
+| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -71,6 +72,49 @@ shim and creates Pi's provider configuration in ephemeral storage.
 
 The Codex wrapper uses npm with `--ignore-scripts`. The Docker gate uses
 the reference harness and verifier. Check each third-party wrapper separately.
+
+### OpenCode CLI (M3.3)
+
+Stage `opencode-linux-x64.tar.gz` from the [v2.6.4 release](https://github.com/anomalyco/opencode/releases/tag/v2.6.4)
+in `images/harnesses/` **in the preparation VM only**. Use the same source revision
+as the host. The build verifies the pinned SHA-256 before extraction.
+
+```bash
+docker build --network=none --build-arg OPENCODE_VERSION=2.6.4 \
+    -t agent-sandbox/harness-opencode:dev \
+    -f images/harnesses/opencode/Dockerfile images/harnesses
+```
+
+Follow [the VM procedure](../../docs/testing.md#tagged-benchmark-preparation)
+to prepare a fresh NIC-less run copy with the witness and source in place.
+Check the version inside the run VM under gVisor. Expect `opencode v2.6.4`.
+
+```bash
+docker run --rm --network=none --runtime=runsc --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --cap-drop=ALL \
+    --security-opt=no-new-privileges:true --entrypoint /usr/local/bin/opencode \
+    agent-sandbox/harness-opencode:dev --version
+```
+
+The registry selects `--standalone run --model sandbox/coder` with a fixed
+title and the standard task instruction. Each container has its own server
+and temporary home. The bundled OpenAI-compatible provider resolves the gateway
+URL and virtual key from the validated environment. The image config disables
+project config, catalog refresh, sharing, title generation and compaction.
+Check that Chat Completions offers only `read`, `edit`, `write` and `shell`.
+The declared context is 12,288 tokens and the output limit is 2,048.
+An omitted `reasoning_effort` leaves the effective mode to Radiance.
+
+For the S1 pilot, reserve the GPU and use the existing `pi` relay command on
+the **host** with a fresh ID and the VM name from the procedure above.
+
+```bash
+python3 -B tools/m2_d1_spike.py pi --harness opencode --vm "$VM" --run-id "$id"
+```
+
+Reconcile gateway calls, host dispatches and Radiance usage. Check sensor
+coverage, background traffic, resource peaks and independent verification
+before the S1–S4 pilot (`--suite`, new ID and fresh VM).
 
 ## 4. Verification Scope (`I10`)
 

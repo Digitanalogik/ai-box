@@ -585,14 +585,16 @@ class HostRelayTests(unittest.TestCase):
         self.http.assert_not_called()
         return str(caught.exception), (self.dir / "exec").exists()
 
-    def test_second_harness_route_admits_only_its_own_task_ids(self):
+    def test_chat_harness_routes_admit_only_their_own_task_ids(self):
         def frame(harness):
             t = runner._scenario_task_id("relay-test", harness, "S1")
             return f"{t} 0f8fad5b-d9cb-469f-a165-70867728950e 2\n{{}}".encode()
-        message, opened = self.relay(self.VM, frame("pi"), harness="hermes")
-        self.assertIn("invalid task", message)
-        self.assertIn("--guest --harness hermes --run-id relay-test", (self.dir / "exec").read_text())
-        self.assertIn("invalid task", self.relay(self.VM, frame("hermes"))[0])
+        for hid in ("hermes", "opencode"):
+            with self.subTest(harness=hid):
+                message, opened = self.relay(self.VM, frame("pi"), harness=hid)
+                self.assertIn("invalid task", message)
+                self.assertIn(f"--guest --harness {hid} --run-id relay-test", (self.dir / "exec").read_text())
+                self.assertIn("invalid task", self.relay(self.VM, frame(hid))[0])
         message, opened = self.relay(self.VM, frame("aimo"), harness="aimo")
         self.assertEqual((message, opened), ("invalid harness", False))
 

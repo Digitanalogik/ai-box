@@ -1,7 +1,7 @@
 """Fail-closed launch-spec registry for the M3.1 harness wrappers.
 
 Deterministic container launch specs (image, entrypoint, env, Responses-API
-requirement) for ``aimo``, ``hermes``, ``pi`` and ``codex``. Every wrapper
+requirement) for each CLI. Every wrapper
 derives ``FROM agent-sandbox/base:dev``, ends as ``USER 10001:10001``, and is
 read-only-rootfs compatible (``HOME=/tmp/sandbox-home``, ``TMPDIR=/tmp``,
 work strictly under ``/workspace``). The only inference interface exposed to a
@@ -26,7 +26,7 @@ import re
 import urllib.parse
 
 BASE_IMAGE = "agent-sandbox/base:dev"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode")
 MODEL_ALIAS = "coder"
 ENV_REQUIRED = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 ENV_DEFAULTS = {"OPENAI_MODEL": MODEL_ALIAS}
@@ -42,6 +42,7 @@ HARNESS_BINARIES = {
     "hermes": "/usr/local/bin/hermes",
     "pi": "/usr/local/bin/pi",
     "codex": "/usr/local/bin/codex",
+    "opencode": "/usr/local/bin/opencode",
 }
 DEFAULT_TASK_PROMPT = "Read /input/TASK.md and complete the task in /workspace."
 HARNESS_TASK_ARGS = {
@@ -49,10 +50,12 @@ HARNESS_TASK_ARGS = {
     "hermes": ("chat", "-q", DEFAULT_TASK_PROMPT),
     "pi": ("-p", DEFAULT_TASK_PROMPT),
     "codex": ("exec", DEFAULT_TASK_PROMPT),
+    "opencode": ("--standalone", "run", "--model", "sandbox/coder",
+                 "--title", "Sandbox task", DEFAULT_TASK_PROMPT),
 }
 # The Codex CLI targets OpenAI /v1/responses in addition to
 # /v1/chat/completions (docs/harness-benchmark.md, M3.1 gateway tracking).
-REQUIRES_RESPONSES_API = {"aimo": False, "hermes": False, "pi": False, "codex": True}
+REQUIRES_RESPONSES_API = {"aimo": False, "hermes": False, "pi": False, "codex": True, "opencode": False}
 
 
 def _static_env(harness_id):
