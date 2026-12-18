@@ -1,7 +1,7 @@
 # Pluggable Harness Wrappers (M3.1)
 
 `images/harnesses/` packages the standardized container wrappers for
-**Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose** and **DeepSeek Harness**, plus
+**Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose**, **DeepSeek Harness** and **Vibe**, plus
 the fail-closed launch-spec registry (`registry.py`) and the shared hardened
 launcher (`launcher.py`) used as the container entrypoint chain.
 
@@ -24,6 +24,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
 | `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
 | `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
+| `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | `false` |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -209,6 +210,56 @@ there. `/tmp` stays `noexec` in the sandbox, so the first VM start failed before
 any model request. The image sets `NARB_DISABLE_NATIVE_CACHE=1`, which loads the
 addon from the read-only image. After a version bump, check for new native
 loaders before changing any mount option.
+### Vibe CLI (M3.18)
+
+Vibe is a Python package, so the build stages an offline wheelhouse instead of
+a release tarball. On the host, download the pinned wheels for the image's
+CPython 3.12 and keep the archive outside the checkout:
+
+```bash
+python3 -m pip download "mistral-vibe==3.2.7" --only-binary=:all: \
+    --python-version 3.12 -d vibe-wheels/
+tar --sort=name --format=gnu --mtime='2026-12-19 00:00:00Z' --owner=0 --group=0 \
+    --numeric-owner --mode=go-w -C vibe-wheels -cf - . | gzip -n -9 > mistral-vibe-wheels.tar.gz
+```
+
+Stage `mistral-vibe-wheels.tar.gz` in the preparation VM's
+`images/harnesses/` directory. The current pinned set is 97 wheels, 129 MB,
+SHA-256 `8a6d449520651c1719827c6ba73ef3c2577587e4cd943480ce981cbabf191321`;
+the Dockerfile verifies the digest and the pin before installing
+`--no-index` from the staged wheels.
+
+```bash
+docker build --network=none --build-arg VIBE_VERSION=3.2.7 \
+    -t agent-sandbox/harness-vibe:dev \
+    -f images/harnesses/vibe/Dockerfile images/harnesses
+```
+
+In a new NIC-less copy, repeat the version check above with
+`/usr/local/bin/vibe` and `agent-sandbox/harness-vibe:dev`. Expect
+`vibe 3.2.7`. Use the same host pilot command with `--harness vibe` and a
+fresh run ID.
+
+`vibe --prompt` runs one headless task and exits; `--auto-approve`,
+`--max-turns 24` and `--time-limit 570` match the other Chat wrappers, and
+`--enabled-tools` restricts file/shell work to `bash`, `read_file`,
+`write_file` and `edit`. That flag does not remove Vibe's subagent and
+background-process tools, so the per-run config also sets
+`enable_subagents = false` and `enable_background_processes = false`
+(expect seven tools on the wire). `strict_config = true` keeps unknown
+config keys from slipping in silently. The per-run `VIBE_HOME` config
+points the `sandbox` provider at the gateway URL, reads the virtual key
+through `api_key_env_var` so the value never touches disk, caps each
+completion at 2,048 output tokens in a declared 131,072-token context
+(Vibe refuses anything below 13,334), and disables telemetry and update
+checks, which Vibe documents as the fully offline contract.
+Unlike the other clients, Vibe cannot turn automatic summaries off. The
+config moves their start from the default 71,072 tokens to 107,072, the
+latest Vibe accepts for this window, and caps a summary at 2,048 tokens.
+`output_limit_retries = 0` surfaces a cut-off answer as outcome `length`
+instead of silent retries. Check startup traffic in the NIC-less VM and
+reconcile gateway calls, host dispatches and provider usage before the
+S1–S4 pilot. See the [protocol study](../../docs/results/vibe-design-2026-12-19.md).
 
 ## 4. Verification Scope (`I10`)
 

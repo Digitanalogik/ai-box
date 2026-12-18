@@ -18,9 +18,10 @@ The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-ag
 | Candidate | [Goose CLI](https://github.com/aaif-goose/goose/blob/v1.64.0/documentation/docs/guides/running-tasks.md) | [Pinned recipe](../images/harnesses/goose/task.json) with Chat Completions. Check five advertised tools including `load_skill`, no session naming calls and a shell read of the task. |
 | Candidate | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/) | `qwen -p` supports [OpenAI-compatible configuration](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) with the three environment variables already supplied by the runner. Select Chat Completions. |
 | Candidate | [Cline CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md) | One-shot `cline "…"` runs without an editor. Verify the compatible provider and fresh configuration without browser login or persistent credentials. |
+| Candidate | [Mistral Vibe CLI](https://github.com/mistralai/mistral-vibe) | Pinned [offline wheelhouse](../images/harnesses/vibe/Dockerfile) using the documented [offline-mode provider](https://docs.mistral.ai/vibe/code/cli/offline-models). Chat Completions; expect seven tools and a per-run `VIBE_HOME` config (131,072-token context, automatic summary from 107,072). [Protocol study](results/vibe-design-2026-12-19.md). |
 | Parallel | [Codex CLI](https://learn.chatgpt.com/docs/config-file/config-reference) | Responses requires gateway and relay changes. Measure separately once qualified. |
 
-Claude Code and the Messages relay are deferred. Other potential clients include [Mistral Vibe CLI](https://docs.mistral.ai/vibe/code/cli/work-with-cli) in [offline mode](https://docs.mistral.ai/vibe/code/cli/offline-models) and [Aider](https://aider.chat/docs/config/options.html) with a [local endpoint](https://aider.chat/docs/llms/openai-compat.html). For Aider, check whether supplying an initial file list would change the task. The [OpenHands CLI](https://github.com/OpenHands/OpenHands-CLI) repository reports that active maintenance has ended.
+Claude Code and the Messages relay are deferred. Other potential clients include [Aider](https://aider.chat/docs/config/options.html) with a [local endpoint](https://aider.chat/docs/llms/openai-compat.html). For Aider, check whether supplying an initial file list would change the task. The [OpenHands CLI](https://github.com/OpenHands/OpenHands-CLI) repository reports that active maintenance has ended.
 
 ### Controls and schedule
 
@@ -85,6 +86,7 @@ See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode
 | `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
 | `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
 | `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
+| `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` *(tracked in `P2.4`)* |
 
 ### Pi on the offline VM

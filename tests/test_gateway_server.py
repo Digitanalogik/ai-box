@@ -11,7 +11,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from gateway.server import GatewayService, _UnixHTTPConnection, load_config, publish_unix_server
+from gateway.server import GatewayService, _UnixHTTPConnection, load_config, publish_unix_server, rebuild_openai
 from gateway.store import Refused, SQLiteStore
 
 
@@ -159,6 +159,22 @@ def _unix_req(sock_path: str, method: str, path: str, payload: dict | None = Non
         return resp.status, resp.read()
     finally:
         conn.close()
+
+
+class ReplayedToolCallTests(unittest.TestCase):
+    def test_stream_index_on_replayed_tool_calls_is_checked_and_dropped(self):
+        # Mistral Vibe 3.2.7 sends every earlier tool call back with its stream position.
+        def body(**extra):
+            call = {"id": "c1", "type": "function", "function": {"name": "bash", "arguments": "{}"}, **extra}
+            return {"model": "coder", "messages": [{"role": "user", "content": "x"},
+                                                   {"role": "assistant", "tool_calls": [call]},
+                                                   {"role": "tool", "tool_call_id": "c1", "content": "ok"}]}
+        limits = load_config()["limits"]
+        rebuilt, _ = rebuild_openai(body(index=0), limits)
+        self.assertEqual(set(rebuilt["messages"][1]["tool_calls"][0]), {"id", "type", "function"})
+        for bad in ({"index": -1}, {"index": True}, {"index": "0"}, {"index": None}, {"extra_content": {}}):
+            with self.subTest(bad=bad), self.assertRaises(Refused):
+                rebuild_openai(body(**bad), limits)
 
 
 class SQLiteStoreTests(unittest.TestCase):
