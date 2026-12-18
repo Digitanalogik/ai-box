@@ -14,7 +14,7 @@ Assign work by verified strength rather than treating frontier models as interch
 | **Gemini 4 Neon** | Google Antigravity (`AGENTS.md` + `.agents/skills/`) | **Principal Architect & Integrator** | Cross-subsystem architecture, integration glue, core Python modules, docs, Nano Banana visuals, `GO!` integration | Security-critical PRs still require cross-model review |
 | **Claude Opus 5.5** | Claude Code (`CLAUDE.md` → `AGENTS.md`) | **Systems & Security Implementer** | High-leverage core implementation (Gateway, Attestation, `seccheck` receiver, runtime debugging) & deep peer review | Preserve credits for high-leverage systems code — never mock spirals |
 | **ChatGPT 6.3 Astra** | OpenAI Codex (`AGENTS.md` + `.agents/skills/`) | **Adversarial Security Auditor & Contract Engineer** | Threat-model PR reviews, boundary/race/SSRF/budget exploits, JSON Schemas, concise `<=150 LOC` reproducers | Solo-PoC proportionality filter; max 2 review rounds |
-| **Qwen4-35B-A3B** | VSCode / Cline (`.clinerules/01-project.md` → `AGENTS.md`) | **Scoped Feature & Tooling Developer** | Well-specified modules with strict file ownership (Export Gate, CLI, benchmark fixtures, unit tests) | Explicit target paths in `ROADMAP.md` §5, concrete tests, mandatory peer review |
+| **Qwen4-35B-A3B** | VSCode / Cline (`.clinerules/01-project.md` → `AGENTS.md`) | **Scoped Feature & Tooling Developer** | Well-specified modules with strict file ownership (Export Gate, CLI, benchmark fixtures, unit tests) | Explicit target paths in `ROADMAP.md` §5.6, concrete tests, mandatory peer review |
 
 ---
 
@@ -41,7 +41,7 @@ Always check [README.md](README.md) (`docs/README.md`) first and read **only** `
 Post-audit Standing Orders (`AGENTS.md` §4) replace 4-model fan-out with a lean, high-velocity loop:
 
 ### Step 1 · Scope One Focused Slice (Justify if `> 500 LOC`)
-Every slice must close a `P0`/`P1`/`M2` item in [ROADMAP.md](ROADMAP.md) §5 or fix a bug observed in a live VM run, and name the exact live run it unblocks. Frozen Stage-2 paths (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) are strictly off-limits.
+Stage 1 is open for the tagged six-harness benchmark. Every slice must address an M3 task in [ROADMAP.md](ROADMAP.md#56-tagged-harness-benchmark) §5.6 or fix a bug observed in a live VM run, and name the exact live run it unblocks. Frozen Stage-2 paths (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) are strictly off-limits.
 
 ### Step 2 · Create Sibling Worktree Off Green `master`
 ```bash
@@ -68,4 +68,4 @@ python3 -B tools/wt.py check <slice> --base "$BASE"
 git merge --no-ff -m "[<Scope>] Merge <summary>" feat/<slice>
 python3 -B tools/wt.py remove <slice>
 ```
-Update [ROADMAP.md](ROADMAP.md) (plus any affected active docs and recorded `P2` follow-ups — historical [SPRINT.md](archive/m1-sprint/SPRINT.md) stays frozen), run `make check`, commit cleanly, and immediately run `git push origin master`.
+Update [ROADMAP.md](ROADMAP.md) (plus any affected active docs and recorded M3 follow-ups — historical [SPRINT.md](archive/m1-sprint/SPRINT.md) stays frozen), run `make check`, commit cleanly, and immediately run `git push origin master`.

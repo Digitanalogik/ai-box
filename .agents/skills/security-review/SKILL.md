@@ -25,7 +25,7 @@ This skill governs mandatory **cross-model security reviews** (Author model != R
    - **I1 · Zero real provider keys in sandbox:** Only ephemeral revocable virtual keys (`sk-sbx-...`) or isolated K8s sidecar JWTs; gateway unconditionally redacts platform keys.
    - **I2 · Untrusted agent output never drives control decisions:** `trust: "self-reported"` is diagnostic only; never parse agent stdout for security verdicts.
    - **I3 · Pre-key external attestation:** Mounts, caps, `NoNewPrivs`, seccomp, UID, and IPv4+IPv6 routes verified externally before execution.
-   - **I4 · Causal Evidence Barrier (pre-first-byte):** Applies to BOTH non-streaming AND SSE streaming responses; sensor outage fails closed (`503`).
+   - **I4 · Evidence Barrier:** Require Collector clearance before upstream dispatch for both JSON and SSE. Unavailable monitoring fails closed (`503`) before any model response byte.
    - **I5 · Strict input & budget validation:** Reject negative/zero/bool/float `max_tokens`, unknown fields, duplicate JSON keys, oversized payloads, and provider-side fetch/MCP tools.
    - **I6 · Blocking DLP & no silent failover:** Verified secret patterns block by default; unavailable local backend fails closed rather than silently routing to cloud.
    - **I7 · 3-schema separation & least-privilege enforcer:** `audit_event`, `decision`, and `action_receipt` remain distinct; collector/SIEM hold zero kill/cluster-admin rights.
@@ -39,6 +39,8 @@ Apply the **Solo-PoC Threat-Model Filter** (`AGENTS.md` §4):
 - **HIGH (Blocks merge):** Broken acceptance gate, missing negative test at a real trust boundary, race condition losing a security event, or faking `runtime_verified`/`TRUSTWORTHY_CLEAN`.
 - **MEDIUM (Fix or file follow-up):** Non-blocking maintainability, error message clarity, or performance cleanup.
 - **NIT / `P3-FUTURE-VISION` (Non-blocking):** Style preference, or Stage-2/multi-tenant enterprise hypotheticals (log at most 1 line; NEVER block Stage-1/VM slices over frozen `k8s/`/`stage2.py`/`PostgresStore`/`auth_sidecar.py`/`token_review.py` or `P3` corporate controls).
+
+For M3, use the assigned row in `docs/ROADMAP.md` §5.6 and the tagged comparison protocol in `docs/harness-benchmark.md`. On native API changes, verify the fixed host route, per-call usage, handling of incomplete streams and pre-dispatch refusals. Distinguish wrapper tests, live pilots and tagged evidence.
 
 **Hard rules:**
 - Reject any slice that modifies frozen Stage-2 paths. Do **not** block merge mechanically on LOC size; flag scope only if an unjustified `> 500 LOC` diff mixes unrelated work.

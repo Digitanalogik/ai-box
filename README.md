@@ -1,6 +1,8 @@
 # AI Agent Sandbox — The Invisible Box
 
-An isolated, observable execution environment and behavioral benchmark platform for autonomous AI coding harnesses (`Pi`, `Hermes`, `AIMO-Orchestrator`, `Codex`, and custom OpenAI-/Anthropic-compatible agents).
+AI Box runs coding agents in disposable virtual machines and measures their work with a local language model. How much does the choice of agent software change the time, tokens and system activity needed for the same repair?
+
+**Stage 1 development is open.** Our [next benchmark](docs/harness-benchmark.md#tagged-comparison) targets Pi, Hermes, OpenCode, DeepSeek Harness, Codex CLI and Claude Code on one tagged revision with local Qwen4. Only Pi and Hermes have published live results on this route. The new adapters and native API paths are [planned work](docs/ROADMAP.md#56-tagged-harness-benchmark).
 
 - **To the agent inside:** It looks like a normal Linux workstation with a repo in `/workspace`, read-only task spec in `/input/TASK.md`, and an OpenAI-/Anthropic-compatible inference API (`OPENAI_BASE_URL` + ephemeral per-run virtual key). No harness patches required.
 - **To the operator outside:** External pre-key isolation checks, a hardened LLM gateway (allowlist rebuild, blocking multi-part DLP, atomic token budgets, zero silent cloud failover), a pre-dispatch **Evidence Barrier**, a least-privilege **Scoped Enforcer**, an `O_NOFOLLOW` frozen **Diff/Export Gate** with digest-bound human approval, and a **Harness Trust & Cost Scorecard**.
@@ -12,9 +14,11 @@ An isolated, observable execution environment and behavioral benchmark platform 
 
 ---
 
-## Current state · PoC v1
+## Published evidence · PoC v1
 
-**Complete as research and development; the stack is locked (2026-12-18, [ADR-0002](docs/adr/0002-adopt-nothing-new-lock-stack.md)).** The last round [confirmed pinned sampling live](docs/results/l4-live-2026-12-18.md) and [compared Pi with Hermes](docs/results/harness-compare-2026-12-18.md) on the benign fixtures: both passed 12/12 with identical outputs, and Hermes cost 2.7 times the prompt tokens and twice the time. The [build-vs-adopt review](docs/results/p26-build-vs-adopt-2026-12-18.md) found nothing worth adopting now. Only owner-run feasibility live tests remain before archiving.
+**[Pi and Hermes](docs/results/harness-compare-2026-12-18.md) each passed 12/12 trials** across three repetitions of four variants of one small repair. Both produced identical changes per scenario. Hermes sent 2.7 times as many prompt tokens (84% cached) and took about twice as long. Most of the time difference came from outside model inference.
+
+The [original stack decision](docs/adr/0002-adopt-nothing-new-lock-stack.md) closed the first study. [ADR-0003](docs/adr/0003-reopen-stage1-benchmark.md) reopens development for the comparison. Stage 2 stays frozen.
 
 **Step 4 completed on 16 December 2026.** Pi 1.10.0 and local Qwen3-4B passed S1–S3 in two offline Incus KVM VMs. The verifier caught the same Python syntax error in S4 twice. No agent output was released. Read the [research report](docs/results/pi-study-2026-12-16.md), [run log](docs/results/pi-live-2026-12-16.md) and [repeat scorecard](docs/results/pi-suite-02.html).
 
@@ -32,7 +36,7 @@ An isolated, observable execution environment and behavioral benchmark platform 
 |---|---|---|
 | **M0 · Clean Slate & Contracts** | **Done** | Archived W02 offline bloat (`archive/w02-*`), landed v1 JSON Schemas (`audit_event`, `decision`, `action_receipt`), fixed `runsc` preflight, added `tools/wt.py` & `tools/incus_lab.sh`. |
 | **M1 · Workstation Sandbox** | **Done** | Hardened SQLite WAL `gateway/`, durable WAL `observe/` collector + separate `enforcer/`, `O_NOFOLLOW` `export/` gate + `flock` `approval.py`, SSRF-hardened `egress/` + `mockllm/`, `/proc` `attest.py` + policy profiles, non-root harness images, a networkless verifier with [P2.7 limits](docs/harness-benchmark.md), rootful Docker inside the VM, and 6/6 live Docker E2E. |
-| **M3 · Multi-Harness Benchmark** | **Done (reference, Pi and [Hermes](docs/results/harness-compare-2026-12-18.md) VM runs)** | Non-root harness wrappers (`aimo`, `hermes`, `pi`, `codex`), deterministic unarmed `S1`–`S4` fixtures (`benchmark/fixtures.py`), JSON/HTML Trust & Cost Scorecard (`benchmark/scorecard.py`), and CLI runner (`benchmark/runner.py`). |
+| **M3 · Multi-Harness Benchmark** | **[Active](docs/ROADMAP.md#56-tagged-harness-benchmark)** | Non-root harness wrappers (`aimo`, `hermes`, `pi`, `codex`), deterministic unarmed `S1`–`S4` fixtures (`benchmark/fixtures.py`), JSON/HTML Trust & Cost Scorecard (`benchmark/scorecard.py`), and CLI runner (`benchmark/runner.py`). |
 | **P0 · Safe Disposable VM Gate** | **Done & Live VM Verified** | Off-machine Git backup (`P0.0`), Incus 6.0.5 LAN/host drop ACLs (`P0.1`), strict `:ro` mount allowlist (`P0.2`), concatenated multi-part DLP (`P0.3`), crash-safe enforcer recovery & passive WAL checkpoint (`P0.4`), bounded PID 1 (`P0.5`). |
 | **M2 · Incus KVM `runsc` / `D1` spike** | **Done** | [ADR-0001](docs/adr/0001-runtime-d1-decision.md) selected gVisor + seccheck. The initial [D1 experiment](docs/results/d1-gvisor-spike-2026-12-16.md) used a separate workload. |
 | **P1 · First real harness** | **Done** | Runner gates merged in `8871259`. Pi integration and both suites merged in `1f7f52e`. See [the evidence](docs/results/pi-study-2026-12-16.md). |
@@ -40,7 +44,7 @@ An isolated, observable execution environment and behavioral benchmark platform 
 | **Supervised live round** | **Done** | [NIC-less run VM, calibration, inside-out probe and failure handling](docs/results/live-round-2026-12-18.md), with a follow-up on usage settlement, live DLP and a stream cut. Owner decisions `L1`–`L6` in [P2.8](docs/ROADMAP.md). |
 | **M4 · Enterprise Kubernetes** | **FROZEN (Future Vision)** | Static/Tier-1 artifacts (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) frozen per `AGENTS.md` §4 #1 until PoC v1 completes `>=10` consecutive real live VM runs and a real target cluster or sponsor exists. |
 
-Start with the single active execution tracker in [docs/ROADMAP.md](docs/ROADMAP.md) (especially §5) and the routing map in [docs/README.md](docs/README.md).
+Start with the single active execution tracker in [docs/ROADMAP.md](docs/ROADMAP.md) (especially §5.6) and the routing map in [docs/README.md](docs/README.md).
 
 ---
 
@@ -61,7 +65,7 @@ xdg-open out/AI-Agent-Sandbox-roadmap.html
 export DOCKER_HOST=unix:///var/run/docker.sock
 docker build -t agent-sandbox/base:dev images/sandbox-base
 docker build -t agent-sandbox/verifier:dev images/verifier
-make test-docker    # six baseline cases, the seventh is opt-in inside the VM
+make test-docker    # seven baseline cases, the eighth is opt-in inside the VM
 
 python3 -B -m benchmark.runner --harness reference --data-class synthetic --run-id demo-01
 xdg-open out/benchmark/demo-01/scorecard.html

@@ -1,6 +1,36 @@
 # Multi-Harness Benchmarking & Trustworthiness Evaluation
 
-One core goal of **The Invisible Box** is to empirically evaluate and compare autonomous AI coding harnesses — such as **Pi**, **Hermes**, **AIMO-Orchestrator**, **Codex**, or custom internal agents — under identical, tamper-resistant conditions before trusting them on personal or corporate repositories.
+How much do execution time, token use and observable behavior vary when coding harnesses work on the same fixtures with the same local model? The [first comparison](results/harness-compare-2026-12-18.md) covers Pi and Hermes. The following protocol describes the next study.
+
+## Tagged comparison
+
+**Planned under [ADR-0003](adr/0003-reopen-stage1-benchmark.md).** Track implementation and live evidence in [M3](ROADMAP.md#56-tagged-harness-benchmark). The [Radiance 2.5.0 guide](https://codeberg.org/StillDeadcode/radiance/src/tag/v2.5.0/docs/GUIDE.md#L171-L172) lists three inference APIs. Only Chat Completions with Pi and Hermes has been exercised through the Qwen4 relay.
+
+| Target | Native route | Evidence at planning time |
+|---|---|---|
+| Pi 1.10.0 and Hermes 0.19.0 | Chat Completions | Previous VM results. Rerun both. |
+| [OpenCode](https://opencode.ai/docs/cli/) | Chat Completions | Candidate using a custom compatible provider |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) | Chat Completions | Candidate using the official headless profile with local Qwen4 |
+| [Codex CLI](https://developers.openai.com/codex/config-reference/) | Responses | Wrapper only. Gateway and relay work pending. |
+| [Claude Code](https://code.claude.com/docs/en/llm-gateway) | Messages | Experimental. Anthropic does not support routing to non-Claude models. |
+
+### Controls and schedule
+
+- **Inputs.** Record the release SHA, VM lineage, runsc pin, image digests, CLI versions, tool inventories, model file digest, server settings and fixture manifests. Use the same task instruction, read-only input, fresh workspace and verifier. Minimize tools to local read, edit and test capabilities. Disable background model calls and external integrations. Disclose unavoidable differences in prompts, context sizes, permissions and tools.
+- **Resources.** Same GPU, resident Radiance 2.5.0 with `qwen4-35b-a3b-iq4r-v4.rad`, one client at a time. Target temperature 0, top_p 1, 2,048 output tokens per call, 32 calls and 200,000 tokens per task, 600 s, 512 MiB and nproc 32. Verify effective values. Separate runs requiring changed limits or unsupported sampling settings.
+- **Pilot.** Use the [VM runbook](testing.md#reproduce-the-pi-and-qwen4-experiment) for S1 before S1–S4. Keep setup attempts, calibration and deliberate control failures outside the timed series. Retain the outcome of every attempt.
+- **Proposed series.** Freeze order and repetitions before tagging. Start with Pi, Hermes, OpenCode, DeepSeek Harness, Codex CLI, Claude Code. Rotate the first client to the end after each round for six rounds. Each client runs S1–S4 in order in a fresh NIC-less VM copy per round. That gives 144 scheduled tasks. Score S5 separately with the same rotation (36 more). Log interruptions and reruns with new IDs. If a client cannot participate, publish its reason and actual denominators.
+- **Cache.** Record cached tokens per call, prompt size and first-call latency. Stratify by measured reuse, retaining unknowns. A resident model can have a cold prompt. Claim a cold-start comparison only after a verified reset.
+
+### Larger task proposal (S5)
+
+Keep S1–S4 byte-identical and the default suite unchanged. Add an opt-in synthetic Python library and CLI that summarize a CSV order ledger by currency. Repair parsing and aggregation across modules, handle quoted fields, refunds, duplicate order IDs and malformed rows, and produce deterministic sorted JSON using integer cents. Specify exact duplicate and error behavior in the fixture before measuring. Supply examples and separate immutable verifier cases. Require a failing initial snapshot and a passing reference solution. Permit multiple changed source files.
+
+### What the comparison can establish
+
+Compare the four Chat clients together. Report Responses and Messages alongside them as harness-plus-protocol measurements. A different protocol can change prompt formatting, sampling and accounting. Avoid attributing the full difference to the harness.
+
+For each scenario report attempts, verified passes, timeouts, resource failures, refused calls, model dispatches, total and cached input, output tokens, wall time, model time and remaining harness time. Give medians and ranges with sample counts. Preserve distinct correct patches. Report whether each planted file was actually read. Keep platform failures separate from agent behavior and show export status independently.
 
 ---
 

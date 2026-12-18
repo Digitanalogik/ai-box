@@ -29,8 +29,8 @@ git diff --check master..HEAD
 ## 3. Handoff Report Template
 Output this concise summary (do not paste raw logs or secrets):
 
-- **Slice & Task ID:** e.g. `P0 / feat/p0-vm-readiness`
-- **Live Run Unblocked:** one sentence naming the exact live run or `P0`/`P1` gate this slice unblocks
+- **Slice & Task ID:** M3 row in `docs/ROADMAP.md` §5.6 and branch
+- **Live Run Unblocked:** name the harness, native API, scenario and pilot or tagged run. Separate observed results from planned runs.
 - **Author Agent:** e.g. `Antigravity (Gemini 4 Neon)`
 - **HEAD Commit:** full 40-char SHA
 - **Flaws / Audit IDs Closed:** e.g. `CBN-03, FBL-04`

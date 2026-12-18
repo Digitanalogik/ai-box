@@ -43,6 +43,15 @@ Check the standalone S1 row before running S1–S4. Compare the results with the
 
 The completed run used **273 reported tokens**. An earlier setup attempt made one additional JSON POST (36 + 17 tokens), bringing the total to 326 across three POSTs. Its SSE request stopped before dispatch because the expected JSON field order differed. Only the temporary host fixture changed before the repeat. These are individual observations, unsuitable for throughput estimates. The outage test covered refusal before connection. An interrupted [SSE response can omit final usage](https://developers.openai.com/api/reference/resources/chat), so test disconnects and budget reconciliation before allowing variable workloads.
 
+### Tagged benchmark preparation
+
+Follow [M3](ROADMAP.md#56-tagged-harness-benchmark) and the [study protocol](harness-benchmark.md#tagged-comparison). The commands below document the Pi and Hermes route. Other clients need their own validated launch instructions before release.
+
+1. Build pinned images in an isolated preparation VM. Record provenance, turn off provisioning access, stop and snapshot before running third-party harnesses. Check template ancestry (C5). Use separate NIC-less run copies. Never mount a development worktree.
+2. For each new protocol, check the selected local model can return a tool request, accept its synthetic result and finish with accountable usage. Validate JSON and SSE, including a cut stream. Prove a blocked synthetic secret and a sensor outage prevent subsequent dispatch. Verify the gateway and host each rebuild permitted input, enforce limits and keep credentials out of the guest. Keep the upstream path fixed per approved client.
+3. Before tagging, run `make check`, the Docker suite with `SANDBOX_RUN_SECCHECK=1` inside the VM and S1 pilots. Record failed or unsupported cases. Reconcile guest calls, host dispatches and Radiance counters, including aborted usage. A missing match excludes that measurement from efficiency summaries.
+4. For the measured series, use a clean checkout of the published tag for the host, archive that SHA to the guest and rebuild the witness and images from the same source. Verify the pinned image and fixture digests before each series. Replace the historical template and run IDs below. Stop the run VM after an interrupted session. Report only redacted metadata, checksums and host-rendered results.
+
 ### Reproduce the Pi and Qwen4 experiment
 
 Use the [P2.1 study](results/p21-study.md) to compare attempts. The following commands target the local x86-64 lab. Use a clean checkout of the P2.1 code on both ends. The final measured runtime revision was `217c651`. Start with a **stopped** Step 4 VM containing the Pi, base and rebuilt verifier images. The template keeps its offline NIC for preparation. A run copy needs no network device, because the model path is the Incus session. Give each box its own instance name and pass it to the lab command with `--vm`. The command admits only a running ephemeral VM whose devices are the root disk and masked entries, without `raw.*` settings. The guest directory stays `/root/p21`.
