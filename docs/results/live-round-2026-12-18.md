@@ -1,6 +1,6 @@
 # Supervised live round on a NIC-less run VM
 
-**2026-12-18 · ROADMAP §4 next step · Claude Opus 5.5, owner-requested** · [Final scorecard](lr-q4-suite-02.html) · [Per-call calibration](lr-observations.json) · [Inside-out probe](lr-box-probe.json) · [Checksums](lr-evidence.sha256) · [Scripts](../../reviews/0fc7bc0-live/README.md)
+**2026-12-18 · ROADMAP §4 next step · Claude Opus 5.5, owner-requested · [reviewed by Astra](#cross-model-review-2026-12-18)** · [Final scorecard](lr-q4-suite-02.html) · [Per-call calibration](lr-observations.json) · [Inside-out probe](lr-box-probe.json) · [Checksums](lr-evidence.sha256) · [Scripts](../../reviews/0fc7bc0-live/README.md)
 
 **The post-review path now has its first end-to-end model runs.** P2.1's runs used a guest-side link-down and predate the admission check and content-only import. This round ran Pi 1.10.0 with workstation Qwen4 in an ephemeral VM whose NIC was masked before first boot. It passed one standalone S1 and two S1–S4 suites, 9 of 9 tasks. The host and guest agreed on all 54 calls and 99,301 tokens, and on every call the provider's timings and finish reasons, as the guest parsed them from the relayed stream, equalled the host's parse of the original. Each frozen output matched P2.1's digest for its scenario ([task records](lr-task-records.json)). All exports stayed pending.
 
@@ -172,7 +172,7 @@ For the owner to decide. Each comes with its evidence above.
 
 ## Cross-model review (2026-12-18)
 
-Astra (Codex) reviewed the branch at `4cbf13d` and raised no blocking issue. Its five documentation findings were checked against the evidence and resolved:
+Astra (Codex) reviewed the branch at `4cbf13d` and raised no blocking issue. Its five documentation findings were checked against the evidence and resolved in `674fe19`:
 
 | Astra ID | Finding | Resolution |
 |---|---|---|
