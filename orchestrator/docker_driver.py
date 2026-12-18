@@ -1102,6 +1102,7 @@ class DockerOrchestrator:
         if upstream_model is not None:
             dc = profile_data["data_class"]
             gw_cfg["logical_models"]["coder"][dc][1] = upstream_model
+        gw_cfg["benchmark_sampling"] = True
         return gw_cfg
 
     def _make_enforcer_hooks(self, *, admin_sock: str, network: str):

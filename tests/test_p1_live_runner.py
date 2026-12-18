@@ -41,7 +41,10 @@ class P1LiveRunnerTests(unittest.TestCase):
         self.assertTrue(stream)
         self.assertEqual(json.loads(raw)["stream_options"], {"include_usage": True})
         self.assertEqual(bound, len(raw) + 16 + 64)
-        for override in ({"model": "other"}, {"max_tokens": 0}, {"headers": {}},
+        for opts in ({}, {"temperature": 1.5, "top_p": 0.4, "stream": False}):
+            body = json.loads(_qwen_body(json.dumps({**fixture, **opts}).encode(), limits)[0])
+            self.assertEqual((body["temperature"], body["top_p"]), (0, 1))
+        for override in ({"temperature": -1}, {"top_p": 0}, {"model": "other"}, {"max_tokens": 0}, {"headers": {}},
                          {"messages": [{"role": "user", "content": "AKIA" + "IOSFODNN7EXAMPLE"}]}):
             with self.assertRaises((ValueError, gw_server.Refused)):
                 _qwen_body(json.dumps({**fixture, **override}).encode(), limits)
@@ -56,7 +59,11 @@ class P1LiveRunnerTests(unittest.TestCase):
         self.assertEqual(gw_server.provider_details([1]), {})
         detail = runner._call_details({"gen_ai.response.finish_reasons": ["length"] * 9,
                                        "gen_ai.usage.reasoning_tokens": 0, "upstream.timings": {"x": -1}})
-        self.assertEqual(detail, {"finish": ["length"] * 8, "reasoning": 0, "cached": None, "upstream": None})
+        self.assertEqual(detail, {"finish": ["length"] * 8, "reasoning": 0, "cached": None, "upstream": None,
+                                  "temperature": None, "top_p": None})
+        for cached, timings, state in ((None, None, "unknown"), (0, None, "cold"), (1344, None, "warm"),
+                                       (None, {"cache_n": 10}, "warm"), (None, {"cache_n": False}, "unknown")):
+            self.assertEqual(gw_server.prompt_cache_state(cached, timings), state)
         host = runner._execution_host()
         self.assertTrue(all(type(host[k]) is bool for k in ("hypervisor_cpu_flag", "ipv4_default_route",
                                                             "ipv6_default_route")))
@@ -373,6 +380,8 @@ class P1LiveRunnerTests(unittest.TestCase):
                 )
             )
             gw_audit = runner.read_gateway_audit(res.run_dir, res.container_id)
+            call = gw_audit["calls"][0]
+            self.assertEqual((call["temperature"], call["top_p"], call["cache_state"]), (0, 1, "unknown"))
             self.assertEqual(gw_audit["ttft_unmeasured_streams"], 0)
             self.assertGreaterEqual(len(gw_audit["ttft_samples"]), 1)
 

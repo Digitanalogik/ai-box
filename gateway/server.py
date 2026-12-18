@@ -669,6 +669,18 @@ UPSTREAM_TIMINGS = ("prompt_n", "prompt_ms", "predicted_n", "predicted_ms", "ttf
                     "total_ms", "cache_n", "draft_n", "draft_n_accepted", "preempted_ms")
 
 
+BENCHMARK_SAMPLING = {"temperature": 0.0, "top_p": 1.0}
+
+
+def prompt_cache_state(cached, timings):
+    """Per-call reuse, not global cache occupancy. Prefer explicit usage over llama.cpp timings."""
+    if cached is None and isinstance(timings, dict):
+        cached = timings.get("cache_n")
+    if not _is_nonneg_int(cached):
+        return "unknown"
+    return "warm" if cached else "cold"
+
+
 def provider_details(ev) -> dict:
     """Bounded diagnostics an OpenAI-compatible server adds to a body or SSE event. Never content."""
     out = {}
@@ -1246,6 +1258,9 @@ class GatewayService:
                     })
 
                     body, max_out = rebuild_openai(req, svc.limits) if api == "openai" else rebuild_anthropic(req, svc.limits)
+                    if svc.config.get("benchmark_sampling"):
+                        body.update(BENCHMARK_SAMPLING)
+                        ctx.update({"gen_ai.request." + k: v for k, v in BENCHMARK_SAMPLING.items()})
                     body["max_tokens"] = max_out
                     if api == "openai" and body.get("stream"):
                         body["stream_options"] = {"include_usage": True}
