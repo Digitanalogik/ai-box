@@ -1,11 +1,12 @@
-"""Host: build docs/results/lr2-observations.json from the follow-up round's host ledgers, imported guest
-scorecards and the small guest-side outputs of the scripts in this folder (counts and status lines only).
+"""Host: build docs/results/lr2-observations.json from the follow-up round's committed host ledgers and
+imported guest scorecards, the calibration of the settled sessions (reviews/0fc7bc0-live/calibrate.py) and
+the small guest-side outputs of the scripts in this folder (counts and status lines only).
 Usage (repository root): python3 -B reviews/88e5744-live/observe.py <dir with the guest outputs>"""
-import json, re, statistics, sys
+import json, re, statistics, subprocess, sys
 from collections import Counter
 from pathlib import Path
 
-guest, research = Path(sys.argv[1]), Path("out/research")
+guest, research = Path(sys.argv[1]), Path("docs/results")
 
 
 def host(run):
@@ -68,8 +69,18 @@ cut = dict(host=settlement[-1], guest_audit_decisions=cut_audit["decisions"],
 boundary = dict(nobody=json.loads((guest / "vsock-nobody.json").read_text()),
                 random_client_certificate=(guest / "vsock-anycert.txt").read_text().strip())
 
+settled = ("lr2-q4-suite-01", "lr2-q4-dlp-01", "lr2-q4-nproc32-01")
+cal = json.loads(subprocess.run([sys.executable, "-B", "reviews/0fc7bc0-live/calibrate.py", str(research), *settled],
+                                capture_output=True, text=True, check=True).stdout)
+first = [c for c in cal["calls"] if c["req"]["messages"] == 2]  # each task's first call: system and task prompt
+warmup = {label: dict(n=len(sel), server_ttft_ms_median=statistics.median(c["server_ttft_ms"] for c in sel),
+                      guest_ttft_ms_median=statistics.median(c["guest_ttft_ms"] for c in sel))
+          for label, sel in (("cold", [c for c in first if not c["cached"]]), ("warm", [c for c in first if c["cached"]]))}
+
 out = dict(revision="88e5744", vm="ib-lr-02: ephemeral copy of agent-sandbox-step4-r2, eth0 masked as none",
-           settlement=settlement, dlp=dlp, stream_cut=cut, process_ceiling=ceiling, outer_boundary=boundary)
+           settlement=settlement, dlp=dlp, stream_cut=cut, process_ceiling=ceiling, outer_boundary=boundary,
+           calibration=dict(sessions=list(settled), percentiles="nearest rank", **cal["summary"],
+                            first_call_cache=warmup))
 Path("docs/results/lr2-observations.json").write_text(json.dumps(out, indent=1) + "\n")
 print(json.dumps({k: (v if k != "settlement" else [(s["run"], s["calls"], s["settled"], s["unaccounted"]) for s in v])
                   for k, v in out.items() if k in ("settlement",)}, indent=1))

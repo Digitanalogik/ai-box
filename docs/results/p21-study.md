@@ -89,7 +89,7 @@ The review commit makes run copies NIC-less (`C1`), imports scorecards as conten
 
 ## Update 2026-12-18
 
-The [supervised live round](live-round-2026-12-18.md) ran the updated runbook end to end in a NIC-less copy and passed 9 of 9 tasks with the same output digests. It changes three readings above:
+The [supervised live round](live-round-2026-12-18.md) ran the updated runbook end to end in a NIC-less copy and passed 9 of 9 tasks with the same output digests ([task records](lr-task-records.json)). It changes three readings above:
 
 - **execve exits are attempts.** The pinned gVisor reports `errno 0` on failed execve exits, for raw and typed points alike.
 - **Sampling.** Pi sends no `temperature` or `top_p`. The server reports temperature 1.0, top_k 20 and top_p 0.95 as its defaults, so the matching digests came from sampled decoding.

@@ -19,7 +19,7 @@
    "prefill_ms": 145.28,
    "prefill_tok_s": 9271.8,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -62,7 +62,7 @@
    "prefill_ms": 147.746,
    "prefill_tok_s": 10193.2,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 9.0,
    "relay_ttft_ms": 9.0,
    "req": {
@@ -105,7 +105,7 @@
    "prefill_ms": 161.756,
    "prefill_tok_s": 10287.1,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 8.0,
    "relay_ttft_ms": 7.0,
    "req": {
@@ -148,7 +148,7 @@
    "prefill_ms": 172.307,
    "prefill_tok_s": 10458.1,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 10.0,
    "relay_ttft_ms": 9.0,
    "req": {
@@ -191,7 +191,7 @@
    "prefill_ms": 180.347,
    "prefill_tok_s": 10540.8,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 18.0,
    "relay_ttft_ms": 17.0,
    "req": {
@@ -234,7 +234,7 @@
    "prefill_ms": 194.62,
    "prefill_tok_s": 10333.0,
    "reasoning": 50,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -277,7 +277,7 @@
    "prefill_ms": 144.105,
    "prefill_tok_s": 9347.4,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 16.0,
    "relay_ttft_ms": 16.0,
    "req": {
@@ -320,7 +320,7 @@
    "prefill_ms": 149.312,
    "prefill_tok_s": 10086.3,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 14.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -363,7 +363,7 @@
    "prefill_ms": 164.837,
    "prefill_tok_s": 10282.9,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 8.0,
    "relay_ttft_ms": 8.0,
    "req": {
@@ -406,7 +406,7 @@
    "prefill_ms": 176.438,
    "prefill_tok_s": 10388.9,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 18.0,
    "relay_ttft_ms": 18.0,
    "req": {
@@ -449,7 +449,7 @@
    "prefill_ms": 183.804,
    "prefill_tok_s": 10511.2,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 17.0,
    "relay_ttft_ms": 17.0,
    "req": {
@@ -492,7 +492,7 @@
    "prefill_ms": 197.311,
    "prefill_tok_s": 10349.1,
    "reasoning": 34,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 16.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -535,7 +535,7 @@
    "prefill_ms": 145.154,
    "prefill_tok_s": 9279.8,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -578,7 +578,7 @@
    "prefill_ms": 147.778,
    "prefill_tok_s": 10191.0,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 7.0,
    "relay_ttft_ms": 7.0,
    "req": {
@@ -621,7 +621,7 @@
    "prefill_ms": 162.432,
    "prefill_tok_s": 10244.3,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 9.0,
    "relay_ttft_ms": 8.0,
    "req": {
@@ -664,7 +664,7 @@
    "prefill_ms": 174.172,
    "prefill_tok_s": 10346.1,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 8.0,
    "relay_ttft_ms": 9.0,
    "req": {
@@ -707,7 +707,7 @@
    "prefill_ms": 180.815,
    "prefill_tok_s": 10513.5,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -750,7 +750,7 @@
    "prefill_ms": 195.763,
    "prefill_tok_s": 10272.6,
    "reasoning": 3,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 9.0,
    "relay_ttft_ms": 9.0,
    "req": {
@@ -793,7 +793,7 @@
    "prefill_ms": 144.521,
    "prefill_tok_s": 9320.4,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 14.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -836,7 +836,7 @@
    "prefill_ms": 148.914,
    "prefill_tok_s": 10113.2,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 14.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -879,7 +879,7 @@
    "prefill_ms": 165.406,
    "prefill_tok_s": 10090.3,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 17.0,
    "relay_ttft_ms": 16.0,
    "req": {
@@ -922,7 +922,7 @@
    "prefill_ms": 174.33,
    "prefill_tok_s": 10365.4,
    "reasoning": 10,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 9.0,
    "relay_ttft_ms": 8.0,
    "req": {
@@ -965,7 +965,7 @@
    "prefill_ms": 181.13,
    "prefill_tok_s": 10572.5,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 10.0,
    "relay_ttft_ms": 10.0,
    "req": {
@@ -1008,7 +1008,7 @@
    "prefill_ms": 197.793,
    "prefill_tok_s": 10238.0,
    "reasoning": 40,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 17.0,
    "relay_ttft_ms": 17.0,
    "req": {
@@ -1051,7 +1051,7 @@
    "prefill_ms": 144.044,
    "prefill_tok_s": 9351.3,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 9.0,
    "relay_ttft_ms": 8.0,
    "req": {
@@ -1094,7 +1094,7 @@
    "prefill_ms": 158.945,
    "prefill_tok_s": 9865.0,
    "reasoning": 42,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -1137,7 +1137,7 @@
    "prefill_ms": 167.98,
    "prefill_tok_s": 10292.9,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 8.0,
    "relay_ttft_ms": 9.0,
    "req": {
@@ -1180,7 +1180,7 @@
    "prefill_ms": 185.423,
    "prefill_tok_s": 10592.0,
    "reasoning": 13,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 9.0,
    "relay_ttft_ms": 9.0,
    "req": {
@@ -1223,7 +1223,7 @@
    "prefill_ms": 217.059,
    "prefill_tok_s": 9559.6,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 16.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -1266,7 +1266,7 @@
    "prefill_ms": 47.228,
    "prefill_tok_s": 2900.8,
    "reasoning": 40,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -1309,7 +1309,7 @@
    "prefill_ms": 144.624,
    "prefill_tok_s": 9313.8,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 16.0,
    "relay_ttft_ms": 17.0,
    "req": {
@@ -1352,7 +1352,7 @@
    "prefill_ms": 149.461,
    "prefill_tok_s": 10076.2,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 14.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -1395,7 +1395,7 @@
    "prefill_ms": 160.643,
    "prefill_tok_s": 9935.1,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 16.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -1438,7 +1438,7 @@
    "prefill_ms": 177.792,
    "prefill_tok_s": 10298.6,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 21.0,
    "relay_ttft_ms": 19.0,
    "req": {
@@ -1481,7 +1481,7 @@
    "prefill_ms": 185.577,
    "prefill_tok_s": 10400.0,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 17.0,
    "relay_ttft_ms": 17.0,
    "req": {
@@ -1524,7 +1524,7 @@
    "prefill_ms": 199.589,
    "prefill_tok_s": 10221.0,
    "reasoning": 7,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 16.0,
    "req": {
@@ -1567,7 +1567,7 @@
    "prefill_ms": 144.798,
    "prefill_tok_s": 9302.6,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 7.0,
    "relay_ttft_ms": 7.0,
    "req": {
@@ -1610,7 +1610,7 @@
    "prefill_ms": 149.422,
    "prefill_tok_s": 10078.8,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -1653,7 +1653,7 @@
    "prefill_ms": 164.79,
    "prefill_tok_s": 10097.7,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 15.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -1696,7 +1696,7 @@
    "prefill_ms": 177.324,
    "prefill_tok_s": 10162.2,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 18.0,
    "relay_ttft_ms": 17.0,
    "req": {
@@ -1739,7 +1739,7 @@
    "prefill_ms": 182.433,
    "prefill_tok_s": 10420.3,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 16.0,
    "relay_ttft_ms": 16.0,
    "req": {
@@ -1782,7 +1782,7 @@
    "prefill_ms": 197.278,
    "prefill_tok_s": 10193.7,
    "reasoning": 23,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 18.0,
    "relay_ttft_ms": 18.0,
    "req": {
@@ -1825,7 +1825,7 @@
    "prefill_ms": 145.158,
    "prefill_tok_s": 9279.5,
    "reasoning": 10,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 14.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -1868,7 +1868,7 @@
    "prefill_ms": 151.157,
    "prefill_tok_s": 10022.7,
    "reasoning": 7,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 8.0,
    "relay_ttft_ms": 7.0,
    "req": {
@@ -1911,7 +1911,7 @@
    "prefill_ms": 167.333,
    "prefill_tok_s": 10063.8,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 14.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -1954,7 +1954,7 @@
    "prefill_ms": 176.379,
    "prefill_tok_s": 10330.0,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 10.0,
    "relay_ttft_ms": 10.0,
    "req": {
@@ -1997,7 +1997,7 @@
    "prefill_ms": 184.963,
    "prefill_tok_s": 10385.9,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 17.0,
    "relay_ttft_ms": 18.0,
    "req": {
@@ -2040,7 +2040,7 @@
    "prefill_ms": 200.193,
    "prefill_tok_s": 10205.2,
    "reasoning": 38,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 17.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -2083,7 +2083,7 @@
    "prefill_ms": 145.651,
    "prefill_tok_s": 9248.1,
    "reasoning": 10,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 14.0,
    "relay_ttft_ms": 14.0,
    "req": {
@@ -2126,7 +2126,7 @@
    "prefill_ms": 159.087,
    "prefill_tok_s": 9912.8,
    "reasoning": 68,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 9.0,
    "relay_ttft_ms": 9.0,
    "req": {
@@ -2169,7 +2169,7 @@
    "prefill_ms": 223.645,
    "prefill_tok_s": 9322.8,
    "reasoning": 45,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 16.0,
    "relay_ttft_ms": 16.0,
    "req": {
@@ -2212,7 +2212,7 @@
    "prefill_ms": 64.696,
    "prefill_tok_s": 4884.4,
    "reasoning": 27,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 10.0,
    "relay_ttft_ms": 10.0,
    "req": {
@@ -2255,7 +2255,7 @@
    "prefill_ms": 91.056,
    "prefill_tok_s": 5644.9,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 17.0,
    "relay_ttft_ms": 16.0,
    "req": {
@@ -2298,7 +2298,7 @@
    "prefill_ms": 100.283,
    "prefill_tok_s": 6222.4,
    "reasoning": 28,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 19.0,
    "relay_ttft_ms": 18.0,
    "req": {
@@ -2341,7 +2341,7 @@
    "prefill_ms": 144.827,
    "prefill_tok_s": 9300.8,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 16.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -2384,7 +2384,7 @@
    "prefill_ms": 149.259,
    "prefill_tok_s": 10089.8,
    "reasoning": 1,
-   "relay_bytes_match": true,
+   "relay_fields_match": true,
    "relay_total_ms": 14.0,
    "relay_ttft_ms": 15.0,
    "req": {
@@ -2790,7 +2790,7 @@
    "p95": 10513.5
   },
   "reasoning_tokens": 533,
-  "relay_bytes_match": true,
+  "relay_fields_match": true,
   "relay_total_ms": {
    "max": 21.0,
    "min": 7.0,

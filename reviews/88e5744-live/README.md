@@ -13,4 +13,4 @@ Helpers for the [follow-up](../../docs/results/live-round-2026-12-18.md#follow-u
 | [`vsock_anycert.py`](vsock_anycert.py) | VM, as `nobody` | The same request with a random self-signed client certificate: also 401. A no-op expression was removed from the socket line after the run. |
 | [`run_audit.py`](run_audit.py), [`store_state.py`](store_state.py) | VM root | Gateway decisions and budget-store call states of the newest runs, without content. After the cut, the audit had one `allow` and the store one `settled` and one `reserved` call. |
 | [`summ.py`](summ.py) | host | Prints one session's host ledger, settlement and scorecard summary. |
-| [`observe.py`](observe.py) | host | Builds [`lr2-observations.json`](../../docs/results/lr2-observations.json) from the host ledgers, the imported scorecards and the small guest outputs above. |
+| [`observe.py`](observe.py) | host | Builds [`lr2-observations.json`](../../docs/results/lr2-observations.json) from the committed host ledgers and scorecards, the calibration of the three settled sessions and the small guest outputs above. |

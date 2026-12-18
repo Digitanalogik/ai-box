@@ -30,7 +30,8 @@ def join(results, run):
         srv, up = h["server"] or {}, g["upstream"] or {}
         rows.append({
             "run": run, "scenario": scenario, "request": h["request"],
-            "tokens_match": g["tokens"] == h["tokens"], "relay_bytes_match": up == srv and g["finish"] == h["finish"],
+            # Parsed fields, not bytes: both sides decode the same stream with gateway.server.provider_details.
+            "tokens_match": g["tokens"] == h["tokens"], "relay_fields_match": up == srv and g["finish"] == h["finish"],
             "tokens_in": h["tokens"][0], "tokens_out": h["tokens"][1], "reasoning": h["reasoning"],
             "cached": h["cached"], "finish": h["finish"], "tool_turn": h["finish"] == ["tool_calls"],
             "req": h["req"], "server_ttft_ms": srv.get("ttft_ms"), "prefill_ms": srv.get("prompt_ms"),
@@ -73,7 +74,7 @@ def main(argv):
     text = [c for c in calls if not c["tool_turn"]]
     summary = {
         "calls": len(calls), "tokens_match": all(c["tokens_match"] for c in calls),
-        "relay_bytes_match": all(c["relay_bytes_match"] for c in calls),
+        "relay_fields_match": all(c["relay_fields_match"] for c in calls),
         "tokens_in": sum(c["tokens_in"] for c in calls), "tokens_out": sum(c["tokens_out"] for c in calls),
         "reasoning_tokens": sum(c["reasoning"] or 0 for c in calls), "cached_tokens": sum(c["cached"] or 0 for c in calls),
         "kv_reused_tokens": sum(c["kv_reused"] or 0 for c in calls),

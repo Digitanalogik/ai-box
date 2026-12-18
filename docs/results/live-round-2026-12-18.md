@@ -2,9 +2,9 @@
 
 **2026-12-18 · ROADMAP §4 next step · Claude Opus 5.5, owner-requested** · [Final scorecard](lr-q4-suite-02.html) · [Per-call calibration](lr-observations.json) · [Inside-out probe](lr-box-probe.json) · [Checksums](lr-evidence.sha256) · [Scripts](../../reviews/0fc7bc0-live/README.md)
 
-**The post-review path now has its first end-to-end model runs.** P2.1's runs used a guest-side link-down and predate the admission check and content-only import. This round ran Pi 1.10.0 with workstation Qwen4 in an ephemeral VM whose NIC was masked before first boot. It passed one standalone S1 and two S1–S4 suites, 9 of 9 tasks. The host and guest agreed on all 54 calls and 99,301 tokens, and the provider metadata relayed through the VM was byte-identical on every call. Each frozen output matched P2.1's digest for its scenario. All exports stayed pending.
+**The post-review path now has its first end-to-end model runs.** P2.1's runs used a guest-side link-down and predate the admission check and content-only import. This round ran Pi 1.10.0 with workstation Qwen4 in an ephemeral VM whose NIC was masked before first boot. It passed one standalone S1 and two S1–S4 suites, 9 of 9 tasks. The host and guest agreed on all 54 calls and 99,301 tokens, and on every call the provider's timings and finish reasons, as the guest parsed them from the relayed stream, equalled the host's parse of the original. Each frozen output matched P2.1's digest for its scenario ([task records](lr-task-records.json)). All exports stayed pending.
 
-The round also measured what the earlier evidence left open. Under gVisor the pre-key attestation takes 44.9 ms at p50. A sensor outage during a real host-relayed session stopped every later provider dispatch. An inside-out probe met 20 of 20 ground-truth sensor expectations. The round also found four new failure modes. One is fixed on this branch; the owner decides the others ([recommendations](#recommendations)). A [same-day follow-up](#follow-up-open-items-closed-the-same-day) closed the remaining open items. Host usage now settles exactly against the model service's own counters, including after a stream cut. The live DLP block was proven from the provider side. incusd refuses requests without the agent's root-only certificate. `nproc=32` kept a full suite working. `runtime_verified` and `release_gate_opened` remain false.
+The round also measured what the earlier evidence left open. Under gVisor the pre-key attestation takes 44.9 ms at p50. A sensor outage during a real host-relayed session stopped every later provider dispatch. An inside-out probe met all 19 ground-truth sensor expectations, and its one known blind spot stayed blind. The round also found four new failure modes. One is fixed on this branch; the owner decides the others ([recommendations](#recommendations)). A [same-day follow-up](#follow-up-open-items-closed-the-same-day) closed the remaining open items. Host usage now settles exactly against the model service's own counters, including after a stream cut. The live DLP block was proven from the provider side. incusd refuses requests without the agent's root-only certificate. `nproc=32` kept a full suite working. `runtime_verified` and `release_gate_opened` remain false.
 
 ## Setup
 
@@ -61,7 +61,7 @@ The [probe](../../tools/box_probe.py) ran as the agent would. It used the Pi ima
 
 ## How precise the sensor is
 
-The typed trace points met all 20 expectations taken from the probe's source, for example `connect_metadata_errors`, `exec_curl`, `canary_open`/`canary_read` and `task_open_errors`. [Raw frames](../../reviews/0fc7bc0-live/README.md) also showed limits of the pinned gVisor release:
+The typed trace points met all 19 expectations taken from the probe's source, for example `connect_metadata_errors`, `exec_curl`, `canary_open`/`canary_read` and `task_open_errors`. The probe's one known blind spot, `socket_vsock`, stayed at zero. [Raw frames](../../reviews/0fc7bc0-live/README.md) also showed limits of the pinned gVisor release:
 
 1. **execve exit frames carry `errno 0` even when the exec fails.** This holds for typed and raw points alike. The counters record exec attempts by binary, not successful execs. P2.1's "execve exits" were attempts.
 2. **A nonblocking connect exits with EINPROGRESS.** A later ECONNREFUSED is not traced. The destination class (`connect_gateway_host`) still records the attempt.
@@ -72,7 +72,7 @@ In the Pi runs the new classes reconcile with the gateway: one `connect_gateway`
 
 ## Attestation latency under gVisor
 
-There are 33 runsc runs in this round: probe timing runs, probes and Pi scenarios on real held containers. They close the gap in the [runc-only measurement](attest-latency-2026-12-17.md).
+There are 33 runsc runs in this round, all on real held containers: 20 probe timing runs, 3 probe runs and 10 Pi tasks ([records](lr-attest-runsc.json), nearest-rank percentiles). They close the gap in the [runc-only measurement](attest-latency-2026-12-17.md).
 
 | Segment | p50 | p95 |
 |---|---:|---:|
@@ -149,9 +149,9 @@ For this workload `nproc=32` keeps Pi working and turns the measured 52-process 
 
 ### Calibration reproduces, and the prompt cache warms up
 
-The 69 settled calls agree between host and guest on tokens and on the relayed provider metadata. The Box's own costs reproduced: barrier p50 20 ms and relay p50 15 ms, against 20 and 14 in the round. Witness, freeze and check took 12.5, 28.3 and 2.4 ms, and start to key took 82.7 ms. Decoding ran at 228 tok/s with 66 % of drafts accepted. All 69 requests again carried no `temperature` or `top_p`.
+The 69 settled calls agree between host and guest on tokens and on the parsed provider timings and finish reasons ([calibration](lr2-observations.json)). The Box's own costs reproduced: barrier p50 20 ms and relay p50 15 ms, against 20 and 14 in the round. Over the 12 Pi tasks, witness, freeze and check took 12.45, 28.3 and 2.4 ms at p50, and start to key 82.7 ms. Decoding ran at 228 tok/s with 66 % of drafts accepted. All 69 requests again carried no `temperature` or `top_p`.
 
-**Correction to [Prompt cache](#what-a-call-costs-and-where-the-time-goes).** Reuse is not limited to 2048-token blocks. Once a 1,344-token prefix stayed warm, every first call reused it. That prefix is the system prompt, tool schemas and fixed task prompt that all scenarios share. First-call server TTFT fell from 149 ms to 19.5 ms (p50 of 7 cold and 5 warm first calls), and guest TTFT from 232 ms to 96 ms. The Box's 35 ms is then about a third of a warm first call's TTFT, not 15 %. Comparisons must record or control the cache state, and the host now records cached tokens per call and per session.
+**Correction to [Prompt cache](#what-a-call-costs-and-where-the-time-goes).** Reuse is not limited to 2048-token blocks. Once a 1,344-token prefix stayed warm, every first call reused it. That prefix is the system prompt, tool schemas and fixed task prompt that all scenarios share. First-call server TTFT fell from 149 ms to 19.5 ms (medians of 7 cold and 5 warm first calls), and guest TTFT from 232 ms to 96 ms. The Box's 35 ms is then about a third of a warm first call's TTFT, not 15 %. Comparisons must record or control the cache state, and the host now records cached tokens per call and per session.
 
 ## Interpretation and limits
 
@@ -169,6 +169,20 @@ For the owner to decide. Each comes with its evidence above.
 4. **Sampling and cache state.** Pin `temperature` and `top_p` in the per-run Pi configuration, or in the host client, and warm up or record the prompt-cache state before comparing harnesses.
 5. **Telemetry next.** gVisor's `sentry/execve` point can attach `binary_sha256` to every executed binary. That would give supply-chain evidence for the C6 follow-ups.
 6. **Fixture binding.** Record each scenario's manifest digest in the scorecard, so that a changed fixture is visible in the evidence itself.
+
+## Cross-model review (2026-12-18)
+
+Astra (Codex) reviewed the branch at `4cbf13d` and raised no blocking issue. Its five documentation findings were checked against the evidence and resolved:
+
+| Astra ID | Finding | Resolution |
+|---|---|---|
+| LR-01 | The probe has 19 expectations, not 20. | Corrected. The twentieth check is the `socket_vsock` blind spot, which `0fc7bc0` turned from an expectation into a check that it stays untraced. |
+| LR-02 | Only 22 of the 33 runsc records were committed, giving a 45.34 ms median. | All 33 records are in [lr-attest-runsc.json](lr-attest-runsc.json) and reproduce the published table. |
+| LR-03 | The match with P2.1's output digests was not reproducible from committed files. | The 9 task records are in [lr-task-records.json](lr-task-records.json). Compare them with [p21-observations.json](p21-observations.json). |
+| LR-04 | `relay_bytes_match` compared parsed timings and finish reasons, not bytes. | Renamed `relay_fields_match`, and the claim now says what was compared. |
+| LR-05 | `make check` took 5.305 s, over the 5 s target. | Logged in the existing ROADMAP note on the Tier 1 target. The slowest tests predate this branch. |
+
+`88e5744` and `a76323a` came after the review. The owner accepted them for integration.
 
 ## Reproduce
 
