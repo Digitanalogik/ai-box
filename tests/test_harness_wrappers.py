@@ -351,8 +351,11 @@ class DockerfileSecurityTests(unittest.TestCase):
             config = tomllib.loads((Path(home) / "config.toml").read_text())
         self.assertEqual(config["providers"][0]["api_base"], "http://10.0.0.5:8080/v1")
         self.assertEqual(config["agent_max_output_tokens"], 2048)
-        # Vibe 3.2.7 exits before any request below 13,334 tokens (completion_profile/bounds.py).
-        self.assertEqual(config["models"][0]["max_context_length"], 65536)
+        self.assertEqual(config["compaction_max_output_tokens"], 2048)
+        # One declared context for every Chat client (owner decision 2026-12-19). Vibe 3.2.7 always
+        # summarizes at some point, and window - 24,000 is the latest start it accepts (bounds.py).
+        model = config["models"][0]
+        self.assertEqual((model["max_context_length"], model["auto_compact_threshold"]), (131072, 131072 - 24000))
         self.assertTrue(config["strict_config"])
         self.assertFalse(config["enable_subagents"] or config["enable_background_processes"])
         # The key name is referenced, never assigned (I1).

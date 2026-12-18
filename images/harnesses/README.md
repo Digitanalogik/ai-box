@@ -250,9 +250,12 @@ background-process tools, so the per-run config also sets
 config keys from slipping in silently. The per-run `VIBE_HOME` config
 points the `sandbox` provider at the gateway URL, reads the virtual key
 through `api_key_env_var` so the value never touches disk, caps each
-completion at 2,048 output tokens in a declared 65,536-token context
+completion at 2,048 output tokens in a declared 131,072-token context
 (Vibe refuses anything below 13,334), and disables telemetry and update
 checks, which Vibe documents as the fully offline contract.
+Unlike the other clients, Vibe cannot turn automatic summaries off. The
+config moves their start from the default 71,072 tokens to 107,072, the
+latest Vibe accepts for this window, and caps a summary at 2,048 tokens.
 `output_limit_retries = 0` surfaces a cut-off answer as outcome `length`
 instead of silent retries. Check startup traffic in the NIC-less VM and
 reconcile gateway calls, host dispatches and provider usage before the

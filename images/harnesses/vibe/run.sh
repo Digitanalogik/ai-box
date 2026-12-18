@@ -5,6 +5,8 @@
 set -eu
 # The gateway address is assigned per run. Vibe resolves the key through
 # api_key_env_var at request time. Never persist its value.
+# Vibe cannot turn automatic summaries off. 107072 is the latest start it
+# allows in a 131072-token window. The default would be 71072.
 VIBE_HOME=$(mktemp -d /tmp/vibe.XXXXXXXX)
 export VIBE_HOME
 python3 -B - <<'PY'
@@ -19,6 +21,7 @@ config = (
     'enable_telemetry = false\n'
     'enable_update_checks = false\n'
     'agent_max_output_tokens = 2048\n'
+    'compaction_max_output_tokens = 2048\n'
     'output_limit_retries = 0\n'
     'strict_config = true\n'
     'enable_subagents = false\n'
@@ -35,7 +38,8 @@ config = (
     'name = "coder"\n'
     'provider = "sandbox"\n'
     'alias = "coder"\n'
-    'max_context_length = 65536\n'
+    'max_context_length = 131072\n'
+    'auto_compact_threshold = 107072\n'
 )
 (home / "config.toml").write_text(config)
 PY
