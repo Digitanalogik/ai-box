@@ -13,16 +13,21 @@ from unittest import mock
 
 from tools import m2_d1_spike, m3_reasoning_calibration as mod
 
-USAGE = {"prompt_tokens": 11, "completion_tokens": 22,
-         "prompt_tokens_details": {"cached_tokens": 3},
-         "completion_tokens_details": {"reasoning_tokens": 7}}
+USAGE_BASE = {"prompt_tokens": 11, "completion_tokens": 22,
+              "prompt_tokens_details": {"cached_tokens": 3}}
+# Radiance reports a near-constant reasoning count without reasoning text (l4 live
+# data); the thinking-off floor is 1 token, real reasoning carries text.
+USAGE_THINK = {**USAGE_BASE, "completion_tokens_details": {"reasoning_tokens": 7}}
+USAGE_OFF = {**USAGE_BASE, "completion_tokens_details": {"reasoning_tokens": 1}}
 REFUSAL = json.dumps({"error": {"code": "unsupported_value",
                                 "message": "CANARY-REFUSAL-DETAIL reasoning_effort"}}).encode()
 
 
 class FakeResponse:
     def __init__(self, status, body=b"", sse_lines=None):
-        self.status, self._body, self._lines = status, body, list(sse_lines or [])
+        self.status, self._body = status, body
+        # readline serves SSE lines; a plain JSON error body is served as one line.
+        self._lines = list(sse_lines) if sse_lines is not None else ([body] if body else [])
 
     def read(self, amount):
         out, self._body = self._body[:amount], self._body[amount:]
@@ -90,22 +95,32 @@ class Engine:
         return None
 
     def serve(self, request):
-        """One served completion: advance the engine counters exactly as Radiance would."""
-        self.prompt += USAGE["prompt_tokens"]
-        self.generated += USAGE["completion_tokens"]
-        self.cached += USAGE["prompt_tokens_details"]["cached_tokens"]
+        """One served completion: advance the engine counters exactly as Radiance would.
+        thinking-off cases return a small reasoning count without reasoning text;
+        every other case returns real reasoning text."""
+        body = request["body"]
+        off = (body.get("chat_template_kwargs") or {}).get("enable_thinking") is False
+        usage = USAGE_OFF if off else USAGE_THINK
+        self.prompt += usage["prompt_tokens"]
+        self.generated += usage["completion_tokens"]
+        self.cached += usage["prompt_tokens_details"]["cached_tokens"]
         self.finish["stop"] = self.finish.get("stop", 0) + 1
         content = "CANARY-GENERATED-TEXT" if self.canary else "42"
+        reasoning = ("CANARY-THINKING" if self.canary
+                     else "" if off else "Think step by step.")
         message = {"role": "assistant", "content": content}
-        if self.canary:
-            message["reasoning_content"] = "CANARY-THINKING"
+        if reasoning:
+            message["reasoning_content"] = reasoning
         completion = {"id": "chatcmpl-CANARY-ID", "choices": [{"index": 0,
                                                                "finish_reason": "stop",
                                                                "message": message}],
-                      "usage": USAGE}
-        if request["body"].get("stream"):
-            event = {"choices": [{"index": 0, "delta": {"content": content},
-                                  "finish_reason": "stop"}], "usage": USAGE}
+                      "usage": usage}
+        if body.get("stream"):
+            delta = {"content": content}
+            if reasoning:
+                delta["reasoning_content"] = reasoning
+            event = {"choices": [{"index": 0, "delta": delta,
+                                  "finish_reason": "stop"}], "usage": usage}
             lines = [b"data: " + json.dumps(event).encode() + b"\n\n", b"data: [DONE]\n\n"]
             return FakeResponse(200, sse_lines=lines)
         return FakeResponse(200, body=json.dumps(completion).encode())
@@ -212,8 +227,18 @@ class CalibrationTest(unittest.TestCase):
         self.assertEqual(evidence["provider"]["start"]["model_file"],
                          "qwen4-35b-a3b-iq4r-v4.rad")
         self.assertEqual(evidence["provider"]["defaults"]["temperature"], 0.0)
-        self.assertTrue(evidence["summary"]["single_common_mode"])
         self.assertTrue(evidence["claims"]["provider_calibration_only"])
+        # Mode calibration: only the thinking-off cases are "off"; the rest reason.
+        modes = evidence["summary"]["modes"]
+        self.assertEqual(modes["thinking-off/json"], "off")
+        self.assertEqual(modes["thinking-off/sse"], "off")
+        self.assertEqual(modes["thinking-on/json"], "thinking")
+        self.assertEqual(modes["effort-high/sse"], "thinking")
+        self.assertFalse(evidence["summary"]["single_verified_mode"])
+        off_case = evidence["cases"][10]  # thinking-off/json
+        self.assertEqual(off_case["reasoning_text_chars"], 0)
+        self.assertEqual(off_case["tokens"]["reasoning"], 1)
+        self.assertGreater(first["reasoning_text_chars"], 0)
 
     def test_rejected_setting_is_recorded_as_refusal(self):
         script = [self.engine.serve] * 14
@@ -227,6 +252,67 @@ class CalibrationTest(unittest.TestCase):
                            "error_code": "unsupported_value"}])
         self.assertNotIn("CANARY-REFUSAL-DETAIL", out)
         self.assertEqual(evidence["summary"]["accepted"], 13)
+
+    def test_json_refusal_recorded_and_series_continues(self):
+        script = [self.engine.serve] * 14
+        script[0] = lambda request: FakeResponse(400, body=REFUSAL)
+        FakeConnection.script = script
+        out = self.run_main("--live")
+        evidence = json.loads(out)
+        self.assertIsNone(evidence["summary"]["halt"])
+        self.assertEqual(evidence["summary"]["refused"],
+                         [{"id": "baseline/json", "status": 400,
+                           "error_code": "unsupported_value"}])
+        self.assertNotIn("CANARY-REFUSAL-DETAIL", out)
+        self.assertEqual(evidence["summary"]["accepted"], 13)
+
+    def test_sse_refusal_with_plain_json_error_body(self):
+        script = [self.engine.serve] * 14
+        script[1] = lambda request: FakeResponse(400, body=REFUSAL)
+        FakeConnection.script = script
+        evidence = json.loads(self.run_main("--live"))
+        self.assertEqual(evidence["summary"]["refused"],
+                         [{"id": "baseline/sse", "status": 400,
+                           "error_code": "unsupported_value"}])
+        self.assertEqual(evidence["summary"]["accepted"], 13)
+
+    def test_server_error_halts(self):
+        script = [self.engine.serve] * 14
+        script[0] = lambda request: FakeResponse(
+            503, body=json.dumps({"error": {"code": "unavailable"}}).encode())
+        FakeConnection.script = script
+        evidence = self.run_live_expect_halt()
+        self.assertIn("server-side status", evidence["summary"]["halt"]["reason"])
+        self.assertEqual(evidence["summary"]["halt"]["at"], "baseline/json")
+        self.assertEqual(evidence["cases"][0]["outcome"], "invalid")
+        self.assertEqual(evidence["summary"]["refused"], [])
+
+    def test_first_length_finish_series_settles(self):
+        def truncated(request):
+            self.engine.prompt += USAGE_BASE["prompt_tokens"]
+            self.engine.generated += 2048
+            self.engine.cached += USAGE_BASE["prompt_tokens_details"]["cached_tokens"]
+            # First-ever increment: the requests_length_total series did not exist yet.
+            self.engine.finish["length"] = self.engine.finish.get("length", 0) + 1
+            body = {"id": "chatcmpl-X",
+                    "choices": [{"index": 0, "finish_reason": "length",
+                                 "message": {"role": "assistant", "content": "4",
+                                             "reasoning_content": "Think step by step."}}],
+                    "usage": {**USAGE_BASE, "completion_tokens": 2048,
+                              "completion_tokens_details": {"reasoning_tokens": 7}}}
+            return FakeResponse(200, body=json.dumps(body).encode())
+
+        script = [self.engine.serve] * 14
+        script[2] = truncated
+        FakeConnection.script = script
+        evidence = json.loads(self.run_main("--live"))
+        self.assertIsNone(evidence["summary"]["halt"])
+        case = evidence["cases"][2]
+        self.assertEqual(case["outcome"], "accepted")
+        self.assertEqual(case["finish_reason"], "length")
+        self.assertTrue(case["usage_check"]["settled"])
+        self.assertEqual(case["counter_delta"]["requests_length_total"], 1.0)
+        self.assertEqual(evidence["summary"]["truncated"], ["effort-minimal/json"])
 
     def test_missing_usage_halts_with_partial_metadata(self):
         def no_usage(request):
@@ -262,7 +348,7 @@ class CalibrationTest(unittest.TestCase):
             body = {"id": "chatcmpl-X", "choices": [{"index": 0, "finish_reason": "stop",
                                                      "message": {"role": "assistant",
                                                                  "content": "42"}}],
-                    "usage": USAGE}
+                    "usage": USAGE_THINK}
             return FakeResponse(200, body=json.dumps(body).encode())
 
         script = [self.engine.serve] * 14
@@ -286,6 +372,7 @@ class CalibrationTest(unittest.TestCase):
         FakeConnection.script = [serve_then_flip] * 14
         evidence = self.run_live_expect_halt()
         self.assertIn("model identity changed", evidence["summary"]["halt"]["reason"])
+        self.assertEqual(evidence["summary"]["halt"]["at"], "end")
 
     def test_evidence_is_redacted(self):
         self.engine.canary = True
