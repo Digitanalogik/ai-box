@@ -8,7 +8,7 @@
 |---|---|---|
 | Työaseman Docker | Vain vaarattomat referenssikokeet | Suora paikallisen mallin reitti vaatii vain paikallisosoitteessa kuuntelevan palvelun. Oikeat kolmannen osapuolen agentit ajetaan eristetyssä VM:ssä. |
 | LAN-eristetty Incus KVM | Pi + Qwen3-4B toteutettu päähaarassa | Ensimmäinen oikea ajo on dokumentoitu. Vienti vaatii erillisen hyväksynnän. |
-| Sama VM-raja ja työaseman Qwen4 | P2.1 toteutettu ja mitattu haarassa `feat/local-inference` | Ajokohtainen välitys on tarkoitettu synteettiselle testiaineistolle. Muutos odottaa ristiinkatselmointia. |
+| Sama VM-raja ja työaseman Qwen4 | P2.1 katselmoitu ja yhdistetty päähaaraan 17.12.2026. [Live-kierros 18.12.2026](../results/live-round-2026-12-18.md) verkkokortittomassa VM:ssä: 9/9 tehtävää, 54 täsmättyä kutsua. | Ajokohtainen välitys on tarkoitettu synteettiselle testiaineistolle. |
 | Tuotanto ja jaettu klusteri | Ei hyväksytty. Stage 2 jäädytetty. | [Työjonon §5.4](../ROADMAP.md) ehdot ja tämän yhteenvedon §5 ovat vielä avoinna. |
 
 ## 2. Mitä mittaukset osoittavat? (I10)

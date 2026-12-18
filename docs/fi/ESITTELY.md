@@ -1,6 +1,6 @@
 # AI Agent Sandbox — The Invisible Box
 
-**PoC v1:n alkuperäinen tavoite saavutettiin 16.12.2026.** Pi ratkaisi ohjelmointitehtävän oikealla paikallisella kielimallilla eristetyssä virtuaalikoneessa. [Ajoloki](../results/pi-live-2026-12-16.md) ja [pistekortit](../results/pi-study-2026-12-16.md) ovat mukana päähaarassa. [Qwen4-jatkokoe](../results/p21-study.md) osoitti lisäksi, että Pi voi käyttää työaseman mallia ajokohtaisen välittäjän kautta. P2.1 odottaa vielä toisen mallin katselmointia.
+**PoC v1:n alkuperäinen tavoite saavutettiin 16.12.2026.** Pi ratkaisi ohjelmointitehtävän oikealla paikallisella kielimallilla eristetyssä virtuaalikoneessa. [Ajoloki](../results/pi-live-2026-12-16.md) ja [pistekortit](../results/pi-study-2026-12-16.md) ovat mukana päähaarassa. [Qwen4-jatkokoe](../results/p21-study.md) osoitti lisäksi, että Pi voi käyttää työaseman mallia ajokohtaisen välittäjän kautta. P2.1 on katselmoitu ja yhdistetty päähaaraan. [Valvottu live-kierros 18.12.2026](../results/live-round-2026-12-18.md) ajoi päivitetyn ohjeen verkkokortittomassa VM:ssä (9/9 tehtävää).
 
 Invisible Boxin avulla voi tutkia, mitä koodausagentti tekee saadessaan käyttöönsä komentotulkin, työhakemiston ja kielimallin. Alusta vertaa mallin ehdottamia työkaluja havaittuihin tiedosto-operaatioihin, sääntöpäätöksiin ja lopputulokseen. Tähän mennessä olemme kokeilleet Pi:tä pienellä synteettisellä Python-tehtävällä. Tuotantokäyttöä tai automaattista julkaisua ei ole hyväksytty.
 

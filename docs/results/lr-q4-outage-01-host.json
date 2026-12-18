@@ -1,0 +1,120 @@
+{
+  "run_id": "lr-q4-outage-01",
+  "matched": true,
+  "requests": [
+    {
+      "scenario": "S1",
+      "request": "03d38a321a7ccc6d",
+      "tokens": [
+        1347,
+        28
+      ],
+      "ttft_ms": 194,
+      "elapsed_ms": 275,
+      "headers_ms": 1,
+      "req": {
+        "bytes": 5452,
+        "messages": 2,
+        "tools": 4,
+        "max_tokens": 2048,
+        "stream": true,
+        "temperature": null,
+        "top_p": null,
+        "seed": null,
+        "reasoning_effort": null
+      },
+      "finish": [
+        "tool_calls"
+      ],
+      "reasoning": 1,
+      "cached": 0,
+      "server": {
+        "prompt_n": 1347,
+        "prompt_ms": 144.827,
+        "predicted_n": 28,
+        "predicted_ms": 128.842,
+        "ttft_ms": 145.989,
+        "total_ms": 274.832,
+        "cache_n": 0,
+        "draft_n": 24,
+        "draft_n_accepted": 15,
+        "preempted_ms": 0.0
+      },
+      "fingerprint": "radiance-2.5.0"
+    },
+    {
+      "scenario": "S1",
+      "request": "64b65483a9c85916",
+      "tokens": [
+        1506,
+        44
+      ],
+      "ttft_ms": 188,
+      "elapsed_ms": 338,
+      "headers_ms": 2,
+      "req": {
+        "bytes": 6233,
+        "messages": 4,
+        "tools": 4,
+        "max_tokens": 2048,
+        "stream": true,
+        "temperature": null,
+        "top_p": null,
+        "seed": null,
+        "reasoning_effort": null
+      },
+      "finish": [
+        "tool_calls"
+      ],
+      "reasoning": 1,
+      "cached": 0,
+      "server": {
+        "prompt_n": 1506,
+        "prompt_ms": 149.259,
+        "predicted_n": 44,
+        "predicted_ms": 186.521,
+        "ttft_ms": 150.594,
+        "total_ms": 337.115,
+        "cache_n": 0,
+        "draft_n": 36,
+        "draft_n_accepted": 25,
+        "preempted_ms": 0.0
+      },
+      "fingerprint": "radiance-2.5.0"
+    }
+  ],
+  "gpu_samples": 94,
+  "provider": {
+    "model_file": "qwen4-35b-a3b-iq4r-v4.rad",
+    "max_model_len": 262144,
+    "n_ctx": 262144,
+    "total_slots": 1,
+    "build": "radiance 2.5.0",
+    "defaults": {
+      "temperature": 1.0,
+      "top_k": 20,
+      "top_p": 0.949999988079071,
+      "min_p": 0.0
+    },
+    "state_before": "resident",
+    "state_after": "resident",
+    "delta": {
+      "wait_seconds_sum": 0.0,
+      "wait_seconds_count": 2.0,
+      "loads_total": 0.0,
+      "unloads_total": 0.0,
+      "parks_total": 0.0,
+      "load_failures_total": 0.0
+    },
+    "after": {
+      "model_resident": 1.0,
+      "vram_bytes": 24466729480.0,
+      "load_seconds": 8.49072
+    }
+  },
+  "gpu_sample_interval_ms": 200,
+  "gpu_busy_mean_pct": 6.23,
+  "vram_total_bytes": 34208743424,
+  "gpu_busy_peak_pct": 100,
+  "vram_peak_bytes": 26289893376
+}

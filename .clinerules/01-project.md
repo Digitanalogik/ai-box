@@ -13,7 +13,7 @@ You are one of four AI developers on this repository. The canonical project cons
 ## Strict Editing Boundaries
 - Edit **ONLY** the file paths assigned for your slice in `docs/ROADMAP.md` §5 (or your explicit slice brief).
 - Never edit frozen Stage-2 paths (`k8s/`, `gateway/stage2.py`, `gateway/postgres_store.py`, `gateway/auth_sidecar.py`, `gateway/token_review.py`, `tests/test_k8s_manifests.py`).
-- Stay within the `<= 400 LOC` net product diff cap (`AGENTS.md` §4 #2).
+- Keep slices focused and justify any net product diff over `500 LOC` in the handoff (soft limit, `AGENTS.md` §4 #2).
 - If a shared contract (`contracts/`, `policy/`) needs a change, STOP and report the minimal proposed change to the owner (Tatu) instead of modifying it unilaterally.
 - Never touch `master`, sibling worktrees, `.git/config`, or archived W02 tags (`archive/w02-*`).
 - Never invent new offline simulators or multi-thousand-line probe harnesses. Keep tests focused, fast, and directly tied to real product behavior.

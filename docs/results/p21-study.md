@@ -86,3 +86,11 @@ Claude Opus 5.5 reviewed `2c090b0` independently of the author, on the workstati
 | NIC-less run copy | An ephemeral copy of `agent-sandbox-step4-r2` with `eth0` masked had only `lo` and `docker0`, no default route and no DNS. The Incus agent answered after 5.3 s and Docker after 5.5 s. A `runsc` container ran on an internal network. The admission check accepted this copy and refused the lab VM, the stopped template and an unknown name. A second copy followed the updated runbook with a witness built with musl 1.2.5 and passed all 7 Docker tests, including the seccheck control. Its witness digest `3a3aa603…` differs from the recorded `4e32a604…`, so the build is not reproducible across toolchains. |
 
 The review commit makes run copies NIC-less (`C1`), imports scorecards as content and renders them on the host (`C2`), admits only a named, running ephemeral VM (`C4`) and adds the hostile-guest tests (`C7`). The owner deferred the other findings to [P2.8](../ROADMAP.md). The recorded runs stand as measured. They used a guest-side link-down instead of a masked device.
+
+## Update 2026-12-18
+
+The [supervised live round](live-round-2026-12-18.md) ran the updated runbook end to end in a NIC-less copy and passed 9 of 9 tasks with the same output digests ([task records](lr-task-records.json)). It changes three readings above:
+
+- **execve exits are attempts.** The pinned gVisor reports `errno 0` on failed execve exits, for raw and typed points alike.
+- **Sampling.** Pi sends no `temperature` or `top_p`. The server reports temperature 1.0, top_k 20 and top_p 0.95 as its defaults, so the matching digests came from sampled decoding.
+- **Weights.** The service now reports the file it serves. That file's on-disk SHA-256 is recorded, though which file is served remains the service's self-report.

@@ -3,6 +3,7 @@ Decode lab frames in memory only. Do not export the decoded object.
 No endpoint, raw-frame storage or authorization capability.
 """
 import hashlib
+import ipaddress
 import struct
 
 MAX_FRAME = 1 << 20          # bytes per frame accepted from the sink
@@ -11,7 +12,8 @@ MAX_DEPTH = 4
 HEADER = struct.Struct("<HHI")
 TYPES = {1: "CONTAINER_START", 2: "SENTRY_CLONE", 3: "SENTRY_EXEC",
          4: "SENTRY_EXIT_NOTIFY_PARENT", 5: "SENTRY_TASK_EXIT", 6: "SYSCALL_RAW",
-         7: "SYSCALL_OPEN", 8: "SYSCALL_CLOSE", 9: "SYSCALL_READ", 34: "SYSCALL_WRITE"}
+         7: "SYSCALL_OPEN", 8: "SYSCALL_CLOSE", 9: "SYSCALL_READ", 10: "SYSCALL_CONNECT",
+         11: "SYSCALL_EXECVE", 12: "SYSCALL_SOCKET", 34: "SYSCALL_WRITE"}
 
 CRED = {1: ("real_uid", "u"), 2: ("effective_uid", "u"), 3: ("saved_uid", "u"),
         4: ("real_gid", "u"), 5: ("effective_gid", "u"), 6: ("saved_gid", "u")}
@@ -36,7 +38,29 @@ SCHEMAS = {
     34: {1: ("context_data", CTX), 2: ("exit", EXIT), 3: ("sysno", "u"), 4: ("fd", "i"),
          5: ("fd_path", "s"), 6: ("count", "u"), 7: ("has_offset", "b"), 8: ("offset", "i"),
          9: ("flags", "u")},
+    # points/syscall.proto at release-20261207.4: Connect, Execve and Socket.
+    10: {1: ("context_data", CTX), 2: ("exit", EXIT), 3: ("sysno", "u"), 4: ("fd", "i"),
+         5: ("fd_path", "s"), 6: ("address", "addr")},
+    11: {1: ("context_data", CTX), 2: ("exit", EXIT), 3: ("sysno", "u"), 4: ("fd", "i"),
+         5: ("fd_path", "s"), 6: ("pathname", "s"), 7: ("argv", "args"), 8: ("envv", "env"),
+         9: ("flags", "u")},
+    12: {1: ("context_data", CTX), 2: ("exit", EXIT), 3: ("sysno", "u"), 4: ("domain", "i"),
+         5: ("type", "i"), 6: ("protocol", "i")},
 }
+
+
+def sockaddr(raw):
+    """Family, port and IP of a raw sockaddr. A Unix socket path is never kept."""
+    fam = int.from_bytes(raw[:2], "little") if len(raw) >= 2 else None
+    if fam == 2 and len(raw) >= 8:
+        return {"family": "inet", "port": int.from_bytes(raw[2:4], "big"),
+                "ip": str(ipaddress.IPv4Address(raw[4:8]))}
+    if fam == 10 and len(raw) >= 24:
+        return {"family": "inet6", "port": int.from_bytes(raw[2:4], "big"),
+                "ip": str(ipaddress.IPv6Address(raw[8:24]))}
+    if fam == 1:
+        return {"family": "unix", "abstract": len(raw) > 2 and raw[2] == 0}
+    return {"family": None if fam is None else f"af{fam}"}
 
 
 def varint(buf, i):
@@ -103,25 +127,28 @@ def decode(buf, schema, depth=0):
             if wtype != 2:
                 raise ValueError(f"{name}: expected a message")
             out[name] = decode(value, kind, depth + 1)
+        elif kind == "addr":
+            if wtype != 2:
+                raise ValueError(f"{name}: expected bytes")
+            out[name] = sockaddr(value)
         elif kind in ("s", "args", "env"):
             if wtype != 2:
                 raise ValueError(f"{name}: expected bytes")
-            if len(value) > MAX_STR:
-                raise ValueError("oversized string")
-            text = value.decode("utf-8")
-            if kind == "s":
-                out[name] = text[:MAX_STR]
-            elif kind == "args":
-                args.append(text)
-            else:
+            if kind == "args":
+                args.append(value)  # raw bytes: a long or binary argument is legal, never decoded
+            elif kind == "env":
                 env += 1          # environment values are never stored
+            elif len(value) > MAX_STR:
+                raise ValueError("oversized string")
+            else:
+                out[name] = value.decode("utf-8")[:MAX_STR]
         else:
             if wtype != 0:
                 raise ValueError(f"{name}: expected a varint")
             out[name] = signed(value) if kind == "i" else bool(value) if kind == "b" else value
     if args:                      # command lines are digested, not stored (D56)
         out["argc"] = len(args)
-        out["args_sha256"] = hashlib.sha256("\0".join(args).encode()).hexdigest()
+        out["args_sha256"] = hashlib.sha256(b"\0".join(args)).hexdigest()
     if env:
         out["env_count"] = env
     return out
@@ -145,7 +172,7 @@ def decode_frame(data):
         fields = decode(memoryview(data)[size:], schema)
     except (ValueError, IndexError) as exc:
         return header, name, None, f"decode: {exc}"[:200]
-    if mtype in (6, 7, 8, 9, 34):
+    if mtype in (6, 7, 8, 9, 10, 11, 12, 34):
         fields["phase"] = "exit" if "exit" in fields else "enter"
         if "exit" in fields:
             fields["exit"].setdefault("result", 0)

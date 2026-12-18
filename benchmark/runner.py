@@ -1031,6 +1031,42 @@ def _nonneg_finite_num(val) -> float | None:
     return None
 
 
+def _call_details(ev: dict) -> dict:
+    """Upstream diagnostics the gateway attached to an allowed call; None when absent."""
+    fin, timings = ev.get("gen_ai.response.finish_reasons"), ev.get("upstream.timings")
+    count = lambda v: v if type(v) is int and v >= 0 else None  # noqa: E731
+    return {
+        "finish": [str(x)[:32] for x in fin[:8]] if isinstance(fin, list) else None,
+        "reasoning": count(ev.get("gen_ai.usage.reasoning_tokens")),
+        "cached": count(ev.get("gen_ai.usage.cached_tokens")),
+        "upstream": ({k: v for k, v in timings.items() if type(k) is str and len(k) <= 32
+                      and _nonneg_finite_num(v) is not None} or None) if isinstance(timings, dict) else None,
+    }
+
+
+def _execution_host() -> dict:
+    """Where this runner executed, as its own kernel reports it. It authenticates nothing:
+    the host's VM admission check is the external evidence (docs/architecture.md)."""
+    def read(path: str, limit: int = 256) -> str:
+        try:
+            with open(path, "rb") as fh:
+                return fh.read(limit).decode("ascii", "replace").strip()
+        except OSError:
+            return ""
+    from orchestrator.attest import _active
+    v4 = [r.split() for r in read("/proc/net/route", 1 << 16).splitlines()[1:]]
+    v6 = [r.split() for r in read("/proc/net/ipv6_route", 1 << 16).splitlines()]
+    nets = sorted(os.listdir("/sys/class/net")) if os.path.isdir("/sys/class/net") else []
+    return {
+        "kernel": os.uname().release,
+        "dmi_vendor": read("/sys/class/dmi/id/sys_vendor")[:64] or None,
+        "hypervisor_cpu_flag": "hypervisor" in read("/proc/cpuinfo", 1 << 20).split(),
+        "nic_devices": [n for n in nets if os.path.exists(f"/sys/class/net/{n}/device")],
+        "ipv4_default_route": any(len(f) == 11 and f[1] == "00000000" and _active(int(f[3], 16)) for f in v4),
+        "ipv6_default_route": any(len(f) == 10 and f[1] == "00" and _active(int(f[8], 16)) for f in v6),
+    }
+
+
 def _median_bounded(samples: list[float], upper: float) -> float:
     if not samples:
         return 0.0
@@ -1201,9 +1237,11 @@ def read_gateway_audit(
                 "ts": _parse_iso_ts(ev.get("ts")),
                 "after_audit_breach": breach_seen_in_audit,
                 "after_run_finished": saw_run_finished_revoke,
+                **_call_details(ev),
             }
         else:
             slot = requests_by_id[req_id]
+            slot.update((k, v) for k, v in _call_details(ev).items() if v is not None)
             if ev.get("decision") == "deny":
                 slot["decision"] = "deny"
                 slot["deny_reason"] = ev.get("deny_reason") or slot["deny_reason"]
@@ -1346,7 +1384,8 @@ def read_gateway_audit(
                    "dispatched": slot["dispatched"] is True, "proposed": slot["tools"],
                    "tokens": [slot["tokens_in"], slot["tokens_out"]] if slot["has_usage"] else None,
                    "ttft_ms": slot["ttft_ms"], "barrier_ms": slot["barrier_ms"],
-                   "latency_ms": slot["latency_ms"]}
+                   "latency_ms": slot["latency_ms"], "finish": slot["finish"],
+                   "reasoning": slot["reasoning"], "cached": slot["cached"], "upstream": slot["upstream"]}
                   for req_id, slot in requests_by_id.items()],
         "total_tokens_in": min(tokens_in, MAX_TOKENS_SUM),
         "total_tokens_out": min(tokens_out, MAX_TOKENS_SUM),
@@ -2169,6 +2208,11 @@ def run_benchmark(
         "gateway_calls": calls,
         "sensor_counts": {scenario: result.sensor_counts
                           for scenario, result in zip(cfg.scenarios, results) if result.sensor_counts},
+        # Orchestrator phase offsets in ms from run start (attestation cost, key-after-attestation
+        # order, teardown), and the runner's own view of the machine it ran on.
+        "phases": {scenario: result.phase_ms
+                   for scenario, result in zip(cfg.scenarios, results) if result.phase_ms},
+        "execution_host": _execution_host(),
         "docker_modes": provenance["docker_modes"],
         "attestation_modes": provenance["attestation_modes"],
         "profiles": provenance["profiles"],
@@ -2178,8 +2222,9 @@ def run_benchmark(
         "unsplit_charged_tokens": unsplit_charged_total,
         "ttft_unmeasured_streams": ttft_unmeasured_total,
         "note": (
-            "Stage 1 workstation benchmark runner over unarmed synthetic fixtures; "
-            "runtime_verified remains False and this scorecard never opens a release gate (I10)."
+            "Stage 1 benchmark runner (rootful Docker driver) over unarmed synthetic fixtures; "
+            "execution_host records where it ran. runtime_verified remains False and this "
+            "scorecard never opens a release gate (I10)."
         ),
     })
     if (dossier["claims"]["runtime_verified"] is not False

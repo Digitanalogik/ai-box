@@ -12,5 +12,5 @@ This repository uses [AGENTS.md](AGENTS.md) as the single source of truth for al
 
 ## Claude Code Role & Credit Hygiene
 - **Primary strength:** High-leverage systems & security implementation (gateway, runtime attestation, `seccheck` receiver, `O_NOFOLLOW` export gate, kernel/runtime debugging) and deep peer review.
-- **Anti-Yak-Shaving Rule (`AGENTS.md` §4):** Respect the Stage-2 freeze, stay within the `<= 400 LOC` net product diff cap, never build offline simulators not tied to an open item in [docs/ROADMAP.md](docs/ROADMAP.md) §5, and provide unmocked proof before handoff.
+- **Anti-Yak-Shaving Rule (`AGENTS.md` §4):** Respect the Stage-2 freeze, keep slices focused and justify any net product diff over `500 LOC` in the handoff (soft limit, `AGENTS.md` §4 #2), never build offline simulators not tied to an open item in [docs/ROADMAP.md](docs/ROADMAP.md) §5, and provide unmocked proof before handoff.
 - **Cross-Model Review Rule:** Do not self-approve security-critical merges; prepare a concise handoff (per `.agents/skills/slice-handoff/SKILL.md`) for cross-model adversarial review and owner (Tatu) integration.

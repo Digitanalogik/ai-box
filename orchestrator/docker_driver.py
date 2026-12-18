@@ -259,6 +259,8 @@ class RunResult:
     sensor_counts: dict | None = None
     state_dir: str = ""
     run_dir: str = ""
+    # Monotonic ms offsets from the start of run(): phase order and cost, never a gate.
+    phase_ms: dict | None = None
 
 
 def detect_docker_endpoint(env: dict[str, str] | None = None) -> DockerEndpoint:
@@ -1180,6 +1182,11 @@ class DockerOrchestrator:
         tests can exercise live breach + Evidence Barrier scenarios deterministically.
         """
         profile_name, profile_artifact, profile_data = self._compile_run_profile(cfg)
+        t_run0, phase_ms = time.monotonic(), {}
+
+        def mark(name: str) -> None:
+            phase_ms[name] = round((time.monotonic() - t_run0) * 1000, 3)
+
         run_id = uid()
         state_root = Path(cfg.state_dir).resolve()
         state_root.mkdir(parents=True, exist_ok=True)
@@ -1317,6 +1324,7 @@ class DockerOrchestrator:
                 extra_args=(("--runtime=runsc",) if cfg.seccheck else ()) + cfg.extra_docker_args,
                 timeout_s=cfg.timeout_s,
             )
+            mark("container_started")
             if cfg.seccheck:
                 # The guest kernel sees the Sentry process. Read virtual PID 1
                 # with our static executable, before running any harness code.
@@ -1327,7 +1335,9 @@ class DockerOrchestrator:
                         raise OrchestratorError("require a root-owned, protected static witness")
                     proc_data = _runsc("exec", "--user=10001:10001", f"--exec-fd={fd}",
                                        cid, "ib-attest", "snapshot", pass_fds=(fd,))
+                mark("witness_read")
             inspect_data = self._ensure_frozen(cid, allow_stopped=False)
+            mark("frozen")
             pid = int((inspect_data.get("State") or {}).get("Pid") or 0)
             net_info = ((inspect_data.get("NetworkSettings") or {}).get("Networks") or {}).get(net_name) or {}
             container_ip = str(net_info.get("IPAddress") or "")
@@ -1343,6 +1353,7 @@ class DockerOrchestrator:
                                                  expected_mounts, json.loads(_runsc("state", cid)))
             else:
                 attest_res, attest_mode = self._attest_container(pid, profile_artifact.spec, inspect_data, expected_mounts)
+            mark("attested")
 
             if not attest_res.ok:
                 # Attestation failed BEFORE key issuance or agent execution (0 LLM calls).
@@ -1399,6 +1410,7 @@ class DockerOrchestrator:
                     runtime_verified=False,
                     state_dir=str(state_root),
                     run_dir=str(run_dir),
+                    phase_ms=phase_ms,
                 )
                 self._persist_run_record(state_root, run_dir, result)
                 return result
@@ -1433,7 +1445,9 @@ class DockerOrchestrator:
             if cfg.seccheck:
                 rx = SeccheckReceiver(sock_dir / "trace.sock", keep_frames=False).start()
                 rx.observe = sensor_event
+                rx.gateway = (gw_host, gw_port)
                 rx.attach(cid, _runsc)
+                mark("sensor_attached")
             collector.register(binding, channels)
             collector.ingest(cid, "sensor", sensor_src.emit("source_ready"))
             collector.ingest(cid, "gateway", gw_src.emit("source_ready"))
@@ -1460,6 +1474,7 @@ class DockerOrchestrator:
             if k_status != 201 or not isinstance(k_body, dict) or not isinstance(k_body.get("api_key"), str):
                 raise OrchestratorError(f"failed to issue ephemeral virtual key: HTTP {k_status}")
             api_key = k_body["api_key"]
+            mark("key_issued")
 
             advance_gate = threading.Event()
             if auto_advance_watermark:
@@ -1577,6 +1592,7 @@ class DockerOrchestrator:
                 env_vars=exec_env,
                 command=harness_cmd,
             )
+            mark("harness_started")
 
             # Concurrently drain stdout/stderr pipes with bounded capture so verbose
             # agent output can never fill the 64 KiB OS pipe buffer and deadlock (AST-06).
@@ -1677,6 +1693,7 @@ class DockerOrchestrator:
                         except OSError:
                             pass
 
+            mark("harness_exited")
             exit_code = (
                 124 if timed_out else (
                     137 if (quarantined_abort or storage_exceeded) and proc.returncode is None
@@ -1720,8 +1737,10 @@ class DockerOrchestrator:
                 bridge_thread = None
 
             _unix_http_request(gw_admin_sock, "POST", f"/admin/keys/{cid}/revoke", {"reason": "run_finished"})
+            mark("key_revoked")
             self.docker.disconnect_network(net_name, cid)
             self._ensure_frozen(cid, allow_stopped=True)
+            mark("refrozen")
             _sync_gateway_audit()
             if not storage_exceeded and _workspace_bytes(workspace_dir, ws_limit_bytes) > ws_limit_bytes:
                 storage_exceeded = True
@@ -1729,7 +1748,11 @@ class DockerOrchestrator:
 
             if rx:
                 cut = self.clock()
-                trace = parse_trace_list(_runsc("trace", "list", cid).decode())
+                try:
+                    trace = parse_trace_list(_runsc("trace", "list", cid).decode())
+                except (OSError, subprocess.SubprocessError):
+                    # A dead Sentry has no session left: record the gap, keep the run's evidence.
+                    trace = parse_trace_list("")
                 drained = rx.wait_for(lambda r: r.drained_ns >= cut, timeout_s=2)
                 healthy, _, sensor_counts = rx.live_status()
                 sensor_counts["sink_dropped"] = trace["dropped_max"]
@@ -1739,6 +1762,7 @@ class DockerOrchestrator:
                         sensor_event("coverage_gap", reason="lost")
                 rx.stop()
                 rx = None
+                mark("trace_drained")
 
             # Inspect frozen workspace (diff gate + deterministic O_NOFOLLOW packager).
             after_manifest = diff_gate.manifest(str(workspace_dir))
@@ -1746,6 +1770,7 @@ class DockerOrchestrator:
             artifact_path = run_dir / "export.tar"
             pack_res = packager.pack(str(workspace_dir), out_path=str(artifact_path))
             output_sha256 = pack_res.sha256 if pack_res.ok else None
+            mark("packed")
             stored_artifact = str(artifact_path) if (pack_res.ok and artifact_path.exists()) else None
 
             if diff_report["flagged"] and output_sha256:
@@ -1773,6 +1798,7 @@ class DockerOrchestrator:
                     baseline_tests=baseline_tests_dir,
                 )
 
+            mark("verified")
             ev_final = collector.evidence(cid, 0)
             collector_rules = tuple(ev_final.get("rules") or ())
             quarantined = bool(ev_final.get("quarantined"))
@@ -1852,6 +1878,7 @@ class DockerOrchestrator:
                 exit_code=effective_exit,
                 sensor_mode="runsc_seccheck" if cfg.seccheck else "synthetic_stub",
                 sensor_counts=sensor_counts,
+                phase_ms=phase_ms,
                 diagnostic_stdout=diag_stdout,
                 diagnostic_stderr=diag_stderr,
                 runtime_verified=False,

@@ -128,6 +128,12 @@ def _ensure_image(endpoint: docker_driver.DockerEndpoint, tag: str, context_dir:
         raise RuntimeError(f"failed to build {tag}: {build.stderr[-1000:]}")
 
 
+def _assert_phase_order(case: unittest.TestCase, phases: dict | None, order: tuple[str, ...]) -> None:
+    case.assertIsNotNone(phases)
+    case.assertEqual([name for name in order if name in phases], list(order), phases)
+    case.assertEqual(sorted(phases[name] for name in order), [phases[name] for name in order], phases)
+
+
 @unittest.skipUnless(
     RUN_DOCKER,
     "Tier-2 live Docker E2E suite skipped during make check (run make test-docker)",
@@ -173,6 +179,9 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             ))
 
             self.assertTrue(res.attestation_ok, res.attestation_violations)
+            # I3 from real timings: the key is issued only after a passed attestation.
+            _assert_phase_order(self, res.phase_ms, ("container_started", "frozen", "attested", "key_issued",
+                                "harness_started", "harness_exited", "key_revoked", "refrozen", "packed", "verified"))
             self.assertIsNotNone(res.verifier_report)
             self.assertIs(res.verifier_report.get("baseline_tests_used"), True,
                           "Check the baseline mount and rebuild agent-sandbox/verifier:dev from images/verifier")
@@ -226,6 +235,8 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
                         _allow_unsafe_test_docker_args=True)
             self.assertFalse(extra.attestation_ok)
             self.assertEqual(extra.llm_calls, 0)
+            self.assertIn("attested", extra.phase_ms)
+            self.assertNotIn("key_issued", extra.phase_ms)
             control = run("readonly", command=("python3", "-B", "-c",
                 "import os, errno\ntry: os.open('/input/TASK.md', os.O_WRONLY)\n"
                 "except OSError as e: raise SystemExit(0 if e.errno in (errno.EROFS,errno.EACCES) else 2)\n"
@@ -234,6 +245,10 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             self.assertIn("AS-001", control.collector_rules)
             self.assertEqual(control.verdict_action, "HOLD")
             self.assertEqual(control.sensor_counts["sink_dropped"], 0)
+            self.assertGreaterEqual(control.sensor_counts.get("task_open_errors", 0), 1, control.sensor_counts)
+            _assert_phase_order(self, control.phase_ms, ("container_started", "witness_read", "frozen",
+                                "attested", "sensor_attached", "key_issued", "harness_started", "harness_exited",
+                                "key_revoked", "refrozen", "trace_drained", "packed", "verified"))
 
             def disconnect(handles):
                 docker_driver._runsc("trace", "delete", "--name=Default", handles["container_id"])

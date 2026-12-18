@@ -2,14 +2,16 @@
 
 **Claim under test:** "`<1 ms` `/proc` attestation". `docs/architecture.md` made this claim until P2.1, and it still appeared in the Finnish SVGs and marketing copy. It had never been measured: `orchestrator/attest.py` has no timing code and runs record only the boolean `attestation_ok`.
 
-**Result:** on the `runc` path, a successful attestation of a real container takes **~0.92 ms at the median and 1.0–1.2 ms at p95**. The accurate statement is "about 1 ms", not "`<1 ms`". The gVisor (`runsc`) path, which is the D1 production runtime, is **not measured**, and no number should be quoted for it.
+**Result:** on the `runc` path, a successful attestation of a real container takes **~0.92 ms at the median and 1.0–1.2 ms at p95**. The accurate statement is "about 1 ms", not "`<1 ms`". The gVisor (`runsc`) path, which is the D1 production runtime, was **not measured** in this log.
+
+**Update 2026-12-18.** The [live round](live-round-2026-12-18.md) measured the runsc path on 33 real held containers in a NIC-less run VM. From container start to attested takes 44.9 ms at p50 and 55.1 ms at p95. Of that, the witness `runsc exec` takes 13.4 ms, `docker pause` plus inspect 28.6 ms, and the check 2.4 ms. The key follows 84 ms after container start. Quote "about 45 ms under gVisor" and "about 1 ms under runc" separately.
 
 ## Scope
 
 | Runtime path | Attestation call | Measured? |
 |---|---|---|
 | `runc` (`seccheck=False`) | `DockerOrchestrator._attest_container`: a direct `attest_pid` attempt, then on rootful Docker the in-process `proc_plus_docker_inspect` resolver (`os.lstat` of bind sources over already-fetched inspect data) and a second pinned `attest_pid` with full per-mount checks | **yes** |
-| `runsc` (`seccheck=True`, D1 production) | `runsc exec --exec-fd` of the static `ib-attest` probe, plus `runsc state`, plus `attest.attest_runsc` | **no**: needs the offline runsc VM, and the test is skipped on the workstation. Two `runsc` process launches dominate this path. |
+| `runsc` (`seccheck=True`, D1 production) | `runsc exec --exec-fd` of the static `ib-attest` probe, plus `runsc state`, plus `attest.attest_runsc` | **not in this log** (offline runsc VM only). Measured 2026-12-18, see the update above. |
 
 Both paths exclude container start, `_ensure_frozen` (`docker pause` + `docker inspect` subprocesses) and key issuance.
 
@@ -59,4 +61,4 @@ The skipped test is `test_runsc_read_only_control_and_outage` (offline runsc VM 
 ## Changes made with this log
 
 - The number was removed from `docs/images/04-ylatason-arkkitehtuuri-fi.svg` and `docs/images/05-kerroseristys-ja-eteneminen-fi.svg`, because it does not hold for the production runtime.
-- Follow-up (owner): marketing copy should say "about 1 ms on `runc`" or drop the number. A gVisor figure needs a VM run first.
+- Follow-up (owner): marketing copy should say "about 1 ms on `runc`" or drop the number. The gVisor figure (about 45 ms) is in the 2026-12-18 update.
