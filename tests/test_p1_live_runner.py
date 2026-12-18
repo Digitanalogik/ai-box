@@ -64,20 +64,37 @@ class P1LiveRunnerTests(unittest.TestCase):
         body = json.dumps({"messages": [{}, {}], "max_tokens": 9, "stream": True, "temperature": 0}).encode()
         self.assertEqual(spike._request_meta(body), dict(bytes=len(body), messages=2, tools=0, max_tokens=9,
                          stream=True, temperature=0, top_p=None, seed=None, reasoning_effort=None))
+        engine = ('vllm:prompt_tokens_total{{model_name="qwen4",engine="0"}} {}\n'
+                  'vllm:prompt_tokens_total{{model_name="x",engine="0"}} 9\nvllm:num_requests_running'
+                  '{{model_name="qwen4",engine="0"}} 1\nvllm:request_success_total{{model_name="qwen4",'
+                  'engine="0",finished_reason="stop"}} {}\n').format
         pages = iter([b'radiance_fleet_loads_total{model="qwen4"} 0\nradiance_fleet_loads_total{model="x"} 5\n'
-                      b'radiance_fleet_wait_seconds_bucket{model="qwen4",le="1"} 1\n', b'{"models":{"qwen4":"cold"}}',
+                      b'radiance_fleet_wait_seconds_bucket{model="qwen4",le="1"} 1\n' + engine(100, 1).encode(),
+                      b'{"models":{"qwen4":"cold"}}', engine(137, 2).encode() +
                       b'radiance_fleet_loads_total{model="qwen4"} 1\nradiance_fleet_vram_bytes{model="qwen4"} 7\n',
                       b'{"models":{"qwen4":"warm"}}', b'{"root":"/srv/m/q.rad","max_model_len":8}',
                       b'{"model_path":"/srv/m/q.rad","total_slots":1,"default_generation_settings":'
                       b'{"n_ctx":8,"params":{"temperature":1.0}}}'])
         with mock.patch.object(spike, "_radiance", side_effect=lambda *_a, **_k: next(pages)):
             before = spike._fleet("k")
-            self.assertEqual(before, {"loads_total": 0.0, "state": "cold"})
+            self.assertEqual(before, {"loads_total": 0.0, "prompt_tokens_total": 100.0, "requests_stop_total": 1.0,
+                                      "state": "cold"})
             seen = spike._provider("k", before)
-        self.assertEqual((seen["model_file"], seen["n_ctx"], seen["delta"], seen["after"]["vram_bytes"]),
-                         ("q.rad", 8, {"loads_total": 1.0}, 7.0))
+        self.assertEqual((seen["model_file"], seen["n_ctx"], seen["after"]["vram_bytes"]), ("q.rad", 8, 7.0))
+        self.assertEqual(seen["delta"], {"loads_total": 1.0, "prompt_tokens_total": 37.0, "requests_stop_total": 1.0})
         self.assertEqual((seen["state_before"], seen["state_after"], seen["defaults"]["temperature"]),
                          ("cold", "warm", 1.0))
+        # The engine counters settle a session only when every token and outcome is the host's own.
+        rows = [{"tokens": [37, 28], "cached": None, "finish": ["stop"]}]
+        exact = {"prompt_tokens_total": 37.0, "generated_tokens_total": 28.0, "cached_tokens_total": 0.0,
+                 "requests_stop_total": 1.0, "requests_abort_total": 0.0, "disconnects_total": 0.0}
+        self.assertTrue(spike._usage_check(rows, exact)["settled"])
+        for drift, gap in (({"requests_stop_total": 2.0}, {"stop": 1}), ({"generated_tokens_total": 30.0},
+                           {"generated": 2}), ({"disconnects_total": 1.0}, {}), ({"prompt_tokens_total": 0.0},
+                           {"prompt": -37})):
+            check = spike._usage_check(rows, dict(exact, **drift))
+            self.assertEqual((check["settled"], check["unaccounted"]), (False, gap))
+        self.assertFalse(spike._usage_check(rows, {"loads_total": 0.0})["settled"])  # counters unavailable
 
     def test_sensor_table_distinguishes_tool_intent_and_execution(self):
         from tests.test_benchmark import SUITE_RECORDS
@@ -552,6 +569,39 @@ class HostRelayTests(unittest.TestCase):
             self.assertTrue(opened)
             self.assertIn(expected, message)
         self.assertIn("local:ib-test", (self.dir / "exec").read_text())
+
+    def test_stream_cut_keeps_the_host_ledger_and_leaves_usage_unsettled(self):
+        from tools import m2_d1_spike as spike
+        task = runner._scenario_task_id("relay-test", "pi", "S1")
+        body = json.dumps({"model": "qwen4", "messages": [{"role": "user", "content": "3 + 4"}],
+                           "max_tokens": 64, "stream": True}).encode()
+        (self.dir / "incus").write_text('#!/bin/sh\nd=$(dirname "$0")\n[ "$1" = query ] && exec cat "$d/vm.json"\n'
+                                        'exec 3>&1\ncat "$d/frame"\nexec cat >/dev/null\n')
+        (self.dir / "vm.json").write_text(json.dumps(self.VM))
+        (self.dir / "frame").write_bytes(f"{task} 0f8fad5b-d9cb-469f-a165-70867728950e {len(body)}\n".encode() + body)
+        part = b'data: {"choices":[{"index":0,"delta":{"content":"7"}}]}\n\n'
+        self.http.side_effect = None
+        self.http.return_value.getresponse.return_value = mock.Mock(
+            status=200, getheader=mock.Mock(return_value="text/event-stream"),
+            read1=mock.Mock(side_effect=[part, http.client.IncompleteRead(b"")]))
+        counters = ('vllm:prompt_tokens_total{{model_name="qwen4",engine="0"}} {}\nvllm:generation_tokens_total'
+                    '{{model_name="qwen4",engine="0"}} {}\nvllm:request_success_total{{model_name="qwen4",engine="0",'
+                    'finished_reason="abort"}} {}\nradiance:client_disconnect_total{{model_name="qwen4",engine="0"}} {}'
+                    '\n').format
+        pages = {"/metrics": [counters(100, 50, 0, 0).encode(), counters(137, 78, 1, 1).encode()],
+                 "/health": [b"{}", b"{}"], "/v1/models/qwen4": [b"{}"], "/props?model=qwen4": [b"{}"]}
+        out = io.StringIO()
+        with (mock.patch.object(spike, "_radiance", side_effect=lambda path, *_a, **_k: pages[path].pop(0)),
+              mock.patch.object(spike.time, "sleep"), contextlib.redirect_stdout(out),
+              self.assertRaisesRegex(SystemExit, "session aborted, usage not settled: IncompleteRead")):
+            spike.main(["pi", "--run-id", "relay-test", "--vm", "local:ib-test"])
+        ledger = json.loads(out.getvalue())
+        self.http.assert_called_once()
+        self.assertEqual((ledger["matched"], ledger["requests"], ledger["inflight"]["relayed_bytes"]),
+                         (False, [], len(part)))
+        self.assertEqual(ledger["usage_check"]["unaccounted"], {"prompt": 37, "generated": 28, "abort": 1})
+        self.assertEqual((ledger["usage_check"]["disconnects"], ledger["usage_check"]["settled"]), (1, False))
+        self.assertNotIn("sk-test-not-real", out.getvalue())
 
 
 if __name__ == "__main__":

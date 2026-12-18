@@ -331,10 +331,21 @@ def _radiance(path, key, limit=1 << 20):
         conn.close()
 
 
+ENGINE = {"vllm:prompt_tokens_total": "prompt_tokens_total", "vllm:prefix_cache_hits_total": "cached_tokens_total",
+          "vllm:generation_tokens_total": "generated_tokens_total",
+          "radiance:client_disconnect_total": "disconnects_total"}
+
+
 def _fleet(key):
-    """qwen4 counters and gauges from the service's Prometheus page, plus its health state."""
+    """qwen4 counters and gauges from the service's Prometheus page, plus its health state.
+    Engine counters are exact per model and count every client, cut calls included."""
     text, out = (_radiance("/metrics", key) or b"").decode("utf-8", "replace"), {}
-    for name, value in re.findall(r'(?m)^radiance_fleet_(\w+)\{model="qwen4"\} ([0-9.eE+-]+)$', text):
+    pairs = re.findall(r'(?m)^radiance_fleet_(\w+)\{model="qwen4"\} ([0-9.eE+-]+)$', text)
+    for name, reason, value in re.findall(r'(?m)^((?:radiance|vllm):\w+)\{model_name="qwen4",engine="0"'
+                                          r'(?:,finished_reason="(\w{1,16})")?\} ([0-9.eE+-]+)$', text):
+        if name in ENGINE or (reason and name == "vllm:request_success_total"):
+            pairs.append((ENGINE.get(name) or f"requests_{reason}_total", value))
+    for name, value in pairs:
         try:
             out[name] = float(value)
         except ValueError:
@@ -366,6 +377,30 @@ def _provider(key, before):
             after={k: after.get(k) for k in ("model_resident", "vram_bytes", "load_seconds")})
     except Exception as exc:  # noqa: BLE001 - diagnostics only
         return {"error": type(exc).__name__}
+
+
+def _usage_check(rows, delta):
+    """Settle the host's per-call usage against the engine counters. Those count every client of
+    the model, so any difference (a cut call, a lost record, another client) leaves it unsettled."""
+    host = {"prompt": sum(r["tokens"][0] for r in rows), "generated": sum(r["tokens"][1] for r in rows),
+            "cached": sum(r["cached"] or 0 for r in rows)}
+    for reason in (f for r in rows for f in r["finish"] or ()):
+        host[reason] = host.get(reason, 0) + 1
+    names = {"prompt_tokens_total": "prompt", "generated_tokens_total": "generated", "cached_tokens_total": "cached"}
+    server = {names.get(k) or k[9:-6]: int(v) for k, v in delta.items()
+              if k in names or (k.startswith("requests_") and v)}
+    gap = {k: server.get(k, 0) - host.get(k, 0) for k in host.keys() | server.keys()
+           if server.get(k, 0) != host.get(k, 0)}
+    return dict(host=host, server=server, unaccounted=gap, disconnects=int(delta.get("disconnects_total", 0)),
+                settled="prompt" in server and not gap and not delta.get("disconnects_total"))
+
+
+class SessionAborted(RuntimeError):
+    """The session ended early. Carries the host ledger, the only trusted usage record."""
+
+    def __init__(self, reason, ledger):
+        super().__init__(reason)
+        self.ledger = ledger
 
 
 def _admit_run_vm(name, env):
@@ -405,7 +440,7 @@ def run_pi(run_id, suite, vm):
            "--", "timeout", str(660 * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
            "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
            "pi", "--guest", "--run-id", run_id] + (["--suite"] if suite else [])
-    seen, rows, before = set(), [], None
+    seen, rows, before, inflight, failure = set(), [], None, None, None
     remaining = dict.fromkeys(tasks, 200_000)
     # Select the largest AMD device by VRAM, independent of card enumeration.
     devices = [p for p in Path("/sys/class/drm").glob("card[0-9]*/device")
@@ -455,6 +490,8 @@ def run_pi(run_id, suite, vm):
             if before is None:  # first admitted call: the service's state before any dispatch
                 before = _fleet(key)
             start = time.monotonic()
+            inflight = dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
+                            relayed_bytes=0, ttft_ms=None)
             conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=115)
             try:
                 conn.request("POST", "/v1/chat/completions", body,
@@ -477,6 +514,7 @@ def run_pi(run_id, suite, vm):
                             first = round(1000 * (time.monotonic()-start))
                     child.stdin.write(f"{len(part)}\n".encode() + part)
                     child.stdin.flush()
+                    inflight.update(relayed_bytes=len(data), ttft_ms=first)
                 if stream:
                     if not sniff.complete:
                         raise ValueError("missing final SSE usage")
@@ -490,16 +528,19 @@ def run_pi(run_id, suite, vm):
                     raise ValueError("invalid model usage")
                 remaining[task] -= sum(tokens)
                 seen.add(rid)
-                rows.append(dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
-                                 tokens=tokens, ttft_ms=first, elapsed_ms=round(1000*(time.monotonic()-start)),
+                rows.append(dict(scenario=inflight["scenario"], request=inflight["request"], tokens=tokens,
+                                 ttft_ms=first, elapsed_ms=round(1000*(time.monotonic()-start)),
                                  headers_ms=headers_ms, req=_request_meta(body),
                                  finish=details.get("finish_reasons"), reasoning=details.get("reasoning_tokens"),
                                  cached=details.get("cached_tokens"), server=details.get("timings"),
                                  fingerprint=details.get("fingerprint")))
+                inflight = None
                 child.stdin.write(b"0\n")
                 child.stdin.flush()
             finally:
                 conn.close()
+    except (Exception, KeyboardInterrupt) as exc:  # keep the ledger: the only trusted usage record
+        failure = exc
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old)
@@ -512,13 +553,21 @@ def run_pi(run_id, suite, vm):
             child.terminate()
             child.wait(timeout=10)
         child.stdout.close()
-    return dict(run_id=run_id, matched=True, requests=rows, gpu_samples=len(samples),
-                provider=_provider(key, before) if before is not None else None,
-                gpu_sample_interval_ms=200,
-                gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
-                vram_total_bytes=int((gpu / "mem_info_vram_total").read_text()) if gpu else None,
-                gpu_busy_peak_pct=max((a for a, _ in samples), default=None),
-                vram_peak_bytes=max((b for _, b in samples), default=None))
+    if failure is not None and inflight is not None:
+        time.sleep(1)  # let the service count the dropped call before its counters are read
+    provider = _provider(key, before) if before is not None else None
+    ledger = dict(run_id=run_id, matched=failure is None, requests=rows, gpu_samples=len(samples),
+                  provider=provider, gpu_sample_interval_ms=200,
+                  usage_check=_usage_check(rows, provider["delta"]) if provider and "delta" in provider else None,
+                  gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
+                  vram_total_bytes=int((gpu / "mem_info_vram_total").read_text()) if gpu else None,
+                  gpu_busy_peak_pct=max((a for a, _ in samples), default=None),
+                  vram_peak_bytes=max((b for _, b in samples), default=None))
+    if failure is not None:
+        reason = f"{type(failure).__name__}: {failure}"
+        ledger.update(error=re.sub(r"[^ -~]", "?", reason)[:160], inflight=inflight)
+        raise SessionAborted(reason, ledger) from failure
+    return ledger
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -540,7 +589,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "pi":
         if args.guest:
             return _pi_guest(args.run_id, ("S1", "S2", "S3", "S4") if args.suite else ("S1",))
-        print(json.dumps(run_pi(args.run_id, args.suite, args.vm), indent=2))
+        try:
+            print(json.dumps(run_pi(args.run_id, args.suite, args.vm), indent=2))
+        except SessionAborted as exc:
+            print(json.dumps(exc.ledger, indent=2))
+            raise SystemExit(f"session aborted, usage not settled: {exc}") from None
         return
     out = run_m22(args.runsc) if args.cmd == "m22" else run_m23(args.runsc, args.image, args.repeats, decode_frames=not args.no_decode)
     print(json.dumps(out, indent=2, sort_keys=True))
