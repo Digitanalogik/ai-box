@@ -62,6 +62,7 @@ from observe.collector import Collector
 from observe.events import Binding, LocalSource, uid
 from observe.wal import Journal
 from orchestrator import attest
+from orchestrator.paths import pin_directory
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 from policy.profiles.compiler import Artifact, compile_profile, verify_profile
 
@@ -417,22 +418,12 @@ def _pin_parent_dirfd(path: Path) -> tuple[int, str]:
         parts = cwd_parts + rel_parts
     if not parts:
         raise OrchestratorError(f"invalid file target path: {raw!r}")
-    filename = parts[-1]
-    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
-        for comp in parts[:-1]:
-            try:
-                nxt_fd = os.open(comp, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=cur_fd)
-            except OSError as exc:
-                raise OrchestratorError(
-                    f"parent component {comp!r} rejected (symlink or non-directory): {exc.strerror}"
-                ) from None
-            os.close(cur_fd)
-            cur_fd = nxt_fd
-        return cur_fd, filename
-    except BaseException:
-        os.close(cur_fd)
-        raise
+        return pin_directory(parts[:-1]), parts[-1]
+    except OSError as exc:
+        raise OrchestratorError(
+            f"parent component {exc.filename!r} rejected (symlink or non-directory): {exc.strerror}"
+        ) from None
 
 
 def _atomic_write_json(path: Path, payload: dict) -> None:

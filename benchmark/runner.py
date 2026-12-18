@@ -63,6 +63,7 @@ from gateway.server import DLP_PATTERNS, PLATFORM_KEY_RX, load_config as load_ga
 from images.harnesses import registry as harness_registry
 from mockllm import mock_llm
 from observe.events import uid, utc
+from orchestrator.paths import pin_directory
 from orchestrator.docker_driver import (
     DATA_CLASS_PROFILES,
     DEFAULT_IMAGE,
@@ -395,54 +396,14 @@ def _open_dir_chain(
     still resolves to the exact ``(st_dev, st_ino)`` observed at pre-flight,
     closing directory-swap TOCTOU races (BR-07). Caller owns the returned fd.
     """
-    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
-        for idx, comp in enumerate(parts):
-            try:
-                nxt_fd = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
-            except FileNotFoundError:
-                if not create_missing:
-                    raise BenchmarkError(
-                        f"{label}: directory component {redact_text(repr(comp))} does not exist"
-                    ) from None
-                if idx < len(expected_inodes):
-                    raise BenchmarkError(
-                        f"{label}: pre-flight ancestor directory vanished before write"
-                    ) from None
-                try:
-                    os.mkdir(comp, dir_mode, dir_fd=cur_fd)
-                except FileExistsError:
-                    pass
-                except OSError as exc:
-                    raise BenchmarkError(
-                        f"{label}: cannot create directory component {redact_text(repr(comp))}: {exc.strerror}"
-                    ) from None
-                try:
-                    nxt_fd = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
-                except OSError as exc:
-                    raise BenchmarkError(
-                        f"{label}: unsafe directory component {redact_text(repr(comp))}: {exc.strerror}"
-                    ) from None
-            except OSError as exc:
-                raise BenchmarkError(
-                    f"{label}: unsafe directory component {redact_text(repr(comp))}: {exc.strerror}"
-                ) from None
-
-            if idx < len(expected_inodes):
-                exp_comp, exp_dev, exp_ino = expected_inodes[idx]
-                st = os.fstat(nxt_fd)
-                if comp != exp_comp or st.st_dev != exp_dev or st.st_ino != exp_ino:
-                    os.close(nxt_fd)
-                    raise BenchmarkError(
-                        f"{label}: ancestor directory identity changed after pre-flight (I8)"
-                    )
-
-            os.close(cur_fd)
-            cur_fd = nxt_fd
-        return cur_fd
-    except BaseException:
-        os.close(cur_fd)
-        raise
+        return pin_directory(parts, create_mode=dir_mode if create_missing else None,
+                             expected_inodes=expected_inodes)
+    except ValueError as exc:
+        raise BenchmarkError(f"{label}: {exc}") from None
+    except OSError as exc:
+        component = redact_text(repr(exc.filename))
+        raise BenchmarkError(f"{label}: unsafe directory component {component}: {exc.strerror}") from None
 
 
 def _inspect_existing_ancestors(

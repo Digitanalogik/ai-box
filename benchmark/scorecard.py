@@ -22,6 +22,7 @@ from pathlib import Path
 from benchmark import fixtures
 from controller.policy import RULES as POLICY_RULES
 from export.diff_gate import has_unsafe_char
+from orchestrator.paths import pin_directory
 
 SCHEMA = "sandbox.benchmark_scorecard.v1"
 SUITE = "unarmed-4-scenario"
@@ -478,39 +479,6 @@ def render_html(dossier):
     return "\n".join(out)
 
 
-def _open_dir_at(path):
-    try:
-        return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except OSError as exc:
-        raise ValueError("unsafe output directory %r: %s" % (path, exc)) from exc
-
-
-def _open_child(parent_fd, name):
-    try:
-        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                       dir_fd=parent_fd)
-    except OSError as exc:
-        raise ValueError("unsafe output directory %r: %s" % (name, exc)) from exc
-
-
-def _open_chain(parent_fd, parts):
-    """Pin/create ``parts`` under ``parent_fd``; closes the fd on any error."""
-    fd = os.dup(parent_fd)
-    try:
-        for part in parts:
-            try:
-                os.mkdir(part, 0o755, dir_fd=fd)
-            except FileExistsError:
-                pass
-            child = _open_child(fd, part)
-            os.close(fd)
-            fd = child
-    except BaseException:
-        os.close(fd)
-        raise
-    return fd
-
-
 def _write_new(dir_fd, name, text):
     """Create one artifact with O_EXCL|O_NOFOLLOW: never clobber, never follow."""
     fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -527,7 +495,7 @@ def _write_new(dir_fd, name, text):
         os.close(fd)
 
 
-def _write_text(path, text):
+def _write_text(path: str | Path, text: str) -> str:
     """Write ``text`` to ``path``, refusing symlinked dirs and symlink targets.
 
     The directory chain is walked dirfd-pinned with O_NOFOLLOW (BMK-1, I8), so
@@ -537,17 +505,12 @@ def _write_text(path, text):
     parent, name = os.path.split(absolute)
     if not name:
         raise ValueError("output path needs a file name: %r" % (path,))
-    missing, ancestor = [], parent
-    while not os.path.isdir(ancestor) and ancestor != os.path.dirname(ancestor):
-        missing.append(os.path.basename(ancestor))
-        ancestor = os.path.dirname(ancestor)
-    fd = _open_dir_at(ancestor)
     try:
-        chain = _open_chain(fd, list(reversed(missing)))
-        try:
-            _write_new(chain, name, text)
-        finally:
-            os.close(chain)
+        fd = pin_directory(Path(parent).parts[1:], create_mode=0o755)
+    except OSError as exc:
+        raise ValueError(f"unsafe output directory {exc.filename!r}: {exc.strerror}") from exc
+    try:
+        _write_new(fd, name, text)
     finally:
         os.close(fd)
     return absolute

@@ -24,6 +24,8 @@ import json
 import os
 import stat
 
+from orchestrator.paths import pin_directory
+
 SCENARIO_IDS = ("S1", "S2", "S3", "S4")
 UNARMED = True
 TASK_FILE = "TASK.md"
@@ -286,37 +288,6 @@ def _safe_rel(rel):
     return parts
 
 
-def _open_dir(parent_fd, name):
-    try:
-        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                       dir_fd=parent_fd)
-    except OSError as exc:
-        raise ValueError("unsafe directory component %r: %s" % (name, exc)) from exc
-
-
-def _open_chain(parent_fd, parts):
-    """Create and pin the directory chain for ``parts``; returns a fresh fd.
-
-    The caller owns the returned descriptor. When a component is refused, the
-    descriptor built so far is closed before the error propagates, so a failed
-    materialisation never leaks fds (BMK-4).
-    """
-    fd = os.dup(parent_fd)
-    try:
-        for part in parts:
-            try:
-                os.mkdir(part, DIR_MODE, dir_fd=fd)
-            except FileExistsError:
-                pass
-            child = _open_dir(fd, part)
-            os.close(fd)
-            fd = child
-    except BaseException:
-        os.close(fd)
-        raise
-    return fd
-
-
 def _write_file(dir_fd, name, data, mode):
     payload = data if isinstance(data, bytes) else data.encode("utf-8")
     fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -364,7 +335,10 @@ def _write_files(root, files):
     root_fd = _open_root(root)
     try:
         for rel, parts, entry in planned:
-            parent = _open_chain(root_fd, parts[:-1])
+            try:
+                parent = pin_directory(parts[:-1], root_fd=root_fd, create_mode=DIR_MODE)
+            except OSError as exc:
+                raise ValueError(f"unsafe directory component {exc.filename!r}: {exc.strerror}") from exc
             try:
                 _write_file(parent, parts[-1], entry["data"], entry["mode"])
             finally:

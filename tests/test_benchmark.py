@@ -659,6 +659,12 @@ class ScorecardRendering(unittest.TestCase):
             scorecard.write(dossier, os.path.join(tmp.name, "dirlink", "s.json"),
                             os.path.join(tmp.name, "dirlink", "s.html"))
         self.assertEqual(os.listdir(real), [])
+        # Pin every ancestor even when a nested output directory already exists.
+        os.mkdir(os.path.join(real, "existing"))
+        with self.assertRaises(ValueError):
+            scorecard.write(dossier, os.path.join(tmp.name, "dirlink", "existing", "s.json"),
+                            os.path.join(tmp.name, "dirlink", "existing", "s.html"))
+        self.assertEqual(os.listdir(os.path.join(real, "existing")), [])
         victim = os.path.join(outside, "victim.json")
         with open(victim, "wb") as fh:
             fh.write(b"precious")
