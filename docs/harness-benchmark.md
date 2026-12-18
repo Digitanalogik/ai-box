@@ -14,7 +14,7 @@ The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-ag
 |---|---|---|
 | Controls | Pi 1.10.0 and Hermes 0.19.0 | Rerun both over Chat Completions from the new tag. |
 | First | [OpenCode CLI](https://opencode.ai/docs/cli/) | Use `opencode run` with a private server and an explicit [compatible provider](https://opencode.ai/docs/providers). Verify no session or service is shared between tasks. |
-| Second | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) | Pin the [developer preview](https://github.com/deepseek-ai/deepseek-harness) by commit. First verify that `dsh --profile headless` loads a custom provider using the [openai-completions protocol](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md) in our VM. The [CLI](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/reference/README.md) reads the invoking directory’s `.env`. Reject fixtures containing that file before launch and isolate the profile outside the workspace. Check unattended writes and tests. |
+| Second | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/headless/README.md) | [Pinned npm release](../images/harnesses/README.md#deepseek-harness-cli-m34) with Chat Completions. The [scripted S1](results/ds-s1-02.md) passed without a workspace `.env`, downloads or approval prompts. Check background calls, subagent use and prompt tokens in the live pilot. |
 | Candidate | [Goose CLI](https://github.com/aaif-goose/goose/blob/v1.64.0/documentation/docs/guides/running-tasks.md) | [Pinned recipe](../images/harnesses/goose/task.json) with Chat Completions. Check five advertised tools including `load_skill`, no session naming calls and a shell read of the task. |
 | Candidate | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/) | `qwen -p` supports [OpenAI-compatible configuration](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) with the three environment variables already supplied by the runner. Select Chat Completions. |
 | Candidate | [Cline CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md) | One-shot `cline "…"` runs without an editor. Verify the compatible provider and fresh configuration without browser login or persistent credentials. |
@@ -25,11 +25,12 @@ Claude Code and the Messages relay are deferred. Other potential clients include
 ### Controls and schedule
 
 - **Inputs.** Record the release SHA, VM lineage, runsc pin, image digests, CLI versions, tool inventories, model file digest, server settings and fixture manifests. Use the same task instruction, read-only input, fresh workspace and verifier. Minimize tools to local read, edit and test capabilities. Disable background model calls and external integrations. Disclose unavoidable differences in prompts, context sizes, permissions and tools.
-- **Tool differences.** [OpenCode 2.6.4](results/oc-s1-04-calls.json) offered `edit`, `read`, `shell` and `write`. [Goose 1.64.0](results/g-s1-05-calls.json) offered `edit`, `shell`, `write`, `tree` and `load_skill`. Goose uses the shell to read files. Its built-in skills add prompt text even when the client never calls `load_skill`. Report these differences in the tagged comparison and record skill calls separately during live pilots. Mark any unmeasured effect on tokens or timing as unknown.
+- **Tool differences.** [OpenCode 2.6.4](results/oc-s1-04-calls.json) offered `edit`, `read`, `shell` and `write`. [Goose 1.64.0](results/g-s1-05-calls.json) offered `edit`, `shell`, `write`, `tree` and `load_skill`. Goose uses the shell to read files. Its built-in skills add prompt text even when the client never calls `load_skill`. [DeepSeek Harness 0.3.0-rc.4](results/ds-s1-02-calls.json) keeps its default tools by owner decision. It offered 22, including `subagent`, `workflow` and goal tools, and its first request was about 3.4 times the size of OpenCode's. Subagents and workflows make more model calls within the same budgets. Report these differences in the tagged comparison and record skill calls separately during live pilots. Mark any unmeasured effect on tokens or timing as unknown.
 - **Resources.** Reserve the same GPU and resident Radiance 2.5.0 with `qwen4-35b-a3b-iq4r-v4.rad` exclusively, including during calibration. Pause development agents and other inference clients. Reject contaminated sessions and repeat with a fresh ID. Start S1 at 512 MiB and nproc 32. Measure peak memory and processes, distinguishing host runsc tasks from guest processes. Set one common limit pair before tagging and repeat all qualifying pilots at the final limits.
 - **Budgets.** Use temperature 0, top_p 1, 32 calls, 200,000 tokens and 600 s per task. Set 2,048 output tokens explicitly in each wrapper and verify the actual request. The gateway rejects requests above its cap. Account for reasoning within the output budget and report truncations.
 - **Reasoning.** Calibrate Qwen4 with identical synthetic prompts before tagging. Check the Radiance template default (`enable_thinking`) and whether omitted or explicit Chat `reasoning_effort` changes the effective mode. For later protocols test Responses `reasoning` and Messages `thinking` separately. Pin one verified mode across clients for the controlled comparison. Record requested and effective settings, reasoning token counts and finish reasons per call. Keep unknown or different modes in separate descriptive results. Omission does not establish that reasoning was off.
 - **Background activity.** Apply the [S1 checks](testing.md#tagged-benchmark-preparation) to every client, including Pi and Hermes. Keep unavoidable startup work and retries in wall time. Count all model traffic against normal budgets and report auxiliary calls separately. Record connection attempts separately from dispatched calls.
+- **Declared context.** Pi, OpenCode and Goose declare 12,288 tokens. Hermes and DeepSeek Harness declare 65,536. Align all clients before tagging. The owner prefers 64K, possibly 128K (2026-12-18). Confirm that Radiance serves at least that much for `qwen4` and measure the memory cost first.
 - **Cache.** Record cached tokens per call, prompt size and first-call latency. Stratify by measured reuse, retaining unknowns. A resident model can have a cold prompt. Claim a cold-start comparison only after a verified reset.
 
 ### Balanced run order
@@ -74,7 +75,7 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 
 ### Benchmark harnesses
 
-See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode](results/oc-s1-04.md) and [Goose](results/g-s1-05.md) checks used scripted SSE responses. Admission to a tagged comparison requires a live S1 pass.
+See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode](results/oc-s1-04.md), [Goose](results/g-s1-05.md) and [DeepSeek Harness](results/ds-s1-02.md) checks used scripted SSE responses. Admission to a tagged comparison requires a live S1 pass.
 
 | Harness ID | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
@@ -83,6 +84,7 @@ See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode
 | `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
 | `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
 | `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
+| `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` *(tracked in `P2.4`)* |
 
 ### Pi on the offline VM

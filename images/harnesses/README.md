@@ -1,7 +1,7 @@
 # Pluggable Harness Wrappers (M3.1)
 
 `images/harnesses/` packages the standardized container wrappers for
-**Hermes**, **Pi**, **Codex**, **OpenCode** and **Goose**, plus
+**Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose** and **DeepSeek Harness**, plus
 the fail-closed launch-spec registry (`registry.py`) and the shared hardened
 launcher (`launcher.py`) used as the container entrypoint chain.
 
@@ -23,6 +23,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` |
 | `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
 | `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
+| `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -144,10 +145,75 @@ tools on the wire and record any skill calls separately. The client can read
 the task using `shell`. The output limit is 2,048 tokens in a declared
 12,288-token context. Check S1 with a live model before trying a suite.
 
+### DeepSeek Harness CLI (M3.4)
+
+The wrapper runs npm `@deepseek-ai/dsh@0.3.0-rc.4`, a developer preview. Its
+release tag `dsh-v0.3.0-rc.4` is upstream commit `22a53e17f6b4c38096bfa655da76c46f2f9887b3`.
+dsh needs Node.js `^24.22.3`, which the base image lacks. Pack two archives on
+the host, outside the checkout, and stage them in the preparation VM's
+`images/harnesses/` directory.
+
+1. Download `node-v24.24.0-linux-x64.tar.gz`, `SHASUMS256.txt` and `SHASUMS256.txt.sig`
+   from [nodejs.org](https://nodejs.org/dist/v24.24.0/). Check the signature with
+   `gpgv` and the [Node.js release keys](https://github.com/nodejs/release-keys),
+   then the SHA-256.
+2. Build the npm tree with that Node.js in a clean environment. npm runs no
+   package scripts, and the cutoff date, umask and tar options make the archive
+   reproducible. Compare the installed packages with an upstream checkout at the
+   tag before packing.
+
+```bash
+S=~/stage/m34   # holds node/ (the unpacked release) and dsh-src/ (upstream at the tag)
+umask 022
+env -i PATH="$S/node/bin:/usr/bin:/bin" HOME="$S/npm-home" npm_config_cache="$S/npm-cache" \
+    npm install --global --prefix "$S/prefix" --ignore-scripts --no-audit --no-fund \
+    --before=2026-12-18T00:00:00Z @deepseek-ai/dsh@0.3.0-rc.4
+python3 -I -B reviews/m34-99d0335/npm_vs_tag.py "$S/prefix" "$S/dsh-src"
+tar --sort=name --format=gnu --mtime='2026-12-18 00:00:00Z' --owner=0 --group=0 \
+    --numeric-owner --mode=go-w -C "$S/prefix" -cf - bin lib | gzip -n -9 \
+    > "$S/dsh-0.3.0-rc.4-linux-x64.tar.gz"
+sha256sum "$S"/*.tar.gz   # compare with the Dockerfile
+```
+
+On 2026-12-19, two builds gave the same archive. All 387 packages that the tag
+contains matched it byte for byte. The two LibreOffice kit packages come only
+from the registry, and their integrity matches the tag's lockfile. The compiled
+`lib/` files were not rebuilt from source. Third-party versions follow npm, not
+that lockfile: pi-ai, the Pi project's model library, resolves to 1.10.0
+instead of 1.9.0.
+
+```bash
+docker build --network=none --build-arg DEEPSEEK_VERSION=0.3.0-rc.4 \
+    -t agent-sandbox/harness-deepseek:dev \
+    -f images/harnesses/deepseek/Dockerfile images/harnesses
+```
+
+In a new NIC-less copy, repeat the OpenCode version check above with
+`/usr/local/bin/dsh` and `agent-sandbox/harness-deepseek:dev`. Expect `0.3.0-rc.4`.
+Use the same host pilot command with `--harness deepseek` and a fresh run ID.
+
+dsh adds the invoking directory's `.env` to its own environment, so `run.sh`
+refuses a workspace that contains one. Each run gets a private `DSH_HOME` under
+`/tmp`. The [overlay](deepseek/sandbox.cordis.yml) defines one model route, the
+gateway with the `coder` alias, a 65,536-token context and 2,048 output tokens.
+It turns off the title request, automatic summaries, project instruction files,
+the official DeepSeek routes, uploads, telemetry, and the web tools (`D10`). By
+owner decision (2026-12-18), dsh keeps its other default tools, so it offers more
+tools than the other clients, 22 in the [scripted S1](../../docs/results/ds-s1-02.md).
+Record the list on the wire. The wrapper selects
+`danger-full-access`: dsh's own sandbox needs bubblewrap or Landlock, and its
+approval prompts have no channel in headless mode. The container is the boundary.
+
+A dependency of dsh copies its prebuilt native addon to `/tmp` and loads it from
+there. `/tmp` stays `noexec` in the sandbox, so the first VM start failed before
+any model request. The image sets `NARB_DISABLE_NATIVE_CACHE=1`, which loads the
+addon from the read-only image. After a version bump, check for new native
+loaders before changing any mount option.
+
 ## 4. Verification Scope (`I10`)
 
 Tier-1 (`tests/test_harness_wrappers.py`) is static: Dockerfile/launcher
 security linting, registry validation, redaction, and in-process launcher
-preflight runs. No `docker build`, container runtime, or real model is
+preflight runs, and the DeepSeek `.env` refusal. No `docker build`, container runtime, or real model is
 involved, so every spec keeps `runtime_verified=False` and no release gate is
 opened from Tier-1 evidence.

@@ -21,12 +21,14 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import yaml
+
 from gateway.server import DLP_PATTERNS
 
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek")
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent"}
 OFFLINE_RELEASES = {
     "pi": ("1.10.0", "pi-linux-x64.tar.gz",
@@ -35,6 +37,8 @@ OFFLINE_RELEASES = {
                  "df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170"),
     "goose": ("1.64.0", "goose-x86_64-unknown-linux-musl.tar.gz",
               "b5e60faa5ba4a90d146ecd2dd49d10a4d87155a0ef87bf12e0069ddae095e5f2"),
+    "deepseek": ("0.3.0-rc.4", "dsh-0.3.0-rc.4-linux-x64.tar.gz",
+                 "8332cd0a3b6907aa82379e5a52b8a3b3aa20f6f457f891ddca798fe34ddf9c15"),
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 
@@ -58,10 +62,10 @@ registry = _load_module("m31_harness_registry", HARNESSES_DIR / "registry.py")
 launcher = _load_module("m31_launcher", LAUNCHER)
 
 
-def _strict_guard_line(var):
-    """The exact fail-closed strict-numeric version guard line (WRP-4)."""
+def _strict_guard_line(var, rc=False):
+    """The exact fail-closed strict-numeric version guard line (WRP-4); rc also admits -rc.N."""
     return ('RUN echo "${' + var + '_VERSION}" | grep -Eq ' + chr(39)
-            + r"^[0-9]+\.[0-9]+\.[0-9]+$" + chr(39)
+            + r"^[0-9]+\.[0-9]+\.[0-9]+" + (r"(-rc\.[0-9]+)?" if rc else "") + "$" + chr(39)
             + ' || { echo "' + var
             + '_VERSION must be a strict numeric version pin (D18)" >&2; exit 1; }')
 
@@ -91,7 +95,8 @@ def lint_dockerfile(text, harness_id):
                 problems.append("user-allowlist")
     if f"ARG {upper}_VERSION" not in directive_text:
         problems.append("version-arg-missing")
-    if _strict_guard_line(upper) not in directive_text:
+    # DeepSeek Harness publishes release candidates only; every other pin stays numeric.
+    if _strict_guard_line(upper, rc=harness_id == "deepseek") not in directive_text:
         problems.append("version-guard-missing")
     pkg = PIP_PACKAGES.get(harness_id)
     if pkg is not None:
@@ -222,6 +227,11 @@ class DockerfileSecurityTests(unittest.TestCase):
         tampered = codex.replace("readlink -f /usr/local/bin/codex", "true")
         self.assertIn("codex-shim-missing", lint_dockerfile(tampered, "codex"))
 
+        # The release-candidate exception for DeepSeek Harness must not loosen other wrappers.
+        goose = (HARNESSES_DIR / "goose" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("version-guard-missing", lint_dockerfile(
+            goose.replace(_strict_guard_line("GOOSE"), _strict_guard_line("GOOSE", rc=True)), "goose"))
+
     def test_offline_releases_require_checksum(self):
         for hid, (_, _, digest) in OFFLINE_RELEASES.items():
             image = (HARNESSES_DIR / hid / "Dockerfile").read_text(encoding="utf-8")
@@ -267,6 +277,57 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertEqual(config["share"], "disabled")
         self.assertEqual(config["compaction"], {"auto": False, "background": False})
         self.assertTrue(config["agents"]["title"]["disabled"])
+
+    def test_deepseek_overlay_routes_only_the_gateway(self):
+        directory = HARNESSES_DIR / "deepseek"
+        image = (directory / "Dockerfile").read_text()
+        self.assertIn("dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
+                      "  /tmp/node-v24.24.0-linux-x64.tar.gz", image)
+        self.assertNotIn("npm install", image)
+        for flag in ("DSH_TELEMETRY_DISABLED=1", "DSH_TELEMETRY_MODE=DISABLED",
+                     "DSH_PERMISSION_MODE=danger-full-access", "NARB_DISABLE_NATIVE_CACHE=1"):
+            self.assertIn(flag, image)
+        class Loader(yaml.SafeLoader):
+            """Keeps dsh !!js expressions as marked text instead of evaluating them."""
+        Loader.add_constructor("tag:yaml.org,2002:js", lambda loader, node: "js:" + loader.construct_scalar(node))
+        rows = yaml.load((directory / "sandbox.cordis.yml").read_text(), Loader=Loader)
+        config = {row["id"]: row.get("config") for row in rows if not row.get("disabled")}
+        disabled = {row["id"] for row in rows if row.get("disabled") is True}
+        self.assertEqual(len(rows), len(config) + len(disabled))
+        self.assertEqual(config, {
+            "llm-pi-ai": {"providers": {"sandbox": {
+                "displayName": "Sandbox gateway", "api": "openai-completions",
+                "baseURL": "js:process.env.OPENAI_BASE_URL", "apiKeyEnv": "OPENAI_API_KEY",
+                "models": [{"id": "coder", "contextWindow": 65536, "maxTokens": 2048}]}}},
+            "agent-default-model": {"provider": "sandbox", "model": "coder"},
+            "compaction-basic": {"auto": False},
+        })
+        self.assertEqual(disabled, {"agent-instructions", "session-title-llm", "tool-web", "llm-deepseek",
+                                    "llm-deepseek-account", "session-log-deepseek",
+                                    "plugin-package-inventory-deepseek", "session-telemetry-otel"})
+        script = (directory / "run.sh").read_text()
+        self.assertIn("DSH_HOME=$(mktemp -d /tmp/", script)
+        self.assertIn("--patch /opt/sandbox/harnesses/deepseek/sandbox.cordis.yml", script)
+        self.assertIn("--permission-mode danger-full-access --approval-policy never -- \"$@\"", script)
+
+    def test_deepseek_refuses_a_workspace_dotenv_before_launch(self):
+        script = (HARNESSES_DIR / "deepseek" / "run.sh").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            dotenv, copy = Path(tmp, ".env"), Path(tmp, "run.sh")
+            copy.write_text(script.replace("/workspace/.env", str(dotenv)))
+            for kind, make in (("file", lambda: dotenv.write_text("A=1\n")), ("directory", dotenv.mkdir),
+                               ("dangling-symlink", lambda: dotenv.symlink_to("missing"))):
+                with self.subTest(kind=kind):
+                    make()
+                    proc = subprocess.run(["sh", str(copy), "task"], capture_output=True, text=True,
+                                          env={"PATH": os.environ["PATH"]}, timeout=10)
+                    report = json.loads(proc.stdout)
+                    self.assertEqual((proc.returncode, proc.stderr), (launcher.EXIT_WORKSPACE, ""))
+                    self.assertEqual(report["error_type"], "workspace_dotenv")
+                    self.assertEqual({k: report[k] for k in ("schema", "trust", "diagnostic_only", "harness", "ok")},
+                                     {"schema": launcher.SCHEMA, "trust": "self-reported", "diagnostic_only": True,
+                                      "harness": "deepseek", "ok": False})
+                dotenv.rmdir() if kind == "directory" else dotenv.unlink()
 
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.
@@ -742,7 +803,7 @@ class WrapperHygieneTests(unittest.TestCase):
 
     def test_readme_documents_the_wrapper_contract(self):
         readme = (HARNESSES_DIR / "README.md").read_text(encoding="utf-8")
-        for needle in ("Hermes", "Pi", "Codex", "OpenCode", "Goose",
+        for needle in ("Hermes", "Pi", "Codex", "OpenCode", "Goose", "DeepSeek Harness",
                        "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL=coder",
                        "agent-sandbox/base:dev", "USER 10001:10001",
                        "self-reported", "diagnostic_only", "runtime_verified=False",
