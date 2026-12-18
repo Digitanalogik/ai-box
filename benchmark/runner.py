@@ -59,7 +59,7 @@ import time
 import urllib.parse
 
 from benchmark import fixtures, scorecard
-from gateway.server import DLP_PATTERNS, PLATFORM_KEY_RX, load_config as load_gateway_config
+from gateway.server import DLP_PATTERNS, PLATFORM_KEY_RX, load_config as load_gateway_config, prompt_cache_state
 from images.harnesses import registry as harness_registry
 from mockllm import mock_llm
 from observe.events import uid, utc
@@ -1038,6 +1038,8 @@ def _call_details(ev: dict) -> dict:
     return {
         "finish": [str(x)[:32] for x in fin[:8]] if isinstance(fin, list) else None,
         "reasoning": count(ev.get("gen_ai.usage.reasoning_tokens")),
+        "temperature": _nonneg_finite_num(ev.get("gen_ai.request.temperature")),
+        "top_p": _nonneg_finite_num(ev.get("gen_ai.request.top_p")),
         "cached": count(ev.get("gen_ai.usage.cached_tokens")),
         "upstream": ({k: v for k, v in timings.items() if type(k) is str and len(k) <= 32
                       and _nonneg_finite_num(v) is not None} or None) if isinstance(timings, dict) else None,
@@ -1392,6 +1394,8 @@ def read_gateway_audit(
                    "tokens": [slot["tokens_in"], slot["tokens_out"]] if slot["has_usage"] else None,
                    "ttft_ms": slot["ttft_ms"], "barrier_ms": slot["barrier_ms"],
                    "latency_ms": slot["latency_ms"], "finish": slot["finish"],
+                   "temperature": slot["temperature"], "top_p": slot["top_p"],
+                   "cache_state": prompt_cache_state(slot["cached"], slot["upstream"]),
                    "reasoning": slot["reasoning"], "cached": slot["cached"], "upstream": slot["upstream"]}
                   for req_id, slot in requests_by_id.items()],
         "total_tokens_in": min(tokens_in, MAX_TOKENS_SUM),

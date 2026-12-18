@@ -85,7 +85,9 @@ xdg-open out/benchmark/rehearsal-01/scorecard.html
 
 ### Live results and scope
 
-The [supervised live round](results/live-round-2026-12-18.md) repeated this in a NIC-less run VM and passed 9/9 tasks. Its scorecards add `claims.phases` (run phase offsets), `claims.execution_host` (where the runner ran) and, per call, finish reasons, reasoning and cached tokens and upstream timings. Pi sent no sampling settings, so the server default temperature 1.0 applied. Pin it before comparing harnesses.
+The [supervised live round](results/live-round-2026-12-18.md) repeated this in a NIC-less run VM and passed 9/9 tasks. Its scorecards add `claims.phases` (run phase offsets), `claims.execution_host` (where the runner ran) and, per call, finish reasons, reasoning and cached tokens and upstream timings. Pi sent no sampling settings, so the server default temperature 1.0 applied.
+
+For new Stage 1 orchestrator runs, the gateway overrides valid harness sampling choices with `temperature=0` and `top_p=1`. The Qwen4 host relay enforces the same values. Check `claims.gateway_calls` and the host ledger (sampling under `req`) for each dispatched call. Compare first-call latency within the same `cache_state` and check prefix lengths. A positive provider cached-token count means `warm`, zero means `cold`, and absent evidence means `unknown`. Server timing `cache_n` supplies the count when usage omits it. This measures reuse on that call. It does not establish that the server cache was empty or that decoding is reproducible.
 
 [Pi with host Qwen4 and runsc](results/p21-study.md) passed all four scenarios in four suites. See the [final scorecard](results/p21-q4-suite-04.html) and [dispatch and sensor measurements](results/p21-observations.json). The runner's `llm_requests` counts gateway requests, including denials. Use `claims.gateway_calls` in the instrumented runner for per-request dispatch, usage, proposed tools and timing. Match the request digests and usage to the host before comparing harness efficiency. The listed tools are proposals. The sensor records selected operations across the container. A missing alert can mean the control was never exercised.
 

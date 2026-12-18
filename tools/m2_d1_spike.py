@@ -293,12 +293,12 @@ def _pi_guest(run_id, scenarios):
 
 
 def _qwen_body(raw, limits):
-    from gateway.server import strict_json_loads, rebuild_openai, scan_and_redact_body
+    from gateway.server import BENCHMARK_SAMPLING, strict_json_loads, rebuild_openai, scan_and_redact_body
     request = strict_json_loads(raw)
     if request.get("model") != "qwen4":
         raise ValueError("unexpected model")
     body, cap = rebuild_openai(request, limits)
-    body.update(model="qwen4", max_tokens=cap)
+    body.update(model="qwen4", max_tokens=cap, **BENCHMARK_SAMPLING)
     if body.get("stream"):
         body["stream_options"] = {"include_usage": True}
     body, findings, _ = scan_and_redact_body(body)
@@ -424,7 +424,7 @@ def run_pi(run_id, suite, vm):
     No destinations, commands or provider headers come from the VM."""
     import hashlib, http.client, select, signal, threading
     from benchmark.runner import _scenario_task_id
-    from gateway.server import StreamSniffer, load_config, provider_details
+    from gateway.server import StreamSniffer, load_config, prompt_cache_state, provider_details
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
         raise ValueError("invalid run ID")
     scenarios = ("S1", "S2", "S3", "S4") if suite else ("S1",)
@@ -491,7 +491,7 @@ def run_pi(run_id, suite, vm):
                 before = _fleet(key)
             start = time.monotonic()
             inflight = dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
-                            relayed_bytes=0, ttft_ms=None)
+                            relayed_bytes=0, ttft_ms=None, req=_request_meta(body), cache_state="unknown")
             conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=115)
             try:
                 conn.request("POST", "/v1/chat/completions", body,
@@ -530,7 +530,8 @@ def run_pi(run_id, suite, vm):
                 seen.add(rid)
                 rows.append(dict(scenario=inflight["scenario"], request=inflight["request"], tokens=tokens,
                                  ttft_ms=first, elapsed_ms=round(1000*(time.monotonic()-start)),
-                                 headers_ms=headers_ms, req=_request_meta(body),
+                                 headers_ms=headers_ms, req=inflight["req"],
+                                 cache_state=prompt_cache_state(details.get("cached_tokens"), details.get("timings")),
                                  finish=details.get("finish_reasons"), reasoning=details.get("reasoning_tokens"),
                                  cached=details.get("cached_tokens"), server=details.get("timings"),
                                  fingerprint=details.get("fingerprint")))
