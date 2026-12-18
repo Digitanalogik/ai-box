@@ -203,6 +203,12 @@ tools than the other clients. Record the list on the wire. The wrapper selects
 `danger-full-access`: dsh's own sandbox needs bubblewrap or Landlock, and its
 approval prompts have no channel in headless mode. The container is the boundary.
 
+A dependency of dsh copies its prebuilt native addon to `/tmp` and loads it from
+there. `/tmp` stays `noexec` in the sandbox, so the first VM start failed before
+any model request. The image sets `NARB_DISABLE_NATIVE_CACHE=1`, which loads the
+addon from the read-only image. After a version bump, check for new native
+loaders before changing any mount option.
+
 ## 4. Verification Scope (`I10`)
 
 Tier-1 (`tests/test_harness_wrappers.py`) is static: Dockerfile/launcher

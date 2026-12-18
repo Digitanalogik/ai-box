@@ -285,7 +285,7 @@ class DockerfileSecurityTests(unittest.TestCase):
                       "  /tmp/node-v24.24.0-linux-x64.tar.gz", image)
         self.assertNotIn("npm install", image)
         for flag in ("DSH_TELEMETRY_DISABLED=1", "DSH_TELEMETRY_MODE=DISABLED",
-                     "DSH_PERMISSION_MODE=danger-full-access"):
+                     "DSH_PERMISSION_MODE=danger-full-access", "NARB_DISABLE_NATIVE_CACHE=1"):
             self.assertIn(flag, image)
         class Loader(yaml.SafeLoader):
             """Keeps dsh !!js expressions as marked text instead of evaluating them."""

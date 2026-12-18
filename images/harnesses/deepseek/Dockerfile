@@ -34,13 +34,17 @@ RUN chmod 0555 /opt/sandbox/harnesses/launcher.py /opt/sandbox/harnesses/deepsee
 
 # The DEEPSEEK_* names are the registry's generic switches, which dsh does
 # not read. dsh reads the DSH_* names. A workspace .env cannot set DSH_*.
+# A dsh dependency copies its prebuilt native addon to /tmp and loads it
+# from there. /tmp is noexec in the sandbox, so the cache is turned off and
+# the addon loads from the read-only image.
 ENV DO_NOT_TRACK=1 \
     DEEPSEEK_TELEMETRY_DISABLED=1 \
     DEEPSEEK_AUTO_UPDATE_DISABLED=1 \
     SANDBOX_DISABLE_WEB_FETCH=1 \
     DSH_TELEMETRY_DISABLED=1 \
     DSH_TELEMETRY_MODE=DISABLED \
-    DSH_PERMISSION_MODE=danger-full-access
+    DSH_PERMISSION_MODE=danger-full-access \
+    NARB_DISABLE_NATIVE_CACHE=1
 
 WORKDIR /workspace
 USER 10001:10001
