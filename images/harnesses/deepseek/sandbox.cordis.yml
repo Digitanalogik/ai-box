@@ -1,0 +1,58 @@
+# Sandbox overlay for the dsh headless profile (M3.4), applied last with
+# --patch. A patch replaces the whole config of the row it names. The tool
+# catalog keeps the dsh defaults (owner decision, 2026-12-18), except
+# web_search and web_fetch, which D10 keeps off. The other rows stop
+# auxiliary model calls, uploads and routes that need DeepSeek credentials.
+
+# The only model route: the per-run gateway with the coder alias and an
+# explicit output cap. The key stays a reference resolved per request.
+- id: llm-pi-ai
+  config:
+    providers:
+      sandbox:
+        displayName: Sandbox gateway
+        api: openai-completions
+        baseURL: !!js process.env.OPENAI_BASE_URL
+        apiKeyEnv: OPENAI_API_KEY
+        models:
+          - id: coder
+            contextWindow: 65536
+            maxTokens: 2048
+
+- id: agent-default-model
+  config:
+    provider: sandbox
+    model: coder
+
+# No automatic summary requests, as in the Pi, Hermes and OpenCode wrappers.
+- id: compaction-basic
+  config:
+    auto: false
+
+# Project instruction files stay unread, as with Pi --no-context-files.
+- id: agent-instructions
+  disabled: true
+
+# The session title would cost one more model request per task.
+- id: session-title-llm
+  disabled: true
+
+# Network tools (D10).
+- id: tool-web
+  disabled: true
+
+# Official DeepSeek routes, session-log and inventory uploads, telemetry.
+- id: llm-deepseek
+  disabled: true
+
+- id: llm-deepseek-account
+  disabled: true
+
+- id: session-log-deepseek
+  disabled: true
+
+- id: plugin-package-inventory-deepseek
+  disabled: true
+
+- id: session-telemetry-otel
+  disabled: true
