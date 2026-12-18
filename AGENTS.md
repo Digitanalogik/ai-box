@@ -81,7 +81,7 @@ Maintain state-of-the-art agentic security rigor across every slice:
 6. **Single Active English Tracker (`docs/ROADMAP.md` Only) & Documentation Routing:**
    Always check [docs/README.md](docs/README.md) before scanning `docs/`. Read **ONLY** `ACTIVE` files for the current slice; skip `FROZEN` and `ARCHIVE` files (`docs/archive/`) unless explicitly asked by the Lead. Track work only in [docs/ROADMAP.md](docs/ROADMAP.md) §5.6. Sync affected active guides and publish redacted evidence in `docs/results/`. Never overwrite earlier studies. [SPRINT.md](docs/archive/m1-sprint/SPRINT.md) is a frozen historical archive; Finnish `docs/archive/phase0/{backlog,decisions,validation}.md` are frozen Phase-0 baselines (`D1`–`D56`, machine-checked by `tests/test_traceability.py`). Record new decisions as `<= 40-line` English ADRs under `docs/adr/`.
 7. **Self-Check for Over-Engineering (Stop & Ask Owner):**
-   Stop and ask Tatu one concrete question if work expands beyond the assigned benchmark, introduces a simulator for something runnable in the VM, or needs a third hardening pass on the same function. When a live run fails, fix the smallest thing and re-run.
+   Stop and ask Tatu one concrete question if the diff handles a failure never observed, serves multiple users, nodes or clusters, adds a simulator for something runnable in the VM, is mostly ceremony for code that has never run live, exceeds the assigned benchmark scope or needs a third hardening pass on the same function. When a live run fails, fix the smallest thing and re-run.
 
 ### 4.1 Astra (Codex) — Lessons from Fable and Carbon
 

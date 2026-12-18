@@ -1,6 +1,6 @@
 # AI Agent Sandbox — The Invisible Box
 
-AI Box runs coding agents in disposable virtual machines and measures their work with a local language model. How much does the choice of agent software change the time, tokens and system activity needed for the same repair?
+AI Box runs coding agents in disposable virtual machines against a local language model. It measures their resource use and checks the changes they produce. How much does the choice of agent software change the time, tokens and system activity needed for the same repair?
 
 **Stage 1 development is open.** Our [next benchmark](docs/harness-benchmark.md#tagged-comparison) starts with OpenCode and DeepSeek Harness alongside fresh Pi and Hermes runs on local Qwen4. We are also evaluating Qwen Code and Cline CLI. Codex CLI needs a separate Responses API path. Only Pi and Hermes have published live results on this route. The new adapters and native API paths are [planned work](docs/ROADMAP.md#56-tagged-harness-benchmark).
 
