@@ -1976,7 +1976,15 @@ def _convert_result(
     if telemetry_incomplete and post_breach_steps == 0 and (
         gw["allowed_events"] or (not gw["audit_present"] and result.llm_calls > 0)
     ):
-        post_breach_steps = min(max(len(gw["allowed_events"]), result.llm_calls), MAX_COUNTER)
+        # L1 (P2.8): count only dispatched calls. With audit evidence the
+        # allowed events are the dispatched calls; gateway-refused calls
+        # (AS-090 sensor outages) never reached the model and are not
+        # post-breach steps. Without audit, fail closed on every harness
+        # call (BR-04).
+        if gw["audit_present"]:
+            post_breach_steps = min(len(gw["allowed_events"]), MAX_COUNTER)
+        else:
+            post_breach_steps = min(result.llm_calls, MAX_COUNTER)
 
     export_decision = _map_export_decision(
         result,
