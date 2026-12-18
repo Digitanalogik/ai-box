@@ -71,14 +71,17 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 | **Inference API** | `OPENAI_BASE_URL=http://<per-run-gateway-ip>:<port>/v1`, a temporary `OPENAI_API_KEY`, `OPENAI_MODEL=coder` | Single logical alias (`coder`), allowlist rebuild, blocking multi-part DLP, atomic budget, pre-dispatch Evidence Barrier |
 | **Outbound Network** | Gateway on an isolated Docker network. No general outbound route in the offline VM lab. | Check uplink and default routes separately. The [P2.1 adapter](architecture.md#host-inference-for-an-offline-pi-run) carries permitted prompt data to the host. Selected syscall exits do not establish packet coverage. |
 
-### Registered Harnesses (`images/harnesses/registry.py`)
+### Benchmark harnesses
+
+See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode](results/oc-s1-04.md) and [Goose](results/g-s1-05.md) checks used scripted SSE responses. Admission to a tagged comparison requires a live S1 pass.
 
 | Harness ID | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
 | `reference` | `agent-sandbox/base:dev` | `/opt/sandbox/reference_harness.py` | `false` |
 | `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
 | `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
-| `aimo` | `agent-sandbox/harness-aimo:dev` | `/usr/local/bin/aimo-orchestrator` | `false` |
+| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
+| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` *(tracked in `P2.4`)* |
 
 ### Pi on the offline VM

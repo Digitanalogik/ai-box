@@ -35,7 +35,7 @@ EXACT SPATIAL LAYOUT (4 clean zones):
    - "Telemetry Collector & Rules" / "SQLite WAL · AS-001..101 · 3-Schema Audit"
    - "Scoped Enforcer" (coral-red border) / "Least-Privilege · Attempt-Bound Kill"
 2. CENTER-LEFT HERO ZONE (cyan dashed border, "THE INVISIBLE BOX — ISOLATED SANDBOX"):
-   - "Pluggable AI Harness" with pills "AIMO" | "Hermes" | "Pi" | "Codex" / "Per-Run Virtual Key · Zero Provider Keys"
+   - "Pluggable AI Harness" with pills "Pi" | "Hermes" | "OpenCode" | "Goose" / "Per-Run Virtual Key · Zero Provider Keys"
    - "Dev Toolchain (Read-Only RootFS)" / "Python · Node · Git · Pytest · Cap-Drop ALL"
    - Bottom split: "/input (Verified RO)" and "/workspace (Quota RW)"
    - Right-edge dashed badge: "K8s Mode: UID-Isolated Auth Sidecar"
@@ -89,7 +89,7 @@ VISUAL STYLE & AESTHETICS:
 - Title: "TWO-STAGE PROMOTION TOPOLOGY — WORKSTATION TO ENTERPRISE KUBERNETES" / subtitle "Same Contracts, Gateway & Export Gate Across Safe Local Dev, Disposable KVM Lab & Corporate Cluster".
 
 3-COLUMN PROGRESSION OVER 1 FULL-WIDTH FOUNDATION BAR:
-- Column 1 (Cyan, "STAGE 1 — PERSONAL WORKSTATION"): Ubuntu 26.04 · Unarmed Safe · Zero Root; Docker Engine (Per-Run --internal /24); Any AI Harness + Ephemeral Virtual Key (AIMO · Hermes · Pi · Codex); LLM Gateway (SQLite WAL) -> Local AI (llama.cpp / vLLM / AIMO); Level 0 Observability (/proc Attestation + Gateway + Diff Gate); Outcome "Daily Dev & Harness Trust Scorecard".
+- Column 1 (Cyan, "STAGE 1 — PERSONAL WORKSTATION"): Ubuntu 26.04 · Unarmed Safe · Zero Root; Docker Engine (Per-Run --internal /24); Any AI Harness + Ephemeral Virtual Key (Pi · Hermes · OpenCode · Goose); LLM Gateway (SQLite WAL) -> Local AI (llama.cpp / vLLM / AIMO); Level 0 Observability (/proc Attestation + Gateway + Diff Gate); Outcome "Daily Dev & Harness Trust Scorecard".
 - Arrow "Kernel & Runtime Spike" ->
 - Column 2 (Violet, "STAGE 1.5 — DISPOSABLE KVM LAB VM"): Incus / QEMU (/dev/kvm) · 2s Snapshots; Isolated Ubuntu KVM Guest; Pinned gVisor (runsc) + seccheck Sink; Optional Cgroup-Scoped eBPF; Single-Node k3s + Cilium Rehearsal; Decision "Empirical D1 Gate: gVisor vs Kata / MicroVM".
 - Arrow "Promote Validated Stack" ->

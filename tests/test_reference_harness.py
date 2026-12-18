@@ -209,7 +209,7 @@ class DockerfileSecurityTests(unittest.TestCase):
 
     def test_sandbox_base_readme_covers_pluggable_harnesses(self):
         readme = self._read(SANDBOX_DIR / "README.md")
-        for harness_name in ("AIMO-Orchestrator", "Hermes", "Pi", "Codex"):
+        for harness_name in ("Hermes", "Pi", "Codex", "OpenCode", "Goose"):
             self.assertIn(harness_name, readme)
         self.assertIn("OPENAI_BASE_URL", readme)
         self.assertIn("OPENAI_API_KEY", readme)

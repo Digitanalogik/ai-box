@@ -742,7 +742,7 @@ class WrapperHygieneTests(unittest.TestCase):
 
     def test_readme_documents_the_wrapper_contract(self):
         readme = (HARNESSES_DIR / "README.md").read_text(encoding="utf-8")
-        for needle in ("AIMO-Orchestrator", "Hermes", "Pi", "Codex", "OpenCode", "Goose",
+        for needle in ("Hermes", "Pi", "Codex", "OpenCode", "Goose",
                        "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL=coder",
                        "agent-sandbox/base:dev", "USER 10001:10001",
                        "self-reported", "diagnostic_only", "runtime_verified=False",

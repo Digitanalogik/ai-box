@@ -1,7 +1,7 @@
 # Pluggable Harness Wrappers (M3.1)
 
 `images/harnesses/` packages the standardized container wrappers for
-**AIMO-Orchestrator**, **Hermes**, **Pi**, **Codex**, **OpenCode** and **Goose**, plus
+**Hermes**, **Pi**, **Codex**, **OpenCode** and **Goose**, plus
 the fail-closed launch-spec registry (`registry.py`) and the shared hardened
 launcher (`launcher.py`) used as the container entrypoint chain.
 
@@ -18,7 +18,6 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 | Harness | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
-| `aimo` | `agent-sandbox/harness-aimo:dev` | `/usr/local/bin/aimo-orchestrator` | `false` |
 | `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
 | `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` |
@@ -57,9 +56,9 @@ key leakage on the wire.
 ## 3. Building (isolated build run, `D18` / `D53`)
 
 ```bash
-docker build -t agent-sandbox/harness-aimo:dev \
-    --build-arg AIMO_VERSION=<reviewed-pin> \
-    -f images/harnesses/aimo/Dockerfile images/harnesses
+docker build --network=none -t agent-sandbox/harness-pi:dev \
+    --build-arg PI_VERSION=1.10.0 \
+    -f images/harnesses/pi/Dockerfile images/harnesses
 ```
 
 Each Dockerfile requires a pinned `<HARNESS>_VERSION`. Pi uses the
