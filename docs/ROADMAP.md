@@ -165,7 +165,7 @@ P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 
 
 **Scope and ownership.** Tatu assigns each slice and owns the VM and tag. Proposed leads below pair with one different reviewer. Pilot each adapter separately. Use the [runbook](testing.md#reproduce-the-pi-and-qwen4-experiment) and [protocol](harness-benchmark.md#tagged-comparison). Record the commit, command, evidence tier and next blocker here on integration.
 
-**First round.** Prioritize M3.3 then M3.4 on the existing Chat Completions path. M3.14 and M3.15 are candidate evaluations. M3.5 starts with Chat reasoning calibration for v1.0.0. M3.6–M3.7 target a later release. M3.8 and M3.9 are deferred.
+**First round.** Prioritize M3.3 then M3.4 on the existing Chat Completions path. M3.14–M3.16 cover additional candidates. M3.5 starts with Chat reasoning calibration for v1.0.0. M3.6–M3.7 target a later release. M3.8 and M3.9 are deferred.
 
 | ID | Status | Milestone | Task | Paths and acceptance gate | Refs |
 |---|---|---|---|---|---|
@@ -182,6 +182,7 @@ P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 
 | M3.13 | Planned | M3 · Harness Benchmarks | Rerun and publish · Tatu + Gemini | `docs/results/`, `docs/README.md`, `README.md`. Rerun the declared roster from the tag. Publish adapter authors and reviewers, redacted records, checksums, commands, exclusions and independent recalculation in a later commit. | M3.12 |
 | M3.14 | Candidate | M3 · Harness Benchmarks | Qwen Code | Evaluate `qwen -p` using the existing Chat endpoint, virtual key and coder alias. Check effective sampling, offline startup and tool calls. If selected, scope `images/harnesses/qwen-code/` and adapter wiring for S1. | M3.3 |
 | M3.15 | Candidate | M3 · Harness Benchmarks | Cline CLI | Check standalone one-shot mode, private per-run provider configuration and unattended edit/test behavior without VS Code. If selected, scope `images/harnesses/cline/` and adapter wiring for S1. | M3.3 |
+| M3.16 | Candidate | M3 · Harness Benchmarks | Goose CLI · Astra | `images/harnesses/goose/` and adapter wiring. Check the pinned CLI in a NIC-less copy, including the built-in skill tool. Require independent review, a live Chat S1 pass and reconciled usage before S1–S4. | M3.3 |
 
 **Shared paths — one writer at a time.** Adapter wiring covers `images/harnesses/{registry.py,launcher.py,README.md}`, `benchmark/runner.py`, `tools/m2_d1_spike.py` and `tests/test_{harness_wrappers,benchmark_runner,p1_live_runner}.py`. Build per-client directories independently. Integrate the shared edits sequentially, with one active editor for the relay across all slices including S5. Route work covers `gateway/{server.py,config.json}`, the same relay, `tests/test_{gateway_server,p1_live_runner,e2e_docker}.py` and the affected architecture and testing guides. Preserve the existing Chat path. Claude reviews Astra's OpenCode and relay edits. Astra reviews Claude's changes and Qwen's calibration. Claude reviews Astra's checker.
 

@@ -26,11 +26,15 @@ from gateway.server import DLP_PATTERNS
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose")
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent"}
 OFFLINE_RELEASES = {
-    "pi": ("1.10.0", "9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82"),
-    "opencode": ("2.6.4", "df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170"),
+    "pi": ("1.10.0", "pi-linux-x64.tar.gz",
+           "9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82"),
+    "opencode": ("2.6.4", "opencode-linux-x64.tar.gz",
+                 "df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170"),
+    "goose": ("1.64.0", "goose-x86_64-unknown-linux-musl.tar.gz",
+              "b5e60faa5ba4a90d146ecd2dd49d10a4d87155a0ef87bf12e0069ddae095e5f2"),
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 
@@ -96,9 +100,9 @@ def lint_dockerfile(text, harness_id):
         if "--no-cache-dir" not in directive_text:
             problems.append("pip-cache")
     elif harness_id in OFFLINE_RELEASES:
-        version, digest = OFFLINE_RELEASES[harness_id]
+        version, archive, digest = OFFLINE_RELEASES[harness_id]
         if (f'test "${upper}_VERSION" = "{version}"' not in directive_text
-                or f"{digest}  /tmp/{harness_id}-linux-x64.tar.gz" not in directive_text
+                or f"{digest}  /tmp/{archive}" not in directive_text
                 or "sha256sum -c -" not in directive_text):
             problems.append("pin-missing")
     elif f'"@openai/codex@${{{upper}_VERSION}}"' not in directive_text:
@@ -219,12 +223,27 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertIn("codex-shim-missing", lint_dockerfile(tampered, "codex"))
 
     def test_offline_releases_require_checksum(self):
-        for hid, (_, digest) in OFFLINE_RELEASES.items():
+        for hid, (_, _, digest) in OFFLINE_RELEASES.items():
             image = (HARNESSES_DIR / hid / "Dockerfile").read_text(encoding="utf-8")
             for missing in (digest, "sha256sum -c -"):
                 with self.subTest(harness=hid, missing=missing):
                     self.assertIn("pin-missing", lint_dockerfile(image.replace(missing, "true"), hid))
         self.assertIn("PI_OFFLINE=1", (HARNESSES_DIR / "pi" / "Dockerfile").read_text())
+
+    def test_goose_fixed_recipe_and_per_run_state(self):
+        directory = HARNESSES_DIR / "goose"
+        image = (directory / "Dockerfile").read_text()
+        for flag in ("GOOSE_MAX_TOKENS=2048", "GOOSE_CONTEXT_LIMIT=12288",
+                     "GOOSE_DISABLE_SESSION_NAMING=true", "GOOSE_TELEMETRY_ENABLED=false",
+                     "GOOSE_DISABLE_KEYRING=1", "GOOSE_MODE=auto"):
+            self.assertIn(flag, image)
+        self.assertIn("GOOSE_PATH_ROOT=$(mktemp -d /tmp/", (directory / "run.sh").read_text())
+        recipe = json.loads((directory / "task.json").read_text())
+        self.assertEqual(recipe["prompt"], "{{ task }}")
+        self.assertNotIn("instructions", recipe)
+        self.assertEqual(recipe["extensions"], [
+            {"type": "platform", "name": "developer", "available_tools": ["shell", "edit", "write", "tree"]}
+        ])
 
     def test_opencode_uses_only_the_run_provider_and_local_tools(self):
         directory = HARNESSES_DIR / "opencode"
@@ -723,7 +742,7 @@ class WrapperHygieneTests(unittest.TestCase):
 
     def test_readme_documents_the_wrapper_contract(self):
         readme = (HARNESSES_DIR / "README.md").read_text(encoding="utf-8")
-        for needle in ("AIMO-Orchestrator", "Hermes", "Pi", "Codex", "OpenCode",
+        for needle in ("AIMO-Orchestrator", "Hermes", "Pi", "Codex", "OpenCode", "Goose",
                        "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL=coder",
                        "agent-sandbox/base:dev", "USER 10001:10001",
                        "self-reported", "diagnostic_only", "runtime_verified=False",

@@ -1,7 +1,7 @@
 # Pluggable Harness Wrappers (M3.1)
 
 `images/harnesses/` packages the standardized container wrappers for
-**AIMO-Orchestrator**, **Hermes**, **Pi**, **Codex** and **OpenCode**, plus
+**AIMO-Orchestrator**, **Hermes**, **Pi**, **Codex**, **OpenCode** and **Goose**, plus
 the fail-closed launch-spec registry (`registry.py`) and the shared hardened
 launcher (`launcher.py`) used as the container entrypoint chain.
 
@@ -23,6 +23,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` |
 | `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
+| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -115,6 +116,31 @@ python3 -B tools/m2_d1_spike.py pi --harness opencode --vm "$VM" --run-id "$id"
 Reconcile gateway calls, host dispatches and Radiance usage. Check sensor
 coverage, background traffic, resource peaks and independent verification
 before the S1–S4 pilot (`--suite`, new ID and fresh VM).
+
+### Goose CLI (M3.16)
+
+Stage `goose-x86_64-unknown-linux-musl.tar.gz` from the [v1.64.0 release](https://github.com/aaif-goose/goose/releases/tag/v1.64.0)
+in the preparation VM's `images/harnesses/` directory. The offline build checks
+the release digest before extraction.
+
+```bash
+docker build --network=none --build-arg GOOSE_VERSION=1.64.0 \
+    -t agent-sandbox/harness-goose:dev \
+    -f images/harnesses/goose/Dockerfile images/harnesses
+```
+
+In a new NIC-less copy, repeat the OpenCode version check above with
+`/usr/local/bin/goose` and `agent-sandbox/harness-goose:dev`. Expect `1.64.0`.
+Use the same host pilot command with `--harness goose` and a fresh run ID.
+
+`goose run --no-session` uses a fresh temporary data root, a fixed image
+recipe and the registry's standard task instruction. The pinned OpenAI
+provider reads the virtual key and gateway URL from the launch environment.
+The recipe limits the developer extension to `shell`, `edit`, `write` and
+`tree`. Goose also advertises its built-in `load_skill` tool. Check for five
+tools on the wire and record any skill calls separately. The client can read
+the task using `shell`. The output limit is 2,048 tokens in a declared
+12,288-token context. Check S1 with a live model before trying a suite.
 
 ## 4. Verification Scope (`I10`)
 

@@ -227,7 +227,7 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 
 # Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
-RELAY_HARNESSES = ("pi", "hermes", "opencode")
+RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose")
 
 
 def _pi_guest(run_id, scenarios, harness="pi"):

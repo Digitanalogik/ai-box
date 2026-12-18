@@ -589,7 +589,7 @@ class HostRelayTests(unittest.TestCase):
         def frame(harness):
             t = runner._scenario_task_id("relay-test", harness, "S1")
             return f"{t} 0f8fad5b-d9cb-469f-a165-70867728950e 2\n{{}}".encode()
-        for hid in ("hermes", "opencode"):
+        for hid in ("hermes", "opencode", "goose"):
             with self.subTest(harness=hid):
                 message, opened = self.relay(self.VM, frame("pi"), harness=hid)
                 self.assertIn("invalid task", message)
