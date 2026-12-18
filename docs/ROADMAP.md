@@ -1,6 +1,6 @@
 # AI Agent Sandbox — Meta Roadmap & Consolidation Backlog (M0–M4)
 
-**Active 2026-12-18 — [M3 · tagged harness benchmark](#56-tagged-harness-benchmark).** Tatu reopened Stage 1 under [ADR-0003](adr/0003-reopen-stage1-benchmark.md). Compare unattended coding CLIs on local Qwen4. Start with OpenCode S1, then DeepSeek Harness S1. [PoC v1 results](results/harness-compare-2026-12-18.md) remain the historical baseline. Stage 2 stays frozen. `runtime_verified=false` and `release_gate_opened=false`.
+**Active 2026-12-18 — [M3 · tagged harness benchmark](#56-tagged-harness-benchmark).** Tatu reopened Stage 1 under [ADR-0003](adr/0003-reopen-stage1-benchmark.md). The plan merged in `726ff0f` (Tier 1). Compare unattended coding CLIs on local Qwen4. Start with OpenCode S1, then DeepSeek Harness S1. [PoC v1 results](results/harness-compare-2026-12-18.md) remain the historical baseline. Stage 2 stays frozen. `runtime_verified=false` and `release_gate_opened=false`.
 
 **PoC v1 · Step 4 complete** (`1f7f52e`, Tier 3 live VM, 2026-12-16). Pi 1.10.0 and local Qwen3-4B completed S1 in an offline Incus KVM VM. Both suites passed S1–S3 and withheld S4 for invalid Python. See the [research report](results/pi-study-2026-12-16.md) and [run log](results/pi-live-2026-12-16.md). The Step 4 Pi runs used `runc` and synthetic sensor lifecycle events. No security alerts or blocks were recorded. `runtime_verified=false` and `release_gate_opened=false`. **Stage 2 remains frozen.**
 
@@ -86,7 +86,7 @@ Every verified flaw identified during the principal-architect audit of both this
 
 ## 4. Next step — first new live evidence
 
-- **First 24 hours (target).** Prepare an isolated build copy and a stopped offline template. Check Pi and Hermes S1 as controls. Pilot OpenCode S1 first. Check DeepSeek Harness feasibility before committing to a second pilot. In parallel, screen Qwen Code and Cline CLI, check Codex Responses requirements and prepare the larger fixture. Reserve the GPU and Radiance for one session at a time, including calibration. Schedule local Qwen development outside those windows.
+- **First 24 hours (target).** Start with Chat reasoning calibration and the OpenCode adapter. Prepare an isolated build copy and a stopped offline template. Check Pi and Hermes S1 as controls. Pilot OpenCode S1 first. Check DeepSeek Harness feasibility before committing to a second pilot. In parallel, screen Qwen Code and Cline CLI, check Codex Responses requirements and prepare the larger fixture. Reserve the GPU and Radiance for one session at a time, including calibration. Schedule local Qwen development outside those windows.
 - **By 48 hours (target).** Aim for fresh Pi, Hermes and at least one new client on S1–S4, with reconciled counters, output digests and a redacted scorecard. Report pilots as preliminary. Record a precise blocker and the last confirmed step for each missing client. Keep Claude Code and the Messages relay outside the first round.
 - **Release.** Follow [§5.6](#56-tagged-harness-benchmark) and the [comparison protocol](harness-benchmark.md#tagged-comparison). Publish the tag before collecting the final series. Repeat every selected client, including Pi and Hermes. Keep the [L4 calibration](results/l4-live-2026-12-18.md) and [original comparison](results/harness-compare-2026-12-18.md) separate.
 
@@ -160,6 +160,8 @@ P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 
 6. **Step 6 (`feat/claude-live-test`) — Done (`674fe19`, Tier 3).** First model runs on the post-review path in a NIC-less copy: 9/9 tasks and 54 reconciled calls, with provider and phase telemetry, an inside-out probe and live failure handling. The follow-up settled usage against the provider's counters and covered a stream cut, live DLP and incusd authentication. Cross-model review: Astra (Codex), 2026-12-18. [Study](results/live-round-2026-12-18.md).
 
 ### 5.6 Tagged harness benchmark
+
+**Planning integrated (`726ff0f`, Tier 1).** Claude reviewed the initial plan. Tatu approved the revised CLI scope. Review changes restore the engineering stop conditions and align I4 wording with the existing pre-dispatch check. The Williams schedule was checked for 2–8 clients. Adapter pilots, common limits, reasoning calibration and release tags are still pending.
 
 **Scope and ownership.** Tatu assigns each slice and owns the VM and tag. Proposed leads below pair with one different reviewer. Pilot each adapter separately. Use the [runbook](testing.md#reproduce-the-pi-and-qwen4-experiment) and [protocol](harness-benchmark.md#tagged-comparison). Record the commit, command, evidence tier and next blocker here on integration.
 
