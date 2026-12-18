@@ -24,7 +24,7 @@ config = {
         "default": "coder",
         "base_url": os.environ.get("OPENAI_BASE_URL", "").rstrip("/"),
         "api_key": "${OPENAI_API_KEY}",
-        "context_length": 65536,
+        "context_length": 131072,
         "max_tokens": 2048,
     },
     "toolsets": ["terminal", "file"],

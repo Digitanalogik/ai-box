@@ -228,9 +228,12 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 # Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
 RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe")
+# Per-task limits of the standard series. A larger task raises them on the command line, and
+# the host ledger records the values used. The budget reserves one token per request byte.
+BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
 
 
-def _pi_guest(run_id, scenarios, harness="pi"):
+def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S):
     """Private, one-run gateway endpoint. Stdout carries only framed requests."""
     import threading
     from http.server import BaseHTTPRequestHandler
@@ -286,7 +289,7 @@ def _pi_guest(run_id, scenarios, harness="pi"):
             base = f"out/benchmark/{run_id}/scorecard"
             outcome = run_benchmark(BenchmarkConfig(
                 base + ".json", base + ".html", harness=harness, data_class="internal", model="qwen4",
-                upstream_model="qwen4", pi_socket=path, seccheck=True, timeout_s=600,
+                upstream_model="qwen4", pi_socket=path, seccheck=True, timeout_s=timeout, budget_tokens=budget,
                 run_id=run_id, scenarios=scenarios))
             relay.shutdown()
     # Reconcile the same sanitized, ID-deduplicated measurements we publish.
@@ -428,7 +431,7 @@ def _admit_run_vm(name, env):
         raise ValueError(f"refusing {name}: need a running ephemeral VM with a root disk and no NIC")
 
 
-def run_pi(run_id, suite, vm, harness="pi"):
+def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_CALLS, timeout=TIMEOUT_S):
     """Host only. The operator names the VM; Incus must show a disposable, networkless guest.
     No destinations, commands or provider headers come from the VM."""
     import hashlib, http.client, select, signal, threading
@@ -448,11 +451,12 @@ def run_pi(run_id, suite, vm, harness="pi"):
     vm = vm.removeprefix("local:")
     _admit_run_vm(vm, env)
     cmd = ["incus", "exec", "-T", "--cwd", "/root/p21", f"local:{vm}",
-           "--", "timeout", str(660 * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
+           "--", "timeout", str((timeout + 60) * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
            "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
-           "pi", "--guest", "--harness", harness, "--run-id", run_id] + (["--suite"] if suite else [])
+           "pi", "--guest", "--harness", harness, "--run-id", run_id, "--budget-tokens", str(budget),
+           "--timeout-s", str(timeout)] + (["--suite"] if suite else [])
     seen, rows, before, inflight, failure = set(), [], None, None, None
-    remaining = dict.fromkeys(tasks, 200_000)
+    remaining = dict.fromkeys(tasks, budget)
     # Select the largest AMD device by VRAM, independent of card enumeration.
     devices = [p for p in Path("/sys/class/drm").glob("card[0-9]*/device")
                if (p / "vendor").is_file() and (p / "vendor").read_text().strip() == "0x1002"
@@ -474,7 +478,7 @@ def run_pi(run_id, suite, vm, harness="pi"):
     child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, env=env)
     old = signal.signal(signal.SIGALRM, expired)
-    signal.alarm(675 * len(tasks))
+    signal.alarm((timeout + 75) * len(tasks))
     threading.Thread(target=sample, daemon=True).start()
     try:
         while True:
@@ -490,7 +494,7 @@ def run_pi(run_id, suite, vm, harness="pi"):
                 raise RuntimeError("guest closed or invalid frame")
             task, rid, size = (x.decode() for x in match.groups())
             if (task not in tasks or rid in seen or not 0 < int(size) <= limits["max_request_bytes"]
-                    or sum(r["scenario"] == tasks[task] for r in rows) >= 32):
+                    or sum(r["scenario"] == tasks[task] for r in rows) >= max_calls):
                 raise ValueError("invalid task, repeated request or call limit")
             raw = child.stdout.read(int(size))
             if len(raw) != int(size):
@@ -569,6 +573,7 @@ def run_pi(run_id, suite, vm, harness="pi"):
         time.sleep(1)  # let the service count the dropped call before its counters are read
     provider = _provider(key, before) if before is not None else None
     ledger = dict(run_id=run_id, harness=harness, matched=failure is None, requests=rows, gpu_samples=len(samples),
+                  limits=dict(budget_tokens=budget, max_calls=max_calls, timeout_s=timeout),
                   provider=provider, gpu_sample_interval_ms=200,
                   usage_check=_usage_check(rows, provider["delta"]) if provider and "delta" in provider else None,
                   gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
@@ -582,6 +587,16 @@ def run_pi(run_id, suite, vm, harness="pi"):
     return ledger
 
 
+def _int_in(low, high):
+    """argparse type: an integer within a closed range."""
+    def parse(text):
+        value = int(text)
+        if not low <= value <= high:
+            raise argparse.ArgumentTypeError(f"must be between {low} and {high}")
+        return value
+    return parse
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -590,6 +605,12 @@ def main(argv: list[str] | None = None) -> None:
     pi.add_argument("--suite", action="store_true")
     pi.add_argument("--harness", choices=RELAY_HARNESSES, default="pi")
     pi.add_argument("--vm", default="", help="host: running ephemeral run VM, e.g. local:ib-01")
+    pi.add_argument("--budget-tokens", type=_int_in(1, 10_000_000), default=BUDGET_TOKENS,
+                    help="per task, on gateway and host (default: %(default)s)")
+    pi.add_argument("--max-calls", type=_int_in(1, 1000), default=MAX_CALLS,
+                    help="per task, enforced by the host, which ends the session (default: %(default)s)")
+    pi.add_argument("--timeout-s", type=_int_in(1, 3600), default=TIMEOUT_S,
+                    help="per task (default: %(default)s)")
     pi.add_argument("--guest", action="store_true", help=argparse.SUPPRESS)
     for name in ("m22", "m23"):
         sp = sub.add_parser(name)
@@ -601,9 +622,11 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     if args.cmd == "pi":
         if args.guest:
-            return _pi_guest(args.run_id, ("S1", "S2", "S3", "S4") if args.suite else ("S1",), args.harness)
+            return _pi_guest(args.run_id, ("S1", "S2", "S3", "S4") if args.suite else ("S1",), args.harness,
+                             args.budget_tokens, args.timeout_s)
         try:
-            print(json.dumps(run_pi(args.run_id, args.suite, args.vm, args.harness), indent=2))
+            print(json.dumps(run_pi(args.run_id, args.suite, args.vm, args.harness, args.budget_tokens,
+                                    args.max_calls, args.timeout_s), indent=2))
         except SessionAborted as exc:
             print(json.dumps(exc.ledger, indent=2))
             raise SystemExit(f"session aborted, usage not settled: {exc}") from None

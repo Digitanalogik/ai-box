@@ -643,6 +643,40 @@ class HostRelayTests(unittest.TestCase):
             self.assertIn(expected, message)
         self.assertIn("local:ib-test", (self.dir / "exec").read_text())
 
+    def test_large_task_limits_reach_the_guest_and_the_host(self):
+        from tools import m2_d1_spike as spike
+        task = runner._scenario_task_id("relay-test", "pi", "S1")
+        # 250 KB of text, about 60K tokens. The budget reserves one token per byte.
+        body = json.dumps({"model": "qwen4", "messages": [{"role": "user", "content": "word " * 50_000}],
+                           "max_tokens": 64, "stream": True}).encode()
+        (self.dir / "vm.json").write_text(json.dumps(self.VM))
+        (self.dir / "frame").write_bytes(f"{task} 0f8fad5b-d9cb-469f-a165-70867728950e {len(body)}\n".encode() + body)
+        with self.assertRaisesRegex(Exception, "host token limit"):
+            spike.run_pi("relay-test", False, "local:ib-test")
+        self.http.assert_not_called()
+        self.assertIn("timeout 660 ", (self.dir / "exec").read_text())
+        self.assertIn("--budget-tokens 200000 --timeout-s 600", (self.dir / "exec").read_text())
+        with self.assertRaisesRegex(Exception, "dispatched"):  # admitted; the fake service then fails
+            spike.run_pi("relay-test", False, "local:ib-test", budget=2_000_000, timeout=1800)
+        self.http.assert_called()
+        self.assertIn("timeout 1860 ", (self.dir / "exec").read_text())
+        self.assertIn("--budget-tokens 2000000 --timeout-s 1800", (self.dir / "exec").read_text())
+
+    def test_limit_options_default_to_the_standard_series_and_are_bounded(self):
+        from tools import m2_d1_spike as spike
+        base = ["pi", "--run-id", "relay-test", "--vm", "local:ib-test"]
+        with (mock.patch.object(spike, "run_pi", return_value={}) as host,
+              mock.patch.object(spike, "_pi_guest") as guest, contextlib.redirect_stdout(io.StringIO())):
+            spike.main(base)
+            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 200_000, 32, 600)
+            spike.main(base + ["--budget-tokens", "2000000", "--max-calls", "200", "--timeout-s", "3600"])
+            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 2_000_000, 200, 3600)
+            spike.main(base + ["--guest", "--budget-tokens", "2000000", "--timeout-s", "3600"])
+            guest.assert_called_with("relay-test", ("S1",), "pi", 2_000_000, 3600)
+        for bad in (["--budget-tokens", "0"], ["--max-calls", "1001"], ["--timeout-s", "3601"]):
+            with self.subTest(option=bad), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                spike.main(base + bad)
+
     def test_stream_cut_keeps_the_host_ledger_and_leaves_usage_unsettled(self):
         from tools import m2_d1_spike as spike
         task = runner._scenario_task_id("relay-test", "pi", "S1")
