@@ -1,5 +1,7 @@
 # ADR-0002: Adopt nothing new; lock the stack and close PoC v1 as research and development
 
+> **Partially superseded on 2026-12-18.** [ADR-0003](0003-reopen-stage1-benchmark.md) reopens Stage 1 for the harness benchmark. The infrastructure choice and Stage 2 freeze remain in effect.
+
 - **Date:** 2026-12-18 · **Status:** Accepted (owner) · **Refs:** `P2.6`, `C5`, `C6`, `P2.7`, Stage 2 freeze
 - **Evidence:** [P2.6 review](../results/p26-build-vs-adopt-2026-12-18.md), [harness comparison](../results/harness-compare-2026-12-18.md), [L4 live confirmation](../results/l4-live-2026-12-18.md) · reviewed by Astra (APPROVE, corrections AST-01 to AST-03 applied)
 

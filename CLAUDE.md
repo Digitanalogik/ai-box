@@ -8,9 +8,10 @@ This repository uses [AGENTS.md](AGENTS.md) as the single source of truth for al
    ```bash
    git rev-parse --show-toplevel && git branch --show-current && git status --short --branch
    ```
-3. Confirm your assigned slice scope and target paths in [docs/ROADMAP.md](docs/ROADMAP.md) §5 (see [docs/TEAM.md](docs/TEAM.md) for team workflow).
+3. Confirm your assigned slice scope and target paths in [docs/ROADMAP.md](docs/ROADMAP.md#56-tagged-harness-benchmark) §5.6 (see [docs/TEAM.md](docs/TEAM.md) for team workflow).
 
 ## Claude Code Role & Credit Hygiene
+- **Current priority:** Stage 1 is open for the tagged Qwen4 harness benchmark. Follow [the protocol](docs/harness-benchmark.md#tagged-comparison).
 - **Primary strength:** High-leverage systems & security implementation (gateway, runtime attestation, `seccheck` receiver, `O_NOFOLLOW` export gate, kernel/runtime debugging) and deep peer review.
-- **Anti-Yak-Shaving Rule (`AGENTS.md` §4):** Respect the Stage-2 freeze, keep slices focused and justify any net product diff over `500 LOC` in the handoff (soft limit, `AGENTS.md` §4 #2), never build offline simulators not tied to an open item in [docs/ROADMAP.md](docs/ROADMAP.md) §5, and provide unmocked proof before handoff.
+- **Anti-Yak-Shaving Rule (`AGENTS.md` §4):** Respect the Stage-2 freeze, keep slices focused and justify any net product diff over `500 LOC` in the handoff (soft limit, `AGENTS.md` §4 #2), never build offline simulators not tied to an open item in [docs/ROADMAP.md](docs/ROADMAP.md#56-tagged-harness-benchmark) §5.6, and provide unmocked proof before handoff.
 - **Cross-Model Review Rule:** Do not self-approve security-critical merges; prepare a concise handoff (per `.agents/skills/slice-handoff/SKILL.md`) for cross-model adversarial review and owner (Tatu) integration.

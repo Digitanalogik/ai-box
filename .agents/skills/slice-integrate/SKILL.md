@@ -54,9 +54,9 @@ Never use `git merge --squash`, fast-forward, `git reset --hard`, or `tools/wt.p
 ## 3. Update `docs/ROADMAP.md` & Affected Active Documentation
 
 1. Update `docs/ROADMAP.md` (single active English tracker per `AGENTS.md` §4 #6 — do **not** edit archived `docs/archive/m1-sprint/SPRINT.md` on routine merges):
-   - Update the top `**Status:**` summary line, §4 Next Execution Step, and §5.5 Fastest Honest Path.
-   - Mark the integrated `P0`/`P1`/`P2` or `M2.x` roadmap rows `Done` with `(<MERGE_SHA>)` and honest `I10` evidence level (`Tier-1`, `Tier-2 Docker`, or `Tier-3 Live VM`).
-   - Record any owner-accepted technical debt or reviewer follow-up items explicitly in `P2` so nothing is forgotten.
+   - Update the status, §4 next step and corresponding M3 row in §5.6. Preserve §5.5 as history.
+   - Record the merge SHA and actual evidence level (Tier 1, Docker or live VM). Keep adapter implementation, pilot results and tagged runs distinct. Only mark a row done once its acceptance gate is met.
+   - Record remaining blockers in §5.6. Integration does not publish a benchmark tag. Tatu owns that release step.
    - Update any closed flaw row (`F01`–`F12`) if applicable.
 2. Sync any affected `ACTIVE` docs (`docs/harness-benchmark.md`, `docs/testing.md`, `docs/fi/QUICKSTART-LIVE.md`, etc.) so status notes and flags stay accurate.
 3. Only link to existing files inside the repository (`tests/test_traceability.py` enforces link validity).
