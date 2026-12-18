@@ -2,7 +2,7 @@
 
 Usage from the source root in the VM:
   DOCKER_HOST=unix:///var/run/docker.sock PYTHONPATH=. python3 -Bu reviews/ctx-e16a196/scripted_context.py \\
-      HARNESS RUN_ID [--budget-tokens N] [--target-bytes N]
+      HARNESS RUN_ID [--budget-tokens N] [--target-bytes N] [--block-lines N]
 
 Each reply adds a block of numbered text and one harmless shell command, so the harness resends a
 longer history every turn. Once a request reaches the target, the script fixes the S1 source through
@@ -27,9 +27,9 @@ FIX = ("python3 - <<'PY'\nfrom pathlib import Path\np = Path('/workspace/textkit
 TEST = "cd /workspace && python -m unittest discover -s tests -v; echo TESTS-''DONE"
 
 
-def block(turn):
+def block(turn, lines):
     line = "Note {:03d}-{:04d}: this check of the workspace found nothing that needs a change.\n"
-    return "".join(line.format(turn, i) for i in range(640))  # about 50 KB
+    return "".join(line.format(turn, i) for i in range(lines))
 
 
 def text_of(message):
@@ -39,7 +39,7 @@ def text_of(message):
     return content or ""
 
 
-def plan(body, size, target):
+def plan(body, size, target, lines):
     """(kind, text, shell command or None), decided from the request alone."""
     if not body.get("tools"):
         return "auxiliary", "Done.", None
@@ -50,7 +50,7 @@ def plan(body, size, target):
         return "test", "", TEST
     if size >= target:
         return "fix", "", FIX
-    return "grow", block(len(results)), f"echo step-{len(results)}"
+    return "grow", block(len(results), lines), f"echo step-{len(results)}"
 
 
 def shell_call(tools, command):
@@ -66,6 +66,7 @@ def main():
     parser.add_argument("run_id")
     parser.add_argument("--budget-tokens", type=int, default=BUDGET_TOKENS)
     parser.add_argument("--target-bytes", type=int, default=440_000)
+    parser.add_argument("--block-lines", type=int, default=640, help="text per reply, 78 bytes a line")
     args = parser.parse_args()
     limits, calls, expected = load_config()["limits"], [], []
     stop = Path(f"/tmp/{args.run_id}-stop")
@@ -75,12 +76,12 @@ def main():
     try:
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as guest:
             while not (line := guest.stdout.readline(1 << 20)).startswith(b"done "):
-                if not line or len(calls) >= 40:
-                    raise SystemExit(f"guest stopped or exceeded 40 calls after {len(calls)} calls")
+                if not line or len(calls) >= 80:
+                    raise SystemExit(f"guest stopped or exceeded 80 calls after {len(calls)} calls")
                 _, rid, size = line.split()
                 raw, _, stream = _qwen_body(guest.stdout.read(int(size)), limits)
                 body = json.loads(raw)
-                kind, text, command = plan(body, len(raw), args.target_bytes)
+                kind, text, command = plan(body, len(raw), args.target_bytes, args.block_lines)
                 usage = [len(raw) // 4, max(1, min(2048, len(text) // 4))]
                 ref = hashlib.sha256(rid).hexdigest()[:16]
                 calls.append(dict(request=ref, kind=kind, declared_usage=usage, **_request_meta(raw)))

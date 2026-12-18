@@ -296,6 +296,20 @@ class DockerfileSecurityTests(unittest.TestCase):
                          ("goose", "GOOSE_AUTO_COMPACT_THRESHOLD=0"), ("deepseek", "auto: false")):
             self.assertIn(off, text[hid], hid)
 
+    def test_only_the_host_call_limit_can_stop_a_task(self):
+        """A lower turn cap inside one client would end larger tasks early and look like giving up."""
+        from tools import m2_d1_spike as spike
+        hermes = (HARNESSES_DIR / "hermes" / "run.sh").read_text(encoding="utf-8")
+        goose = (HARNESSES_DIR / "goose" / "Dockerfile").read_text(encoding="utf-8")
+        caps = re.findall(r"--max-turns (\d+) ", hermes) + re.findall(r"GOOSE_MAX_TURNS=(\d+)", goose)
+        self.assertEqual(caps, ["1000", "1000"])
+        base = ["pi", "--run-id", "x", "--max-calls"]
+        with mock.patch.object(spike, "run_pi", return_value={}) as host, contextlib.redirect_stdout(io.StringIO()):
+            spike.main(base + caps[:1])
+        self.assertEqual(host.call_args.args[5], 1000)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            spike.main(base + ["1001"])
+
     def test_deepseek_overlay_routes_only_the_gateway(self):
         directory = HARNESSES_DIR / "deepseek"
         image = (directory / "Dockerfile").read_text()
