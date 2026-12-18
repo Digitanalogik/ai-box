@@ -28,8 +28,8 @@ from gateway.server import DLP_PATTERNS
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek")
-PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent"}
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe")
+PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent", "vibe": "mistral-vibe"}
 OFFLINE_RELEASES = {
     "pi": ("1.10.0", "pi-linux-x64.tar.gz",
            "9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82"),
@@ -328,6 +328,23 @@ class DockerfileSecurityTests(unittest.TestCase):
                                      {"schema": launcher.SCHEMA, "trust": "self-reported", "diagnostic_only": True,
                                       "harness": "deepseek", "ok": False})
                 dotenv.rmdir() if kind == "directory" else dotenv.unlink()
+
+    def test_vibe_uses_per_run_home_and_env_key_indirection(self):
+        directory = HARNESSES_DIR / "vibe"
+        image = (directory / "Dockerfile").read_text()
+        # Offline wheelhouse: no package index at build time (D18, D53).
+        self.assertIn("--no-index --find-links=", image)
+        self.assertIn('test "$VIBE_VERSION" = "3.2.7"', image)
+        self.assertIn("6295f5e8ff00bd86294c892984b3fc02f397a0b838b53af409b2117a9c2bd225", image)
+        run_sh = (directory / "run.sh").read_text()
+        self.assertIn("VIBE_HOME=$(mktemp -d /tmp/", run_sh)
+        self.assertIn('api_key_env_var = "OPENAI_API_KEY"', run_sh)
+        self.assertIn("enable_telemetry = false", run_sh)
+        self.assertIn("enable_update_checks = false", run_sh)
+        self.assertIn("agent_max_output_tokens = 2048", run_sh)
+        self.assertIn("max_context_length = 12288", run_sh)
+        # The key name is referenced, never assigned (I1).
+        self.assertNotIn("OPENAI_API_KEY=", run_sh)
 
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.

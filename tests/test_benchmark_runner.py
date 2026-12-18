@@ -361,6 +361,17 @@ class HarnessResolutionTests(unittest.TestCase):
         ))
         self.assertFalse(plan.requires_responses_api)
 
+    def test_vibe_uses_auto_approve_local_tools_and_standard_task(self):
+        plan = runner.resolve_harness("vibe", "S1")
+        self.assertEqual(plan.command, (
+            "/opt/sandbox/harnesses/vibe/run.sh", "--auto-approve",
+            "--max-turns", "24", "--time-limit", "570",
+            "--enabled-tools", "bash", "--enabled-tools", "read_file",
+            "--enabled-tools", "write_file", "--enabled-tools", "edit",
+            "--prompt", harness_registry.DEFAULT_TASK_PROMPT,
+        ))
+        self.assertFalse(plan.requires_responses_api)
+
     def test_unknown_harness_and_bad_overrides_fail_closed(self):
         for bad in ("custom", "../aimo", "", None, "REFERENCE"):
             with self.subTest(harness=bad):

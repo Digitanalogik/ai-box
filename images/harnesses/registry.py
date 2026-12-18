@@ -26,7 +26,7 @@ import re
 import urllib.parse
 
 BASE_IMAGE = "agent-sandbox/base:dev"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe")
 MODEL_ALIAS = "coder"
 ENV_REQUIRED = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 ENV_DEFAULTS = {"OPENAI_MODEL": MODEL_ALIAS}
@@ -45,6 +45,7 @@ HARNESS_BINARIES = {
     "opencode": "/usr/local/bin/opencode",
     "goose": "/usr/local/bin/goose",
     "deepseek": "/usr/local/bin/dsh",
+    "vibe": "/usr/local/bin/vibe",
 }
 DEFAULT_TASK_PROMPT = "Read /input/TASK.md and complete the task in /workspace."
 HARNESS_TASK_ARGS = {
@@ -57,11 +58,15 @@ HARNESS_TASK_ARGS = {
     "goose": ("run", "--no-session", "--provider", "openai", "--model", "coder",
               "--recipe", f"{RUNTIME_DIR}/goose/task.json", "--params", f"task={DEFAULT_TASK_PROMPT}"),
     "deepseek": (DEFAULT_TASK_PROMPT,),
+    "vibe": ("--auto-approve", "--max-turns", "24", "--time-limit", "570",
+             "--enabled-tools", "bash", "--enabled-tools", "read_file",
+             "--enabled-tools", "write_file", "--enabled-tools", "edit",
+             "--prompt", DEFAULT_TASK_PROMPT),
 }
 # The Codex CLI targets OpenAI /v1/responses in addition to
 # /v1/chat/completions (docs/harness-benchmark.md, M3.1 gateway tracking).
 REQUIRES_RESPONSES_API = {"aimo": False, "hermes": False, "pi": False, "codex": True, "opencode": False, "goose": False,
-                          "deepseek": False}
+                          "deepseek": False, "vibe": False}
 
 
 def _static_env(harness_id):
