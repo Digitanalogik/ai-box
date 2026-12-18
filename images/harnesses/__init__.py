@@ -5,8 +5,8 @@ four target harnesses (``aimo``, ``hermes``, ``pi``, ``codex``) plus the
 fail-closed launch-spec registry used by the orchestrator side.
 
 Honest verification scope (I10): everything here is a Tier-1 static contract.
-No live ``docker build``, container runtime run, or real model is involved, so
-every emitted spec keeps ``runtime_verified=False`` and no artifact may open a
-release gate. Live image builds and unarmed container runs happen in Wave 2B
-(``make test-docker`` / M1.5).
+This package performs no ``docker build``, container run or model call itself,
+so every emitted spec keeps ``runtime_verified=False`` and no artifact may open a
+release gate. Live builds and runs happen outside it: ``make test-docker`` and the
+Tier-3 VM runs recorded under ``docs/results/``.
 """

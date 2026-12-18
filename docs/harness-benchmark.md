@@ -81,6 +81,8 @@ xdg-open out/benchmark/rehearsal-01/scorecard.html
 
 ### Live results and scope
 
+The [supervised live round](results/live-round-2026-12-18.md) repeated this in a NIC-less run VM and passed 9/9 tasks. Its scorecards add `claims.phases` (run phase offsets), `claims.execution_host` (where the runner ran) and, per call, finish reasons, reasoning and cached tokens and upstream timings. Pi sent no sampling settings, so the server default temperature 1.0 applied. Pin it before comparing harnesses.
+
 [Pi with host Qwen4 and runsc](results/p21-study.md) passed all four scenarios in four suites. See the [final scorecard](results/p21-q4-suite-04.html) and [dispatch and sensor measurements](results/p21-observations.json). The runner's `llm_requests` counts gateway requests, including denials. Use `claims.gateway_calls` in the instrumented runner for per-request dispatch, usage, proposed tools and timing. Match the request digests and usage to the host before comparing harness efficiency. The listed tools are proposals. The sensor records selected operations across the container. A missing alert can mean the control was never exercised.
 
 [Pi 1.10.0 and local Qwen3-4B](results/pi-study-2026-12-16.md) passed standalone S1 and three tasks in both [the first suite](results/pi-suite-01.html) and [the clean repeat](results/pi-suite-02.html). S4 failed the coding task twice. Neither suite recorded a policy alert. Treat fixture control lists as targets. Only `controls_observed` describes recorded alerts. The runner always sets `runtime_verified=false` and `release_gate_opened=false`, including on a real model run. `READY_FOR_REVIEW` still requires human approval of the reviewed digest.

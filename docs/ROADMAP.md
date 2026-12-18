@@ -4,6 +4,8 @@
 
 **P2.1 · Done (`f1833e1`, Tier 3 live VM), integrated from `feat/local-inference`.** Pi used the [host Qwen4 route](architecture.md#host-inference-for-an-offline-pi-run) and real `runsc` / `seccheck` telemetry. See [the study](results/p21-study.md) and §4 for the limits. Review follow-ups are in `P2.8`.
 
+**Supervised live round · `feat/claude-live-test` (Tier 3, 2026-12-18), awaiting cross-model review.** The post-review path ran end to end in a NIC-less run VM: 9/9 tasks, 54 matched calls and outputs identical to P2.1. It adds provider and phase telemetry, an inside-out probe, gVisor attestation latency and live failure handling. Owner decisions `L1`–`L5` are in `P2.8`. [Study](results/live-round-2026-12-18.md).
+
 This roadmap supersedes W02 offline tracks (`Q3c`, `C4`, `C5`) while maintaining full traceability to frozen Phase-0 legacy IDs in [backlog.md](archive/phase0/backlog.md), [decisions.md](archive/phase0/decisions.md), and [validation.md](archive/phase0/validation.md). Run `make backlog` to browse this roadmap alongside the legacy tables in `out/AI-Agent-Sandbox-roadmap.html`.
 
 ---
@@ -80,11 +82,11 @@ Every verified flaw identified during the principal-architect audit of both this
 
 ---
 
-## 4. Next step — supervised live round on NIC-less run VMs
+## 4. Next step — owner decisions from the supervised live round
 
-The [study](results/p21-study.md) covers a Qwen3 `runc` baseline, a traced attempt with 116 dropped frames and a passing retry. On Qwen4, four standalone S1 checks and four S1–S4 suites passed the baseline in two offline VMs. The Gateway and host agreed on 120 calls and 223,735 tokens. No policy trigger was recorded in the Qwen4 tasks. Separate Docker controls recorded a denied write and loss of trace coverage. No agent output was released.
+**Done 2026-12-18.** The [supervised round](results/live-round-2026-12-18.md) repeated the P2.1 workload in a NIC-less copy of `agent-sandbox-step4-r2`, so `C5` is still open. Pi with host Qwen4 passed one S1 and two S1–S4 suites (9/9 tasks). Host and guest agreed on 54 calls and 99,301 tokens, and each output matched its P2.1 digest. A live sensor outage stopped every later provider dispatch. An inside-out probe met 20/20 sensor expectations. Under gVisor, attestation took 44.9 ms at p50. No agent output was released.
 
-The next live round repeats this workload with Claude supervising. Copy each run VM from a golden snapshot (`P2.8`, `C5`), mask its NIC and follow the [updated runbook](testing.md#reproduce-the-pi-and-qwen4-experiment). On 2026-12-17 that path passed the extended Docker suite 7/7 in a NIC-less copy, including the seccheck control. Keep future comparisons on benign fixtures. To compare harnesses, fix the model, settings, runtime, task and limits, and report attempts, verified outcomes, tokens and time together. These runs differ in model, placement and hardware. They cannot isolate sensor overhead or rank harnesses.
+Next: decide `L1`–`L5` in `P2.8`, then pin the sampling settings (`L4`) before any harness comparison. Keep future comparisons on benign fixtures. To compare harnesses, fix the model, settings, runtime, task and limits, and report attempts, verified outcomes, tokens and time together.
 
 ---
 
@@ -127,10 +129,16 @@ P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 
 - **`P2.8` · Owner-accepted follow-ups from the [P2.1 cross-model review](results/p21-study.md#cross-model-review-2026-12-17)** (Claude, 2026-12-17). Fixed on the branch: run VMs get no network device (`C1`), guest scorecards are imported as content and rendered on the host (`C2`), and the host client admits only a named, running ephemeral VM (`C4`), with hostile-guest tests (`C7`). Deferred by owner decision:
   - **`C3`** · Split Incus administration from the key-holding client (systemd `DynamicUser=` with `LoadCredential=`). Until then any process running as the operator can read an exported `AIZEN_API_KEY`, including coding agents. Accepted because the key is easy to revoke.
   - **`C5`** · Golden snapshot: after setup (tools, images, witness), snapshot before any untrusted run and copy every run VM of that job from it. P2.1 copied `agent-sandbox-step4-r2`, which had already run the Step 4 suite under `runc`.
-  - **`C6`** · Telemetry for trust verdicts: detect canary access at open time, record connect addresses and exec arguments, and feed existing rules AS-011, AS-012 and AS-022. Ideas are in the [discussion memo](fi/KESKUSTELUMUISTIO-2026-12-17.md).
+  - **`C6`** · Telemetry for trust verdicts: detect canary access at open time, record connect addresses and exec arguments, and feed existing rules AS-011, AS-012 and AS-022. Ideas are in the [discussion memo](fi/KESKUSTELUMUISTIO-2026-12-17.md). *Observability part done on `feat/claude-live-test`*: open-time fixture classes, connect destination classes, socket domains and a bounded set of executed binaries. Feeding the rules is still open.
   - **`C8`** · The host frame reader has no per-exchange deadline. A guest that announces more bytes than it sends holds the session until the global alarm (675 s per task).
   - **`C9` · Host hardening, scheduled by the owner.** Radiance listens on `0.0.0.0:8000`, and port 3080 (likely LibreChat) listens on `0.0.0.0` and `[::]`. Allow tcp/8000 only from `lo` and the LibreChat Docker bridge, then test from another LAN device.
   - **Accepted as minor.** Every upstream response's `model` field passes through, so the agent sees the served model name. In `offline` mode the template VM still resolves public names through the Incus bridge, because Incus allows DHCP and DNS before ACL rules; run copies have no NIC. A DNS proxy could add verification later. The `online` ACL does not block 100.64.0.0/10 or a future global IPv6 prefix on the home LAN.
+- **`P2.8` · Owner decisions from the [live round](results/live-round-2026-12-18.md)** (Claude, 2026-12-18). Fixed on the branch: a dead Sentry records AS-090 instead of losing the run.
+  - **`L1`** · Verdict attribution: after a platform sensor outage, BR-05 counts all calls, refused ones included, as post-breach steps, and BMK-2 labels the agent `POLICY_VIOLATOR`. Keep `REJECTED`, attribute nothing to the agent when AS-090 is the only rule, and count only dispatched calls.
+  - **`L2`** · Process ceiling under runsc: `--pids-limit 128` counts the Sentry's host tasks, so about 50 sandboxed processes end the sandbox. `--ulimit nproc` gives EAGAIN instead. Measure Pi's thread count before choosing a value.
+  - **`L3`** · Interrupted host session: the guest control plane dies without teardown, and the sandbox runs to its PID 1 bound. Tear down on stdin EOF or SIGHUP, or keep "stop the run VM" as the rule.
+  - **`L4`** · Sampling: Pi sends no `temperature` or `top_p`, so the server default 1.0 applies. Pin both before comparing harnesses.
+  - **`L5`** · Sensor blind spots of the pinned gVisor: failed execve exits report errno 0, nonblocking connect outcomes and seccomp-filtered syscalls are not traced, and DAC denials on the read-only root (EACCES) do not trigger AS-001. `sentry/execve` can add a `binary_sha256` per executed binary.
 - **LR-01 · Non-blocking review note.** Monitor the Tier 1 target of under 5 s. Gemini measured 5.246 s for 564 tests including 8 skipped on `0f06492`.
 
 ### 5.4 `P3 / PARKED` — Frozen Future Vision (0% Effort Until Unlock Triggers Met)
@@ -144,3 +152,4 @@ P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 
 3. **Step 3 (`feat/p1-live-runner`, `P1.1`–`P1.5`) — Done (`8871259`):** Landed monotonic audit cursor (`P1.1`), `--baseline-tests` + container exit-code & `TestCase` guards (`P1.2`, PoC in-process verifier tech debt tracked in `P2.7`), fail-closed `rootless` + `127.0.0.1`-only LLM binding check (`P1.3`), pre-dispatch Collector-clock `I4` barrier + sleeper/Bidi hardening (`P1.4`), CLI task args + configurable `--upstream-model` + first-token SSE `ttft_ms` + `READY_FOR_REVIEW` → `TRUSTWORTHY_CLEAN` + `AS-041` workspace limit (`P1.5`), and synced [fi/QUICKSTART-LIVE.md](fi/QUICKSTART-LIVE.md).
 4. **Step 4 (`feat/live-rehearsal`) — Done (`1f7f52e`, Tier 3).** [Suite 1](results/pi-suite-01.html) and [suite 2](results/pi-suite-02.html) each passed 3/4 tasks with 19 calls and 32,846 tokens. The export digests matched by scenario. S4 reproduced the same syntax error. [Study and evidence limits](results/pi-study-2026-12-16.md).
 5. **Step 5 (`feat/local-inference`, `P2.1`) — Done (`f1833e1`, Tier 3).** Pi used workstation Qwen4 over the Incus session with real `runsc` / `seccheck` telemetry. It passed four S1 checks and four S1–S4 suites: 20/20 tasks and 120 reconciled calls. The cross-model review added NIC-less run copies, VM admission by name and content-only evidence import. [Study](results/p21-study.md).
+6. **Step 6 (`feat/claude-live-test`) — Run (Tier 3, 2026-12-18), awaiting review.** First model runs on the post-review path in a NIC-less copy: 9/9 tasks and 54 reconciled calls, with provider and phase telemetry, an inside-out probe and live failure handling. [Study](results/live-round-2026-12-18.md).

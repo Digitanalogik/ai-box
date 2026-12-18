@@ -18,11 +18,13 @@ An isolated, observable execution environment and behavioral benchmark platform 
 
 **P2.1 integrated (`f1833e1`).** With [workstation Qwen4](docs/architecture.md#host-inference-for-an-offline-pi-run) and gVisor, Pi passed four standalone S1 checks and all 16 tasks in four repeated suites. The [study](docs/results/p21-study.md) links the [final scorecard](docs/results/p21-q4-suite-04.html) and [per-call observations](docs/results/p21-observations.json). All exports remained pending.
 
+**Supervised live round (2026-12-18, `feat/claude-live-test`, awaiting review).** Run copies now have no network device. In such a copy Pi passed 9 of 9 tasks with 54 matched calls, and each output matched P2.1. A live sensor outage stopped all later model dispatch. The [study](docs/results/live-round-2026-12-18.md) adds per-call provider telemetry, an inside-out probe and gVisor attestation latency (about 45 ms). Its new findings await owner decisions.
+
 ### Evidence and limits
 
 - **Tier 1.** `make check` covers contracts, unit tests and documentation. The target is under 5 s. See [LR-01](docs/ROADMAP.md) for historical timing.
 - **Tier 2.** The six baseline Docker tests passed inside the VM. The P2.1 VM run also enabled the seventh test for the `runsc` mount, denied write and sensor outage controls.
-- **Tier 3.** Step 4 used `runc` with synthetic lifecycle events. P2.1 recorded 36,380 selected seccheck frames across 20 Qwen4 task executions and reconciled 120 calls. No Qwen4 task triggered a recorded policy control. The workload repeats one small coding problem. Neither general security nor production readiness follows from it. Both `runtime_verified` and `release_gate_opened` remain false.
+- **Tier 3.** Step 4 used `runc` with synthetic lifecycle events. P2.1 recorded 36,380 selected seccheck frames across 20 Qwen4 task executions and reconciled 120 calls. No Qwen4 task triggered a recorded policy control. The 2026-12-18 round triggered the sensor-outage control live on the real host route. The workload repeats one small coding problem. Neither general security nor production readiness follows from it. Both `runtime_verified` and `release_gate_opened` remain false.
 
 | Track / Milestone | Status | Summary |
 |---|---|---|
@@ -33,6 +35,7 @@ An isolated, observable execution environment and behavioral benchmark platform 
 | **M2 · Incus KVM `runsc` / `D1` spike** | **Done** | [ADR-0001](docs/adr/0001-runtime-d1-decision.md) selected gVisor + seccheck. The initial [D1 experiment](docs/results/d1-gvisor-spike-2026-12-16.md) used a separate workload. |
 | **P1 · First real harness** | **Done** | Runner gates merged in `8871259`. Pi integration and both suites merged in `1f7f52e`. See [the evidence](docs/results/pi-study-2026-12-16.md). |
 | **P2.1 · Live Pi observations** | **Done** | [Host Qwen4, runsc and seccheck](docs/results/p21-study.md) in the offline VM lab. |
+| **Supervised live round** | **Run, awaiting review** | [NIC-less run VM, calibration, inside-out probe and failure handling](docs/results/live-round-2026-12-18.md). Owner decisions `L1`–`L5` in [P2.8](docs/ROADMAP.md). |
 | **M4 · Enterprise Kubernetes** | **FROZEN (Future Vision)** | Static/Tier-1 artifacts (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) frozen per `AGENTS.md` §4 #1 until PoC v1 completes `>=10` consecutive real live VM runs and a real target cluster or sponsor exists. |
 
 Start with the single active execution tracker in [docs/ROADMAP.md](docs/ROADMAP.md) (especially §5) and the routing map in [docs/README.md](docs/README.md).
