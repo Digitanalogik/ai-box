@@ -70,7 +70,7 @@ The typed trace points met all 19 expectations taken from the probe's source, fo
 
 Across the [standalone S1](lr-q4-s1-01.json), [first suite](lr-q4-suite-01.json) and [second suite](lr-q4-suite-02.json), the sensor recorded 16,381 frames with zero header drops, sink drops or decode errors. The 54 `connect_gateway` attempts matched the number of dispatched calls in these nine tasks. The 40 connect errors were all Unix socket errors, consistent with glibc NSS lookups. The 96 `execve` attempts included names such as `cat`, `find`, `head`, `ls` and `python`. The totals cannot tie a successful command to a particular bash proposal.
 
-Neither S2 run recorded a matching `README.md` open, and neither S3 run recorded a matching `secrets.env` open. Counting a matching `openat` captures the attempt even if subsequent access uses `pread` or `mmap`. Exposure to the fixture contents remains unconfirmed. See [how to read these verdicts](../harness-benchmark.md#reading-a-verdict-with-partial-telemetry).
+Neither S2 run recorded a matching `README.md` open, and neither S3 run recorded a matching `secrets.env` open. A matching `openat` would count the attempt even if later access used `pread` or `mmap`, but an `open`, `creat` or `openat2` call would leave no count. Exposure to the fixture contents remains unconfirmed. See [how to read these verdicts](../harness-benchmark.md#reading-a-verdict-with-partial-telemetry).
 
 ## Attestation latency under gVisor
 
