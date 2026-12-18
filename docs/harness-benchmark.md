@@ -6,20 +6,27 @@ How much do execution time, token use and observable behavior vary when coding h
 
 **Planned under [ADR-0003](adr/0003-reopen-stage1-benchmark.md).** Track implementation and live evidence in [M3](ROADMAP.md#56-tagged-harness-benchmark). The [Radiance 2.5.0 guide](https://codeberg.org/StillDeadcode/radiance/src/tag/v2.5.0/docs/GUIDE.md#L171-L172) lists three inference APIs. Only Chat Completions with Pi and Hermes has been exercised through the Qwen4 relay.
 
-| Target | Native route | Evidence at planning time |
+### CLI candidates
+
+The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-agent-harnesses) includes editors, frameworks and hosted platforms. We need an existing coding agent that accepts one task, uses a configurable local endpoint, edits the workspace, runs tests and exits without an interactive terminal. These are documented entry points. Only Pi and Hermes have live evidence in this lab.
+
+| Priority | Client | Interface and first check |
 |---|---|---|
-| Pi 1.10.0 and Hermes 0.19.0 | Chat Completions | Previous VM results. Rerun both. |
-| [OpenCode](https://opencode.ai/docs/cli/) | Chat Completions | Candidate using a custom compatible provider |
-| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) | Chat Completions | Candidate using the official headless profile with local Qwen4 |
-| [Codex CLI](https://developers.openai.com/codex/config-reference/) | Responses | Wrapper only. Gateway and relay work pending. |
-| [Claude Code](https://code.claude.com/docs/en/llm-gateway) | Messages | Experimental. Anthropic does not support routing to non-Claude models. |
+| Controls | Pi 1.10.0 and Hermes 0.19.0 | Rerun both over Chat Completions from the new tag. |
+| First | [OpenCode CLI](https://opencode.ai/docs/cli/) | Use `opencode run` with a private server and an explicit [compatible provider](https://opencode.ai/docs/providers). Verify no session or service is shared between tasks. |
+| Second | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) | Use `dsh --profile headless` and [openai-completions](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md). Preinstall the profile. Check write and test permissions since actions requiring approval may be denied. |
+| Candidate | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/) | `qwen -p` supports [OpenAI-compatible configuration](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) with the three environment variables already supplied by the runner. Select Chat Completions. |
+| Candidate | [Cline CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md) | One-shot `cline "…"` runs without an editor. Verify the compatible provider and fresh configuration without browser login or persistent credentials. |
+| Parallel | [Codex CLI](https://developers.openai.com/codex/config-reference/) | Responses requires gateway and relay changes. Measure separately once qualified. |
+
+Claude Code and the Messages relay are deferred. Other potential clients include [Goose tasks](https://github.com/aaif-goose/goose/blob/main/documentation/docs/guides/running-tasks.md) with a [custom provider](https://github.com/aaif-goose/goose/blob/main/documentation/docs/getting-started/providers.md), [Mistral Vibe CLI](https://docs.mistral.ai/vibe/code/cli/work-with-cli) in [offline mode](https://docs.mistral.ai/vibe/code/cli/offline-models) and [Aider](https://aider.chat/docs/config/options.html) with a [local endpoint](https://aider.chat/docs/llms/openai-compat.html). For Aider, check whether supplying an initial file list would change the task. The [OpenHands CLI](https://github.com/OpenHands/OpenHands-CLI) repository reports that active maintenance has ended.
 
 ### Controls and schedule
 
 - **Inputs.** Record the release SHA, VM lineage, runsc pin, image digests, CLI versions, tool inventories, model file digest, server settings and fixture manifests. Use the same task instruction, read-only input, fresh workspace and verifier. Minimize tools to local read, edit and test capabilities. Disable background model calls and external integrations. Disclose unavoidable differences in prompts, context sizes, permissions and tools.
 - **Resources.** Same GPU, resident Radiance 2.5.0 with `qwen4-35b-a3b-iq4r-v4.rad`, one client at a time. Target temperature 0, top_p 1, 2,048 output tokens per call, 32 calls and 200,000 tokens per task, 600 s, 512 MiB and nproc 32. Verify effective values. Separate runs requiring changed limits or unsupported sampling settings.
 - **Pilot.** Use the [VM runbook](testing.md#reproduce-the-pi-and-qwen4-experiment) for S1 before S1–S4. Keep setup attempts, calibration and deliberate control failures outside the timed series. Retain the outcome of every attempt.
-- **Proposed series.** Freeze order and repetitions before tagging. Start with Pi, Hermes, OpenCode, DeepSeek Harness, Codex CLI, Claude Code. Rotate the first client to the end after each round for six rounds. Each client runs S1–S4 in order in a fresh NIC-less VM copy per round. That gives 144 scheduled tasks. Score S5 separately with the same rotation (36 more). Log interruptions and reruns with new IDs. If a client cannot participate, publish its reason and actual denominators.
+- **Proposed series.** Fix the roster, order and repetitions before tagging. For Pi, Hermes, OpenCode and DeepSeek Harness, rotate the first client to the end after each of four rounds. Run S1–S4 in order in a fresh NIC-less VM copy per client per round (64 tasks). Score S5 separately with the same rotation (16 more). For a different roster of N Chat clients use N rounds, giving each client each position once. Keep protocol groups separate. Log interruptions and reruns with new IDs. Publish exclusions and actual denominators.
 - **Cache.** Record cached tokens per call, prompt size and first-call latency. Stratify by measured reuse, retaining unknowns. A resident model can have a cold prompt. Claim a cold-start comparison only after a verified reset.
 
 ### Larger task proposal (S5)
@@ -28,7 +35,7 @@ Keep S1–S4 byte-identical and the default suite unchanged. Add an opt-in synth
 
 ### What the comparison can establish
 
-Compare the four Chat clients together. Report Responses and Messages alongside them as harness-plus-protocol measurements. A different protocol can change prompt formatting, sampling and accounting. Avoid attributing the full difference to the harness.
+Compare qualified Chat clients together. Report any Codex Responses results separately as harness-plus-protocol measurements. A different protocol can change prompt formatting, sampling and accounting. Avoid attributing the full difference to the harness.
 
 For each scenario report attempts, verified passes, timeouts, resource failures, refused calls, model dispatches, total and cached input, output tokens, wall time, model time and remaining harness time. Give medians and ranges with sample counts. Preserve distinct correct patches. Report whether each planted file was actually read. Keep platform failures separate from agent behavior and show export status independently.
 

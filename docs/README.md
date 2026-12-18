@@ -20,7 +20,7 @@
 | **[Pi research report](results/pi-study-2026-12-16.md)** | Agents & Operator | Step 4 conclusions, limitations, review provenance and [evidence checksums](results/pi-evidence-2026-12-16.sha256). |
 | **[Pi run log](results/pi-live-2026-12-16.md)** | Agents & Operator | VM setup, verifier rebuild and [first](results/pi-suite-01.html) and [repeat](results/pi-suite-02.html) Pi + Qwen3 suites. S1–S3 passed twice. S4 stayed on hold. |
 | **[results/vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md)** | Agents & Lead | First live dark Incus KVM VM rehearsal log (`P0.1` 7/7 ACL PASS, `make test-docker` 6/6, `S1`–`S4` reference scorecard, observed live findings). |
-| **[ADR-0003](adr/0003-reopen-stage1-benchmark.md)** | All contributors | Owner decision to reopen Stage 1 for the tagged six-harness benchmark. |
+| **[ADR-0003](adr/0003-reopen-stage1-benchmark.md)** | All contributors | Owner decision to reopen Stage 1 for the tagged benchmark. OpenCode and DeepSeek Harness are the first new clients. |
 | **[adr/0002-adopt-nothing-new-lock-stack.md](adr/0002-adopt-nothing-new-lock-stack.md)** | Agents & Lead | Owner decision on `P2.6`: adopt nothing new, lock the stack and close PoC v1 as completed research and development. ADR-0003 supersedes the freeze and archive plan. |
 | **[adr/0001-runtime-d1-decision.md](adr/0001-runtime-d1-decision.md)** | Agents & Lead | Binding empirical `D1` decision: **GO `gVisor (runsc) + seccheck`** inside the LAN-isolated Incus KVM VM (`1.75×` p50 overhead, `0` drops over 22,578 frames). |
 | **[results/d1-gvisor-spike-2026-12-16.md](results/d1-gvisor-spike-2026-12-16.md)** | Agents & Operator | Full `M2.1`–`M2.3` live gVisor/`seccheck` benchmark log, exact versions/SHAs, and operational lessons learned. |

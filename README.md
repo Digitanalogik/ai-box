@@ -2,7 +2,7 @@
 
 AI Box runs coding agents in disposable virtual machines and measures their work with a local language model. How much does the choice of agent software change the time, tokens and system activity needed for the same repair?
 
-**Stage 1 development is open.** Our [next benchmark](docs/harness-benchmark.md#tagged-comparison) targets Pi, Hermes, OpenCode, DeepSeek Harness, Codex CLI and Claude Code on one tagged revision with local Qwen4. Only Pi and Hermes have published live results on this route. The new adapters and native API paths are [planned work](docs/ROADMAP.md#56-tagged-harness-benchmark).
+**Stage 1 development is open.** Our [next benchmark](docs/harness-benchmark.md#tagged-comparison) starts with OpenCode and DeepSeek Harness alongside fresh Pi and Hermes runs on local Qwen4. We are also evaluating Qwen Code and Cline CLI. Codex CLI needs a separate Responses API path. Only Pi and Hermes have published live results on this route. The new adapters and native API paths are [planned work](docs/ROADMAP.md#56-tagged-harness-benchmark).
 
 - **To the agent inside:** It looks like a normal Linux workstation with a repo in `/workspace`, read-only task spec in `/input/TASK.md`, and an OpenAI-/Anthropic-compatible inference API (`OPENAI_BASE_URL` + ephemeral per-run virtual key). No harness patches required.
 - **To the operator outside:** External pre-key isolation checks, a hardened LLM gateway (allowlist rebuild, blocking multi-part DLP, atomic token budgets, zero silent cloud failover), a pre-dispatch **Evidence Barrier**, a least-privilege **Scoped Enforcer**, an `O_NOFOLLOW` frozen **Diff/Export Gate** with digest-bound human approval, and a **Harness Trust & Cost Scorecard**.

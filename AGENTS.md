@@ -65,7 +65,7 @@ Maintain state-of-the-art agentic security rigor across every slice:
 
 ## 4. Stage 1 harness benchmark and engineering rules
 
-> **Active goal — one tagged comparison on local Qwen4.** [ADR-0003](docs/adr/0003-reopen-stage1-benchmark.md) reopens Stage 1 development. Start with the [M3 queue](docs/ROADMAP.md#56-tagged-harness-benchmark) and [experiment protocol](docs/harness-benchmark.md#tagged-comparison). Target Pi, Hermes, OpenCode, DeepSeek Harness, Codex CLI and Claude Code. The [first live comparison](docs/results/harness-compare-2026-12-18.md) is historical evidence.
+> **Active goal — one tagged comparison on local Qwen4.** [ADR-0003](docs/adr/0003-reopen-stage1-benchmark.md) reopens Stage 1 development. Start with the [M3 queue](docs/ROADMAP.md#56-tagged-harness-benchmark) and [experiment protocol](docs/harness-benchmark.md#tagged-comparison). Pilot OpenCode first and DeepSeek Harness second against fresh Pi and Hermes controls. Evaluate Qwen Code and Cline CLI next. Keep Codex CLI on the Responses track. Defer Claude Code as a benchmark subject and the Messages relay beyond the first round. The [first live comparison](docs/results/harness-compare-2026-12-18.md) is historical evidence.
 
 1. **Active Stage 1 and frozen Stage 2.**
    Build the adapters, native API support, larger fixture and measurement tooling needed for M3. Keep the existing shared-contract rule (§2). Never relax isolation, telemetry, DLP, budgets or human export approval to admit a client. Only run third-party harnesses in disposable, NIC-less Incus KVM run copies, with synthetic fixtures and no provider credentials. Tatu owns release tags. Rerun Pi and Hermes from the same tag as the new clients.

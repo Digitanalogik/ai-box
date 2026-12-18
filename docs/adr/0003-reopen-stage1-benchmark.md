@@ -9,9 +9,9 @@ The [Pi and Hermes study](../results/harness-compare-2026-12-18.md) found equal 
 
 ## Decision
 
-1. Reopen Stage 1 development. Prioritize OpenCode, DeepSeek Harness, Codex CLI and Claude Code alongside Pi and Hermes. Include the gateway, relay, fixtures, tests and measurement work needed to run them.
+1. Reopen Stage 1 development. Start with headless OpenCode and DeepSeek Harness alongside Pi and Hermes. Evaluate Qwen Code and Cline CLI next. Keep Codex CLI on a separate Responses track. Tatu deferred Claude Code and its Messages relay beyond the first round. Include the gateway, relay, fixtures, tests and measurement work needed to run them.
 2. Keep the existing VM, runtime and model stack as the baseline. Stage 2 stays frozen. Preserve I1–I10, independent review and owner release authority.
-3. Publish a reviewed benchmark tag before the comparison. Run **all six** from that revision, including fresh Pi and Hermes runs. Preserve the earlier study and distinguish preliminary runs from the tagged results.
+3. Publish a reviewed benchmark tag before the comparison. Record the roster before tagging and rerun every admitted client from that revision, including Pi and Hermes. Preserve the earlier study and distinguish preliminary runs from the tagged results.
 4. Report native protocols separately. Record unsupported clients, failed tasks, missing evidence and resource limits. A benchmark tag grants no export approval or safety certification.
 
 ## Consequences
