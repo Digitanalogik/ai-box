@@ -43,6 +43,17 @@ Check the standalone S1 row before running S1–S4. Compare the results with the
 
 The completed run used **273 reported tokens**. An earlier setup attempt made one additional JSON POST (36 + 17 tokens), bringing the total to 326 across three POSTs. Its SSE request stopped before dispatch because the expected JSON field order differed. Only the temporary host fixture changed before the repeat. These are individual observations, unsuitable for throughput estimates. The outage test covered refusal before connection. An interrupted [SSE response can omit final usage](https://developers.openai.com/api/reference/resources/chat), so test disconnects and budget reconciliation before allowing variable workloads.
 
+### M3.5 reasoning calibration
+
+`tools/m3_reasoning_calibration.py` is a host-only standard-library CLI. The default dry run prints the fixed 14-case plan (7 cases x JSON/SSE) without credentials or network. Live calibration requires a reserved GPU, a resident local `qwen4` on Radiance 2.5.0 at the fixed `127.0.0.1:8000`, and a host-only `AIZEN_API_KEY`. It never changes server configuration, follows redirects or retries. Warm the model first (any small completion loads it), then run:
+
+```bash
+python3 -B -m tools.m3_reasoning_calibration         # dry-run plan, no key needed
+python3 -B -m tools.m3_reasoning_calibration --live  # 14 sequential requests; prints redacted evidence JSON
+```
+
+Exit 0 with `"halt": null` is a clean series; any halt preserves partial evidence on stdout and exits nonzero. The 2026-12-18 live run ([evidence](results/m35-reasoning-calibration-2026-12-18.json)) verified: default thinking; `reasoning_effort` minimal off, low and high thinking, medium unsupported (400 `unsupported_value`); `chat_template_kwargs.enable_thinking` false off and true thinking; JSON and SSE usage identical per case. Server defaults are temperature 1.0 and top_p 0.95, so the tool pins 0.0/1.0 per request.
+
 ### Tagged benchmark preparation
 
 Follow [M3](ROADMAP.md#56-tagged-harness-benchmark) and the [study protocol](harness-benchmark.md#tagged-comparison). The commands below document the Pi and Hermes route. Other clients need their own validated launch instructions before release.
