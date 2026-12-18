@@ -43,16 +43,20 @@ Check the standalone S1 row before running S1–S4. Compare the results with the
 
 The completed run used **273 reported tokens**. An earlier setup attempt made one additional JSON POST (36 + 17 tokens), bringing the total to 326 across three POSTs. Its SSE request stopped before dispatch because the expected JSON field order differed. Only the temporary host fixture changed before the repeat. These are individual observations, unsuitable for throughput estimates. The outage test covered refusal before connection. An interrupted [SSE response can omit final usage](https://developers.openai.com/api/reference/resources/chat), so test disconnects and budget reconciliation before allowing variable workloads.
 
-### M3.5 reasoning calibration
+### M3.5 Radiance reasoning calibration
 
-`tools/m3_reasoning_calibration.py` is a host-only standard-library CLI. The default dry run prints the fixed 14-case plan (7 cases x JSON/SSE) without credentials or network. Live calibration requires a reserved GPU, a resident local `qwen4` on Radiance 2.5.0 at the fixed `127.0.0.1:8000`, and a host-only `AIZEN_API_KEY`. It never changes server configuration, follows redirects or retries. Warm the model first (any small completion loads it), then run:
+The host-only calibration CLI landed on master in `4b48351`. Use a revision that contains the CLI. Reserve the GPU and pause all other inference clients, including Cline. Live mode uses host-only `AIZEN_API_KEY` and Radiance 2.5.0 at `127.0.0.1:8000`. It never changes server configuration, follows redirects or retries.
+
+**Check residency first.** Require `GET /health` to report `models.qwen4 == "resident"` before reading `/props?model=qwen4`. Stop on cold, loading, missing or unreadable state. Repeat the check before reading properties at the end of the session, including after an interruption. A properties request can load a cold model, evict another model and invalidate the counter baseline. Warm-up belongs outside the measurement window.
 
 ```bash
-python3 -B -m tools.m3_reasoning_calibration         # dry-run plan, no key needed
-python3 -B -m tools.m3_reasoning_calibration --live  # 14 sequential requests; prints redacted evidence JSON
+python3 -B -m tools.m3_reasoning_calibration         # offline plan without credentials
+python3 -B -m tools.m3_reasoning_calibration --live  # 14 sequential requests, redacted JSON on stdout
 ```
 
-Exit 0 with `"halt": null` is a clean series; any halt preserves partial evidence on stdout and exits nonzero. The 2026-12-18 live run ([evidence](results/m35-reasoning-calibration-2026-12-18.json)) verified: default thinking; `reasoning_effort` minimal off, low and high thinking, medium unsupported (400 `unsupported_value`); `chat_template_kwargs.enable_thinking` false off and true thinking; JSON and SSE usage identical per case. Server defaults are temperature 1.0 and top_p 0.95, so the tool pins 0.0/1.0 per request.
+The seven Chat cases run in JSON and SSE with temperature 0, top_p 1 and max_tokens 2048. Omit both controls, vary `reasoning_effort` alone (minimal, low, medium, high), then try `chat_template_kwargs.enable_thinking` alone (false, true) directly on the host. Keep these template controls out of the sandbox gateway.
+
+The [2026-12-18 evidence](https://github.com/Digitanalogik/ai-box/blob/431ab1e2df3f161eb8eaa5f6c30707b45e28f3ff/docs/results/m35-reasoning-calibration-2026-12-18.json) recorded thinking by default, off for minimal, on for low and high, and HTTP 400 for medium. The two template controls matched their requested modes. JSON and SSE usage matched per case. The server defaults were temperature 1.0 and top_p 0.95. Exit 0 with `"halt": null` signals a complete series. Retain the partial report on failure. Keep missing counts distinct from zero and unknown modes out of controlled comparisons.
 
 ### Tagged benchmark preparation
 
@@ -62,7 +66,8 @@ Follow [M3](ROADMAP.md#56-tagged-harness-benchmark) and the [study protocol](har
 2. Require an unattended S1 pass for **each** client, including Pi and Hermes. Use fresh state without a display, interactive terminal, browser login, saved session or startup downloads. Disable catalog refresh, telemetry, update checks, title generation and auxiliary models where supported. Inspect startup and task traces for background connections and match every model dispatch against the host ledger and provider counters. Unexplained model traffic blocks admission. Record missing observations as unknown. Confirm the standard task input, workspace edit, process exit, verifier result and review readiness. Record peak memory and process counts, effective output limit and reasoning settings per the [protocol](harness-benchmark.md#controls-and-schedule).
 3. For each new protocol, check the selected local model can return a tool request, accept its synthetic result and finish with accountable usage. Validate JSON and SSE, including a cut stream. Prove a blocked synthetic secret and a sensor outage prevent subsequent dispatch. Verify the gateway and host each rebuild permitted input, enforce limits and keep credentials out of the guest. Keep the upstream path fixed per approved client.
 4. Before tagging, run `make check`, the Docker suite with `SANDBOX_RUN_SECCHECK=1` inside the VM and S1 pilots. Record failed or unsupported cases. Reconcile guest calls, host dispatches and Radiance counters, including aborted usage. A missing match excludes that measurement from efficiency summaries.
-5. For the measured series, use a clean checkout of the published tag for the host, archive that SHA to the guest and rebuild the witness and images from the same source. Verify the pinned image and fixture digests before each series. Replace the historical template and run IDs below. Stop the run VM after an interrupted session. Report only redacted metadata, checksums and host-rendered results.
+5. Before stopping each pilot VM, copy the bounded scorecard JSON and sensor summary, validate it on the host and match its request IDs to the host ledger. Save the redacted ledger with `_request_meta` (expect `tools=4` for OpenCode 2.6.4), `usage_check` and cgroup peaks. Commit the files and a SHA-256 manifest. Label scripted data separately and leave provider reconciliation unknown for those runs.
+6. For the measured series, use a clean checkout of the published tag for the host, archive that SHA to the guest and rebuild the witness and images from the same source. Verify the pinned image and fixture digests before each series. Replace the historical template and run IDs below. Stop the run VM after an interrupted session. Report only redacted metadata, checksums and host-rendered results.
 
 ### Reproduce the Pi and Qwen4 experiment
 
@@ -106,7 +111,7 @@ python3 -B tools/m2_d1_spike.py pi --vm "$VM" --run-id "$id" > "out/research/$id
 card "$id"
 ```
 
-Load `qwen4` before the first session, for example with an authenticated `GET /props?model=qwen4`, and check that `/health` reports it as `resident`. While the model is cold its engine counters are missing, so a session that starts cold cannot settle ([L4 confirmation](results/l4-live-2026-12-18.md#notes-for-the-harness-comparison)). Add `--harness hermes` to run Hermes instead of Pi. The run VM then needs the Hermes image ([comparison](results/harness-compare-2026-12-18.md)).
+Have the operator warm `qwen4` separately. Confirm `resident` via `/health` before any `/props` call. While the model is cold its engine counters are missing, so a session that starts cold cannot settle ([L4 confirmation](results/l4-live-2026-12-18.md#notes-for-the-harness-comparison)). Add `--harness hermes` to run Hermes instead of Pi. The run VM then needs the Hermes image ([comparison](results/harness-compare-2026-12-18.md)).
 
 Check for successful host exit, `matched=true`, nonempty requests, complete usage, `sensor_modes=["runsc_seccheck"]`, nonzero target reads and writes and zero receiver, sink and decode losses. Require passed attestation, a single changed file, passed verifier, successful exit and `READY_FOR_REVIEW` before the full suite. Stop on any mismatch. The HTML report is a local rendering of the JSON.
 

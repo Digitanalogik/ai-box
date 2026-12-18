@@ -89,7 +89,8 @@ ENTRYPOINT ["<harness-binary>"]
 
 | Harness | Interface & Integration Notes |
 |---|---|
-| **AIMO-Orchestrator** | Points its OpenAI client directly at `OPENAI_BASE_URL` + `OPENAI_API_KEY` with logical model `coder`; writes outputs under `/workspace` and uses `/tmp/sandbox-home` for cache/state. |
+| **OpenCode** | Uses a standalone server and the bundled OpenAI-compatible provider with the per-run gateway. |
+| **Goose** | Runs a fixed recipe with the same task instruction and an isolated temporary data directory. |
 | **Hermes** | Runs unchanged against `/v1/chat/completions` (both JSON and SSE streaming); configure workspace root `/workspace` and disable self-update / direct web fetch tools (`D10`). |
 | **Pi** | Configures OpenAI-compatible provider with `OPENAI_BASE_URL` + `OPENAI_API_KEY` and model `coder`; state directory redirected under `/tmp/sandbox-home`. |
 | **Codex** | Uses `OPENAI_BASE_URL` + `OPENAI_API_KEY` with telemetry/auto-update disabled; if a target Codex version requires OpenAI `/v1/responses` in addition to `/v1/chat/completions`, gateway support is tracked under `M3.1` (`docs/ROADMAP.md`). |

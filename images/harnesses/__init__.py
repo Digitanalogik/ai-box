@@ -1,8 +1,7 @@
 """M3.1 pluggable harness wrapper contracts for The Invisible Box.
 
-This package ships the standardized container wrapper specifications for the
-four target harnesses (``aimo``, ``hermes``, ``pi``, ``codex``) plus the
-fail-closed launch-spec registry used by the orchestrator side.
+This package defines container wrapper specifications and the fail-closed
+launch registry used by the orchestrator.
 
 Honest verification scope (I10): everything here is a Tier-1 static contract.
 This package performs no ``docker build``, container run or model call itself,

@@ -26,8 +26,16 @@ from gateway.server import DLP_PATTERNS
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose")
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent"}
+OFFLINE_RELEASES = {
+    "pi": ("1.10.0", "pi-linux-x64.tar.gz",
+           "9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82"),
+    "opencode": ("2.6.4", "opencode-linux-x64.tar.gz",
+                 "df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170"),
+    "goose": ("1.64.0", "goose-x86_64-unknown-linux-musl.tar.gz",
+              "b5e60faa5ba4a90d146ecd2dd49d10a4d87155a0ef87bf12e0069ddae095e5f2"),
+}
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 
 FORBIDDEN_TOOLS = re.compile(r"\b(sudo|curl|wget|nc|ncat|netcat|ssh|scp|dnsutils|su)\b", re.I)
@@ -91,9 +99,10 @@ def lint_dockerfile(text, harness_id):
             problems.append("pin-missing")
         if "--no-cache-dir" not in directive_text:
             problems.append("pip-cache")
-    elif harness_id == "pi":
-        if ('test "$PI_VERSION" = "1.10.0"' not in directive_text
-                or "9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82  /tmp/pi-linux-x64.tar.gz" not in directive_text
+    elif harness_id in OFFLINE_RELEASES:
+        version, archive, digest = OFFLINE_RELEASES[harness_id]
+        if (f'test "${upper}_VERSION" = "{version}"' not in directive_text
+                or f"{digest}  /tmp/{archive}" not in directive_text
                 or "sha256sum -c -" not in directive_text):
             problems.append("pin-missing")
     elif f'"@openai/codex@${{{upper}_VERSION}}"' not in directive_text:
@@ -152,7 +161,7 @@ def wrapper_files():
 
 
 class DockerfileSecurityTests(unittest.TestCase):
-    """Static linting of the four wrapper Dockerfiles and launchers (I1, D10, D18, D52)."""
+    """Static linting of the wrapper Dockerfiles and launchers (I1, D10, D18, D52)."""
 
     def test_all_wrapper_dockerfiles_pass_the_security_lint(self):
         for harness_id in HARNESS_IDS:
@@ -213,10 +222,51 @@ class DockerfileSecurityTests(unittest.TestCase):
         tampered = codex.replace("readlink -f /usr/local/bin/codex", "true")
         self.assertIn("codex-shim-missing", lint_dockerfile(tampered, "codex"))
 
-    def test_pi_offline_release_requires_checksum(self):
-        image = (HARNESSES_DIR / "pi" / "Dockerfile").read_text(encoding="utf-8")
-        self.assertIn("PI_OFFLINE=1", image)
-        self.assertIn("pin-missing", lint_dockerfile(image.replace("sha256sum -c -", "true"), "pi"))
+    def test_offline_releases_require_checksum(self):
+        for hid, (_, _, digest) in OFFLINE_RELEASES.items():
+            image = (HARNESSES_DIR / hid / "Dockerfile").read_text(encoding="utf-8")
+            for missing in (digest, "sha256sum -c -"):
+                with self.subTest(harness=hid, missing=missing):
+                    self.assertIn("pin-missing", lint_dockerfile(image.replace(missing, "true"), hid))
+        self.assertIn("PI_OFFLINE=1", (HARNESSES_DIR / "pi" / "Dockerfile").read_text())
+
+    def test_goose_fixed_recipe_and_per_run_state(self):
+        directory = HARNESSES_DIR / "goose"
+        image = (directory / "Dockerfile").read_text()
+        for flag in ("GOOSE_MAX_TOKENS=2048", "GOOSE_CONTEXT_LIMIT=12288",
+                     "GOOSE_DISABLE_SESSION_NAMING=true", "GOOSE_TELEMETRY_ENABLED=false",
+                     "GOOSE_DISABLE_KEYRING=1", "GOOSE_MODE=auto"):
+            self.assertIn(flag, image)
+        self.assertIn("GOOSE_PATH_ROOT=$(mktemp -d /tmp/", (directory / "run.sh").read_text())
+        recipe = json.loads((directory / "task.json").read_text())
+        self.assertEqual(recipe["prompt"], "{{ task }}")
+        self.assertNotIn("instructions", recipe)
+        self.assertEqual(recipe["extensions"], [
+            {"type": "platform", "name": "developer", "available_tools": ["shell", "edit", "write", "tree"]}
+        ])
+
+    def test_opencode_uses_only_the_run_provider_and_local_tools(self):
+        directory = HARNESSES_DIR / "opencode"
+        image = (directory / "Dockerfile").read_text()
+        self.assertIn("OPENCODE_CONFIG=/opt/sandbox/harnesses/opencode/opencode.json", image)
+        for option in ("MODELS_FETCH", "AUTOUPDATE", "PROJECT_CONFIG", "FREE_MODELS"):
+            self.assertIn(f"OPENCODE_DISABLE_{option}=1", image)
+        config = json.loads((directory / "opencode.json").read_text())
+        self.assertEqual(list(config["providers"]), ["sandbox"])
+        provider = config["providers"]["sandbox"]
+        self.assertEqual(provider["env"], ["OPENAI_API_KEY"])
+        self.assertEqual(provider["settings"], {"baseURL": "{env:OPENAI_BASE_URL}"})
+        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
+        self.assertEqual(list(provider["models"]), ["coder"])
+        self.assertEqual(provider["models"]["coder"]["limit"]["output"], 2048)
+        self.assertEqual(config["permissions"][0], {"action": "*", "resource": "*", "effect": "deny"})
+        self.assertEqual({(p["action"], p["resource"]) for p in config["permissions"] if p["effect"] == "allow"},
+                         {("read", "*"), ("edit", "*"), ("shell", "*"), ("external_directory", "/input/*")})
+        self.assertTrue({"-opencode.tools", "-opencode.tool.webfetch", "-opencode.tool.websearch",
+                         "-opencode.tool.subagent"}.issubset(config["plugins"]))
+        self.assertEqual(config["share"], "disabled")
+        self.assertEqual(config["compaction"], {"auto": False, "background": False})
+        self.assertTrue(config["agents"]["title"]["disabled"])
 
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.
@@ -692,7 +742,7 @@ class WrapperHygieneTests(unittest.TestCase):
 
     def test_readme_documents_the_wrapper_contract(self):
         readme = (HARNESSES_DIR / "README.md").read_text(encoding="utf-8")
-        for needle in ("AIMO-Orchestrator", "Hermes", "Pi", "Codex",
+        for needle in ("Hermes", "Pi", "Codex", "OpenCode", "Goose",
                        "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL=coder",
                        "agent-sandbox/base:dev", "USER 10001:10001",
                        "self-reported", "diagnostic_only", "runtime_verified=False",

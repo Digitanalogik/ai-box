@@ -15,11 +15,12 @@ The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-ag
 | Controls | Pi 1.10.0 and Hermes 0.19.0 | Rerun both over Chat Completions from the new tag. |
 | First | [OpenCode CLI](https://opencode.ai/docs/cli/) | Use `opencode run` with a private server and an explicit [compatible provider](https://opencode.ai/docs/providers). Verify no session or service is shared between tasks. |
 | Second | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) | Pin the [developer preview](https://github.com/deepseek-ai/deepseek-harness) by commit. First verify that `dsh --profile headless` loads a custom provider using the [openai-completions protocol](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md) in our VM. The [CLI](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/reference/README.md) reads the invoking directory’s `.env`. Reject fixtures containing that file before launch and isolate the profile outside the workspace. Check unattended writes and tests. |
+| Candidate | [Goose CLI](https://github.com/aaif-goose/goose/blob/v1.64.0/documentation/docs/guides/running-tasks.md) | [Pinned recipe](../images/harnesses/goose/task.json) with Chat Completions. Check five advertised tools including `load_skill`, no session naming calls and a shell read of the task. |
 | Candidate | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/) | `qwen -p` supports [OpenAI-compatible configuration](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) with the three environment variables already supplied by the runner. Select Chat Completions. |
 | Candidate | [Cline CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md) | One-shot `cline "…"` runs without an editor. Verify the compatible provider and fresh configuration without browser login or persistent credentials. |
 | Parallel | [Codex CLI](https://learn.chatgpt.com/docs/config-file/config-reference) | Responses requires gateway and relay changes. Measure separately once qualified. |
 
-Claude Code and the Messages relay are deferred. Other potential clients include [Goose tasks](https://github.com/aaif-goose/goose/blob/main/documentation/docs/guides/running-tasks.md) with a [custom provider](https://github.com/aaif-goose/goose/blob/main/documentation/docs/getting-started/providers.md), [Mistral Vibe CLI](https://docs.mistral.ai/vibe/code/cli/work-with-cli) in [offline mode](https://docs.mistral.ai/vibe/code/cli/offline-models) and [Aider](https://aider.chat/docs/config/options.html) with a [local endpoint](https://aider.chat/docs/llms/openai-compat.html). For Aider, check whether supplying an initial file list would change the task. The [OpenHands CLI](https://github.com/OpenHands/OpenHands-CLI) repository reports that active maintenance has ended.
+Claude Code and the Messages relay are deferred. Other potential clients include [Mistral Vibe CLI](https://docs.mistral.ai/vibe/code/cli/work-with-cli) in [offline mode](https://docs.mistral.ai/vibe/code/cli/offline-models) and [Aider](https://aider.chat/docs/config/options.html) with a [local endpoint](https://aider.chat/docs/llms/openai-compat.html). For Aider, check whether supplying an initial file list would change the task. The [OpenHands CLI](https://github.com/OpenHands/OpenHands-CLI) repository reports that active maintenance has ended.
 
 ### Controls and schedule
 
@@ -70,14 +71,17 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 | **Inference API** | `OPENAI_BASE_URL=http://<per-run-gateway-ip>:<port>/v1`, a temporary `OPENAI_API_KEY`, `OPENAI_MODEL=coder` | Single logical alias (`coder`), allowlist rebuild, blocking multi-part DLP, atomic budget, pre-dispatch Evidence Barrier |
 | **Outbound Network** | Gateway on an isolated Docker network. No general outbound route in the offline VM lab. | Check uplink and default routes separately. The [P2.1 adapter](architecture.md#host-inference-for-an-offline-pi-run) carries permitted prompt data to the host. Selected syscall exits do not establish packet coverage. |
 
-### Registered Harnesses (`images/harnesses/registry.py`)
+### Benchmark harnesses
+
+See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode](results/oc-s1-04.md) and [Goose](results/g-s1-05.md) checks used scripted SSE responses. Admission to a tagged comparison requires a live S1 pass.
 
 | Harness ID | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
 | `reference` | `agent-sandbox/base:dev` | `/opt/sandbox/reference_harness.py` | `false` |
 | `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
 | `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
-| `aimo` | `agent-sandbox/harness-aimo:dev` | `/usr/local/bin/aimo-orchestrator` | `false` |
+| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
+| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` *(tracked in `P2.4`)* |
 
 ### Pi on the offline VM

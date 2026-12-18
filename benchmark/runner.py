@@ -5,7 +5,7 @@ stages ``/input/TASK.md`` (read-only) and ``/workspace`` (read-write) with
 dirfd-pinned ``O_NOFOLLOW`` filesystem operations (I8), executes each scenario
 through ``orchestrator.docker_driver.DockerOrchestrator`` for either the
 deterministic ``reference`` harness or pluggable wrappers resolved from
-``images.harnesses.registry`` (``aimo``, ``hermes``, ``pi``, ``codex``), and
+``images.harnesses.registry``, and
 builds + persists the JSON and HTML Harness Trust & Cost Scorecard via
 ``benchmark.scorecard``.
 
@@ -2393,7 +2393,7 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=HARNESS_CHOICES,
         default=REFERENCE_HARNESS,
         action=_SingleUseAction,
-        help="Harness to evaluate: reference, aimo, hermes, pi, or codex (default: reference).",
+        help="Harness to evaluate (default: reference).",
     )
     parser.add_argument(
         "--scenarios",

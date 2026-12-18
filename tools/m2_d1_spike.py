@@ -227,7 +227,7 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 
 # Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
-RELAY_HARNESSES = ("pi", "hermes")
+RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose")
 
 
 def _pi_guest(run_id, scenarios, harness="pi"):
@@ -367,8 +367,12 @@ def _provider(key, before):
     Self-reported by the service. A failure here never costs the reconciled calls."""
     try:
         after = _fleet(key)
-        model = json.loads(_radiance("/v1/models/qwen4", key) or b"{}")
-        props = json.loads(_radiance("/props?model=qwen4", key) or b"{}")
+        # /props can load a cold model. Keep counter deltas even when identity
+        # is unavailable, including final telemetry after an interrupted run.
+        model, props = {}, {}
+        if after.get("state") == "resident":
+            model = json.loads(_radiance("/v1/models/qwen4", key) or b"{}")
+            props = json.loads(_radiance("/props?model=qwen4", key) or b"{}")
         settings = props.get("default_generation_settings") or {}
         sampling = settings.get("params") or {}
         return dict(
@@ -581,7 +585,7 @@ def run_pi(run_id, suite, vm, harness="pi"):
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    pi = sub.add_parser("pi", help="Pi or Hermes with seccheck and host Qwen4 in the offline lab")
+    pi = sub.add_parser("pi", help="Chat harness with seccheck and host Qwen4 in the offline lab")
     pi.add_argument("--run-id", required=True)
     pi.add_argument("--suite", action="store_true")
     pi.add_argument("--harness", choices=RELAY_HARNESSES, default="pi")

@@ -7,7 +7,7 @@ This document defines the security model, trust boundaries, operational safe-use
 ## 1. Trust Model
 
 - **Trusted control plane.** The operator, workstation and VM operating systems, Incus, deployed sandbox control software and networkless verifier image. In P2.1 this also includes the private adapter, host client and local inference service for permitted prompt data. The [verifier](docs/harness-benchmark.md) imports untrusted workspace code into the same Python process that evaluates results (P2.7).
-- **Untrusted Subject:** Any input repository content or prompt inside `/input` or `/workspace`, all third-party coding harnesses and their plugins (including Pi, Hermes, OpenCode, DeepSeek Harness, Qwen Code, Cline CLI, Codex CLI, Claude Code and AIMO), LLM outputs, and agent `stdout`/`stderr` (always treated as `trust: "self-reported"` diagnostic text only).
+- **Untrusted Subject:** Any input repository content or prompt inside `/input` or `/workspace`, all third-party coding harnesses and their plugins (including Pi, Hermes, OpenCode, DeepSeek Harness, Qwen Code, Cline CLI, Goose, Codex CLI and Claude Code), LLM outputs, and agent `stdout`/`stderr` (always treated as `trust: "self-reported"` diagnostic text only).
 
 Use platform observations for enforcement. Check verifier isolation, coverage gaps and action receipts separately before interpreting a score.
 

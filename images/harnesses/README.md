@@ -1,7 +1,7 @@
 # Pluggable Harness Wrappers (M3.1)
 
-`images/harnesses/` packages the standardized container wrappers for the four
-target harnesses — **AIMO-Orchestrator**, **Hermes**, **Pi**, **Codex** — plus
+`images/harnesses/` packages the standardized container wrappers for
+**Hermes**, **Pi**, **Codex**, **OpenCode** and **Goose**, plus
 the fail-closed launch-spec registry (`registry.py`) and the shared hardened
 launcher (`launcher.py`) used as the container entrypoint chain.
 
@@ -18,10 +18,11 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 | Harness | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
-| `aimo` | `agent-sandbox/harness-aimo:dev` | `/usr/local/bin/aimo-orchestrator` | `false` |
 | `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
 | `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` |
+| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
+| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -55,9 +56,9 @@ key leakage on the wire.
 ## 3. Building (isolated build run, `D18` / `D53`)
 
 ```bash
-docker build -t agent-sandbox/harness-aimo:dev \
-    --build-arg AIMO_VERSION=<reviewed-pin> \
-    -f images/harnesses/aimo/Dockerfile images/harnesses
+docker build --network=none -t agent-sandbox/harness-pi:dev \
+    --build-arg PI_VERSION=1.10.0 \
+    -f images/harnesses/pi/Dockerfile images/harnesses
 ```
 
 Each Dockerfile requires a pinned `<HARNESS>_VERSION`. Pi uses the
@@ -71,6 +72,74 @@ shim and creates Pi's provider configuration in ephemeral storage.
 
 The Codex wrapper uses npm with `--ignore-scripts`. The Docker gate uses
 the reference harness and verifier. Check each third-party wrapper separately.
+
+### OpenCode CLI (M3.3)
+
+Stage `opencode-linux-x64.tar.gz` from the [v2.6.4 release](https://github.com/anomalyco/opencode/releases/tag/v2.6.4)
+in `images/harnesses/` **in the preparation VM only**. Use the same source revision
+as the host. The build verifies the pinned SHA-256 before extraction.
+
+```bash
+docker build --network=none --build-arg OPENCODE_VERSION=2.6.4 \
+    -t agent-sandbox/harness-opencode:dev \
+    -f images/harnesses/opencode/Dockerfile images/harnesses
+```
+
+Follow [the VM procedure](../../docs/testing.md#tagged-benchmark-preparation)
+to prepare a fresh NIC-less run copy with the witness and source in place.
+Check the version inside the run VM under gVisor. Expect `opencode v2.6.4`.
+
+```bash
+docker run --rm --network=none --runtime=runsc --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --cap-drop=ALL \
+    --security-opt=no-new-privileges:true --entrypoint /usr/local/bin/opencode \
+    agent-sandbox/harness-opencode:dev --version
+```
+
+The registry selects `--standalone run --model sandbox/coder` with a fixed
+title and the standard task instruction. Each container has its own server
+and temporary home. The bundled OpenAI-compatible provider resolves the gateway
+URL and virtual key from the validated environment. The image config disables
+project config, catalog refresh, sharing, title generation and compaction.
+Check that Chat Completions offers only `read`, `edit`, `write` and `shell`.
+The declared context is 12,288 tokens and the output limit is 2,048.
+An omitted `reasoning_effort` leaves the effective mode to Radiance.
+
+For the S1 pilot, reserve the GPU and use the existing `pi` relay command on
+the **host** with a fresh ID and the VM name from the procedure above.
+
+```bash
+python3 -B tools/m2_d1_spike.py pi --harness opencode --vm "$VM" --run-id "$id"
+```
+
+Reconcile gateway calls, host dispatches and Radiance usage. Check sensor
+coverage, background traffic, resource peaks and independent verification
+before the S1–S4 pilot (`--suite`, new ID and fresh VM).
+
+### Goose CLI (M3.16)
+
+Stage `goose-x86_64-unknown-linux-musl.tar.gz` from the [v1.64.0 release](https://github.com/aaif-goose/goose/releases/tag/v1.64.0)
+in the preparation VM's `images/harnesses/` directory. The offline build checks
+the release digest before extraction.
+
+```bash
+docker build --network=none --build-arg GOOSE_VERSION=1.64.0 \
+    -t agent-sandbox/harness-goose:dev \
+    -f images/harnesses/goose/Dockerfile images/harnesses
+```
+
+In a new NIC-less copy, repeat the OpenCode version check above with
+`/usr/local/bin/goose` and `agent-sandbox/harness-goose:dev`. Expect `1.64.0`.
+Use the same host pilot command with `--harness goose` and a fresh run ID.
+
+`goose run --no-session` uses a fresh temporary data root, a fixed image
+recipe and the registry's standard task instruction. The pinned OpenAI
+provider reads the virtual key and gateway URL from the launch environment.
+The recipe limits the developer extension to `shell`, `edit`, `write` and
+`tree`. Goose also advertises its built-in `load_skill` tool. Check for five
+tools on the wire and record any skill calls separately. The client can read
+the task using `shell`. The output limit is 2,048 tokens in a declared
+12,288-token context. Check S1 with a live model before trying a suite.
 
 ## 4. Verification Scope (`I10`)
 
