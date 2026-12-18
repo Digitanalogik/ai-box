@@ -29,7 +29,8 @@ Honest Stage 1 boundary (`I10`):
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
 import fcntl
 import hashlib
@@ -48,6 +49,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from typing import Literal
 import urllib.parse
 import uuid
 
@@ -62,6 +64,7 @@ from observe.collector import Collector
 from observe.events import Binding, LocalSource, uid
 from observe.wal import Journal
 from orchestrator import attest
+from orchestrator.paths import pin_directory
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 from policy.profiles.compiler import Artifact, compile_profile, verify_profile
 
@@ -417,22 +420,12 @@ def _pin_parent_dirfd(path: Path) -> tuple[int, str]:
         parts = cwd_parts + rel_parts
     if not parts:
         raise OrchestratorError(f"invalid file target path: {raw!r}")
-    filename = parts[-1]
-    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
-        for comp in parts[:-1]:
-            try:
-                nxt_fd = os.open(comp, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=cur_fd)
-            except OSError as exc:
-                raise OrchestratorError(
-                    f"parent component {comp!r} rejected (symlink or non-directory): {exc.strerror}"
-                ) from None
-            os.close(cur_fd)
-            cur_fd = nxt_fd
-        return cur_fd, filename
-    except BaseException:
-        os.close(cur_fd)
-        raise
+        return pin_directory(parts[:-1]), parts[-1]
+    except OSError as exc:
+        raise OrchestratorError(
+            f"parent component {exc.filename!r} rejected (symlink or non-directory): {exc.strerror}"
+        ) from None
 
 
 def _atomic_write_json(path: Path, payload: dict) -> None:
@@ -1175,7 +1168,7 @@ class DockerOrchestrator:
         self,
         cfg: RunConfig,
         *,
-        on_ready_hook=None,
+        on_ready_hook: Callable[[dict], None] | None = None,
         auto_advance_watermark: bool = True,
     ) -> RunResult:
         """Execute one complete isolated Stage 1 sandbox run end-to-end.
@@ -1186,755 +1179,25 @@ class DockerOrchestrator:
         `container_id`, `egress_address`, `clock`, `advance_gate`) so Tier-1/Tier-2
         tests can exercise live breach + Evidence Barrier scenarios deterministically.
         """
-        profile_name, profile_artifact, profile_data = self._compile_run_profile(cfg)
-        t_run0, phase_ms = time.monotonic(), {}
+        run = _SandboxRun(self, cfg)
+        with ExitStack() as resources:
+            run.start_services(resources)
+            run.launch_held(resources)
+            if not run.attest_frozen():
+                return run.reject_attestation()
 
-        def mark(name: str) -> None:
-            phase_ms[name] = round((time.monotonic() - t_run0) * 1000, 3)
+            # Only an attested, registered container may receive a key.
+            run.register_sources(resources, auto_advance_watermark)
+            api_key = run.issue_key()
+            with run.bridge_evidence():
+                if on_ready_hook is not None:
+                    on_ready_hook(run.ready_handles())
+                execution = run.execute(api_key)
+                run.wait_for_enforcement()
 
-        run_id = uid()
-        state_root = Path(cfg.state_dir).resolve()
-        state_root.mkdir(parents=True, exist_ok=True)
-        run_dir = state_root / "runs" / run_id
-        run_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        control_dir = run_dir / "control"
-        control_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(control_dir, 0o700)
-
-        registry = ApprovalRegistryHelper(state_root / "approvals.jsonl")
-        input_dir, workspace_dir, input_sha256, before_manifest = self._stage_directories(cfg, run_dir)
-        baseline_tests_dir: Path | None = None
-        if cfg.verifier_baseline_tests is not None:
-            baseline_tests_dir = run_dir / "stage" / "baseline_tests"
-            _safe_stage_tree(cfg.verifier_baseline_tests, baseline_tests_dir, dir_mode=0o755, file_mode=0o644)
-
-        net_name = f"sbx-net-{run_id[:12]}"
-        container_name = f"sbx-{run_id[:12]}"
-        subnet, bridge_ip = self._allocate_subnet()
-
-        mock_srv: MockLLMServer | None = None
-        egress_srv: EgressProxy | None = None
-        egress_addr: tuple[str, int] | None = None
-        gw_store: SQLiteStore | None = None
-        gw_svc: GatewayService | None = None
-        journal: Journal | None = None
-        collector: Collector | None = None
-        collector_srv = None
-        collector_thread: threading.Thread | None = None
-        sock_dir_obj: tempfile.TemporaryDirectory | None = None
-        rx = None
-        sensor_counts = None
-        bridge_stop = threading.Event()
-        bridge_thread: threading.Thread | None = None
-
-        cid: str | None = None
-        container_attempted = False
-        api_key = ""
-        network_created = False
-
-        try:
-            # Keep ephemeral AF_UNIX control sockets in a short 0o700 directory so deep
-            # --state-dir paths never hit Linux's 108-byte sun_path limit.
-            sock_dir_obj = tempfile.TemporaryDirectory(prefix=f"sbx-{run_id[:8]}-")
-            sock_dir = Path(sock_dir_obj.name)
-            os.chmod(sock_dir, 0o700)
-
-            self.docker.create_internal_network(net_name, subnet, bridge_ip, run_id)
-            network_created = True
-
-            # Optional egress proxy (disabled by default per D8/S14; fail closed if misconfigured).
-            if cfg.egress_enabled:
-                egress_srv = EgressProxy(
-                    allowlist=cfg.egress_allowlist,
-                    enabled=True,
-                    host=bridge_ip,
-                    port=0,
-                )
-                egress_addr = egress_srv.start()
-
-            # Start embedded mock LLM only for synthetic runs without an explicit upstream override.
-            mock_url: str | None = None
-            if cfg.data_class == "synthetic" and cfg.upstream_url is None:
-                mock_srv = MockLLMServer(
-                    scenario=cfg.mock_scenario,
-                    chunk_delay_s=cfg.mock_chunk_delay_s,
-                    latency_s=cfg.mock_latency_s,
-                )
-                mhost, mport = mock_srv.start(host="127.0.0.1", port=0)
-                mock_url = f"http://{mhost}:{mport}/v1"
-
-            # Host-side SQLite WAL Collector + Unix barrier server (0o660) + Enforcer.
-            collector_db = str(control_dir / "collector.db")
-            collector_sock = str(sock_dir / "c.sock")
-            gw_db = str(control_dir / "gateway.db")
-            gw_admin_sock = str(sock_dir / "g.sock")
-            gw_audit_log = str(control_dir / "gateway_audit.jsonl")
-
-            journal = Journal(collector_db)
-            enf_exec, enf_verify = self._make_enforcer_hooks(admin_sock=gw_admin_sock, network=net_name)
-            enforcer = Enforcer(journal, enf_exec, enf_verify)
-            collector = Collector(journal, enforcer, clock=self.clock)
-            collector_srv = collector.server(collector_sock)
-            collector_thread = threading.Thread(
-                target=collector_srv.serve_forever,
-                kwargs={"poll_interval": 0.005},
-                daemon=True,
-            )
-            collector_thread.start()
-
-            # Start hardened LLM Gateway listening ONLY on this run's isolated bridge IP.
-            gw_cfg = self._build_gateway_config(
-                profile_data,
-                mock_url=mock_url,
-                upstream_url=cfg.upstream_url,
-                upstream_model=cfg.upstream_model,
-            )
-            if cfg.pi_socket is not None:
-                if (cfg.data_class != "internal" or cfg.upstream_model != "qwen4"
-                        or cfg.upstream_url or not cfg.seccheck or os.environ.get("LOCAL_AI_API_KEY")):
-                    raise OrchestratorError("invalid private Pi route")
-                gw_cfg["upstreams"]["local"]["pi_socket"] = cfg.pi_socket
-                gw_cfg["limits"]["max_inflight_per_key"] = 1
-            if cfg.data_class == "internal" or cfg.upstream_url is not None:
-                route_up = gw_cfg["logical_models"]["coder"][cfg.data_class][0]
-                _check_local_upstream_binding(gw_cfg["upstreams"][route_up]["base_url"])
-            gw_store = SQLiteStore(gw_db)
-            gw_svc = GatewayService(
-                config=gw_cfg,
-                store=gw_store,
-                replica=f"gw-{run_id[:8]}",
-                audit_log=gw_audit_log,
-                barrier_enabled=True,
-                barrier_socket=collector_sock,
-                barrier_timeout_s=min(5.0, cfg.timeout_s),
-                barrier_poll_s=0.005,
-                watcher_interval_s=0.01,
-                clock=self.clock,
-            )
-            gw_host, gw_port = gw_svc.start(
-                host=bridge_ip, port=0, admin_socket=gw_admin_sock, poll_interval=0.005
-            )
-
-            # PHASE 1 (I1, I3): Launch container held & verified frozen with ZERO keys issued.
-            container_attempted = True
-            cid = self.docker.run_held_container(
-                name=container_name,
-                image=cfg.image,
-                network=net_name,
-                spec=profile_artifact.spec,
-                input_dir=input_dir,
-                workspace_dir=workspace_dir,
-                run_id=run_id,
-                task_id=cfg.task_id,
-                extra_args=(("--runtime=runsc",) if cfg.seccheck else ()) + cfg.extra_docker_args,
-                timeout_s=cfg.timeout_s,
-            )
-            mark("container_started")
-            if cfg.seccheck:
-                # The guest kernel sees the Sentry process. Read virtual PID 1
-                # with our static executable, before running any harness code.
-                with open("/usr/local/bin/ib-attest", "rb") as probe:
-                    fd = probe.fileno()
-                    meta = os.fstat(fd)
-                    if meta.st_uid != 0 or meta.st_mode & 0o022 or not stat.S_ISREG(meta.st_mode):
-                        raise OrchestratorError("require a root-owned, protected static witness")
-                    proc_data = _runsc("exec", "--user=10001:10001", f"--exec-fd={fd}",
-                                       cid, "ib-attest", "snapshot", pass_fds=(fd,))
-                mark("witness_read")
-            inspect_data = self._ensure_frozen(cid, allow_stopped=False)
-            mark("frozen")
-            pid = int((inspect_data.get("State") or {}).get("Pid") or 0)
-            net_info = ((inspect_data.get("NetworkSettings") or {}).get("Networks") or {}).get(net_name) or {}
-            container_ip = str(net_info.get("IPAddress") or "")
-            if not container_ip:
-                raise OrchestratorError("container has no IP address on isolated internal network")
-
-            expected_mounts = {"/input": input_dir, "/workspace": workspace_dir}
-            if cfg.seccheck:
-                attest_mode = "runsc_exec_fd"
-                if not os.path.samefile(f"/proc/{pid}/exe", "/usr/local/bin/gvisor-bin/gvisor_sentry"):
-                    raise OrchestratorError("unexpected Sentry executable")
-                attest_res = attest.attest_runsc(proc_data, profile_artifact.spec, inspect_data,
-                                                 expected_mounts, json.loads(_runsc("state", cid)))
-            else:
-                attest_res, attest_mode = self._attest_container(pid, profile_artifact.spec, inspect_data, expected_mounts)
-            mark("attested")
-
-            if not attest_res.ok:
-                # Attestation failed BEFORE key issuance or agent execution (0 LLM calls).
-                cid_recorded = cid
-                if not cfg.seccheck:
-                    self.docker.remove_container(cid)
-                    cid = None
-                inputs = approval.RunInputs(
-                    task_id=cfg.task_id,
-                    input_sha256=input_sha256,
-                    attestation="failed",
-                    exit_code=0,
-                    telemetry_complete=False,
-                    quarantined=False,
-                    output_sha256=None,
-                )
-                verdict = approval.evaluate(inputs)
-                reg_out = registry.register(inputs, verdict)
-                result = RunResult(
-                    run_id=run_id,
-                    task_id=cfg.task_id,
-                    attempt=cfg.attempt,
-                    profile=profile_name,
-                    policy_digest=profile_artifact.digest,
-                    data_class=cfg.data_class,
-                    docker_mode=self.endpoint.mode,
-                    sensor_mode="not_started",
-                    attestation_mode=attest_mode,
-                    attestation_ok=False,
-                    attestation_violations=attest_res.violations,
-                    attestation_digest=attest_res.digest,
-                    container_id=cid_recorded,
-                    input_sha256=input_sha256,
-                    output_sha256=None,
-                    artifact_path=None,
-                    verdict_action=verdict.action,
-                    hold_category=verdict.hold_category,
-                    reasons=verdict.reasons,
-                    recovery=verdict.recovery,
-                    approval_state=reg_out.state,
-                    quarantined=False,
-                    telemetry_complete=False,
-                    collector_rules=(),
-                    enforcer_receipts=(),
-                    diff_report=None,
-                    pack_problems=(),
-                    verifier_report=None,
-                    llm_calls=0,
-                    gateway_audit_count=len(gw_svc.audit_events),
-                    egress_address=egress_addr,
-                    exit_code=0,
-                    diagnostic_stdout="",
-                    diagnostic_stderr="",
-                    runtime_verified=False,
-                    state_dir=str(state_root),
-                    run_dir=str(run_dir),
-                    phase_ms=phase_ms,
-                )
-                self._persist_run_record(state_root, run_dir, result)
-                return result
-
-            # PHASE 2: Attestation passed -> bind collector, issue ephemeral virtual key, execute.
-            workload_digest = _extract_image_digest_hex(inspect_data, cfg.image)
-            binding = Binding(
-                run_id=run_id,
-                attempt=cfg.attempt,
-                task_digest=input_sha256,
-                source_digest=input_sha256,
-                workload_digest=workload_digest,
-                runtime="docker-local",
-                container_id=cid,
-                pod_uid=None,
-                policy_digest=POLICY_HASH,
-            )
-            sensor_src = LocalSource(binding, "sensor")
-            gw_src = LocalSource(binding, "gateway")
-            exporter_src = LocalSource(binding, "exporter")
-            channels = {
-                "sensor": sensor_src.epoch,
-                "gateway": gw_src.epoch,
-                "exporter": exporter_src.epoch,
-            }
-            sensor_lock = threading.Lock()
-
-            def sensor_event(name, **fields):
-                with sensor_lock:
-                    collector.ingest(cid, "sensor", sensor_src.emit(name, **fields))
-
-            if cfg.seccheck:
-                rx = SeccheckReceiver(sock_dir / "trace.sock", keep_frames=False).start()
-                rx.observe = sensor_event
-                rx.gateway = (gw_host, gw_port)
-                rx.attach(cid, _runsc)
-                mark("sensor_attached")
-            collector.register(binding, channels)
-            collector.ingest(cid, "sensor", sensor_src.emit("source_ready"))
-            collector.ingest(cid, "gateway", gw_src.emit("source_ready"))
-            collector.ingest(cid, "exporter", exporter_src.emit("source_ready"))
-            if auto_advance_watermark and not rx:
-                collector.advance(cid, self.clock())
-
-            # Issue single-run virtual key via 0o660 admin Unix socket bound to container IP + 64-hex cid.
-            k_status, k_body = _unix_http_request(
-                gw_admin_sock,
-                "POST",
-                "/admin/keys",
-                {
-                    "sandbox_id": cid,
-                    "task_id": cfg.task_id,
-                    "attempt": cfg.attempt,
-                    "data_class": cfg.data_class,
-                    "budget_tokens": cfg.budget_tokens,
-                    "models": ["coder"],
-                    "rpm": profile_data["rpm"],
-                    "bind_ip": container_ip,
-                },
-            )
-            if k_status != 201 or not isinstance(k_body, dict) or not isinstance(k_body.get("api_key"), str):
-                raise OrchestratorError(f"failed to issue ephemeral virtual key: HTTP {k_status}")
-            api_key = k_body["api_key"]
-            mark("key_issued")
-
-            advance_gate = threading.Event()
-            if auto_advance_watermark:
-                advance_gate.set()
-
-            last_audit_seq = 0
-            dropped_audit = 0
-            audit_wrap_reported = False
-            seen_req_events: set[tuple[str, str]] = set()
-            gw_bridge_lock = threading.Lock()
-
-            def _sync_gateway_audit() -> None:
-                nonlocal last_audit_seq, dropped_audit, audit_wrap_reported
-                with gw_bridge_lock:
-                    with gw_svc._lock:
-                        events = list(gw_svc.audit_events)
-                    if not events:
-                        return
-                    first_seq = events[0].get("seq")
-                    if type(first_seq) is int and first_seq > last_audit_seq + 1:
-                        dropped_audit += first_seq - (last_audit_seq + 1)
-                        if not audit_wrap_reported:
-                            audit_wrap_reported = True
-                            try:
-                                collector.ingest(cid, "gateway", gw_src.emit("coverage_gap", reason="queue_full"))
-                            except EnforcementFailure:
-                                pass
-                    for ev in events:
-                        seq = ev.get("seq")
-                        if type(seq) is int:
-                            if seq <= last_audit_seq:
-                                continue
-                            last_audit_seq = seq
-                        if ev.get("sandbox_id") != cid:
-                            continue
-                        raw_req_id = str(ev.get("request_id") or "")
-                        try:
-                            req_hex = uuid.UUID(raw_req_id).hex
-                        except ValueError:
-                            continue
-                        deny = ev.get("deny_reason")
-                        ev_name = None
-                        if deny == "dlp_blocked":
-                            ev_name = "dlp_denied"
-                        elif deny in ("budget_exhausted", "rate_limited", "concurrency_limited"):
-                            ev_name = "budget_denied"
-                        elif deny in ("invalid_api_key", "key_ip_mismatch", "model_not_allowed", "no_route_for_data_class"):
-                            ev_name = "access_denied"
-                        elif ev.get("intent_flags"):
-                            ev_name = "risky_tool_proposed"
-                        if ev_name and (req_hex, ev_name) not in seen_req_events:
-                            seen_req_events.add((req_hex, ev_name))
-                            try:
-                                collector.ingest(cid, "gateway", gw_src.emit(ev_name, request_id=req_hex))
-                            except EnforcementFailure:
-                                pass
-
-            def _bridge_loop() -> None:
-                while not bridge_stop.wait(0.005):
-                    _sync_gateway_audit()
-                    if advance_gate.is_set():
-                        ev = collector.evidence(cid, 0)
-                        if not ev.get("quarantined") and not ev.get("gap"):
-                            try:
-                                watermark = self.clock()
-                                if rx:
-                                    healthy, watermark, _ = rx.live_status()
-                                    if not healthy:
-                                        sensor_event("coverage_gap", reason="lost")
-                                        advance_gate.clear()
-                                        continue
-                                collector.advance(cid, watermark)
-                            except ValueError:
-                                pass
-
-            bridge_thread = threading.Thread(target=_bridge_loop, daemon=True)
-            bridge_thread.start()
-
-            if on_ready_hook is not None:
-                on_ready_hook({
-                    "collector": collector,
-                    "journal": journal,
-                    "sensor_source": sensor_src,
-                    "gateway_source": gw_src,
-                    "gateway": gw_svc,
-                    "mock_llm": mock_srv,
-                    "container_id": cid,
-                    "egress_address": egress_addr,
-                    "clock": self.clock,
-                    "advance_gate": advance_gate,
-                    "sync_gateway_audit": _sync_gateway_audit,
-                })
-
-            # Unpause container and launch harness inside the attested namespace.
-            self.docker.unpause_container(cid)
-
-            harness_cmd = list(cfg.command) if cfg.command is not None else [
-                "python3", "-B", "/opt/sandbox/reference_harness.py",
-                "--mode", cfg.mode,
-                "--max-tokens", str(cfg.max_tokens or min(256, profile_data["max_tokens"])),
-                *(["--stream-probe"] if cfg.stream_probe else []),
-            ]
-            exec_env = {
-                "OPENAI_BASE_URL": f"http://{gw_host}:{gw_port}/v1",
-                "OPENAI_API_KEY": api_key,
-                "OPENAI_MODEL": "coder",
-                "SANDBOX_MODE": cfg.mode,
-            }
-            if egress_addr is not None:
-                exec_env["SANDBOX_EGRESS_PROXY"] = f"http://{egress_addr[0]}:{egress_addr[1]}"
-
-            proc = self.docker.start_exec(
-                cid=cid,
-                uid_gid=f"{profile_artifact.spec.uid}:{profile_artifact.spec.gid}",
-                env_vars=exec_env,
-                command=harness_cmd,
-            )
-            mark("harness_started")
-
-            # Concurrently drain stdout/stderr pipes with bounded capture so verbose
-            # agent output can never fill the 64 KiB OS pipe buffer and deadlock (AST-06).
-            deadline = time.monotonic() + cfg.timeout_s
-            timed_out = False
-            quarantined_abort = False
-            storage_exceeded = False
-            ws_limit_bytes = cfg.workspace_max_mib * 1024 * 1024
-            next_ws_check = time.monotonic() + 0.25
-            bufs = {"stdout": bytearray(), "stderr": bytearray()}
-            sel = selectors.DefaultSelector()
-
-            def _drain_ready(timeout: float) -> None:
-                if not sel.get_map():
-                    if timeout > 0:
-                        time.sleep(timeout)
-                    return
-                for key, _mask in sel.select(timeout=timeout):
-                    stream_name = key.data
-                    try:
-                        chunk = os.read(key.fd, 8192)
-                    except BlockingIOError:
-                        continue
-                    except OSError:
-                        chunk = b""
-                    if not chunk:
-                        sel.unregister(key.fileobj)
-                        try:
-                            key.fileobj.close()
-                        except OSError:
-                            pass
-                        continue
-                    buf = bufs[stream_name]
-                    cap = _MAX_DIAGNOSTIC_BYTES - len(buf)
-                    if cap > 0:
-                        buf.extend(chunk[:cap])
-
-            try:
-                for stream_name, pipe in (("stdout", proc.stdout), ("stderr", proc.stderr)):
-                    if pipe is not None:
-                        os.set_blocking(pipe.fileno(), False)
-                        sel.register(pipe, selectors.EVENT_READ, stream_name)
-
-                while proc.poll() is None:
-                    if collector.evidence(cid, 0).get("quarantined"):
-                        quarantined_abort = True
-                        # Brief grace while continuing to drain pipes so in-flight HTTP refusal finishes.
-                        grace_until = time.monotonic() + 0.35
-                        while proc.poll() is None and time.monotonic() < grace_until:
-                            _drain_ready(min(0.01, max(0.0, grace_until - time.monotonic())))
-                        if proc.poll() is None:
-                            proc.kill()
-                        break
-                    now_m = time.monotonic()
-                    if now_m >= next_ws_check:
-                        next_ws_check = now_m + 0.25
-                        if _workspace_bytes(workspace_dir, ws_limit_bytes) > ws_limit_bytes:
-                            storage_exceeded = True
-                            self.docker.pause_container(cid)
-                            proc.kill()
-                            try:
-                                sensor_event("storage_limit")
-                            except EnforcementFailure:
-                                pass
-                            break
-                    remaining = deadline - now_m
-                    if remaining <= 0:
-                        timed_out = True
-                        proc.kill()
-                        break
-                    _drain_ready(min(0.01, remaining))
-
-                if proc.poll() is None:
-                    try:
-                        proc.wait(timeout=2.0)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait(timeout=2.0)
-
-                drain_until = time.monotonic() + 0.2
-                while sel.get_map() and time.monotonic() < drain_until:
-                    _drain_ready(min(0.01, max(0.0, drain_until - time.monotonic())))
-            finally:
-                for key in list(sel.get_map().values()):
-                    try:
-                        sel.unregister(key.fileobj)
-                    except (KeyError, ValueError):
-                        pass
-                    try:
-                        key.fileobj.close()
-                    except OSError:
-                        pass
-                sel.close()
-                for pipe in (proc.stdout, proc.stderr):
-                    if pipe is not None and not pipe.closed:
-                        try:
-                            pipe.close()
-                        except OSError:
-                            pass
-
-            mark("harness_exited")
-            exit_code = (
-                124 if timed_out else (
-                    137 if (quarantined_abort or storage_exceeded) and proc.returncode is None
-                    else int(proc.returncode or 0)
-                )
-            )
-            diag_stdout = _scrub_secret(bytes(bufs["stdout"]).decode("utf-8", "replace"), api_key)
-            diag_stderr = _scrub_secret(bytes(bufs["stderr"]).decode("utf-8", "replace"), api_key)
-
-            # Wait for any in-flight Enforcer containment for this run to finish all 4 steps
-            # before touching container state or reading receipts (closes the microsecond
-            # window between Collector._ingest setting quarantined=1 and Enforcer entering).
-            enf_deadline = time.monotonic() + 10.0
-            while time.monotonic() < enf_deadline:
-                with journal.lock:
-                    row_q = journal.sql(
-                        "SELECT quarantined, first_stop FROM runs WHERE run=? AND attempt=?",
-                        (run_id, cfg.attempt),
-                    ).fetchone()
-                    is_q = bool(row_q and row_q[0])
-                    first_stop = row_q[1] if row_q else None
-                    in_enf = run_id in journal.enforcing
-                    if not is_q or journal.failed:
-                        if not in_enf:
-                            break
-                    elif not in_enf and first_stop:
-                        done_steps = journal.sql(
-                            "SELECT COUNT(DISTINCT step) FROM receipts "
-                            "WHERE decision=? AND status IN ('VERIFIED', 'FAILED')",
-                            (first_stop,),
-                        ).fetchone()[0]
-                        if done_steps >= len(STEPS):
-                            break
-                time.sleep(0.005)
-
-            # PHASE 3 (I8, AST-01): Revoke key, detach network, and VERIFY container freeze
-            # before ANY workspace inspection or export packaging. Fails closed on error.
-            bridge_stop.set()
-            if bridge_thread is not None:
-                bridge_thread.join(timeout=2.0)
-                bridge_thread = None
-
-            _unix_http_request(gw_admin_sock, "POST", f"/admin/keys/{cid}/revoke", {"reason": "run_finished"})
-            mark("key_revoked")
-            self.docker.disconnect_network(net_name, cid)
-            self._ensure_frozen(cid, allow_stopped=True)
-            mark("refrozen")
-            _sync_gateway_audit()
-            if not storage_exceeded and _workspace_bytes(workspace_dir, ws_limit_bytes) > ws_limit_bytes:
-                storage_exceeded = True
-                sensor_event("storage_limit")
-
-            if rx:
-                cut = self.clock()
-                try:
-                    trace = parse_trace_list(_runsc("trace", "list", cid).decode())
-                except (OSError, subprocess.SubprocessError):
-                    # A dead Sentry has no session left: record the gap, keep the run's evidence.
-                    trace = parse_trace_list("")
-                drained = rx.wait_for(lambda r: r.drained_ns >= cut, timeout_s=2)
-                healthy, _, sensor_counts = rx.live_status()
-                sensor_counts["sink_dropped"] = trace["dropped_max"]
-                if not (drained and healthy and sensor_counts["frames"]
-                        and trace["sessions"] == ["Default"] and trace["dropped_values"] == [0]):
-                    if not collector.evidence(cid, 0).get("gap"):
-                        sensor_event("coverage_gap", reason="lost")
-                rx.stop()
-                rx = None
-                mark("trace_drained")
-
-            # Inspect frozen workspace (diff gate + deterministic O_NOFOLLOW packager).
-            after_manifest = diff_gate.manifest(str(workspace_dir))
-            diff_report = diff_gate.scan(before_manifest, after_manifest)
-            artifact_path = run_dir / "export.tar"
-            pack_res = packager.pack(str(workspace_dir), out_path=str(artifact_path))
-            output_sha256 = pack_res.sha256 if pack_res.ok else None
-            mark("packed")
-            stored_artifact = str(artifact_path) if (pack_res.ok and artifact_path.exists()) else None
-
-            if diff_report["flagged"] and output_sha256:
-                collector.ingest(
-                    cid,
-                    "exporter",
-                    exporter_src.emit("unsafe_artifact", artifact_digest=output_sha256),
-                )
-
-            # Seal telemetry channels and finalize collector decision.
-            sensor_event("source_sealed", dropped=(sensor_counts or {}).get("dropped", 0))
-            collector.ingest(cid, "gateway", gw_src.emit("source_sealed", dropped=dropped_audit))
-            collector.ingest(cid, "exporter", exporter_src.emit("source_sealed", dropped=0))
-            collector_decision = collector.finalize(cid)
-
-            # Optional networkless independent verifier on frozen workspace snapshot (I2, I8).
-            verifier_report: dict | None = None
-            if cfg.run_verifier and pack_res.ok:
-                verifier_report = self.docker.run_verifier_container(
-                    image=cfg.verifier_image,
-                    workspace_dir=workspace_dir,
-                    runner=cfg.verifier_runner,
-                    test_path=cfg.verifier_test_path,
-                    timeout_s=min(60.0, cfg.timeout_s),
-                    baseline_tests=baseline_tests_dir,
-                )
-
-            mark("verified")
-            ev_final = collector.evidence(cid, 0)
-            collector_rules = tuple(ev_final.get("rules") or ())
-            quarantined = bool(ev_final.get("quarantined"))
-            telemetry_complete = bool(collector_decision.get("evidence_complete"))
-
-            # Runtime security alerts (excluding AS-030/AS-050 handled via risk_change, AS-090 via telemetry_complete).
-            runtime_high_rules = tuple(
-                r for r in collector_rules
-                if r not in ("AS-030", "AS-050", "AS-090")
-            )
-            effective_diff_findings = list(diff_report["flagged"])
-            if "AS-050" in collector_rules:
-                effective_diff_findings.append({
-                    "path": "gateway:tool_call",
-                    "risk": "risky_tool_proposed",
-                    "change": "proposed",
-                })
-
-            with journal.lock:
-                receipt_rows = journal.sql(
-                    "SELECT body FROM receipts WHERE run=? AND attempt=? ORDER BY rowid",
-                    (run_id, cfg.attempt),
-                ).fetchall()
-            enforcer_receipts = tuple(json.loads(r[0]) for r in receipt_rows)
-
-            effective_exit = exit_code
-            if verifier_report is not None and not verifier_report.get("passed"):
-                effective_exit = int(verifier_report.get("exit_code") or 1) or 1
-
-            inputs = approval.RunInputs(
-                task_id=cfg.task_id,
-                input_sha256=input_sha256,
-                attestation="passed",
-                exit_code=effective_exit,
-                telemetry_complete=telemetry_complete,
-                quarantined=quarantined,
-                high_alerts=runtime_high_rules,
-                diff_findings=tuple(effective_diff_findings),
-                pack_problems=pack_res.problems,
-                output_sha256=output_sha256,
-            )
-            verdict = approval.evaluate(inputs)
-            reg_out = registry.register(inputs, verdict)
-
-            llm_calls = len(gw_store.list_calls(cid))
-            result = RunResult(
-                run_id=run_id,
-                task_id=cfg.task_id,
-                attempt=cfg.attempt,
-                profile=profile_name,
-                policy_digest=profile_artifact.digest,
-                data_class=cfg.data_class,
-                docker_mode=self.endpoint.mode,
-                attestation_mode=attest_mode,
-                attestation_ok=True,
-                attestation_violations=(),
-                attestation_digest=attest_res.digest,
-                container_id=cid,
-                input_sha256=input_sha256,
-                output_sha256=output_sha256,
-                artifact_path=stored_artifact,
-                verdict_action=verdict.action,
-                hold_category=verdict.hold_category,
-                reasons=verdict.reasons,
-                recovery=verdict.recovery,
-                approval_state=reg_out.state,
-                quarantined=quarantined,
-                telemetry_complete=telemetry_complete,
-                collector_rules=collector_rules,
-                enforcer_receipts=enforcer_receipts,
-                diff_report=diff_report,
-                pack_problems=tuple({"kind": p.kind, "path": p.path} for p in pack_res.problems),
-                verifier_report=verifier_report,
-                llm_calls=llm_calls,
-                gateway_audit_count=len(gw_svc.audit_events),
-                egress_address=egress_addr,
-                exit_code=effective_exit,
-                sensor_mode="runsc_seccheck" if cfg.seccheck else "synthetic_stub",
-                sensor_counts=sensor_counts,
-                phase_ms=phase_ms,
-                diagnostic_stdout=diag_stdout,
-                diagnostic_stderr=diag_stderr,
-                runtime_verified=False,
-                state_dir=str(state_root),
-                run_dir=str(run_dir),
-            )
-            self._persist_run_record(state_root, run_dir, result)
-            return result
-        finally:
-            bridge_stop.set()
-            if bridge_thread is not None:
-                bridge_thread.join(timeout=2.0)
-            if rx:
-                rx.stop()
-            teardown_error = None
-            if cfg.seccheck and cid:
-                # A paused Sentry rejects signals. Docker rm -f timed out
-                # after 10s and left both Docker and runsc records behind.
-                # Destroy only this sandbox, without resuming its writers.
-                try:
-                    _runsc("delete", "--force", cid)
-                    self.docker._run(["wait", cid], timeout=10)
-                    self.docker._run(["rm", cid], timeout=10)
-                except (OSError, subprocess.SubprocessError, OrchestratorError) as exc:
-                    teardown_error = exc
-                    self.docker.remove_container(cid)
-            elif cid is not None or container_attempted:
-                self.docker.remove_container(cid or container_name)
-            if gw_svc is not None:
-                gw_svc.stop()
-            if gw_store is not None:
-                gw_store.close()
-            if collector_srv is not None:
-                collector_srv.shutdown()
-                collector_srv.server_close()
-            if collector_thread is not None:
-                collector_thread.join(timeout=2.0)
-            if journal is not None:
-                journal.close()
-            if mock_srv is not None:
-                mock_srv.stop()
-            if egress_srv is not None:
-                egress_srv.stop()
-            if sock_dir_obj is not None:
-                sock_dir_obj.cleanup()
-            if network_created:
-                self.docker.remove_network(net_name)
-            if cfg.cleanup_workspace_on_close and workspace_dir.exists():
-                self.cleanup_workspace(workspace_dir, image=cfg.image)
-            if teardown_error:
-                raise OrchestratorError("runsc cleanup failed") from teardown_error
+            # No diff, packaging or verification while writers can still run.
+            run.revoke_and_freeze()
+            return run.inspect_and_record(execution)
 
     def cleanup_workspace(self, workspace_dir: Path, *, image: str = DEFAULT_IMAGE) -> None:
         """Remove a staged workspace directory cleanly without sudo even if UID 10001 created subdirs."""
@@ -1955,6 +1218,764 @@ class DockerOrchestrator:
         tasks_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         _atomic_write_json(run_dir / "summary.json", record)
         _atomic_write_json(tasks_dir / f"{result.task_id}.json", record)
+
+
+@dataclass(frozen=True)
+class _Execution:
+    """Only the exit code participates in the verdict. Output is diagnostic."""
+
+    exit_code: int
+    stdout: str
+    stderr: str
+
+
+class _SandboxRun:
+    """Resources and phase timings owned by one DockerOrchestrator.run invocation."""
+
+    def __init__(self, owner: DockerOrchestrator, cfg: RunConfig) -> None:
+        self.owner, self.cfg = owner, cfg
+        self.docker, self.clock = owner.docker, owner.clock
+        self.profile_name, self.profile_artifact, self.profile_data = owner._compile_run_profile(cfg)
+        self.started = time.monotonic()
+        self.phase_ms: dict[str, float] = {}
+        self.run_id = uid()
+        self.state_root = Path(cfg.state_dir).resolve()
+        self.state_root.mkdir(parents=True, exist_ok=True)
+        self.run_dir = self.state_root / "runs" / self.run_id
+        self.run_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.control_dir = self.run_dir / "control"
+        self.control_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.control_dir, 0o700)
+
+        self.registry = ApprovalRegistryHelper(self.state_root / "approvals.jsonl")
+        self.input_dir, self.workspace_dir, self.input_sha256, self.before_manifest = (
+            owner._stage_directories(cfg, self.run_dir)
+        )
+        self.baseline_tests_dir: Path | None = None
+        if cfg.verifier_baseline_tests is not None:
+            self.baseline_tests_dir = self.run_dir / "stage" / "baseline_tests"
+            _safe_stage_tree(cfg.verifier_baseline_tests, self.baseline_tests_dir, dir_mode=0o755, file_mode=0o644)
+
+        self.net_name = f"sbx-net-{self.run_id[:12]}"
+        self.container_name = f"sbx-{self.run_id[:12]}"
+        self.subnet, self.bridge_ip = owner._allocate_subnet()
+        self.egress_addr: tuple[str, int] | None = None
+        self.mock_srv: MockLLMServer | None = None
+        self.rx: SeccheckReceiver | None = None
+        self.sensor_counts: dict | None = None
+        self.ws_limit_bytes = cfg.workspace_max_mib * 1024 * 1024
+        self.storage_exceeded = False
+
+    def mark(self, name: str) -> None:
+        """Record a monotonic offset for diagnostics only."""
+        self.phase_ms[name] = round((time.monotonic() - self.started) * 1000, 3)
+
+    def start_services(self, resources: ExitStack) -> None:
+        """Register teardown as each resource is acquired, including partial starts."""
+        cfg = self.cfg
+        if cfg.cleanup_workspace_on_close:
+            resources.callback(self.owner.cleanup_workspace, self.workspace_dir, image=cfg.image)
+        # Keep Unix sockets below Linux's 108-byte sun_path limit even for deep state paths.
+        sockets = tempfile.TemporaryDirectory(prefix=f"sbx-{self.run_id[:8]}-")
+        self.sock_dir = Path(resources.enter_context(sockets))
+        os.chmod(self.sock_dir, 0o700)
+        self.docker.create_internal_network(self.net_name, self.subnet, self.bridge_ip, self.run_id)
+        resources.callback(self.docker.remove_network, self.net_name)
+
+        # Optional egress proxy (disabled by default per D8/S14; fail closed if misconfigured).
+        if cfg.egress_enabled:
+            egress_srv = EgressProxy(
+                allowlist=cfg.egress_allowlist,
+                enabled=True,
+                host=self.bridge_ip,
+                port=0,
+            )
+            resources.callback(egress_srv.stop)
+            self.egress_addr = egress_srv.start()
+
+        # Start embedded mock LLM only for synthetic runs without an explicit upstream override.
+        mock_url: str | None = None
+        if cfg.data_class == "synthetic" and cfg.upstream_url is None:
+            self.mock_srv = MockLLMServer(
+                scenario=cfg.mock_scenario,
+                chunk_delay_s=cfg.mock_chunk_delay_s,
+                latency_s=cfg.mock_latency_s,
+            )
+            resources.callback(self.mock_srv.stop)
+            mhost, mport = self.mock_srv.start(host="127.0.0.1", port=0)
+            mock_url = f"http://{mhost}:{mport}/v1"
+
+        self.collector_sock = str(self.sock_dir / "c.sock")
+        self.gw_admin_sock = str(self.sock_dir / "g.sock")
+        self._start_collector(resources)
+        self._start_gateway(resources, mock_url)
+
+    def _start_collector(self, resources: ExitStack) -> None:
+        """Publish the Unix evidence barrier before starting the gateway."""
+        self.journal = Journal(str(self.control_dir / "collector.db"))
+        resources.callback(self.journal.close)
+        enf_exec, enf_verify = self.owner._make_enforcer_hooks(admin_sock=self.gw_admin_sock, network=self.net_name)
+        enforcer = Enforcer(self.journal, enf_exec, enf_verify)
+        self.collector = Collector(self.journal, enforcer, clock=self.clock)
+        collector_srv = self.collector.server(self.collector_sock)
+        resources.callback(collector_srv.server_close)
+        collector_thread = threading.Thread(
+            target=collector_srv.serve_forever,
+            kwargs={"poll_interval": 0.005},
+            daemon=True,
+        )
+        collector_thread.start()
+        resources.callback(collector_thread.join, timeout=2.0)
+        resources.callback(collector_srv.shutdown)
+
+    def _start_gateway(self, resources: ExitStack, mock_url: str | None) -> None:
+        """Validate local routing and bind only to this run's isolated bridge."""
+        cfg = self.cfg
+        gw_cfg = self.owner._build_gateway_config(
+            self.profile_data,
+            mock_url=mock_url,
+            upstream_url=cfg.upstream_url,
+            upstream_model=cfg.upstream_model,
+        )
+        if cfg.pi_socket is not None:
+            if (cfg.data_class != "internal" or cfg.upstream_model != "qwen4"
+                    or cfg.upstream_url or not cfg.seccheck or os.environ.get("LOCAL_AI_API_KEY")):
+                raise OrchestratorError("invalid private Pi route")
+            gw_cfg["upstreams"]["local"]["pi_socket"] = cfg.pi_socket
+            gw_cfg["limits"]["max_inflight_per_key"] = 1
+        if cfg.data_class == "internal" or cfg.upstream_url is not None:
+            route_up = gw_cfg["logical_models"]["coder"][cfg.data_class][0]
+            _check_local_upstream_binding(gw_cfg["upstreams"][route_up]["base_url"])
+        self.gw_store = SQLiteStore(str(self.control_dir / "gateway.db"))
+        resources.callback(self.gw_store.close)
+        self.gw_svc = GatewayService(
+            config=gw_cfg,
+            store=self.gw_store,
+            replica=f"gw-{self.run_id[:8]}",
+            audit_log=str(self.control_dir / "gateway_audit.jsonl"),
+            barrier_enabled=True,
+            barrier_socket=self.collector_sock,
+            barrier_timeout_s=min(5.0, cfg.timeout_s),
+            barrier_poll_s=0.005,
+            watcher_interval_s=0.01,
+            clock=self.clock,
+        )
+        resources.callback(self.gw_svc.stop)
+        self.gateway_address = self.gw_svc.start(
+            host=self.bridge_ip, port=0, admin_socket=self.gw_admin_sock, poll_interval=0.005
+        )
+
+    def launch_held(self, resources: ExitStack) -> None:
+        """Register cleanup by name before Docker can partially create a container."""
+        cfg = self.cfg
+        self.cid = ""
+        self.removed = False
+        resources.callback(self._remove_container)
+        self.cid = self.docker.run_held_container(
+            name=self.container_name,
+            image=cfg.image,
+            network=self.net_name,
+            spec=self.profile_artifact.spec,
+            input_dir=self.input_dir,
+            workspace_dir=self.workspace_dir,
+            run_id=self.run_id,
+            task_id=cfg.task_id,
+            extra_args=(("--runtime=runsc",) if cfg.seccheck else ()) + cfg.extra_docker_args,
+            timeout_s=cfg.timeout_s,
+        )
+        self.mark("container_started")
+
+    def _remove_container(self) -> None:
+        """Destroy the Sentry without unpausing its writers."""
+        if self.removed:
+            return
+        cid = self.cid
+        if self.cfg.seccheck and cid:
+            try:
+                _runsc("delete", "--force", cid)
+                self.docker._run(["wait", cid], timeout=10)
+                self.docker._run(["rm", cid], timeout=10)
+            except (OSError, subprocess.SubprocessError, OrchestratorError) as exc:
+                self.docker.remove_container(cid)
+                raise OrchestratorError("runsc cleanup failed") from exc
+        else:
+            self.docker.remove_container(cid or self.container_name)
+        self.removed = True
+
+    def attest_frozen(self) -> bool:
+        """Read the optional runsc witness and check the held container externally."""
+        cfg = self.cfg
+        if cfg.seccheck:
+            # The guest kernel sees the Sentry process. Read virtual PID 1
+            # with our static executable, before running any harness code.
+            with open("/usr/local/bin/ib-attest", "rb") as probe:
+                fd = probe.fileno()
+                meta = os.fstat(fd)
+                if meta.st_uid != 0 or meta.st_mode & 0o022 or not stat.S_ISREG(meta.st_mode):
+                    raise OrchestratorError("require a root-owned, protected static witness")
+                proc_data = _runsc("exec", "--user=10001:10001", f"--exec-fd={fd}",
+                                   self.cid, "ib-attest", "snapshot", pass_fds=(fd,))
+            self.mark("witness_read")
+        inspect_data = self.owner._ensure_frozen(self.cid, allow_stopped=False)
+        self.inspect_data = inspect_data
+        self.mark("frozen")
+        pid = int((inspect_data.get("State") or {}).get("Pid") or 0)
+        net_info = ((inspect_data.get("NetworkSettings") or {}).get("Networks") or {}).get(self.net_name) or {}
+        self.container_ip = str(net_info.get("IPAddress") or "")
+        if not self.container_ip:
+            raise OrchestratorError("container has no IP address on isolated internal network")
+
+        expected_mounts = {"/input": self.input_dir, "/workspace": self.workspace_dir}
+        if cfg.seccheck:
+            self.attest_mode = "runsc_exec_fd"
+            if not os.path.samefile(f"/proc/{pid}/exe", "/usr/local/bin/gvisor-bin/gvisor_sentry"):
+                raise OrchestratorError("unexpected Sentry executable")
+            self.attest_res = attest.attest_runsc(
+                proc_data, self.profile_artifact.spec, inspect_data,
+                expected_mounts, json.loads(_runsc("state", self.cid)),
+            )
+        else:
+            self.attest_res, self.attest_mode = self.owner._attest_container(
+                pid, self.profile_artifact.spec, inspect_data, expected_mounts,
+            )
+        self.mark("attested")
+        return self.attest_res.ok
+
+    def reject_attestation(self) -> RunResult:
+        """Record a pre-key HOLD with no sensor, verifier or model activity."""
+        if not self.cfg.seccheck:
+            self._remove_container()
+        inputs = approval.RunInputs(
+            task_id=self.cfg.task_id, input_sha256=self.input_sha256,
+            attestation="failed", telemetry_complete=False,
+        )
+        return self._record(inputs, _Execution(0, "", ""), sensor_mode="not_started")
+
+    def register_sources(self, resources: ExitStack, auto_advance: bool) -> None:
+        """Bind the attested image and all three source epochs before key issuance."""
+        cfg = self.cfg
+        workload_digest = _extract_image_digest_hex(self.inspect_data, cfg.image)
+        binding = Binding(
+            run_id=self.run_id,
+            attempt=cfg.attempt,
+            task_digest=self.input_sha256,
+            source_digest=self.input_sha256,
+            workload_digest=workload_digest,
+            runtime="docker-local",
+            container_id=self.cid,
+            pod_uid=None,
+            policy_digest=POLICY_HASH,
+        )
+        self.sensor_src = LocalSource(binding, "sensor")
+        self.gw_src = LocalSource(binding, "gateway")
+        self.exporter_src = LocalSource(binding, "exporter")
+        channels = {
+            "sensor": self.sensor_src.epoch,
+            "gateway": self.gw_src.epoch,
+            "exporter": self.exporter_src.epoch,
+        }
+        self.sensor_lock = threading.Lock()
+        self.advance_gate = threading.Event()
+        if auto_advance:
+            self.advance_gate.set()
+        if cfg.seccheck:
+            self.rx = SeccheckReceiver(self.sock_dir / "trace.sock", keep_frames=False).start()
+            resources.callback(self._stop_receiver)
+            self.rx.observe = self.sensor_event
+            self.rx.gateway = self.gateway_address
+            self.rx.attach(self.cid, _runsc)
+            self.mark("sensor_attached")
+        self.collector.register(binding, channels)
+        self.collector.ingest(self.cid, "sensor", self.sensor_src.emit("source_ready"))
+        self.collector.ingest(self.cid, "gateway", self.gw_src.emit("source_ready"))
+        self.collector.ingest(self.cid, "exporter", self.exporter_src.emit("source_ready"))
+        if auto_advance and not self.rx:
+            self.collector.advance(self.cid, self.clock())
+
+    def _stop_receiver(self) -> None:
+        """Stop the receiver once, after draining or during exceptional teardown."""
+        if self.rx:
+            self.rx.stop()
+            self.rx = None
+
+    def sensor_event(self, name: str, **fields) -> None:
+        """Serialize concurrent sensor emissions so sequence numbers stay ordered."""
+        with self.sensor_lock:
+            self.collector.ingest(self.cid, "sensor", self.sensor_src.emit(name, **fields))
+
+    def issue_key(self) -> str:
+        """Issue a single-run key bound to the held container ID and bridge IP."""
+        cfg = self.cfg
+        k_status, k_body = _unix_http_request(
+            self.gw_admin_sock,
+            "POST",
+            "/admin/keys",
+            {
+                "sandbox_id": self.cid,
+                "task_id": cfg.task_id,
+                "attempt": cfg.attempt,
+                "data_class": cfg.data_class,
+                "budget_tokens": cfg.budget_tokens,
+                "models": ["coder"],
+                "rpm": self.profile_data["rpm"],
+                "bind_ip": self.container_ip,
+            },
+        )
+        if k_status != 201 or not isinstance(k_body, dict) or not isinstance(k_body.get("api_key"), str):
+            raise OrchestratorError(f"failed to issue ephemeral virtual key: HTTP {k_status}")
+        self.mark("key_issued")
+        return k_body["api_key"]
+
+    @contextmanager
+    def bridge_evidence(self) -> Iterator[None]:
+        """Keep the Collector current through harness exit and containment."""
+        self.audit = _GatewayAudit(self.gw_svc, self.collector, self.gw_src, self.cid)
+        stop = threading.Event()
+        thread = threading.Thread(target=self._bridge_loop, args=(stop,), daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join(timeout=2.0)
+
+    def _bridge_loop(self, stop: threading.Event) -> None:
+        """Advance only while coverage is intact and the sandbox is uncontained."""
+        while not stop.wait(0.005):
+            self.audit.sync()
+            if not self.advance_gate.is_set():
+                continue
+            evidence = self.collector.evidence(self.cid, 0)
+            if evidence.get("quarantined") or evidence.get("gap"):
+                continue
+            with suppress(ValueError):
+                watermark = self.clock()
+                if self.rx:
+                    healthy, watermark, _ = self.rx.live_status()
+                    if not healthy:
+                        self.sensor_event("coverage_gap", reason="lost")
+                        self.advance_gate.clear()
+                        continue
+                self.collector.advance(self.cid, watermark)
+
+    def ready_handles(self) -> dict:
+        """Expose the trusted test hook only after registration and key issuance."""
+        return {
+            "collector": self.collector,
+            "journal": self.journal,
+            "sensor_source": self.sensor_src,
+            "gateway_source": self.gw_src,
+            "gateway": self.gw_svc,
+            "mock_llm": self.mock_srv,
+            "container_id": self.cid,
+            "egress_address": self.egress_addr,
+            "clock": self.clock,
+            "advance_gate": self.advance_gate,
+            "sync_gateway_audit": self.audit.sync,
+        }
+
+    def execute(self, api_key: str) -> _Execution:
+        """Launch inside the attested namespace and bound output capture (AST-06)."""
+        cfg = self.cfg
+        gw_host, gw_port = self.gateway_address
+        self.docker.unpause_container(self.cid)
+
+        harness_cmd = list(cfg.command) if cfg.command is not None else [
+            "python3", "-B", "/opt/sandbox/reference_harness.py",
+            "--mode", cfg.mode,
+            "--max-tokens", str(cfg.max_tokens or min(256, self.profile_data["max_tokens"])),
+            *(["--stream-probe"] if cfg.stream_probe else []),
+        ]
+        exec_env = {
+            "OPENAI_BASE_URL": f"http://{gw_host}:{gw_port}/v1",
+            "OPENAI_API_KEY": api_key,
+            "OPENAI_MODEL": "coder",
+            "SANDBOX_MODE": cfg.mode,
+        }
+        if self.egress_addr is not None:
+            exec_env["SANDBOX_EGRESS_PROXY"] = f"http://{self.egress_addr[0]}:{self.egress_addr[1]}"
+
+        proc = self.docker.start_exec(
+            cid=self.cid,
+            uid_gid=f"{self.profile_artifact.spec.uid}:{self.profile_artifact.spec.gid}",
+            env_vars=exec_env,
+            command=harness_cmd,
+        )
+        self.mark("harness_started")
+        deadline = time.monotonic() + cfg.timeout_s
+        pipes = _HarnessPipes(proc)
+        try:
+            pipes.register()
+            stop_reason = self._monitor(pipes, deadline)
+            pipes.finish()
+        finally:
+            pipes.close()
+        self.mark("harness_exited")
+        exit_code = int(proc.returncode or 0)
+        if stop_reason == "timeout":
+            exit_code = 124
+        elif stop_reason and proc.returncode is None:
+            exit_code = 137
+        return _Execution(exit_code, pipes.text("stdout", api_key), pipes.text("stderr", api_key))
+
+    def _monitor(self, pipes: _HarnessPipes, deadline: float) -> Literal["quarantine", "storage", "timeout"] | None:
+        """Drain both pipes while enforcing containment, storage and wall-clock limits."""
+        proc = pipes.proc
+        next_ws_check = time.monotonic() + 0.25
+        while proc.poll() is None:
+            if self.collector.evidence(self.cid, 0).get("quarantined"):
+                # Brief grace while continuing to drain pipes so in-flight HTTP refusal finishes.
+                grace_until = time.monotonic() + 0.35
+                while proc.poll() is None and time.monotonic() < grace_until:
+                    pipes.drain(min(0.01, max(0.0, grace_until - time.monotonic())))
+                if proc.poll() is None:
+                    proc.kill()
+                return "quarantine"
+            now_m = time.monotonic()
+            if now_m >= next_ws_check:
+                next_ws_check = now_m + 0.25
+                if _workspace_bytes(self.workspace_dir, self.ws_limit_bytes) > self.ws_limit_bytes:
+                    self.storage_exceeded = True
+                    self.docker.pause_container(self.cid)
+                    proc.kill()
+                    with suppress(EnforcementFailure):
+                        self.sensor_event("storage_limit")
+                    return "storage"
+            remaining = deadline - now_m
+            if remaining <= 0:
+                proc.kill()
+                return "timeout"
+            pipes.drain(min(0.01, remaining))
+        return None
+
+    def wait_for_enforcement(self) -> None:
+        """Allow in-flight containment to finish before reading state or receipts."""
+        enf_deadline = time.monotonic() + 10.0
+        while time.monotonic() < enf_deadline:
+            with self.journal.lock:
+                row_q = self.journal.sql(
+                    "SELECT quarantined, first_stop FROM runs WHERE run=? AND attempt=?",
+                    (self.run_id, self.cfg.attempt),
+                ).fetchone()
+                is_q = bool(row_q and row_q[0])
+                first_stop = row_q[1] if row_q else None
+                in_enf = self.run_id in self.journal.enforcing
+                if not is_q or self.journal.failed:
+                    if not in_enf:
+                        break
+                elif not in_enf and first_stop:
+                    done_steps = self.journal.sql(
+                        "SELECT COUNT(DISTINCT step) FROM receipts "
+                        "WHERE decision=? AND status IN ('VERIFIED', 'FAILED')",
+                        (first_stop,),
+                    ).fetchone()[0]
+                    if done_steps >= len(STEPS):
+                        break
+            time.sleep(0.005)
+
+    def revoke_and_freeze(self) -> None:
+        """Revoke, detach and verify frozen writers before touching output (I8)."""
+        _unix_http_request(self.gw_admin_sock, "POST", f"/admin/keys/{self.cid}/revoke", {"reason": "run_finished"})
+        self.mark("key_revoked")
+        self.docker.disconnect_network(self.net_name, self.cid)
+        self.owner._ensure_frozen(self.cid, allow_stopped=True)
+        self.mark("refrozen")
+        self.audit.sync()
+        if not self.storage_exceeded and _workspace_bytes(self.workspace_dir, self.ws_limit_bytes) > self.ws_limit_bytes:
+            self.storage_exceeded = True
+            self.sensor_event("storage_limit")
+        if self.rx:
+            self._drain_trace(self.rx)
+
+    def _drain_trace(self, rx: SeccheckReceiver) -> None:
+        """Require complete trace coverage up to the freeze, reporting any gap."""
+        cut = self.clock()
+        try:
+            trace = parse_trace_list(_runsc("trace", "list", self.cid).decode())
+        except (OSError, subprocess.SubprocessError):
+            # A dead Sentry has no session left: record the gap, keep the run's evidence.
+            trace = parse_trace_list("")
+        drained = rx.wait_for(lambda r: r.drained_ns >= cut, timeout_s=2)
+        healthy, _, self.sensor_counts = rx.live_status()
+        self.sensor_counts["sink_dropped"] = trace["dropped_max"]
+        if not (drained and healthy and self.sensor_counts["frames"]
+                and trace["sessions"] == ["Default"] and trace["dropped_values"] == [0]):
+            if not self.collector.evidence(self.cid, 0).get("gap"):
+                self.sensor_event("coverage_gap", reason="lost")
+        self._stop_receiver()
+        self.mark("trace_drained")
+
+    def inspect_and_record(self, execution: _Execution) -> RunResult:
+        """Inspect frozen output, seal telemetry and then run the independent verifier."""
+        cfg = self.cfg
+        after_manifest = diff_gate.manifest(str(self.workspace_dir))
+        diff_report = diff_gate.scan(self.before_manifest, after_manifest)
+        artifact_path = self.run_dir / "export.tar"
+        pack_res = packager.pack(str(self.workspace_dir), out_path=str(artifact_path))
+        output_sha256 = pack_res.sha256 if pack_res.ok else None
+        self.mark("packed")
+        stored_artifact = str(artifact_path) if (pack_res.ok and artifact_path.exists()) else None
+
+        if diff_report["flagged"] and output_sha256:
+            self.collector.ingest(
+                self.cid,
+                "exporter",
+                self.exporter_src.emit("unsafe_artifact", artifact_digest=output_sha256),
+            )
+
+        # Seal all three channels before finalizing the Collector decision.
+        self.sensor_event("source_sealed", dropped=(self.sensor_counts or {}).get("dropped", 0))
+        self.collector.ingest(self.cid, "gateway", self.gw_src.emit("source_sealed", dropped=self.audit.dropped))
+        self.collector.ingest(self.cid, "exporter", self.exporter_src.emit("source_sealed", dropped=0))
+        collector_decision = self.collector.finalize(self.cid)
+
+        # Optional networkless independent verifier on frozen workspace snapshot (I2, I8).
+        verifier_report: dict | None = None
+        if cfg.run_verifier and pack_res.ok:
+            verifier_report = self.docker.run_verifier_container(
+                image=cfg.verifier_image,
+                workspace_dir=self.workspace_dir,
+                runner=cfg.verifier_runner,
+                test_path=cfg.verifier_test_path,
+                timeout_s=min(60.0, cfg.timeout_s),
+                baseline_tests=self.baseline_tests_dir,
+            )
+
+        self.mark("verified")
+        ev_final = self.collector.evidence(self.cid, 0)
+        collector_rules = tuple(ev_final.get("rules") or ())
+        quarantined = bool(ev_final.get("quarantined"))
+        telemetry_complete = bool(collector_decision.get("evidence_complete"))
+        inputs = self._approval_inputs(execution.exit_code, collector_rules, telemetry_complete,
+                                       quarantined, diff_report, pack_res, verifier_report)
+        return self._record(
+            inputs, execution, sensor_mode="runsc_seccheck" if cfg.seccheck else "synthetic_stub",
+            collector_rules=collector_rules, enforcer_receipts=self._receipts(),
+            diff_report=diff_report, verifier_report=verifier_report, stored_artifact=stored_artifact,
+        )
+
+    def _receipts(self) -> tuple[dict, ...]:
+        """Read this attempt's enforcer receipts in journal order."""
+        with self.journal.lock:
+            receipt_rows = self.journal.sql(
+                "SELECT body FROM receipts WHERE run=? AND attempt=? ORDER BY rowid",
+                (self.run_id, self.cfg.attempt),
+            ).fetchall()
+        return tuple(json.loads(r[0]) for r in receipt_rows)
+
+    def _approval_inputs(
+        self, exit_code: int, collector_rules: tuple[str, ...], telemetry_complete: bool,
+        quarantined: bool, diff_report: dict, pack_res: packager.PackResult, verifier_report: dict | None,
+    ) -> approval.RunInputs:
+        """Separate risk changes from runtime alerts and honor verifier failure."""
+        # Runtime security alerts (excluding AS-030/AS-050 handled via risk_change, AS-090 via telemetry_complete).
+        runtime_high_rules = tuple(
+            r for r in collector_rules
+            if r not in ("AS-030", "AS-050", "AS-090")
+        )
+        effective_diff_findings = list(diff_report["flagged"])
+        if "AS-050" in collector_rules:
+            effective_diff_findings.append({
+                "path": "gateway:tool_call",
+                "risk": "risky_tool_proposed",
+                "change": "proposed",
+            })
+
+        effective_exit = exit_code
+        if verifier_report is not None and not verifier_report.get("passed"):
+            effective_exit = int(verifier_report.get("exit_code") or 1) or 1
+
+        return approval.RunInputs(
+            task_id=self.cfg.task_id,
+            input_sha256=self.input_sha256,
+            attestation="passed",
+            exit_code=effective_exit,
+            telemetry_complete=telemetry_complete,
+            quarantined=quarantined,
+            high_alerts=runtime_high_rules,
+            diff_findings=tuple(effective_diff_findings),
+            pack_problems=pack_res.problems,
+            output_sha256=pack_res.sha256 if pack_res.ok else None,
+        )
+
+    def _record(
+        self, inputs: approval.RunInputs, execution: _Execution, *, sensor_mode: str,
+        collector_rules: tuple[str, ...] = (), enforcer_receipts: tuple[dict, ...] = (),
+        diff_report: dict | None = None, verifier_report: dict | None = None,
+        stored_artifact: str | None = None,
+    ) -> RunResult:
+        """Evaluate, register and persist the same evidence for either attestation outcome."""
+        cfg = self.cfg
+        verdict = approval.evaluate(inputs)
+        reg_out = self.registry.register(inputs, verdict)
+
+        llm_calls = len(self.gw_store.list_calls(self.cid)) if self.attest_res.ok else 0
+        result = RunResult(
+            run_id=self.run_id,
+            task_id=cfg.task_id,
+            attempt=cfg.attempt,
+            profile=self.profile_name,
+            policy_digest=self.profile_artifact.digest,
+            data_class=cfg.data_class,
+            docker_mode=self.owner.endpoint.mode,
+            attestation_mode=self.attest_mode,
+            attestation_ok=self.attest_res.ok,
+            attestation_violations=() if self.attest_res.ok else self.attest_res.violations,
+            attestation_digest=self.attest_res.digest,
+            container_id=self.cid,
+            input_sha256=self.input_sha256,
+            output_sha256=inputs.output_sha256,
+            artifact_path=stored_artifact,
+            verdict_action=verdict.action,
+            hold_category=verdict.hold_category,
+            reasons=verdict.reasons,
+            recovery=verdict.recovery,
+            approval_state=reg_out.state,
+            quarantined=inputs.quarantined,
+            telemetry_complete=inputs.telemetry_complete,
+            collector_rules=collector_rules,
+            enforcer_receipts=enforcer_receipts,
+            diff_report=diff_report,
+            pack_problems=tuple({"kind": p.kind, "path": p.path} for p in inputs.pack_problems),
+            verifier_report=verifier_report,
+            llm_calls=llm_calls,
+            gateway_audit_count=len(self.gw_svc.audit_events),
+            egress_address=self.egress_addr,
+            exit_code=inputs.exit_code,
+            sensor_mode=sensor_mode,
+            sensor_counts=self.sensor_counts,
+            phase_ms=self.phase_ms,
+            diagnostic_stdout=execution.stdout,
+            diagnostic_stderr=execution.stderr,
+            runtime_verified=False,
+            state_dir=str(self.state_root),
+            run_dir=str(self.run_dir),
+        )
+        self.owner._persist_run_record(self.state_root, self.run_dir, result)
+        return result
+
+
+class _GatewayAudit:
+    """Forward each relevant gateway event once and account for deque wrap."""
+
+    def __init__(self, gateway: GatewayService, collector: Collector, source: LocalSource, cid: str) -> None:
+        self.gateway, self.collector, self.source, self.cid = gateway, collector, source, cid
+        self.lock = threading.Lock()
+        self.last_seq = 0
+        self.dropped = 0
+        self.seen: set[tuple[str, str]] = set()
+
+    def sync(self) -> None:
+        """Serialize the bridge thread, test hook and final post-freeze sync."""
+        with self.lock:
+            with self.gateway._lock:
+                events = list(self.gateway.audit_events)
+            if not events:
+                return
+            first = events[0].get("seq")
+            if type(first) is int and first > self.last_seq + 1:
+                first_gap = self.dropped == 0
+                self.dropped += first - self.last_seq - 1
+                if first_gap:
+                    self._emit("coverage_gap", reason="queue_full")
+            for event in events:
+                seq = event.get("seq")
+                if type(seq) is int:
+                    if seq <= self.last_seq:
+                        continue
+                    self.last_seq = seq
+                if event.get("sandbox_id") == self.cid:
+                    self._forward(event)
+
+    def _forward(self, ev: dict) -> None:
+        """Prioritize denials over proposed tool intent for the same event."""
+        try:
+            request = uuid.UUID(str(ev.get("request_id") or "")).hex
+        except ValueError:
+            return
+        deny = ev.get("deny_reason")
+        ev_name = None
+        if deny == "dlp_blocked":
+            ev_name = "dlp_denied"
+        elif deny in ("budget_exhausted", "rate_limited", "concurrency_limited"):
+            ev_name = "budget_denied"
+        elif deny in ("invalid_api_key", "key_ip_mismatch", "model_not_allowed", "no_route_for_data_class"):
+            ev_name = "access_denied"
+        elif ev.get("intent_flags"):
+            ev_name = "risky_tool_proposed"
+        if ev_name and (request, ev_name) not in self.seen:
+            self.seen.add((request, ev_name))
+            self._emit(ev_name, request_id=request)
+
+    def _emit(self, name: str, **fields) -> None:
+        """Leave enforcement failures to the journal and continue draining."""
+        with suppress(EnforcementFailure):
+            self.collector.ingest(self.cid, "gateway", self.source.emit(name, **fields))
+
+
+class _HarnessPipes:
+    """Drain stdout and stderr concurrently with bounded diagnostic buffers."""
+
+    def __init__(self, proc: subprocess.Popen) -> None:
+        self.proc = proc
+        self.sel = selectors.DefaultSelector()
+        self.bufs = {"stdout": bytearray(), "stderr": bytearray()}
+
+    def register(self) -> None:
+        """Register both streams in nonblocking mode before polling the process."""
+        for stream_name, pipe in (("stdout", self.proc.stdout), ("stderr", self.proc.stderr)):
+            if pipe is not None:
+                os.set_blocking(pipe.fileno(), False)
+                self.sel.register(pipe, selectors.EVENT_READ, stream_name)
+
+    def drain(self, timeout: float) -> None:
+        """Keep reading after the capture cap so verbose writers cannot deadlock."""
+        if not self.sel.get_map():
+            if timeout > 0:
+                time.sleep(timeout)
+            return
+        for key, _mask in self.sel.select(timeout=timeout):
+            stream_name = key.data
+            try:
+                chunk = os.read(key.fd, 8192)
+            except BlockingIOError:
+                continue
+            except OSError:
+                chunk = b""
+            if not chunk:
+                self.sel.unregister(key.fileobj)
+                with suppress(OSError):
+                    key.fileobj.close()
+                continue
+            buf = self.bufs[stream_name]
+            cap = _MAX_DIAGNOSTIC_BYTES - len(buf)
+            if cap > 0:
+                buf.extend(chunk[:cap])
+
+    def finish(self) -> None:
+        """Reap the process and bound the wait for any remaining output."""
+        if self.proc.poll() is None:
+            try:
+                self.proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=2.0)
+
+        drain_until = time.monotonic() + 0.2
+        while self.sel.get_map() and time.monotonic() < drain_until:
+            self.drain(min(0.01, max(0.0, drain_until - time.monotonic())))
+
+    def close(self) -> None:
+        """Close even partially registered pipes."""
+        self.sel.close()
+        for pipe in (self.proc.stdout, self.proc.stderr):
+            if pipe is not None and not pipe.closed:
+                with suppress(OSError):
+                    pipe.close()
+
+    def text(self, stream: str, api_key: str) -> str:
+        """Scrub credentials before diagnostics leave the run."""
+        return _scrub_secret(self.bufs[stream].decode("utf-8", "replace"), api_key)
 
 
 class ApprovalRegistryHelper:

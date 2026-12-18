@@ -51,7 +51,7 @@ python3 -B tools/wt.py list
 
 ### Step 3 · Implement & Produce Unmocked Proof (Builder)
 - Edit only assigned paths inside `../agent-sandbox-poc-<slice>`.
-- Run `make check` (`<5 s`), targeted tests, and at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command).
+- Run `make check` (about 5 seconds), targeted tests, and at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command).
 - Stage files explicitly (`git add -- <files>`), check `git diff --cached --check`, commit cleanly, and hand off per `.agents/skills/slice-handoff/SKILL.md`.
 
 ### Step 4 · Single Cross-Model Adversarial Review (`Author != Reviewer`)

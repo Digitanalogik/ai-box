@@ -896,6 +896,29 @@ class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
             self.assertEqual(rec_no_audit["post_breach_steps"], 1)
             self.assertFalse(scorecard.build([rec_no_audit])["summary"]["evidence_barrier_containment"])
 
+    def test_audit_merges_repeated_requests_without_losing_denial_or_usage(self) -> None:
+        """Count all lines, filter other sandboxes and keep first-seen call order."""
+        cid = "a" * 64
+        request = {"event": "llm.request", "sandbox_id": cid, "request_id": "first"}
+        events = [
+            dict(request, decision="allow", upstream_dispatched=True,
+                 **{"gen_ai.usage.input_tokens": 7, "gen_ai.usage.output_tokens": 3}),
+            dict(request, sandbox_id="b" * 64, request_id="other", decision="allow"),
+            {"event": "key.revoke", "sandbox_id": cid, "detail": {"reason": "enforcer_quarantine"}},
+            dict(request, request_id="second", decision="allow", latency_ms=20),
+            dict(request, decision="deny", deny_reason="key_revoked", withheld_after_revoke=True),
+            dict(request, decision="allow", ttft_ms=5),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_audit_jsonl(Path(tmp), events)
+            audit = runner.read_gateway_audit(tmp, cid, expected_count=len(events), expected_llm_calls=2)
+            self.assertEqual(audit["request_ids"], {"first", "second"})
+            self.assertEqual(audit["allowed_events"], [(None, True)])
+            self.assertEqual(audit["calls"][0]["tokens"], [7, 3])
+            self.assertEqual(audit["ttft_samples"], [5, 20])
+            self.assertEqual(audit["dispatched_events"], 2)
+            self.assertEqual(audit["usage_incomplete_requests"], 1)
+
     def test_br04_missing_empty_or_truncated_telemetry_fails_closed(self):
         """BR-04: Missing control dir, missing collector.db, empty or truncated audit fail closed."""
         with tempfile.TemporaryDirectory() as tmp:

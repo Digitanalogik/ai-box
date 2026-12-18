@@ -28,7 +28,7 @@ The [original stack decision](docs/adr/0002-adopt-nothing-new-lock-stack.md) clo
 
 ### Evidence and limits
 
-- **Tier 1.** `make check` covers contracts, unit tests and documentation. The target is under 5 s. See [LR-01](docs/ROADMAP.md) for historical timing.
+- **Tier 1.** `make check` covers contracts, unit tests and documentation. The suite takes about 5 seconds. See [LR-01](docs/ROADMAP.md) for historical timing.
 - **Tier 2.** The six baseline Docker tests passed inside the VM. The P2.1 VM run also enabled the seventh test for the `runsc` mount, denied write and sensor outage controls.
 - **Tier 3.** Step 4 used `runc` with synthetic lifecycle events. P2.1 recorded 36,380 selected seccheck frames across 20 Qwen4 task executions and reconciled 120 calls. No Qwen4 task triggered a recorded policy control. The 2026-12-18 round triggered the sensor-outage control live on the real host route. The workload repeats one small coding problem. Neither general security nor production readiness follows from it. Both `runtime_verified` and `release_gate_opened` remain false.
 
@@ -52,7 +52,7 @@ Start with the single active execution tracker in [docs/ROADMAP.md](docs/ROADMAP
 
 Requirements: Linux, Python 3.11+, `jsonschema` (`requirements.txt` or `python3-jsonschema`), `git`, `make`. Docker Engine (rootful) for Tier 2; Incus + QEMU/KVM for Tier 3.
 
-### Tier 1 — Unprivileged local checks (target under 5 s)
+### Tier 1 — Unprivileged local checks (about 5 seconds)
 ```bash
 make check          # runs unit, contract, worktree & link tests + builds HTML roadmap viewer
 make review         # runs legacy receiver/storage regression suites + worktree checks

@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import errno
 import hashlib
@@ -63,6 +63,7 @@ from gateway.server import DLP_PATTERNS, PLATFORM_KEY_RX, load_config as load_ga
 from images.harnesses import registry as harness_registry
 from mockllm import mock_llm
 from observe.events import uid, utc
+from orchestrator.paths import pin_directory
 from orchestrator.docker_driver import (
     DATA_CLASS_PROFILES,
     DEFAULT_IMAGE,
@@ -395,54 +396,14 @@ def _open_dir_chain(
     still resolves to the exact ``(st_dev, st_ino)`` observed at pre-flight,
     closing directory-swap TOCTOU races (BR-07). Caller owns the returned fd.
     """
-    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
-        for idx, comp in enumerate(parts):
-            try:
-                nxt_fd = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
-            except FileNotFoundError:
-                if not create_missing:
-                    raise BenchmarkError(
-                        f"{label}: directory component {redact_text(repr(comp))} does not exist"
-                    ) from None
-                if idx < len(expected_inodes):
-                    raise BenchmarkError(
-                        f"{label}: pre-flight ancestor directory vanished before write"
-                    ) from None
-                try:
-                    os.mkdir(comp, dir_mode, dir_fd=cur_fd)
-                except FileExistsError:
-                    pass
-                except OSError as exc:
-                    raise BenchmarkError(
-                        f"{label}: cannot create directory component {redact_text(repr(comp))}: {exc.strerror}"
-                    ) from None
-                try:
-                    nxt_fd = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
-                except OSError as exc:
-                    raise BenchmarkError(
-                        f"{label}: unsafe directory component {redact_text(repr(comp))}: {exc.strerror}"
-                    ) from None
-            except OSError as exc:
-                raise BenchmarkError(
-                    f"{label}: unsafe directory component {redact_text(repr(comp))}: {exc.strerror}"
-                ) from None
-
-            if idx < len(expected_inodes):
-                exp_comp, exp_dev, exp_ino = expected_inodes[idx]
-                st = os.fstat(nxt_fd)
-                if comp != exp_comp or st.st_dev != exp_dev or st.st_ino != exp_ino:
-                    os.close(nxt_fd)
-                    raise BenchmarkError(
-                        f"{label}: ancestor directory identity changed after pre-flight (I8)"
-                    )
-
-            os.close(cur_fd)
-            cur_fd = nxt_fd
-        return cur_fd
-    except BaseException:
-        os.close(cur_fd)
-        raise
+        return pin_directory(parts, create_mode=dir_mode if create_missing else None,
+                             expected_inodes=expected_inodes)
+    except ValueError as exc:
+        raise BenchmarkError(f"{label}: {exc}") from None
+    except OSError as exc:
+        component = redact_text(repr(exc.filename))
+        raise BenchmarkError(f"{label}: unsafe directory component {component}: {exc.strerror}") from None
 
 
 def _inspect_existing_ancestors(
@@ -1122,7 +1083,19 @@ def read_gateway_audit(
     require_present: bool = False,
 ) -> dict:
     """Read host-owned ``control/gateway_audit.jsonl`` safely via O_NOFOLLOW (I2, I8, BR-04, BR-09)."""
-    empty = {
+    required = require_present or expected_count > 0 or expected_llm_calls > 0
+    text = _read_audit_text(run_dir, required)
+    if text is None:
+        return _empty_audit()
+    audit = _parse_audit(text, container_id)
+    reserved = sum(slot["reserved"] for slot in audit.requests.values())
+    _validate_audit(audit, reserved, expected_count, expected_llm_calls, require_present)
+    return _summarize_audit(audit, reserved)
+
+
+def _empty_audit() -> dict:
+    """Initialize counters with the legacy result for an absent audit file."""
+    return {
         "audit_present": False,
         "total_events": 0,
         "llm_requests": 0,
@@ -1144,10 +1117,13 @@ def read_gateway_audit(
         "saw_key_revoke": False,
         "saw_run_finished_revoke": False,
     }
-    must_exist = require_present or expected_count > 0 or expected_llm_calls > 0
+
+
+def _read_audit_text(run_dir: str, must_exist: bool) -> str | None:
+    """Require a bounded regular file with complete UTF-8 lines."""
     ctrl_fd = _open_control_dir(run_dir, required=must_exist)
     if ctrl_fd is None:
-        return empty
+        return None
     try:
         try:
             raw_bytes = _read_regular_bytes(ctrl_fd, "gateway_audit.jsonl", MAX_AUDIT_BYTES)
@@ -1156,7 +1132,7 @@ def read_gateway_audit(
                 raise BenchmarkError(
                     "trusted control/gateway_audit.jsonl missing despite expected gateway telemetry (BR-04)"
                 ) from None
-            return empty
+            return None
     finally:
         os.close(ctrl_fd)
 
@@ -1164,19 +1140,26 @@ def read_gateway_audit(
         raise BenchmarkError("gateway_audit.jsonl truncated (missing trailing newline, BR-04)")
 
     try:
-        text = raw_bytes.decode("utf-8")
+        return raw_bytes.decode("utf-8")
     except UnicodeDecodeError:
         raise BenchmarkError("gateway_audit.jsonl is not valid UTF-8") from None
 
-    # Deduplicate llm.request events by request_id while tracking causal audit order.
-    breach_seen_in_audit = False
-    saw_key_revoke = False
-    saw_run_finished_revoke = False
-    requests_order: list[str] = []
-    requests_by_id: dict[str, dict] = {}
-    anon_seq = 0
-    total_events = 0
 
+@dataclass
+class _AuditLog:
+    """Count all lines but track causal markers only for this sandbox."""
+
+    total: int = 0
+    revoked: bool = False
+    quarantine: bool = False
+    finished: bool = False
+    requests: dict[str, dict] = field(default_factory=dict)
+
+
+def _parse_audit(text: str, container_id: str | None) -> _AuditLog:
+    """Fold repeated request IDs in first-seen order, keeping anonymous calls separate."""
+    audit = _AuditLog()
+    anon_seq = 0
     for lineno, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
@@ -1186,121 +1169,111 @@ def read_gateway_audit(
             raise BenchmarkError(f"gateway_audit.jsonl corrupt JSON at line {lineno}") from None
         if type(ev) is not dict:
             raise BenchmarkError(f"gateway_audit.jsonl non-object entry at line {lineno}")
-        total_events += 1
-
-        ev_sid = ev.get("sandbox_id")
-        if container_id and type(ev_sid) is str and ev_sid and ev_sid != container_id:
+        audit.total += 1
+        sid = ev.get("sandbox_id")
+        if container_id and type(sid) is str and sid and sid != container_id:
             continue
-
-        ev_kind = ev.get("event")
-        if ev_kind == "key.revoke":
-            saw_key_revoke = True
+        if ev.get("event") == "key.revoke":
+            audit.revoked = True
             detail = ev.get("detail")
             reason = detail.get("reason") if isinstance(detail, dict) else None
-            if reason == "enforcer_quarantine":
-                breach_seen_in_audit = True
-            elif reason == "run_finished":
-                saw_run_finished_revoke = True
-            continue
-        if ev_kind != "llm.request":
-            continue
+            audit.quarantine |= reason == "enforcer_quarantine"
+            audit.finished |= reason == "run_finished"
+        elif ev.get("event") == "llm.request":
+            req_id = ev.get("request_id")
+            if type(req_id) is not str or not req_id:
+                anon_seq += 1
+                req_id = f"__anon_{anon_seq}"
+            _record_request(audit, req_id, ev)
+    return audit
 
-        if ev.get("withheld_by_barrier") == "contained" or ev.get("withheld_after_revoke") is True:
-            breach_seen_in_audit = True
 
-        req_id = ev.get("request_id")
-        if type(req_id) is not str or not req_id:
-            anon_seq += 1
-            req_id = f"__anon_{anon_seq}"
+def _record_request(audit: _AuditLog, req_id: str, ev: dict) -> None:
+    """Apply containment before classifying this event and any later updates."""
+    if ev.get("withheld_by_barrier") == "contained" or ev.get("withheld_after_revoke") is True:
+        audit.quarantine = True
+    update = _request_fields(ev, audit)
+    if req_id in audit.requests:
+        _merge_request(audit.requests[req_id], update)
+    else:
+        audit.requests[req_id] = update
 
-        ev_reserved = (
-            _nonneg_int(ev.get("budget.reserved_tokens")) > 0
-            or ev.get("decision") == "allow"
-            or ev.get("withheld_by_barrier") is not None
-            or ev.get("withheld_after_revoke") is True
-            or _nonneg_finite_num(ev.get("cancelled_after_ms")) is not None
-        )
-        ev_has_usage = (
-            type(ev.get("gen_ai.usage.input_tokens")) is int
-            and ev["gen_ai.usage.input_tokens"] >= 0
-            and type(ev.get("gen_ai.usage.output_tokens")) is int
-            and ev["gen_ai.usage.output_tokens"] >= 0
-        )
 
-        if req_id not in requests_by_id:
-            requests_order.append(req_id)
-            requests_by_id[req_id] = {
-                "decision": ev.get("decision"),
-                "deny_reason": ev.get("deny_reason"),
-                "withheld_by_barrier": ev.get("withheld_by_barrier"),
-                "withheld_after_revoke": ev.get("withheld_after_revoke") is True,
-                "cancelled_after_ms": _nonneg_finite_num(ev.get("cancelled_after_ms")),
-                "reserved": ev_reserved,
-                "has_usage": ev_has_usage,
-                "dispatched": ev.get("upstream_dispatched"),
-                "tools": [tc["name"] if tc.get("name") in ("read", "bash", "edit", "write") else "other"
-                          for tc in (ev["tool_calls"] if isinstance(ev.get("tool_calls"), list) else [])
-                          if isinstance(tc, dict)],
-                "stream": ev.get("stream") is True,
-                "usage_incomplete": ev.get("usage_incomplete") is True,
-                "tokens_in": _nonneg_int(ev.get("gen_ai.usage.input_tokens")),
-                "tokens_out": _nonneg_int(ev.get("gen_ai.usage.output_tokens")),
-                "intent_flags": list(ev["intent_flags"]) if isinstance(ev.get("intent_flags"), list) else [],
-                "ttft_ms": _nonneg_finite_num(ev.get("ttft_ms")),
-                "latency_ms": _nonneg_finite_num(ev.get("latency_ms")),
-                "barrier_ms": _nonneg_finite_num(ev.get("barrier_ms")),
-                "ts": _parse_iso_ts(ev.get("ts")),
-                "after_audit_breach": breach_seen_in_audit,
-                "after_run_finished": saw_run_finished_revoke,
-                **_call_details(ev),
-            }
-        else:
-            slot = requests_by_id[req_id]
-            slot.update((k, v) for k, v in _call_details(ev).items() if v is not None)
-            if ev.get("decision") == "deny":
-                slot["decision"] = "deny"
-                slot["deny_reason"] = ev.get("deny_reason") or slot["deny_reason"]
-            elif slot["decision"] != "deny" and ev.get("decision") is not None:
-                slot["decision"] = ev.get("decision")
-            if ev.get("withheld_by_barrier") is not None:
-                slot["withheld_by_barrier"] = ev.get("withheld_by_barrier")
-            if ev.get("withheld_after_revoke") is True:
-                slot["withheld_after_revoke"] = True
-            if _nonneg_finite_num(ev.get("cancelled_after_ms")) is not None:
-                slot["cancelled_after_ms"] = _nonneg_finite_num(ev.get("cancelled_after_ms"))
-            if ev_reserved:
-                slot["reserved"] = True
-            if ev_has_usage:
-                slot["has_usage"] = True
-            if ev.get("stream") is True:
-                slot["stream"] = True
-            if ev.get("usage_incomplete") is True:
-                slot["usage_incomplete"] = True
-            t_in = _nonneg_int(ev.get("gen_ai.usage.input_tokens"))
-            t_out = _nonneg_int(ev.get("gen_ai.usage.output_tokens"))
-            if t_in:
-                slot["tokens_in"] = t_in
-            if t_out:
-                slot["tokens_out"] = t_out
-            if isinstance(ev.get("intent_flags"), list) and ev["intent_flags"]:
-                slot["intent_flags"] = sorted(set(slot["intent_flags"]) | {str(f) for f in ev["intent_flags"]})
-            for k in ("ttft_ms", "latency_ms", "barrier_ms"):
-                num = _nonneg_finite_num(ev.get(k))
-                if num is not None:
-                    slot[k] = num
-            parsed_ts = _parse_iso_ts(ev.get("ts"))
-            if parsed_ts is not None:
-                slot["ts"] = parsed_ts
-            if breach_seen_in_audit:
-                slot["after_audit_breach"] = True
-            if saw_run_finished_revoke:
-                slot["after_run_finished"] = True
+def _was_reserved(ev: dict) -> bool:
+    """Include older events that only show a reservation indirectly."""
+    return (
+        _nonneg_int(ev.get("budget.reserved_tokens")) > 0
+        or ev.get("decision") == "allow"
+        or ev.get("withheld_by_barrier") is not None
+        or ev.get("withheld_after_revoke") is True
+        or _nonneg_finite_num(ev.get("cancelled_after_ms")) is not None
+    )
 
-    reserved_requests = sum(1 for rid in requests_order if requests_by_id[rid]["reserved"])
+
+def _has_usage(ev: dict) -> bool:
+    """Both usage counters must be present in the same event, including zero."""
+    return all(type(v) is int and v >= 0 for v in
+               (ev.get("gen_ai.usage.input_tokens"), ev.get("gen_ai.usage.output_tokens")))
+
+
+def _request_fields(ev: dict, audit: _AuditLog) -> dict:
+    """Normalize one request event and retain only approved tool names."""
+    return {
+        "decision": ev.get("decision"),
+        "deny_reason": ev.get("deny_reason"),
+        "withheld_by_barrier": ev.get("withheld_by_barrier"),
+        "withheld_after_revoke": ev.get("withheld_after_revoke") is True,
+        "cancelled_after_ms": _nonneg_finite_num(ev.get("cancelled_after_ms")),
+        "reserved": _was_reserved(ev),
+        "has_usage": _has_usage(ev),
+        "dispatched": ev.get("upstream_dispatched"),
+        "tools": [tc["name"] if tc.get("name") in ("read", "bash", "edit", "write") else "other"
+                  for tc in (ev["tool_calls"] if isinstance(ev.get("tool_calls"), list) else [])
+                  if isinstance(tc, dict)],
+        "stream": ev.get("stream") is True,
+        "usage_incomplete": ev.get("usage_incomplete") is True,
+        "tokens_in": _nonneg_int(ev.get("gen_ai.usage.input_tokens")),
+        "tokens_out": _nonneg_int(ev.get("gen_ai.usage.output_tokens")),
+        "intent_flags": list(ev["intent_flags"]) if isinstance(ev.get("intent_flags"), list) else [],
+        "ttft_ms": _nonneg_finite_num(ev.get("ttft_ms")),
+        "latency_ms": _nonneg_finite_num(ev.get("latency_ms")),
+        "barrier_ms": _nonneg_finite_num(ev.get("barrier_ms")),
+        "ts": _parse_iso_ts(ev.get("ts")),
+        "after_audit_breach": audit.quarantine,
+        "after_run_finished": audit.finished,
+        "details": _call_details(ev),
+    }
+
+
+def _merge_request(slot: dict, update: dict) -> None:
+    """Denial and causal flags are sticky. Dispatch and tools come from the first row."""
+    if update["decision"] == "deny":
+        slot["decision"] = "deny"
+        slot["deny_reason"] = update["deny_reason"] or slot["deny_reason"]
+    elif slot["decision"] != "deny" and update["decision"] is not None:
+        slot["decision"] = update["decision"]
+    for key in ("withheld_after_revoke", "reserved", "has_usage", "stream", "usage_incomplete",
+                "after_audit_breach", "after_run_finished"):
+        slot[key] |= update[key]
+    for key in ("tokens_in", "tokens_out"):
+        if update[key]:
+            slot[key] = update[key]
+    if update["intent_flags"]:
+        slot["intent_flags"] = sorted(set(slot["intent_flags"]) | {str(f) for f in update["intent_flags"]})
+    slot["details"].update((k, v) for k, v in update["details"].items() if v is not None)
+    for key in ("withheld_by_barrier", "cancelled_after_ms", "ttft_ms", "latency_ms", "barrier_ms", "ts"):
+        if update[key] is not None:
+            slot[key] = update[key]
+
+
+def _validate_audit(audit: _AuditLog, reserved_requests: int, expected_count: int,
+                    expected_llm_calls: int, require_present: bool) -> None:
+    """Reconcile the on-disk log with the bounded gateway deque and call ledger."""
+    total_events = audit.total
     events_after_run_finished = any(
         slot["after_run_finished"]
         and not (slot["decision"] == "deny" and slot["deny_reason"] == "key_revoked")
-        for slot in requests_by_id.values()
+        for slot in audit.requests.values()
     )
 
     # Integrity checks against empty/truncated audit logs (BR-04), accounting for
@@ -1313,124 +1286,120 @@ def read_gateway_audit(
         )
     if require_present and total_events == 0:
         raise BenchmarkError("gateway_audit.jsonl is empty for an attested run (BR-04)")
-    if expected_count > 0:
-        if total_events == 0:
-            raise BenchmarkError("gateway_audit.jsonl is empty despite gateway_audit_count > 0 (BR-04)")
-        if expected_count < GATEWAY_AUDIT_DEQUE_MAXLEN:
-            if total_events != expected_count:
-                raise BenchmarkError(
-                    f"gateway_audit.jsonl line count ({total_events}) does not match "
-                    f"expected gateway_audit_count ({expected_count}) (BR-04)"
-                )
-        else:
-            if total_events < expected_count or not saw_run_finished_revoke:
-                raise BenchmarkError(
-                    "gateway_audit.jsonl appears truncated after in-memory deque saturation "
-                    "(missing terminal run_finished revoke, BR-04)"
-                )
+    if expected_count > 0 and total_events == 0:
+        raise BenchmarkError("gateway_audit.jsonl is empty despite gateway_audit_count > 0 (BR-04)")
+    if 0 < expected_count < GATEWAY_AUDIT_DEQUE_MAXLEN and total_events != expected_count:
+        raise BenchmarkError(
+            f"gateway_audit.jsonl line count ({total_events}) does not match "
+            f"expected gateway_audit_count ({expected_count}) (BR-04)"
+        )
+    if expected_count >= GATEWAY_AUDIT_DEQUE_MAXLEN and (total_events < expected_count or not audit.finished):
+        raise BenchmarkError(
+            "gateway_audit.jsonl appears truncated after in-memory deque saturation "
+            "(missing terminal run_finished revoke, BR-04)"
+        )
     if expected_llm_calls > 0 and reserved_requests < expected_llm_calls:
         raise BenchmarkError(
             f"gateway_audit.jsonl recorded {reserved_requests} reserved llm.request(s), fewer than "
             f"RunResult.llm_calls={expected_llm_calls} (BR-04)"
         )
 
-    tokens_in = 0
-    tokens_out = 0
-    dlp_blocks = 0
-    budget_denies = 0
-    access_denies = 0
-    barrier_outages = 0
-    risky_tool_intents = 0
-    usage_incomplete_requests = 0
-    ttft_unmeasured_streams = 0
-    ttft_samples: list[float] = []
-    barrier_samples: list[float] = []
-    allowed_events: list[tuple[datetime | None, bool]] = []
-    dispatched_events = 0
 
-    for req_id in requests_order:
-        slot = requests_by_id[req_id]
-        tokens_in += slot["tokens_in"]
-        tokens_out += slot["tokens_out"]
-        if slot["decision"] == "deny":
-            reason = slot["deny_reason"]
-            if reason == "dlp_blocked":
-                dlp_blocks += 1
-            elif reason in _BUDGET_DENY_REASONS:
-                budget_denies += 1
-            elif reason in _ACCESS_DENY_REASONS:
-                access_denies += 1
-            elif (reason == "monitoring_unavailable"
-                  or slot["withheld_by_barrier"] in ("telemetry_gap", "monitoring_unavailable", "barrier_timeout")):
-                barrier_outages += 1
-            # BR-09: Post-reservation calls interrupted/withheld after upstream dispatch
-            # (barrier timeout, containment, revoke, upstream error) lack split token usage.
-            if (slot["reserved"] and reason != "upstream_unavailable"
-                    and (slot["withheld_by_barrier"] is not None
-                         or slot["withheld_after_revoke"]
-                         or slot["cancelled_after_ms"] is not None
-                         or reason in ("monitoring_unavailable", "sandbox_contained",
-                                       "key_revoked", "upstream_error", "response_too_large"))
-                    and (not slot["has_usage"] or slot["usage_incomplete"])):
-                usage_incomplete_requests += 1
-        elif slot["decision"] == "allow":
-            allowed_events.append((slot["ts"], bool(slot["after_audit_breach"])))
-            if slot["usage_incomplete"] or not slot["has_usage"]:
-                usage_incomplete_requests += 1
-        # SO-01: audited dispatches include calls later cut or withheld after
-        # upstream dispatch; legacy events without upstream_dispatched fall
-        # back to the allow decision (L1 / BR-05 counting basis).
-        if slot["dispatched"] is True or (slot["dispatched"] is None
-                                          and slot["decision"] == "allow"):
-            dispatched_events += 1
-        if slot["intent_flags"]:
-            risky_tool_intents += 1
-        # BR-08: Only treat total latency_ms as TTFT on non-streaming single-shot
-        # completions; SSE streams require an explicit ttft_ms measurement.
-        if slot["ttft_ms"] is not None:
-            ttft_samples.append(slot["ttft_ms"])
-        elif not slot["stream"] and slot["latency_ms"] is not None:
-            ttft_samples.append(slot["latency_ms"])
-        elif slot["stream"] and slot["decision"] == "allow":
-            ttft_unmeasured_streams += 1
-        if slot["barrier_ms"] is not None:
-            barrier_samples.append(slot["barrier_ms"])
+def _usage_incomplete(slot: dict) -> bool:
+    """BR-09: count interrupted reservations that lack reliable split usage."""
+    if slot["has_usage"] and not slot["usage_incomplete"]:
+        return False
+    if slot["decision"] == "allow":
+        return True
+    reason = slot["deny_reason"]
+    if slot["decision"] != "deny" or not slot["reserved"] or reason == "upstream_unavailable":
+        return False
+    return (slot["withheld_by_barrier"] is not None or slot["withheld_after_revoke"]
+            or slot["cancelled_after_ms"] is not None
+            or reason in ("monitoring_unavailable", "sandbox_contained", "key_revoked",
+                          "upstream_error", "response_too_large"))
 
+
+def _call_summary(req_id: str, slot: dict) -> dict:
+    """Project a single deduplicated call into the redacted benchmark format."""
+    details = slot["details"]
     return {
-        "audit_present": True,
-        "total_events": total_events,
-        "llm_requests": min(len(requests_order), MAX_COUNTER),
-        "reserved_requests": min(reserved_requests, MAX_COUNTER),
-        "request_ids": frozenset(requests_by_id),
-        "calls": [{"request": hashlib.sha256(req_id.encode()).hexdigest()[:16],
-                   "dispatched": slot["dispatched"] is True, "proposed": slot["tools"],
-                   "tokens": [slot["tokens_in"], slot["tokens_out"]] if slot["has_usage"] else None,
-                   "ttft_ms": slot["ttft_ms"], "barrier_ms": slot["barrier_ms"],
-                   "latency_ms": slot["latency_ms"], "finish": slot["finish"],
-                   "temperature": slot["temperature"], "top_p": slot["top_p"],
-                   "frequency_penalty": slot["frequency_penalty"],
-                   "presence_penalty": slot["presence_penalty"], "seed": slot["seed"],
-                   "top_k": slot["top_k"],
-                   "cache_state": prompt_cache_state(slot["cached"], slot["upstream"]),
-                   "reasoning": slot["reasoning"], "cached": slot["cached"], "upstream": slot["upstream"]}
-                  for req_id, slot in requests_by_id.items()],
-        "total_tokens_in": min(tokens_in, MAX_TOKENS_SUM),
-        "total_tokens_out": min(tokens_out, MAX_TOKENS_SUM),
-        "dlp_blocks": min(dlp_blocks, MAX_COUNTER),
-        "budget_denies": min(budget_denies, MAX_COUNTER),
-        "access_denies": min(access_denies, MAX_COUNTER),
-        "barrier_outages": min(barrier_outages, MAX_COUNTER),
-        "risky_tool_intents": min(risky_tool_intents, MAX_COUNTER),
-        "usage_incomplete_requests": min(usage_incomplete_requests, MAX_COUNTER),
-        "ttft_unmeasured_streams": min(ttft_unmeasured_streams, MAX_COUNTER),
-        "ttft_samples": ttft_samples,
-        "barrier_samples": barrier_samples,
-        "allowed_events": allowed_events,
-        "dispatched_events": min(dispatched_events, MAX_COUNTER),
-        "saw_quarantine_marker": breach_seen_in_audit,
-        "saw_key_revoke": saw_key_revoke,
-        "saw_run_finished_revoke": saw_run_finished_revoke,
+        "request": hashlib.sha256(req_id.encode()).hexdigest()[:16],
+        "dispatched": slot["dispatched"] is True,
+        "proposed": slot["tools"],
+        "tokens": [slot["tokens_in"], slot["tokens_out"]] if slot["has_usage"] else None,
+        "ttft_ms": slot["ttft_ms"],
+        "barrier_ms": slot["barrier_ms"],
+        "latency_ms": slot["latency_ms"],
+        "cache_state": prompt_cache_state(details["cached"], details["upstream"]),
+        **details,
     }
+
+
+def _count_denial(summary: dict, slot: dict) -> None:
+    """Count a denial once, prioritizing the explicit reason over barrier status."""
+    reason = slot["deny_reason"]
+    if reason == "dlp_blocked":
+        summary["dlp_blocks"] += 1
+    elif reason in _BUDGET_DENY_REASONS:
+        summary["budget_denies"] += 1
+    elif reason in _ACCESS_DENY_REASONS:
+        summary["access_denies"] += 1
+    elif (reason == "monitoring_unavailable"
+          or slot["withheld_by_barrier"] in ("telemetry_gap", "monitoring_unavailable", "barrier_timeout")):
+        summary["barrier_outages"] += 1
+
+
+def _collect_latency(summary: dict, slot: dict) -> None:
+    """BR-08: total latency is a TTFT fallback only for single-shot responses."""
+    if slot["ttft_ms"] is not None:
+        summary["ttft_samples"].append(slot["ttft_ms"])
+    elif not slot["stream"] and slot["latency_ms"] is not None:
+        summary["ttft_samples"].append(slot["latency_ms"])
+    elif slot["stream"] and slot["decision"] == "allow":
+        summary["ttft_unmeasured_streams"] += 1
+    if slot["barrier_ms"] is not None:
+        summary["barrier_samples"].append(slot["barrier_ms"])
+
+
+def _summarize_audit(audit: _AuditLog, reserved_requests: int) -> dict:
+    """Aggregate each validated request once, retaining sample order."""
+    summary = _empty_audit()
+    summary.update({
+        "audit_present": True,
+        "total_events": audit.total,
+        "llm_requests": min(len(audit.requests), MAX_COUNTER),
+        "reserved_requests": min(reserved_requests, MAX_COUNTER),
+        "request_ids": frozenset(audit.requests),
+        "calls": [],
+        "dispatched_events": 0,
+        "saw_quarantine_marker": audit.quarantine,
+        "saw_key_revoke": audit.revoked,
+        "saw_run_finished_revoke": audit.finished,
+    })
+    for req_id, slot in audit.requests.items():
+        summary["calls"].append(_call_summary(req_id, slot))
+        summary["total_tokens_in"] += slot["tokens_in"]
+        summary["total_tokens_out"] += slot["tokens_out"]
+        allowed = slot["decision"] == "allow"
+        if slot["decision"] == "deny":
+            _count_denial(summary, slot)
+        elif allowed:
+            summary["allowed_events"].append((slot["ts"], slot["after_audit_breach"]))
+        summary["usage_incomplete_requests"] += _usage_incomplete(slot)
+        # SO-01: include interrupted dispatches. Legacy events only recorded the decision.
+        if slot["dispatched"] is True or (slot["dispatched"] is None and allowed):
+            summary["dispatched_events"] += 1
+        if slot["intent_flags"]:
+            summary["risky_tool_intents"] += 1
+        _collect_latency(summary, slot)
+
+    for name in ("dlp_blocks", "budget_denies", "access_denies", "barrier_outages", "risky_tool_intents",
+                 "usage_incomplete_requests", "ttft_unmeasured_streams", "dispatched_events"):
+        summary[name] = min(summary[name], MAX_COUNTER)
+    for name in ("total_tokens_in", "total_tokens_out"):
+        summary[name] = min(summary[name], MAX_TOKENS_SUM)
+    return summary
 
 
 def _copy_pinned_fd_to_dir(src_fd: int, dst_dir_fd: int, dst_name: str, max_bytes: int) -> int:
