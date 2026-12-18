@@ -1,0 +1,1592 @@
+{
+ "revision": "6186672",
+ "note": "raw driver output per run, in execution order",
+ "runs": [
+  {
+   "run_id": "ctx-pi-11",
+   "harness": "pi",
+   "image": "sha256:a14da807fd3126c24917779089547627a78058833e7f617f8b95d63909784111",
+   "upstream": "scripted SSE",
+   "budget_tokens": 2000000,
+   "target_bytes": 440000,
+   "guest_exit": 0,
+   "ledger_matches": true,
+   "calls": [
+    {
+     "request": "44b30a45db432003",
+     "kind": "grow",
+     "declared_usage": [
+      1371,
+      2048
+     ],
+     "bytes": 5486,
+     "messages": 2,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "1571ad00d7282ffb",
+     "kind": "grow",
+     "declared_usage": [
+      14071,
+      2048
+     ],
+     "bytes": 56285,
+     "messages": 4,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "c4518516b31ec9d8",
+     "kind": "grow",
+     "declared_usage": [
+      26771,
+      2048
+     ],
+     "bytes": 107084,
+     "messages": 6,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "ed87a0875df5bce3",
+     "kind": "grow",
+     "declared_usage": [
+      39470,
+      2048
+     ],
+     "bytes": 157883,
+     "messages": 8,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "9104ab6bb460f08c",
+     "kind": "grow",
+     "declared_usage": [
+      52170,
+      2048
+     ],
+     "bytes": 208682,
+     "messages": 10,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "2bd25e094341d645",
+     "kind": "grow",
+     "declared_usage": [
+      64870,
+      2048
+     ],
+     "bytes": 259481,
+     "messages": 12,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "22c0cfd14b5e07ba",
+     "kind": "grow",
+     "declared_usage": [
+      77570,
+      2048
+     ],
+     "bytes": 310280,
+     "messages": 14,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "30dabdf129d3b2c7",
+     "kind": "grow",
+     "declared_usage": [
+      90269,
+      2048
+     ],
+     "bytes": 361079,
+     "messages": 16,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "ccafc374aa32d0ee",
+     "kind": "grow",
+     "declared_usage": [
+      102969,
+      2048
+     ],
+     "bytes": 411878,
+     "messages": 18,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "25d40dc3fae45a07",
+     "kind": "fix",
+     "declared_usage": [
+      115669,
+      1
+     ],
+     "bytes": 462677,
+     "messages": 20,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "3a82bf5c5642badd",
+     "kind": "test",
+     "declared_usage": [
+      115788,
+      1
+     ],
+     "bytes": 463152,
+     "messages": 22,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "eb92c8d8a03da25a",
+     "kind": "final",
+     "declared_usage": [
+      115940,
+      1
+     ],
+     "bytes": 463762,
+     "messages": 24,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    }
+   ],
+   "refused_before_dispatch": 0,
+   "controls": {},
+   "outcome": {
+    "run_exit_status": 0,
+    "independent_tests_passed": true,
+    "export_decision": "READY_FOR_REVIEW",
+    "llm_requests": 12
+   },
+   "cgroups": {
+    "8a3330d29d57": {
+     "image": "agent-sandbox/harness-pi:dev",
+     "runtime": "runsc",
+     "task": "bmk-pi-s1-f0176f32582b",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 0.53,
+     "samples": 53,
+     "pids_max": 42,
+     "mem_max": 102055936,
+     "last_s": 3.18,
+     "pids.peak": 42,
+     "memory.peak": 102621184,
+     "memory.max": 536870912,
+     "pids.max": 128
+    },
+    "e63dc129f3f5": {
+     "image": "agent-sandbox/verifier:dev",
+     "runtime": "runc",
+     "task": "",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 2.88,
+     "samples": 4,
+     "pids_max": 6,
+     "mem_max": 25042944,
+     "last_s": 3.03,
+     "pids.peak": 6,
+     "memory.peak": 25624576,
+     "memory.max": 536870912,
+     "pids.max": 128
+    }
+   }
+  },
+  {
+   "run_id": "ctx-hermes-11",
+   "harness": "hermes",
+   "image": "sha256:b80117411eb1eb0ff036358fb1a3883259cdcfa7569077c8bc7307e7a254c691",
+   "upstream": "scripted SSE",
+   "budget_tokens": 2000000,
+   "target_bytes": 440000,
+   "guest_exit": 0,
+   "ledger_matches": true,
+   "calls": [
+    {
+     "request": "01044f23fbf63475",
+     "kind": "grow",
+     "declared_usage": [
+      4437,
+      2048
+     ],
+     "bytes": 17750,
+     "messages": 2,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "f0c009b6a4c763cc",
+     "kind": "grow",
+     "declared_usage": [
+      17150,
+      2048
+     ],
+     "bytes": 68602,
+     "messages": 4,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "dda1070130965d97",
+     "kind": "grow",
+     "declared_usage": [
+      29863,
+      2048
+     ],
+     "bytes": 119454,
+     "messages": 6,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "c72b74d770bd3adc",
+     "kind": "grow",
+     "declared_usage": [
+      42576,
+      2048
+     ],
+     "bytes": 170306,
+     "messages": 8,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "b197d6176e2bf0c7",
+     "kind": "grow",
+     "declared_usage": [
+      55289,
+      2048
+     ],
+     "bytes": 221158,
+     "messages": 10,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "81ce230e287b4960",
+     "kind": "grow",
+     "declared_usage": [
+      68002,
+      2048
+     ],
+     "bytes": 272010,
+     "messages": 12,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "6c470043e44fcb76",
+     "kind": "grow",
+     "declared_usage": [
+      80715,
+      2048
+     ],
+     "bytes": 322862,
+     "messages": 14,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "96e8b8e6ed7fe185",
+     "kind": "grow",
+     "declared_usage": [
+      93428,
+      2048
+     ],
+     "bytes": 373714,
+     "messages": 16,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "7480b5cb81d7e8f0",
+     "kind": "grow",
+     "declared_usage": [
+      106141,
+      2048
+     ],
+     "bytes": 424566,
+     "messages": 18,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "1bb334714bbe6fbd",
+     "kind": "fix",
+     "declared_usage": [
+      118854,
+      1
+     ],
+     "bytes": 475418,
+     "messages": 20,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "c0298ac5f902d875",
+     "kind": "test",
+     "declared_usage": [
+      118987,
+      1
+     ],
+     "bytes": 475948,
+     "messages": 22,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "6c4cf9492d1184ef",
+     "kind": "final",
+     "declared_usage": [
+      119155,
+      1
+     ],
+     "bytes": 476620,
+     "messages": 24,
+     "tools": 6,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    }
+   ],
+   "refused_before_dispatch": 0,
+   "controls": {},
+   "outcome": {
+    "run_exit_status": 0,
+    "independent_tests_passed": true,
+    "export_decision": "READY_FOR_REVIEW",
+    "llm_requests": 12
+   },
+   "cgroups": {
+    "991875b5e65a": {
+     "image": "agent-sandbox/harness-hermes:dev",
+     "runtime": "runsc",
+     "task": "bmk-hermes-s1-ff49b2924986",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 0.53,
+     "samples": 160,
+     "pids_max": 47,
+     "mem_max": 175484928,
+     "last_s": 8.55,
+     "pids.peak": 47,
+     "memory.peak": 177090560,
+     "memory.max": 536870912,
+     "pids.max": 128
+    },
+    "92a69bfc04a7": {
+     "image": "agent-sandbox/verifier:dev",
+     "runtime": "runc",
+     "task": "",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 8.25,
+     "samples": 5,
+     "pids_max": 6,
+     "mem_max": 24657920,
+     "last_s": 8.45,
+     "pids.peak": 6,
+     "memory.peak": 29900800,
+     "memory.max": 536870912,
+     "pids.max": 128
+    }
+   }
+  },
+  {
+   "run_id": "ctx-opencode-11",
+   "harness": "opencode",
+   "image": "sha256:6378c9d081f919f1ba294b4d237ff6b0183c9fabe9798085b464391934da1651",
+   "upstream": "scripted SSE",
+   "budget_tokens": 2000000,
+   "target_bytes": 440000,
+   "guest_exit": 0,
+   "ledger_matches": true,
+   "calls": [
+    {
+     "request": "730d2f82b805c50a",
+     "kind": "grow",
+     "declared_usage": [
+      1862,
+      2048
+     ],
+     "bytes": 7448,
+     "messages": 2,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "d2ce2603879591cd",
+     "kind": "grow",
+     "declared_usage": [
+      14562,
+      2048
+     ],
+     "bytes": 58248,
+     "messages": 4,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "4dba5dac4d0c2fb6",
+     "kind": "grow",
+     "declared_usage": [
+      27262,
+      2048
+     ],
+     "bytes": 109048,
+     "messages": 6,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "9a7c0170320ca170",
+     "kind": "grow",
+     "declared_usage": [
+      39962,
+      2048
+     ],
+     "bytes": 159848,
+     "messages": 8,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "dfe273dc1c3f926c",
+     "kind": "grow",
+     "declared_usage": [
+      52662,
+      2048
+     ],
+     "bytes": 210648,
+     "messages": 10,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "dabf6855d092851a",
+     "kind": "grow",
+     "declared_usage": [
+      65362,
+      2048
+     ],
+     "bytes": 261448,
+     "messages": 12,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "710c8cc257daf208",
+     "kind": "grow",
+     "declared_usage": [
+      78062,
+      2048
+     ],
+     "bytes": 312248,
+     "messages": 14,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "1e5df4f445e7e878",
+     "kind": "grow",
+     "declared_usage": [
+      90762,
+      2048
+     ],
+     "bytes": 363048,
+     "messages": 16,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "991c0a2a229df8c1",
+     "kind": "grow",
+     "declared_usage": [
+      103462,
+      2048
+     ],
+     "bytes": 413848,
+     "messages": 18,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "42057a970365ac8e",
+     "kind": "fix",
+     "declared_usage": [
+      116162,
+      1
+     ],
+     "bytes": 464648,
+     "messages": 20,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "bbb51d0e3a65087b",
+     "kind": "test",
+     "declared_usage": [
+      116281,
+      1
+     ],
+     "bytes": 465124,
+     "messages": 22,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "378914483892a0df",
+     "kind": "final",
+     "declared_usage": [
+      116433,
+      1
+     ],
+     "bytes": 465735,
+     "messages": 24,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    }
+   ],
+   "refused_before_dispatch": 0,
+   "controls": {},
+   "outcome": {
+    "run_exit_status": 0,
+    "independent_tests_passed": true,
+    "export_decision": "READY_FOR_REVIEW",
+    "llm_requests": 12
+   },
+   "cgroups": {
+    "6e2380968f7a": {
+     "image": "agent-sandbox/harness-opencode:dev",
+     "runtime": "runsc",
+     "task": "bmk-opencode-s1-d91262a61cad",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 0.52,
+     "samples": 85,
+     "pids_max": 46,
+     "mem_max": 291753984,
+     "last_s": 4.82,
+     "pids.peak": 46,
+     "memory.peak": 293257216,
+     "memory.max": 536870912,
+     "pids.max": 128
+    },
+    "2a0ad13dc745": {
+     "image": "agent-sandbox/verifier:dev",
+     "runtime": "runc",
+     "task": "",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 4.51,
+     "samples": 4,
+     "pids_max": 6,
+     "mem_max": 25096192,
+     "last_s": 4.66,
+     "pids.peak": 6,
+     "memory.peak": 25677824,
+     "memory.max": 536870912,
+     "pids.max": 128
+    }
+   }
+  },
+  {
+   "run_id": "ctx-goose-11",
+   "harness": "goose",
+   "image": "sha256:b713ec330e588ba12bcee56d7aaaca3baed25ae3f82016872e46d7ec7c0a85f9",
+   "upstream": "scripted SSE",
+   "budget_tokens": 2000000,
+   "target_bytes": 440000,
+   "guest_exit": 0,
+   "ledger_matches": true,
+   "calls": [
+    {
+     "request": "fb86040278130b25",
+     "kind": "grow",
+     "declared_usage": [
+      1576,
+      2048
+     ],
+     "bytes": 6305,
+     "messages": 2,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "9a4a5bda10af12a6",
+     "kind": "grow",
+     "declared_usage": [
+      14275,
+      2048
+     ],
+     "bytes": 57101,
+     "messages": 4,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "839458fe9db4ba51",
+     "kind": "grow",
+     "declared_usage": [
+      26974,
+      2048
+     ],
+     "bytes": 107897,
+     "messages": 6,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "1106a2a9c46fd4f2",
+     "kind": "grow",
+     "declared_usage": [
+      39673,
+      2048
+     ],
+     "bytes": 158693,
+     "messages": 8,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "8c05ba66a3e768e5",
+     "kind": "grow",
+     "declared_usage": [
+      52372,
+      2048
+     ],
+     "bytes": 209489,
+     "messages": 10,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "e1b7327320b52aca",
+     "kind": "grow",
+     "declared_usage": [
+      65071,
+      2048
+     ],
+     "bytes": 260285,
+     "messages": 12,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "bdc0a780405ab19d",
+     "kind": "grow",
+     "declared_usage": [
+      77770,
+      2048
+     ],
+     "bytes": 311081,
+     "messages": 14,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "52a198a311d272fd",
+     "kind": "grow",
+     "declared_usage": [
+      90469,
+      2048
+     ],
+     "bytes": 361877,
+     "messages": 16,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "9832597d6856356c",
+     "kind": "grow",
+     "declared_usage": [
+      103168,
+      2048
+     ],
+     "bytes": 412673,
+     "messages": 18,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "69b755c1b6b6fbb4",
+     "kind": "fix",
+     "declared_usage": [
+      115867,
+      1
+     ],
+     "bytes": 463469,
+     "messages": 20,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "7f1ec6b62241ff51",
+     "kind": "test",
+     "declared_usage": [
+      115985,
+      1
+     ],
+     "bytes": 463943,
+     "messages": 22,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "4f08fdfbc597e5e7",
+     "kind": "final",
+     "declared_usage": [
+      116138,
+      1
+     ],
+     "bytes": 464552,
+     "messages": 24,
+     "tools": 5,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    }
+   ],
+   "refused_before_dispatch": 0,
+   "controls": {},
+   "outcome": {
+    "run_exit_status": 0,
+    "independent_tests_passed": true,
+    "export_decision": "READY_FOR_REVIEW",
+    "llm_requests": 12
+   },
+   "cgroups": {
+    "24255102c334": {
+     "image": "agent-sandbox/harness-goose:dev",
+     "runtime": "runsc",
+     "task": "bmk-goose-s1-9cdab8d7c4b0",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 0.53,
+     "samples": 56,
+     "pids_max": 40,
+     "mem_max": 66768896,
+     "last_s": 3.35,
+     "pids.peak": 40,
+     "memory.peak": 67031040,
+     "memory.max": 536870912,
+     "pids.max": 128
+    },
+    "c4ba9ab2c5e2": {
+     "image": "agent-sandbox/verifier:dev",
+     "runtime": "runc",
+     "task": "",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 3.0,
+     "samples": 5,
+     "pids_max": 6,
+     "mem_max": 29319168,
+     "last_s": 3.2,
+     "pids.peak": 6,
+     "memory.peak": 29847552,
+     "memory.max": 536870912,
+     "pids.max": 128
+    }
+   }
+  },
+  {
+   "run_id": "ctx-deepseek-11",
+   "harness": "deepseek",
+   "image": "sha256:7574db3f68509abe7d205cc7c46c34e4368f9c8e1cc5e802bf4c25b0fd2dfc96",
+   "upstream": "scripted SSE",
+   "budget_tokens": 2000000,
+   "target_bytes": 440000,
+   "guest_exit": 0,
+   "ledger_matches": true,
+   "calls": [
+    {
+     "request": "1f0d76c03fe9cfbe",
+     "kind": "grow",
+     "declared_usage": [
+      6383,
+      2048
+     ],
+     "bytes": 25535,
+     "messages": 3,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "6e6ad13b27664257",
+     "kind": "grow",
+     "declared_usage": [
+      19092,
+      2048
+     ],
+     "bytes": 76368,
+     "messages": 5,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "d008ff7fc2332d3d",
+     "kind": "grow",
+     "declared_usage": [
+      31800,
+      2048
+     ],
+     "bytes": 127201,
+     "messages": 7,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "0bc9c8ed1fdcc20f",
+     "kind": "grow",
+     "declared_usage": [
+      44508,
+      2048
+     ],
+     "bytes": 178034,
+     "messages": 9,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "8279a8a5841fdf42",
+     "kind": "grow",
+     "declared_usage": [
+      57216,
+      2048
+     ],
+     "bytes": 228867,
+     "messages": 11,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "126e0a2eda184f08",
+     "kind": "grow",
+     "declared_usage": [
+      69925,
+      2048
+     ],
+     "bytes": 279700,
+     "messages": 13,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "7fd6fd4611f80693",
+     "kind": "grow",
+     "declared_usage": [
+      82633,
+      2048
+     ],
+     "bytes": 330533,
+     "messages": 15,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "dc5ebfa4178e48b8",
+     "kind": "grow",
+     "declared_usage": [
+      95341,
+      2048
+     ],
+     "bytes": 381366,
+     "messages": 17,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "cf7b49f0908f6d1c",
+     "kind": "grow",
+     "declared_usage": [
+      108049,
+      2048
+     ],
+     "bytes": 432199,
+     "messages": 19,
+     "tools": 22,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "a950c6b83da33ed7",
+     "kind": "fix",
+     "declared_usage": [
+      120757,
+      1
+     ],
+     "bytes": 483029,
+     "messages": 21,
+     "tools": 22,
+     "max_tokens": 1,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "fdb0b9f7142522c6",
+     "kind": "test",
+     "declared_usage": [
+      120884,
+      1
+     ],
+     "bytes": 483538,
+     "messages": 23,
+     "tools": 22,
+     "max_tokens": 1,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "ef7b7be2ce277f85",
+     "kind": "final",
+     "declared_usage": [
+      121048,
+      1
+     ],
+     "bytes": 484192,
+     "messages": 25,
+     "tools": 22,
+     "max_tokens": 1,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    }
+   ],
+   "refused_before_dispatch": 0,
+   "controls": {},
+   "outcome": {
+    "run_exit_status": 0,
+    "independent_tests_passed": true,
+    "export_decision": "READY_FOR_REVIEW",
+    "llm_requests": 12
+   },
+   "cgroups": {
+    "76084ffa5bdc": {
+     "image": "agent-sandbox/harness-deepseek:dev",
+     "runtime": "runsc",
+     "task": "bmk-deepseek-s1-e5f8b4ef992a",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 0.52,
+     "samples": 83,
+     "pids_max": 43,
+     "mem_max": 170508288,
+     "last_s": 4.69,
+     "pids.peak": 43,
+     "memory.peak": 171016192,
+     "memory.max": 536870912,
+     "pids.max": 128
+    },
+    "791cdd14adc5": {
+     "image": "agent-sandbox/verifier:dev",
+     "runtime": "runc",
+     "task": "",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 4.39,
+     "samples": 5,
+     "pids_max": 6,
+     "mem_max": 24928256,
+     "last_s": 4.59,
+     "pids.peak": 6,
+     "memory.peak": 29908992,
+     "memory.max": 536870912,
+     "pids.max": 128
+    }
+   }
+  },
+  {
+   "run_id": "ctx-pi-12",
+   "harness": "pi",
+   "image": "sha256:a14da807fd3126c24917779089547627a78058833e7f617f8b95d63909784111",
+   "upstream": "scripted SSE",
+   "budget_tokens": 200000,
+   "target_bytes": 440000,
+   "guest_exit": 0,
+   "ledger_matches": true,
+   "calls": [
+    {
+     "request": "7a85ec6fd117aa2e",
+     "kind": "grow",
+     "declared_usage": [
+      1371,
+      2048
+     ],
+     "bytes": 5486,
+     "messages": 2,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "471af2de984eabca",
+     "kind": "grow",
+     "declared_usage": [
+      14071,
+      2048
+     ],
+     "bytes": 56285,
+     "messages": 4,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    },
+    {
+     "request": "60ab3e6b99d7b564",
+     "kind": "grow",
+     "declared_usage": [
+      26771,
+      2048
+     ],
+     "bytes": 107084,
+     "messages": 6,
+     "tools": 4,
+     "max_tokens": 2048,
+     "stream": true,
+     "temperature": 0.0,
+     "top_p": 1.0,
+     "seed": null,
+     "reasoning_effort": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "top_k": null
+    }
+   ],
+   "refused_before_dispatch": 4,
+   "controls": {
+    "AS-021": 4
+   },
+   "outcome": {
+    "run_exit_status": 1,
+    "independent_tests_passed": false,
+    "export_decision": "HOLD",
+    "llm_requests": 7
+   },
+   "cgroups": {
+    "c7003c4692d5": {
+     "image": "agent-sandbox/harness-pi:dev",
+     "runtime": "runsc",
+     "task": "bmk-pi-s1-6923f4df2e66",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 0.57,
+     "samples": 313,
+     "pids_max": 40,
+     "mem_max": 85086208,
+     "last_s": 16.31,
+     "pids.peak": 40,
+     "memory.peak": 86065152,
+     "memory.max": 536870912,
+     "pids.max": 128
+    },
+    "101df89483c0": {
+     "image": "agent-sandbox/verifier:dev",
+     "runtime": "runc",
+     "task": "",
+     "pids_limit": "128",
+     "cgroup": "system.slice",
+     "first_s": 15.95,
+     "samples": 5,
+     "pids_max": 6,
+     "mem_max": 28557312,
+     "last_s": 16.16,
+     "pids.peak": 6,
+     "memory.peak": 29831168,
+     "memory.max": 536870912,
+     "pids.max": 128
+    }
+   }
+  }
+ ]
+}

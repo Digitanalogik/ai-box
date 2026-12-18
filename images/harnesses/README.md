@@ -104,7 +104,7 @@ and temporary home. The bundled OpenAI-compatible provider resolves the gateway
 URL and virtual key from the validated environment. The image config disables
 project config, catalog refresh, sharing, title generation and compaction.
 Check that Chat Completions offers only `read`, `edit`, `write` and `shell`.
-The declared context is 12,288 tokens and the output limit is 2,048.
+The declared context is 131,072 tokens and the output limit is 2,048.
 An omitted `reasoning_effort` leaves the effective mode to Radiance.
 
 For the S1 pilot, reserve the GPU and use the existing `pi` relay command on
@@ -138,13 +138,14 @@ Use the same host pilot command with `--harness goose` and a fresh run ID.
 recipe and the registry's standard task instruction. The pinned OpenAI
 provider reads the virtual key and gateway URL from the launch environment.
 Goose 1.64.0 uses `GOOSE_TELEMETRY_ENABLED=false`, `GOOSE_DISABLE_SESSION_NAMING=true`
-and `GOOSE_DISABLE_KEYRING=1`. Its generic telemetry and update flags do not
+and `GOOSE_DISABLE_KEYRING=1`. `GOOSE_AUTO_COMPACT_THRESHOLD=0` turns off its automatic
+summary request. Its generic telemetry and update flags do not
 establish offline behavior. Verify startup traffic in the NIC-less VM.
 The recipe limits the developer extension to `shell`, `edit`, `write` and
 `tree`. Goose also advertises its built-in `load_skill` tool. Check for five
 tools on the wire and record any skill calls separately. The client can read
 the task using `shell`. The output limit is 2,048 tokens in a declared
-12,288-token context. Check S1 with a live model before trying a suite.
+131,072-token context. Check S1 with a live model before trying a suite.
 
 ### DeepSeek Harness CLI (M3.4)
 
@@ -196,7 +197,7 @@ Use the same host pilot command with `--harness deepseek` and a fresh run ID.
 dsh adds the invoking directory's `.env` to its own environment, so `run.sh`
 refuses a workspace that contains one. Each run gets a private `DSH_HOME` under
 `/tmp`. The [overlay](deepseek/sandbox.cordis.yml) defines one model route, the
-gateway with the `coder` alias, a 65,536-token context and 2,048 output tokens.
+gateway with the `coder` alias, a 131,072-token context and 2,048 output tokens.
 It turns off the title request, automatic summaries, project instruction files,
 the official DeepSeek routes, uploads, telemetry, and the web tools (`D10`). By
 owner decision (2026-12-18), dsh keeps its other default tools, so it offers more
