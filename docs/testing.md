@@ -45,14 +45,18 @@ The completed run used **273 reported tokens**. An earlier setup attempt made on
 
 ### M3.5 Radiance reasoning calibration
 
-The host-only CLI in `tools/m3_reasoning_calibration.py` and its tests landed on master in `4b48351`. Use a revision that contains the CLI. Keep Responses and Messages separate.
+The host-only calibration CLI landed on master in `4b48351`. Use a revision that contains the CLI. Reserve the GPU and pause all other inference clients, including Cline. Live mode uses host-only `AIZEN_API_KEY` and Radiance 2.5.0 at `127.0.0.1:8000`. It never changes server configuration, follows redirects or retries.
 
 **Check residency first.** Require `GET /health` to report `models.qwen4 == "resident"` before reading `/props?model=qwen4`. Stop on cold, loading, missing or unreadable state. Repeat the check before reading properties at the end of the session, including after an interruption. A properties request can load a cold model, evict another model and invalidate the counter baseline. Warm-up belongs outside the measurement window.
 
-1. Default to an offline dry run that prints the planned case IDs and parameters without reading credentials. Require explicit `--live` for inference. Tatu runs `python3 -B -m tools.m3_reasoning_calibration --live` after pausing Cline/Qwen and all other GPU clients. Use only a resident local `qwen4` on Radiance 2.5.0, fixed loopback port 8000, host-only `AIZEN_API_KEY`, bounded timeouts and response size. Never follow redirects, retry or change the server configuration.
-2. Use one fixed synthetic arithmetic prompt with a short answer. POST sequentially to `/v1/chat/completions`, temperature 0, top_p 1 and max_tokens 2048. Test seven cases in JSON and SSE (14 requests total). First omit both controls. Then vary only `reasoning_effort` across minimal, low, medium and high. Finally omit effort and send `chat_template_kwargs.enable_thinking` false and true as **direct host controls only**. Request stream usage. Record unsupported settings as refusals. Never widen the sandbox allowlist for this probe.
-3. Save only case IDs, server/model identity, reported defaults, requested settings, independently observable effective mode or unknown, HTTP status, finish reason, elapsed time, token counts (input, cached, generated, reasoning) and counter deltas. Keep missing values distinct from zero. Never log headers, bodies, generated text, thinking or credentials. Verify SSE completion and reconcile usage against engine counters before accepting a case.
-4. Test dry-run isolation, no properties request for a cold or unknown model, rejected settings, missing usage, interrupted SSE, redaction and counter mismatch. Stop the live series on a transport error, model change or unexplained usage. Preserve partial metadata and return nonzero for invalid evidence. Report whether a single common mode can be verified, which settings were refused and any truncation. Token counts alone cannot establish the mode. Keep unknown modes out of controlled comparisons. This is provider calibration only.
+```bash
+python3 -B -m tools.m3_reasoning_calibration         # offline plan without credentials
+python3 -B -m tools.m3_reasoning_calibration --live  # 14 sequential requests, redacted JSON on stdout
+```
+
+The seven Chat cases run in JSON and SSE with temperature 0, top_p 1 and max_tokens 2048. Omit both controls, vary `reasoning_effort` alone (minimal, low, medium, high), then try `chat_template_kwargs.enable_thinking` alone (false, true) directly on the host. Keep these template controls out of the sandbox gateway.
+
+The [2026-12-18 evidence](https://github.com/Digitanalogik/ai-box/blob/431ab1e2df3f161eb8eaa5f6c30707b45e28f3ff/docs/results/m35-reasoning-calibration-2026-12-18.json) recorded thinking by default, off for minimal, on for low and high, and HTTP 400 for medium. The two template controls matched their requested modes. JSON and SSE usage matched per case. The server defaults were temperature 1.0 and top_p 0.95. Exit 0 with `"halt": null` signals a complete series. Retain the partial report on failure. Keep missing counts distinct from zero and unknown modes out of controlled comparisons.
 
 ### Tagged benchmark preparation
 
