@@ -104,7 +104,7 @@ def main():
     print(json.dumps(dict(
         run_id=args.run_id, harness=args.harness, image=image, upstream="scripted SSE", budget_tokens=args.budget_tokens,
         target_bytes=args.target_bytes, guest_exit=code, ledger_matches=ledger == expected, calls=calls,
-        refused=[e.get("reason") or e.get("deny_reason") for e in gateway if not e.get("dispatched")],
+        refused_before_dispatch=sum(not e["dispatched"] for e in gateway), controls=record["blocked_policy_attempts"],
         outcome={k: record.get(k) for k in ("run_exit_status", "independent_tests_passed", "export_decision", "llm_requests")},
         cgroups=cgroups), indent=1))
 
