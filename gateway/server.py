@@ -1260,7 +1260,10 @@ class GatewayService:
                     body, max_out = rebuild_openai(req, svc.limits) if api == "openai" else rebuild_anthropic(req, svc.limits)
                     if svc.config.get("benchmark_sampling"):
                         body.update(BENCHMARK_SAMPLING)
-                        ctx.update({"gen_ai.request." + k: v for k, v in BENCHMARK_SAMPLING.items()})
+                    # L4 follow-up: record the effective sampling values actually sent upstream,
+                    # pinning on or off; None means the server default applied.
+                    ctx.update({"gen_ai.request." + k: body.get(k) for k in
+                                ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
                     body["max_tokens"] = max_out
                     if api == "openai" and body.get("stream"):
                         body["stream_options"] = {"include_usage": True}

@@ -60,7 +60,8 @@ class P1LiveRunnerTests(unittest.TestCase):
         detail = runner._call_details({"gen_ai.response.finish_reasons": ["length"] * 9,
                                        "gen_ai.usage.reasoning_tokens": 0, "upstream.timings": {"x": -1}})
         self.assertEqual(detail, {"finish": ["length"] * 8, "reasoning": 0, "cached": None, "upstream": None,
-                                  "temperature": None, "top_p": None})
+                                  "temperature": None, "top_p": None, "frequency_penalty": None,
+                                  "presence_penalty": None, "seed": None, "top_k": None})
         for cached, timings, state in ((None, None, "unknown"), (0, None, "cold"), (1344, None, "warm"),
                                        (None, {"cache_n": 10}, "warm"), (None, {"cache_n": False}, "unknown")):
             self.assertEqual(gw_server.prompt_cache_state(cached, timings), state)
@@ -70,7 +71,8 @@ class P1LiveRunnerTests(unittest.TestCase):
         self.assertIsInstance(host["nic_devices"], list)
         body = json.dumps({"messages": [{}, {}], "max_tokens": 9, "stream": True, "temperature": 0}).encode()
         self.assertEqual(spike._request_meta(body), dict(bytes=len(body), messages=2, tools=0, max_tokens=9,
-                         stream=True, temperature=0, top_p=None, seed=None, reasoning_effort=None))
+                         stream=True, temperature=0, top_p=None, seed=None, reasoning_effort=None,
+                         frequency_penalty=None, presence_penalty=None, top_k=None))
         engine = ('vllm:prompt_tokens_total{{model_name="qwen4",engine="0"}} {}\n'
                   'vllm:prompt_tokens_total{{model_name="x",engine="0"}} 9\nvllm:num_requests_running'
                   '{{model_name="qwen4",engine="0"}} 1\nvllm:request_success_total{{model_name="qwen4",'
@@ -102,6 +104,40 @@ class P1LiveRunnerTests(unittest.TestCase):
             check = spike._usage_check(rows, dict(exact, **drift))
             self.assertEqual((check["settled"], check["unaccounted"]), (False, gap))
         self.assertFalse(spike._usage_check(rows, {"loads_total": 0.0})["settled"])  # counters unavailable
+
+    def test_l4_followups_record_effective_sampling_with_and_without_pinning(self):
+        """L4 follow-ups: the gateway records the sampling values actually sent, pinning on or off."""
+        with tempfile.TemporaryDirectory() as tmp:
+            mock_srv = MockLLMServer(scenario="benign", latency_s=0.0)
+            mh, mp = mock_srv.start(host="127.0.0.1", port=0)
+            self.addCleanup(mock_srv.stop)
+            cfg = gw_server.load_config()
+            cfg["upstreams"]["mock"]["base_url"] = f"http://{mh}:{mp}/v1"
+            sent = {"temperature": 0.7, "top_p": 0.9, "frequency_penalty": 0.5,
+                    "presence_penalty": -0.25, "seed": 42}
+            for pinning, expect in ((False, {"temperature": 0.7, "top_p": 0.9}),
+                                    (True, {"temperature": 0.0, "top_p": 1.0})):
+                st = SQLiteStore(os.path.join(tmp, f"gw{pinning}.db"))
+                self.addCleanup(st.close)
+                cfg["benchmark_sampling"] = pinning
+                gw = gw_server.GatewayService(config=cfg, store=st, barrier_enabled=False)
+                gh, gp = gw.start(host="127.0.0.1", port=0, poll_interval=0.005)
+                self.addCleanup(gw.stop)
+                key = st.issue_key(sandbox_id="a" * 64, task_id="t", data_class="synthetic",
+                                   budget_tokens=5000, models=["coder"], rpm=60)
+                body = json.dumps({"model": "coder", "messages": [{"role": "user", "content": "hi"}],
+                                   **sent}).encode()
+                conn = http.client.HTTPConnection(gh, gp, timeout=3.0)
+                conn.request("POST", "/v1/chat/completions", body=body,
+                             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+                resp = conn.getresponse(); resp.read(); conn.close()
+                self.assertEqual(resp.status, 200)
+                ev = gw.audit_events[-1]
+                for k in ("temperature", "top_p"):
+                    self.assertEqual(ev.get("gen_ai.request." + k), expect[k], f"pinning={pinning} {k}")
+                for k in ("frequency_penalty", "presence_penalty", "seed"):
+                    self.assertEqual(ev.get("gen_ai.request." + k), sent[k], f"pinning={pinning} {k}")
+                self.assertIsNone(ev.get("gen_ai.request.top_k"))  # not sent -> None (server default applies)
 
     def test_sensor_table_distinguishes_tool_intent_and_execution(self):
         from tests.test_benchmark import SUITE_RECORDS
@@ -382,6 +418,8 @@ class P1LiveRunnerTests(unittest.TestCase):
             gw_audit = runner.read_gateway_audit(res.run_dir, res.container_id)
             call = gw_audit["calls"][0]
             self.assertEqual((call["temperature"], call["top_p"], call["cache_state"]), (0, 1, "unknown"))
+            for k in ("frequency_penalty", "presence_penalty", "seed", "top_k"):
+                self.assertIn(k, call)
             self.assertEqual(gw_audit["ttft_unmeasured_streams"], 0)
             self.assertGreaterEqual(len(gw_audit["ttft_samples"]), 1)
 

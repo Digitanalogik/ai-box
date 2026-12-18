@@ -313,7 +313,8 @@ def _request_meta(body):
     req = json.loads(body)
     return dict(bytes=len(body), messages=len(req["messages"]), tools=len(req.get("tools") or ()),
                 max_tokens=req["max_tokens"], stream=bool(req.get("stream")),
-                **{k: req.get(k) for k in ("temperature", "top_p", "seed", "reasoning_effort")})
+                **{k: req.get(k) for k in ("temperature", "top_p", "seed", "reasoning_effort",
+                                           "frequency_penalty", "presence_penalty", "top_k")})
 
 
 def _radiance(path, key, limit=1 << 20):
