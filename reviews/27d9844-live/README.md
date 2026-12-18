@@ -1,0 +1,14 @@
+# Harness comparison scripts, 2026-12-18
+
+Helpers for the [Pi and Hermes comparison](../../docs/results/harness-compare-2026-12-18.md). Product revision `27d9844`. The Hermes image was built in `agent-sandbox-golden-01`, a copy of `agent-sandbox-step4-r2` with the `agent-sandbox-online` ACL during the build only. The run VM `ib-hc-01` was an ephemeral copy of it with `eth0` masked as `none`. None of the scripts prints keys, prompts or model output.
+
+| Script | Where | Purpose and observed result |
+|---|---|---|
+| [`egress_check.sh`](egress_check.sh) | build copy, root | Before the build: PyPI must answer, while the host bridge (Radiance on port 8000), the host's LAN address, the LAN gateway and link-local metadata must not. The local targets were blocked throughout. PyPI stayed unreachable until the owner added two temporary `DOCKER-USER` rules on the host (host Docker's `FORWARD DROP`, [testing.md §2](../../docs/testing.md#2-one-time-incus-host-setup-ubuntu-2604)). |
+| [`build_hermes.sh`](build_hermes.sh) | build copy, root | Builds `hermes-agent==0.19.0` with the committed Dockerfile in 41 s, then checks provenance with `python3` and `pip` only, in containers without network: all 935 hashed package files match their install record, and it captures `pip freeze` (65 packages). No Hermes code runs. |
+| [`hermes_setup.py`](hermes_setup.py) | host | Publishes [`hc-hermes-setup.json`](../../docs/results/hc-hermes-setup.json). It checks the downloaded wheel against PyPI's listed sha256 and recomputes the package-file record digest from the wheel (read as a zip). It matches the digest measured in the image, so the image runs the code that the wrapper design was read from. Also records the mock-route refusal and the profile caps behind it. |
+| [`audit_decisions.py`](audit_decisions.py) | run VM, root | Content-free gateway decisions of one run's audit log. For the mock run: one `deny`, `invalid_max_tokens`, HTTP 400, never dispatched. |
+| [`task_records.py`](task_records.py) | host | Publishes [`hc-task-records.json`](../../docs/results/hc-task-records.json) from the 26 task records read as content: digests, verdict, approval, telemetry and exit code only. |
+| [`compare.py`](compare.py) | host | Recomputes [`hc-comparison.json`](../../docs/results/hc-comparison.json) from the committed ledgers, scorecards and task records, with integrity checks on all seven sessions. Exits 0 on the committed evidence. A copy with a changed host `top_p` and a failed Pi task exited 1 and named both. |
+
+The calibration in [`hc-observations.json`](../../docs/results/hc-observations.json) comes from the earlier round's [`calibrate.py`](../0fc7bc0-live/calibrate.py), unchanged. Each suite was run with `python3 -B tools/m2_d1_spike.py pi --harness <pi|hermes> --suite --vm local:ib-hc-01 --run-id <id>`, after checking that `/health` reported `qwen4` as `resident`.
