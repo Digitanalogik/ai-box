@@ -15,6 +15,8 @@ Standard library only.
 """
 import argparse
 import collections
+from contextlib import suppress
+from dataclasses import dataclass, field
 import hashlib
 import http.client
 import json
@@ -1098,415 +1100,10 @@ class GatewayService:
                             pass
                     self.inc("llm_gateway_calls_aborted_total", reason="revoked")
 
-    def _make_data_handler(self):
-        svc = self
-
-        class DataPlane(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-            server_version = "llm-gateway/1.1"
-
-            def log_message(self, *args):
-                pass
-
-            def _send_json(self, status: int, obj: dict):
-                data = json.dumps(obj).encode("utf-8")
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-            def _deny(self, err: Refused, ctx: dict):
-                ctx.update({"decision": "deny", "deny_reason": err.code, "http.status": err.status})
-                svc.audit(ctx)
-                svc.inc("llm_gateway_requests_total", outcome=err.code)
-                self._send_json(err.status, {"error": {"type": err.code, "message": err.message}})
-
-            def _auth(self, ctx: dict) -> dict:
-                hdr = self.headers.get("Authorization", "")
-                key = hdr[7:].strip() if hdr.lower().startswith("bearer ") else self.headers.get("x-api-key", "").strip()
-                st = svc.store.get_key(key) if key else None
-                client_ip = _normalize_ip(self.client_address[0])
-                ctx["client.address"] = client_ip
-                if not st:
-                    raise Refused(401, "invalid_api_key", "unknown key")
-                svc._remember_key(st["key"])
-                ctx.update({
-                    "sandbox_id": st["sandbox_id"],
-                    "task_id": st["task_id"],
-                    "attempt": st["attempt"],
-                    "data_class": st["data_class"],
-                })
-                if st["revoked"] is not None:
-                    raise Refused(403, "key_revoked", "access revoked: " + st["revoked"])
-                if st.get("bind_ip") and _normalize_ip(st["bind_ip"]) != client_ip:
-                    raise Refused(403, "key_ip_mismatch", "key used from an unexpected address")
-                return st
-
-            def _parse_content_length(self) -> int:
-                if self.headers.get("Transfer-Encoding"):
-                    self.close_connection = True
-                    raise Refused(400, "transfer_encoding_not_allowed", "Transfer-Encoding is not accepted")
-                raw_cl = self.headers.get("Content-Length")
-                if raw_cl is None:
-                    return 0
-                if len(self.headers.get_all("Content-Length") or []) > 1 or not CONTENT_LENGTH_RX.fullmatch(raw_cl.strip()):
-                    self.close_connection = True
-                    raise Refused(400, "invalid_content_length", "invalid Content-Length header")
-                length = int(raw_cl.strip())
-                if length > svc.limits["max_request_bytes"]:
-                    self.close_connection = True
-                    raise Refused(413, "request_too_large",
-                                  f"request body over {svc.limits['max_request_bytes']} bytes")
-                return length
-
-            def _read_exact(self, length: int) -> bytes:
-                data = self.rfile.read(length) if length else b""
-                if len(data) != length:
-                    self.close_connection = True
-                    raise Refused(400, "truncated_body", "request body shorter than Content-Length")
-                return data
-
-            def _enforce_barrier_and_revocation(self, st: dict, slot: dict, call_id: str,
-                                                t_req_ns: int, actual: int | None, ctx: dict) -> None:
-                """Fail closed BEFORE Byte 1 reaches the sandbox (streaming & non-streaming)."""
-                if svc.barrier_enabled:
-                    tb = time.monotonic()
-                    ok, why = svc.barrier_wait(
-                        st["sandbox_id"],
-                        t_req_ns,
-                        abort_check=lambda: slot["aborted"] or svc.store.is_revoked(st["key"]),
-                    )
-                    ctx["barrier_ms"] = int((time.monotonic() - tb) * 1000)
-                    if not ok:
-                        svc.store.finish(call_id, "cancelled", actual)
-                        if why == "revoked":
-                            ctx["withheld_after_revoke"] = True
-                            raise Refused(403, "key_revoked",
-                                          "access revoked during the call; the answer was withheld")
-                        ctx["withheld_by_barrier"] = why
-                        if why == "contained":
-                            raise Refused(403, "sandbox_contained", "the answer is held: contained")
-                        raise Refused(503, "monitoring_unavailable", f"the answer is held: {why}")
-                if slot["aborted"] or svc.store.is_revoked(st["key"]):
-                    svc.store.finish(call_id, "cancelled", actual)
-                    ctx["withheld_after_revoke"] = True
-                    raise Refused(403, "key_revoked", "access revoked during the call; the answer was withheld")
-
-            def do_GET(self):
-                if self.path == "/healthz":
-                    return self._send_json(200, {"ok": True, "replica": svc.replica})
-                if self.path.rstrip("/") == "/v1/models":
-                    ctx = {"event": "llm.models", "replica": svc.replica, "http.route": self.path}
-                    try:
-                        st = self._auth(ctx)
-                    except Refused as err:
-                        return self._deny(err, ctx)
-                    return self._send_json(200, {
-                        "object": "list",
-                        "data": [{"id": m, "object": "model"} for m in st["models"]],
-                    })
-                self._send_json(404, {"error": {"type": "not_found"}})
-
-            def do_POST(self):
-                t0 = time.time()
-                t0_mono = time.monotonic()
-                t_req_ns = svc.clock()
-                route = self.path.rstrip("/")
-                api = "openai" if route.endswith("/chat/completions") else (
-                    "anthropic" if route.endswith("/messages") else None
-                )
-                call_id = str(uuid.uuid4())
-                ctx = {"event": "llm.request", "request_id": call_id, "replica": svc.replica, "http.route": self.path}
-                reserved, sent, headers_out = False, False, False
-                try:
-                    if api is None:
-                        self.close_connection = True
-                        raise Refused(404, "not_found", "unknown route")
-                    length = self._parse_content_length()
-                    try:
-                        st = self._auth(ctx)
-                    except Refused:
-                        if length > 0:
-                            self.close_connection = True
-                        raise
-                    raw = self._read_exact(length)
-                    req = strict_json_loads(raw)
-                    logical = req.get("model")
-                    if type(logical) is not str or not logical:
-                        raise Refused(400, "invalid_model", "model must be a non-empty string")
-                    ctx.update({
-                        "gen_ai.operation.name": "chat",
-                        "request.sha256": sha16(raw),
-                        "request.bytes": len(raw),
-                        "stream": bool(req.get("stream")) if type(req.get("stream")) is bool else False,
-                    })
-                    if logical not in st["models"]:
-                        ctx["gen_ai.request.model"] = "<rejected>"
-                        ctx["gen_ai.request.model_sha256"] = sha16(logical)
-                        raise Refused(403, "model_not_allowed", f"use a logical model name: {', '.join(st['models'])}")
-                    ctx["gen_ai.request.model"] = logical
-                    route_for_class = svc.config["logical_models"].get(logical, {}).get(st["data_class"])
-                    if not route_for_class:
-                        raise Refused(403, "no_route_for_data_class",
-                                      f"no approved model for data class {st['data_class']}")
-                    upstream_name, real_model = route_for_class
-                    up = svc.config["upstreams"][upstream_name]
-                    ctx.update({
-                        "gen_ai.provider.name": up.get("provider", upstream_name),
-                        "gen_ai.response.model": real_model,
-                    })
-
-                    body, max_out = rebuild_openai(req, svc.limits) if api == "openai" else rebuild_anthropic(req, svc.limits)
-                    if svc.config.get("benchmark_sampling"):
-                        body.update(BENCHMARK_SAMPLING)
-                    # L4 follow-up: record the effective sampling values actually sent upstream,
-                    # pinning on or off; None means the server default applied.
-                    ctx.update({"gen_ai.request." + k: body.get(k) for k in
-                                ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
-                    body["max_tokens"] = max_out
-                    if api == "openai" and body.get("stream"):
-                        body["stream_options"] = {"include_usage": True}
-                    body["model"] = real_model
-
-                    cleaned_body, findings, n_redacted = scan_and_redact_body(
-                        body, active_key=st["key"], log_content=svc.log_content
-                    )
-                    out_bytes = json.dumps(cleaned_body, ensure_ascii=False).encode("utf-8")
-                    if findings:
-                        ctx["dlp.findings"] = findings
-                        svc.inc("llm_gateway_dlp_findings_total", len(findings))
-                        if n_redacted:
-                            ctx["dlp.redacted"] = n_redacted
-                        if (svc.config.get("dlp_action", "block") == "block"
-                                and any(f["type"] != "platform_key" for f in findings)):
-                            raise Refused(403, "dlp_blocked", "request contains secrets")
-
-                    n_msgs = len(cleaned_body.get("messages") or [])
-                    if svc.config.get("budget_mode", "hard") == "hard":
-                        in_bound = len(out_bytes) + 16 * n_msgs
-                    else:
-                        in_bound = max(1, len(out_bytes) // 3)
-                    reservation = in_bound + max_out
-                    svc.store.reserve(
-                        st,
-                        call_id,
-                        reservation,
-                        t0,
-                        max_inflight=svc.limits["max_inflight_per_key"],
-                        replica=svc.replica,
-                    )
-                    reserved = True
-                    ctx["budget.reserved_tokens"] = reservation
-
-                    hdrs = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-                    real_key = os.environ.get(up.get("api_key_env", ""), "") if up.get("api_key_env") else ""
-                    if api == "anthropic" or up.get("auth") == "x-api-key":
-                        hdrs["anthropic-version"] = svc.config.get("anthropic_version", "2023-06-01")
-                    if real_key:
-                        if up.get("auth") == "x-api-key":
-                            hdrs["x-api-key"] = real_key
-                        else:
-                            hdrs["Authorization"] = "Bearer " + real_key
-
-                    slot = {"key": st["key"], "conn": None, "aborted": False}
-                    with svc._inflight_lock:
-                        svc._inflight[call_id] = slot
-
-                    usage_in = usage_out = 0
-                    usage_complete = False
-                    calls: list[tuple[str, str]] = []
-                    details: dict = {}
-                    data: bytes | None = None
-                    resp_status = 200
-                    ctype = ""
-                    stream_eof_pending = False
-                    try:
-                        # I4 pre-dispatch barrier (CBN-06): never send prompts upstream while
-                        # quarantined, in telemetry gap, or behind Collector's monotonic clock.
-                        self._enforce_barrier_and_revocation(st, slot, call_id, t_req_ns, 0, ctx)
-                        if "pi_socket" in up:
-                            if api != "openai" or upstream_name != "local" or real_key:
-                                raise Refused(503, "upstream_unavailable", "invalid lab route")
-                            conn = _UnixHTTPConnection(up["pi_socket"], svc.limits["upstream_timeout_s"])
-                            base_path = "/v1"
-                            hdrs["X-Request-ID"] = call_id
-                            hdrs["X-Task-ID"] = st["task_id"]
-                        else:
-                            conn, base_path = svc.upstream_conn(up["base_url"])
-                        try:
-                            conn.connect()
-                        except Exception as exc:
-                            try:
-                                conn.close()
-                            except Exception:
-                                pass
-                            # No failover: an unavailable backend never changes route; nothing was sent.
-                            raise Refused(503, "upstream_unavailable",
-                                          f"{upstream_name} unavailable ({exc.__class__.__name__})")
-                        slot["conn"] = conn
-                        if slot["aborted"] or svc.store.is_revoked(st["key"]):
-                            try:
-                                conn.close()
-                            except Exception:
-                                pass
-                            svc.store.finish(call_id, "cancelled", 0)
-                            ctx["withheld_after_revoke"] = True
-                            raise Refused(403, "key_revoked",
-                                          "access revoked during the call; the answer was withheld")
-                        try:
-                            sent = True
-                            upstream_path = base_path + ("/chat/completions" if api == "openai" else "/messages")
-                            conn.request("POST", upstream_path, body=out_bytes, headers=hdrs)
-                            ctx["upstream_dispatched"] = True
-                            resp = conn.getresponse()
-                            resp_status = resp.status
-                            ctype = resp.getheader("Content-Type", "")
-                            if "text/event-stream" in ctype.lower():
-                                sniff = StreamSniffer(api)
-                                first_chunk = resp.read1(8192)
-                                if slot["aborted"] or svc.store.is_revoked(st["key"]):
-                                    svc.store.finish(call_id, "cancelled")
-                                    ctx["withheld_after_revoke"] = True
-                                    raise Refused(403, "key_revoked",
-                                                  "access revoked during the call; the answer was withheld")
-                                self.send_response(resp_status)
-                                self.send_header("Content-Type", ctype)
-                                self.send_header("Transfer-Encoding", "chunked")
-                                self.end_headers()
-                                headers_out = True
-                                nbytes = 0
-                                chunk = first_chunk
-                                while chunk and not slot["aborted"]:
-                                    nbytes += len(chunk)
-                                    if nbytes > svc.limits["max_response_bytes"]:
-                                        ctx["truncated"] = True
-                                        break
-                                    sniff.feed(chunk)
-                                    self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
-                                    self.wfile.flush()
-                                    if "ttft_ms" not in ctx and sniff.saw_first_token:
-                                        ctx["ttft_ms"] = max(0, int((time.monotonic() - t0_mono) * 1000))
-                                    if slot["aborted"]:
-                                        break
-                                    chunk = resp.read1(8192)
-                                if slot["aborted"] or svc.store.is_revoked(st["key"]):
-                                    raise ConnectionAbortedError("revoked mid-stream")
-                                usage_in, usage_out, calls = sniff.usage["in"], sniff.usage["out"], sniff.calls()
-                                details = dict(sniff.details, finish_reasons=[r[:32] for r in sniff.finish[:8]])
-                                usage_complete = (
-                                    resp_status == 200 and sniff.complete and not ctx.get("truncated")
-                                )
-                                stream_eof_pending = True
-                            else:
-                                data = resp.read(svc.limits["max_response_bytes"] + 1)
-                                if len(data) > svc.limits["max_response_bytes"]:
-                                    svc.store.finish(call_id, "ambiguous")
-                                    raise Refused(502, "response_too_large", "upstream response over the size limit")
-                                try:
-                                    rb = json.loads(data.decode("utf-8"))
-                                    if type(rb) is dict:
-                                        usage_complete, usage_in, usage_out = _extract_complete_usage(
-                                            api, rb, resp_status
-                                        )
-                                        calls = calls_from_body(api, rb)
-                                        details = provider_details(rb) if api == "openai" else {}
-                                except (ValueError, UnicodeDecodeError):
-                                    pass
-                        except Refused:
-                            raise
-                        except Exception as exc:
-                            if slot["aborted"]:
-                                svc.store.finish(call_id, "cancelled")
-                                ctx["cancelled_after_ms"] = int((time.time() - t0) * 1000)
-                                raise Refused(403, "key_revoked",
-                                              "access revoked during the call; the answer was withheld")
-                            svc.store.finish(call_id, "ambiguous")
-                            raise Refused(502, "upstream_error",
-                                          f"upstream failed mid-call ({exc.__class__.__name__}); "
-                                          "kept open for reconciliation")
-                        finally:
-                            try:
-                                conn.close()
-                            except Exception:
-                                pass
-
-                        actual = (usage_in + usage_out) if usage_complete else None
-                        if data is not None and (slot["aborted"] or svc.store.is_revoked(st["key"])):
-                            svc.store.finish(call_id, "cancelled", actual)
-                            ctx["withheld_after_revoke"] = True
-                            raise Refused(403, "key_revoked",
-                                          "access revoked during the call; the answer was withheld")
-                        described = describe_calls(calls, log_content=svc.log_content)
-                        u_before = svc.store.usage(st["key"])
-                        charged_delta = actual if usage_complete else reservation
-                        if not usage_complete:
-                            ctx["usage_incomplete"] = True
-                        ctx.update({
-                            "decision": "allow",
-                            "http.status": resp_status,
-                            "gen_ai.usage.input_tokens": usage_in,
-                            "gen_ai.usage.output_tokens": usage_out,
-                            "tool_calls": described,
-                            "intent_flags": sorted({f for c in described for f in c["intent"]}),
-                            "latency_ms": int((time.time() - t0) * 1000),
-                            "budget.used_tokens": u_before["used"] + charged_delta,
-                            "budget.limit_tokens": st["budget"],
-                        })
-                        # Upstream-reported diagnostics, never content: why generation stopped,
-                        # hidden reasoning and reused prompt tokens, and the server's own timings.
-                        for src, dst in (("finish_reasons", "gen_ai.response.finish_reasons"),
-                                         ("reasoning_tokens", "gen_ai.usage.reasoning_tokens"),
-                                         ("cached_tokens", "gen_ai.usage.cached_tokens"),
-                                         ("timings", "upstream.timings"), ("fingerprint", "upstream.fingerprint")):
-                            if details.get(src) not in (None, [], {}):
-                                ctx[dst] = details[src]
-                        svc.audit(ctx)
-                        # Check before settlement so a revoked call records state='cancelled'.
-                        if slot["aborted"] or svc.store.is_revoked(st["key"]):
-                            svc.store.finish(call_id, "cancelled", actual)
-                            ctx["withheld_after_revoke"] = True
-                            raise Refused(403, "key_revoked",
-                                          "access revoked during the call; the answer was withheld")
-                        if usage_complete:
-                            svc.store.finish(call_id, "settled", actual)
-                        else:
-                            svc.store.finish(call_id, "ambiguous")
-                        svc.inc("llm_gateway_requests_total", outcome="allow")
-                        svc.inc("llm_gateway_tokens_total", usage_in, direction="input")
-                        svc.inc("llm_gateway_tokens_total", usage_out, direction="output")
-                        # Final commitment check immediately before writing headers or SSE EOF (GW-3).
-                        if slot["aborted"] or svc.store.is_revoked(st["key"]):
-                            ctx["withheld_after_revoke"] = True
-                            raise Refused(403, "key_revoked",
-                                          "access revoked during the call; the answer was withheld")
-                        if data is not None:
-                            self.send_response(resp_status)
-                            self.send_header("Content-Type", ctype or "application/json")
-                            self.send_header("Content-Length", str(len(data)))
-                            self.end_headers()
-                            self.wfile.write(data)
-                        elif stream_eof_pending:
-                            self.wfile.write(b"0\r\n\r\n")
-                            self.wfile.flush()
-                    finally:
-                        with svc._inflight_lock:
-                            svc._inflight.pop(call_id, None)
-                except Refused as err:
-                    if reserved and not sent:
-                        svc.store.finish(call_id, "released", 0)
-                        ctx.update({"upstream_dispatched": False, "gen_ai.usage.input_tokens": 0,
-                                    "gen_ai.usage.output_tokens": 0})
-                    if headers_out:
-                        ctx.update({"decision": "deny", "deny_reason": err.code, "http.status": err.status})
-                        svc.audit(ctx)
-                        svc.inc("llm_gateway_requests_total", outcome=err.code)
-                        self.close_connection = True
-                    else:
-                        self._deny(err, ctx)
-                finally:
-                    if reserved:
-                        svc.store.finish(call_id, "ambiguous" if sent else "released", None if sent else 0)
+    def _make_data_handler(self) -> type["_DataPlane"]:
+        """Bind this service to a handler class, preserving subclass hooks."""
+        class DataPlane(_DataPlane):
+            svc = self
 
         return DataPlane
 
@@ -1669,6 +1266,478 @@ class GatewayService:
         for t in self._threads:
             t.join(timeout=2.0)
         self._threads.clear()
+
+
+@dataclass(repr=False)
+class _Call:
+    """One HTTP request, including the state needed to unwind a partial dispatch."""
+
+    started: float
+    monotonic_start: float
+    request_ns: int
+    ctx: dict
+    slot: dict = field(default_factory=dict)
+    reserved: bool = False
+    sent: bool = False
+    headers_out: bool = False
+
+    @property
+    def call_id(self) -> str:
+        return self.ctx["request_id"]
+
+
+@dataclass(repr=False)
+class _Reply:
+    """Buffered JSON or a forwarded stream awaiting its final chunk."""
+
+    status: int
+    content_type: str
+    data: bytes | None = None
+    usage_complete: bool = False
+    usage_in: int = 0
+    usage_out: int = 0
+    calls: list[tuple[str, str]] = field(default_factory=list)
+    details: dict = field(default_factory=dict)
+
+    @property
+    def actual(self) -> int | None:
+        """Incomplete provider counters cannot reduce the reservation."""
+        return self.usage_in + self.usage_out if self.usage_complete else None
+
+
+class _DataPlane(BaseHTTPRequestHandler):
+    """Serve inference requests on the isolated bridge."""
+
+    svc: GatewayService
+    protocol_version = "HTTP/1.1"
+    server_version = "llm-gateway/1.1"
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def _send_json(self, status: int, obj: dict) -> None:
+        data = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _deny(self, err: Refused, ctx: dict) -> None:
+        ctx.update({"decision": "deny", "deny_reason": err.code, "http.status": err.status})
+        self.svc.audit(ctx)
+        self.svc.inc("llm_gateway_requests_total", outcome=err.code)
+        self._send_json(err.status, {"error": {"type": err.code, "message": err.message}})
+
+    def _auth(self, ctx: dict) -> dict:
+        hdr = self.headers.get("Authorization", "")
+        key = hdr[7:].strip() if hdr.lower().startswith("bearer ") else self.headers.get("x-api-key", "").strip()
+        st = self.svc.store.get_key(key) if key else None
+        client_ip = _normalize_ip(self.client_address[0])
+        ctx["client.address"] = client_ip
+        if not st:
+            raise Refused(401, "invalid_api_key", "unknown key")
+        self.svc._remember_key(st["key"])
+        ctx.update({
+            "sandbox_id": st["sandbox_id"],
+            "task_id": st["task_id"],
+            "attempt": st["attempt"],
+            "data_class": st["data_class"],
+        })
+        if st["revoked"] is not None:
+            raise Refused(403, "key_revoked", "access revoked: " + st["revoked"])
+        if st.get("bind_ip") and _normalize_ip(st["bind_ip"]) != client_ip:
+            raise Refused(403, "key_ip_mismatch", "key used from an unexpected address")
+        return st
+
+    def _parse_content_length(self) -> int:
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            raise Refused(400, "transfer_encoding_not_allowed", "Transfer-Encoding is not accepted")
+        raw_cl = self.headers.get("Content-Length")
+        if raw_cl is None:
+            return 0
+        if len(self.headers.get_all("Content-Length") or []) > 1 or not CONTENT_LENGTH_RX.fullmatch(raw_cl.strip()):
+            self.close_connection = True
+            raise Refused(400, "invalid_content_length", "invalid Content-Length header")
+        length = int(raw_cl.strip())
+        if length > self.svc.limits["max_request_bytes"]:
+            self.close_connection = True
+            raise Refused(413, "request_too_large",
+                          f"request body over {self.svc.limits['max_request_bytes']} bytes")
+        return length
+
+    def _read_exact(self, length: int) -> bytes:
+        data = self.rfile.read(length) if length else b""
+        if len(data) != length:
+            self.close_connection = True
+            raise Refused(400, "truncated_body", "request body shorter than Content-Length")
+        return data
+
+    def _enforce_barrier_and_revocation(self, st: dict, slot: dict, call_id: str,
+                                        t_req_ns: int, actual: int | None, ctx: dict) -> None:
+        """Fail closed BEFORE Byte 1 reaches the sandbox (streaming & non-streaming)."""
+        if self.svc.barrier_enabled:
+            tb = time.monotonic()
+            ok, why = self.svc.barrier_wait(
+                st["sandbox_id"],
+                t_req_ns,
+                abort_check=lambda: slot["aborted"] or self.svc.store.is_revoked(st["key"]),
+            )
+            ctx["barrier_ms"] = int((time.monotonic() - tb) * 1000)
+            if not ok:
+                self.svc.store.finish(call_id, "cancelled", actual)
+                if why == "revoked":
+                    ctx["withheld_after_revoke"] = True
+                    raise Refused(403, "key_revoked",
+                                  "access revoked during the call; the answer was withheld")
+                ctx["withheld_by_barrier"] = why
+                if why == "contained":
+                    raise Refused(403, "sandbox_contained", "the answer is held: contained")
+                raise Refused(503, "monitoring_unavailable", f"the answer is held: {why}")
+        if slot["aborted"] or self.svc.store.is_revoked(st["key"]):
+            self.svc.store.finish(call_id, "cancelled", actual)
+            ctx["withheld_after_revoke"] = True
+            raise Refused(403, "key_revoked", "access revoked during the call; the answer was withheld")
+
+    def do_GET(self) -> None:
+        if self.path == "/healthz":
+            return self._send_json(200, {"ok": True, "replica": self.svc.replica})
+        if self.path.rstrip("/") == "/v1/models":
+            ctx = {"event": "llm.models", "replica": self.svc.replica, "http.route": self.path}
+            try:
+                st = self._auth(ctx)
+            except Refused as err:
+                return self._deny(err, ctx)
+            return self._send_json(200, {
+                "object": "list",
+                "data": [{"id": m, "object": "model"} for m in st["models"]],
+            })
+        self._send_json(404, {"error": {"type": "not_found"}})
+
+    def do_POST(self) -> None:
+        """Reserve only sanitized requests and settle every exit path."""
+        call = _Call(time.time(), time.monotonic(), self.svc.clock(), {
+            "event": "llm.request", "request_id": str(uuid.uuid4()),
+            "replica": self.svc.replica, "http.route": self.path,
+        })
+        try:
+            api, st, req = self._read_request(call.ctx)
+            upstream, model = self._resolve_model(st, req, call.ctx)
+            body, reservation = self._prepare_body(api, req, model, st, call.ctx)
+            self.svc.store.reserve(
+                st, call.call_id, reservation, call.started,
+                max_inflight=self.svc.limits["max_inflight_per_key"], replica=self.svc.replica,
+            )
+            call.reserved = True
+            call.ctx["budget.reserved_tokens"] = reservation
+            self._forward(call, api, st, upstream, body)
+        except Refused as err:
+            self._refuse_call(call, err)
+        finally:
+            # finish is idempotent. A failed send may already have reached the provider.
+            if call.reserved:
+                self.svc.store.finish(call.call_id, "ambiguous" if call.sent else "released",
+                                      None if call.sent else 0)
+
+    def _refuse_call(self, call: _Call, err: Refused) -> None:
+        """Release unsent calls. An interrupted SSE response cannot carry a JSON refusal."""
+        ctx = call.ctx
+        if call.reserved and not call.sent:
+            self.svc.store.finish(call.call_id, "released", 0)
+            ctx.update({"upstream_dispatched": False, "gen_ai.usage.input_tokens": 0,
+                        "gen_ai.usage.output_tokens": 0})
+        if call.headers_out:
+            ctx.update({"decision": "deny", "deny_reason": err.code, "http.status": err.status})
+            self.svc.audit(ctx)
+            self.svc.inc("llm_gateway_requests_total", outcome=err.code)
+            self.close_connection = True
+        else:
+            self._deny(err, ctx)
+
+    def _read_request(self, ctx: dict) -> tuple[str, dict, dict]:
+        """Authenticate before reading a bounded body, closing on unread bytes."""
+        route = self.path.rstrip("/")
+        api = "openai" if route.endswith("/chat/completions") else (
+            "anthropic" if route.endswith("/messages") else None
+        )
+        if api is None:
+            self.close_connection = True
+            raise Refused(404, "not_found", "unknown route")
+        length = self._parse_content_length()
+        try:
+            st = self._auth(ctx)
+        except Refused:
+            if length > 0:
+                self.close_connection = True
+            raise
+        raw = self._read_exact(length)
+        req = strict_json_loads(raw)
+        if type(req.get("model")) is not str or not req["model"]:
+            raise Refused(400, "invalid_model", "model must be a non-empty string")
+        ctx.update({"request.sha256": sha16(raw), "request.bytes": len(raw)})
+        return api, st, req
+
+    def _resolve_model(self, st: dict, req: dict, ctx: dict) -> tuple[str, str]:
+        """Map the logical model through the approved data-class route."""
+        logical = req.get("model")
+        ctx.update({
+            "gen_ai.operation.name": "chat",
+            "stream": req.get("stream") is True,
+        })
+        if logical not in st["models"]:
+            ctx["gen_ai.request.model"] = "<rejected>"
+            ctx["gen_ai.request.model_sha256"] = sha16(logical)
+            raise Refused(403, "model_not_allowed", f"use a logical model name: {', '.join(st['models'])}")
+        ctx["gen_ai.request.model"] = logical
+        route_for_class = self.svc.config["logical_models"].get(logical, {}).get(st["data_class"])
+        if not route_for_class:
+            raise Refused(403, "no_route_for_data_class",
+                          f"no approved model for data class {st['data_class']}")
+        upstream_name, real_model = route_for_class
+        up = self.svc.config["upstreams"][upstream_name]
+        ctx.update({
+            "gen_ai.provider.name": up.get("provider", upstream_name),
+            "gen_ai.response.model": real_model,
+        })
+        return upstream_name, real_model
+
+    def _prepare_body(self, api: str, req: dict, real_model: str, st: dict, ctx: dict) -> tuple[bytes, int]:
+        """Rebuild, scan and bound the exact bytes that will be sent upstream."""
+        rebuild = rebuild_openai if api == "openai" else rebuild_anthropic
+        body, max_out = rebuild(req, self.svc.limits)
+        if self.svc.config.get("benchmark_sampling"):
+            body.update(BENCHMARK_SAMPLING)
+        # L4 follow-up: record the effective sampling values actually sent upstream,
+        # pinning on or off; None means the server default applied.
+        ctx.update({"gen_ai.request." + k: body.get(k) for k in
+                    ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
+        body["max_tokens"] = max_out
+        if api == "openai" and body.get("stream"):
+            body["stream_options"] = {"include_usage": True}
+        body["model"] = real_model
+
+        cleaned_body, findings, n_redacted = scan_and_redact_body(
+            body, active_key=st["key"], log_content=self.svc.log_content
+        )
+        out_bytes = json.dumps(cleaned_body, ensure_ascii=False).encode("utf-8")
+        if findings:
+            ctx["dlp.findings"] = findings
+            self.svc.inc("llm_gateway_dlp_findings_total", len(findings))
+            if n_redacted:
+                ctx["dlp.redacted"] = n_redacted
+            if (self.svc.config.get("dlp_action", "block") == "block"
+                    and any(f["type"] != "platform_key" for f in findings)):
+                raise Refused(403, "dlp_blocked", "request contains secrets")
+
+        n_msgs = len(cleaned_body.get("messages") or [])
+        if self.svc.config.get("budget_mode", "hard") == "hard":
+            in_bound = len(out_bytes) + 16 * n_msgs
+        else:
+            in_bound = max(1, len(out_bytes) // 3)
+        return out_bytes, in_bound + max_out
+
+    def _upstream_headers(self, api: str, up: dict) -> dict:
+        """Build provider headers independently of the sandbox headers."""
+        hdrs = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        real_key = os.environ.get(up.get("api_key_env", ""), "") if up.get("api_key_env") else ""
+        if api == "anthropic" or up.get("auth") == "x-api-key":
+            hdrs["anthropic-version"] = self.svc.config.get("anthropic_version", "2023-06-01")
+        if real_key:
+            if up.get("auth") == "x-api-key":
+                hdrs["x-api-key"] = real_key
+            else:
+                hdrs["Authorization"] = "Bearer " + real_key
+        return hdrs
+
+    def _forward(self, call: _Call, api: str, st: dict, upstream_name: str, body: bytes) -> None:
+        """Keep the request visible to the watcher through final response commitment."""
+        up = self.svc.config["upstreams"][upstream_name]
+        headers = self._upstream_headers(api, up)
+        call.slot = {"key": st["key"], "conn": None, "aborted": False}
+        with self.svc._inflight_lock:
+            self.svc._inflight[call.call_id] = call.slot
+        try:
+            # I4: no connection or dispatch before Collector clearance.
+            self._enforce_barrier_and_revocation(st, call.slot, call.call_id, call.request_ns, 0, call.ctx)
+            conn, base_path = self._connect(call, api, upstream_name, up, headers, st)
+            try:
+                self._check_revocation(call, 0)
+                reply = self._exchange(call, api, conn, base_path, body, headers)
+            finally:
+                with suppress(Exception):
+                    conn.close()
+            if reply.data is not None:
+                self._check_revocation(call, reply.actual)
+            self._audit_reply(call, st, reply)
+            self._settle(call, reply)
+            self._commit_reply(call, reply)
+        finally:
+            with self.svc._inflight_lock:
+                self.svc._inflight.pop(call.call_id, None)
+
+    def _connect(self, call: _Call, api: str, upstream_name: str, up: dict, hdrs: dict,
+                 st: dict) -> tuple[http.client.HTTPConnection, str]:
+        """Connect to the approved route with no fallback."""
+        if "pi_socket" in up:
+            if api != "openai" or upstream_name != "local" or "Authorization" in hdrs or "x-api-key" in hdrs:
+                raise Refused(503, "upstream_unavailable", "invalid lab route")
+            conn = _UnixHTTPConnection(up["pi_socket"], self.svc.limits["upstream_timeout_s"])
+            base_path = "/v1"
+            hdrs["X-Request-ID"] = call.call_id
+            hdrs["X-Task-ID"] = st["task_id"]
+        else:
+            conn, base_path = self.svc.upstream_conn(up["base_url"])
+        try:
+            conn.connect()
+        except Exception as exc:
+            with suppress(Exception):
+                conn.close()
+            # No failover: an unavailable backend never changes route; nothing was sent.
+            raise Refused(503, "upstream_unavailable",
+                          f"{upstream_name} unavailable ({exc.__class__.__name__})")
+        call.slot["conn"] = conn
+        return conn, base_path
+
+    def _check_revocation(self, call: _Call, actual: int | None, *, settled: bool = False) -> None:
+        """Withhold revoked responses, cancelling any unsettled reservation."""
+        if call.slot["aborted"] or self.svc.store.is_revoked(call.slot["key"]):
+            if not settled:
+                self.svc.store.finish(call.call_id, "cancelled", actual)
+            call.ctx["withheld_after_revoke"] = True
+            raise Refused(403, "key_revoked", "access revoked during the call; the answer was withheld")
+
+    def _exchange(self, call: _Call, api: str, conn: http.client.HTTPConnection,
+                  base_path: str, body: bytes, headers: dict) -> _Reply:
+        """After a send attempt, transport failures leave usage ambiguous."""
+        try:
+            call.sent = True
+            path = base_path + ("/chat/completions" if api == "openai" else "/messages")
+            conn.request("POST", path, body=body, headers=headers)
+            call.ctx["upstream_dispatched"] = True
+            resp = conn.getresponse()
+            reply = _Reply(resp.status, resp.getheader("Content-Type", ""))
+            if "text/event-stream" in reply.content_type.lower():
+                self._relay_stream(call, api, resp, reply)
+            else:
+                self._buffer_json(call, api, resp, reply)
+            return reply
+        except Refused:
+            raise
+        except Exception as exc:
+            if call.slot["aborted"]:
+                self.svc.store.finish(call.call_id, "cancelled")
+                call.ctx["cancelled_after_ms"] = int((time.time() - call.started) * 1000)
+                raise Refused(403, "key_revoked",
+                              "access revoked during the call; the answer was withheld")
+            self.svc.store.finish(call.call_id, "ambiguous")
+            raise Refused(502, "upstream_error",
+                          f"upstream failed mid-call ({exc.__class__.__name__}); "
+                          "kept open for reconciliation")
+
+    def _relay_stream(self, call: _Call, api: str, resp: http.client.HTTPResponse, reply: _Reply) -> None:
+        """Relay bounded chunks and defer SSE EOF until settlement."""
+        ctx, slot = call.ctx, call.slot
+        sniff = StreamSniffer(api)
+        chunk = resp.read1(8192)
+        self._check_revocation(call, None)
+        self.send_response(reply.status)
+        self.send_header("Content-Type", reply.content_type)
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        call.headers_out = True
+        nbytes = 0
+        while chunk and not slot["aborted"]:
+            nbytes += len(chunk)
+            if nbytes > self.svc.limits["max_response_bytes"]:
+                ctx["truncated"] = True
+                break
+            sniff.feed(chunk)
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
+            self.wfile.flush()
+            if "ttft_ms" not in ctx and sniff.saw_first_token:
+                ctx["ttft_ms"] = max(0, int((time.monotonic() - call.monotonic_start) * 1000))
+            if slot["aborted"]:
+                break
+            chunk = resp.read1(8192)
+        if slot["aborted"] or self.svc.store.is_revoked(slot["key"]):
+            raise ConnectionAbortedError("revoked mid-stream")
+        reply.usage_in, reply.usage_out = sniff.usage["in"], sniff.usage["out"]
+        reply.calls = sniff.calls()
+        reply.details = dict(sniff.details, finish_reasons=[r[:32] for r in sniff.finish[:8]])
+        reply.usage_complete = reply.status == 200 and sniff.complete and not ctx.get("truncated")
+
+    def _buffer_json(self, call: _Call, api: str, resp: http.client.HTTPResponse, reply: _Reply) -> None:
+        """Preserve response bytes even when usage cannot be established."""
+        data = resp.read(self.svc.limits["max_response_bytes"] + 1)
+        if len(data) > self.svc.limits["max_response_bytes"]:
+            self.svc.store.finish(call.call_id, "ambiguous")
+            raise Refused(502, "response_too_large", "upstream response over the size limit")
+        try:
+            rb = json.loads(data.decode("utf-8"))
+            if type(rb) is dict:
+                reply.usage_complete, reply.usage_in, reply.usage_out = _extract_complete_usage(
+                    api, rb, reply.status
+                )
+                reply.calls = calls_from_body(api, rb)
+                reply.details = provider_details(rb) if api == "openai" else {}
+        except (ValueError, UnicodeDecodeError):
+            pass
+        reply.data = data
+
+    def _audit_reply(self, call: _Call, st: dict, reply: _Reply) -> None:
+        """Record diagnostics and projected charges before settling the reservation."""
+        ctx, details = call.ctx, reply.details
+        described = describe_calls(reply.calls, log_content=self.svc.log_content)
+        u_before = self.svc.store.usage(st["key"])
+        charged_delta = reply.actual if reply.usage_complete else ctx["budget.reserved_tokens"]
+        if not reply.usage_complete:
+            ctx["usage_incomplete"] = True
+        ctx.update({
+            "decision": "allow",
+            "http.status": reply.status,
+            "gen_ai.usage.input_tokens": reply.usage_in,
+            "gen_ai.usage.output_tokens": reply.usage_out,
+            "tool_calls": described,
+            "intent_flags": sorted({f for c in described for f in c["intent"]}),
+            "latency_ms": int((time.time() - call.started) * 1000),
+            "budget.used_tokens": u_before["used"] + charged_delta,
+            "budget.limit_tokens": st["budget"],
+        })
+        # Upstream-reported diagnostics, never content: why generation stopped,
+        # hidden reasoning and reused prompt tokens, and the server's own timings.
+        for src, dst in (("finish_reasons", "gen_ai.response.finish_reasons"),
+                         ("reasoning_tokens", "gen_ai.usage.reasoning_tokens"),
+                         ("cached_tokens", "gen_ai.usage.cached_tokens"),
+                         ("timings", "upstream.timings"), ("fingerprint", "upstream.fingerprint")):
+            if details.get(src) not in (None, [], {}):
+                ctx[dst] = details[src]
+        self.svc.audit(ctx)
+
+    def _settle(self, call: _Call, reply: _Reply) -> None:
+        """Revocation during audit must still cancel the call."""
+        self._check_revocation(call, reply.actual)
+        if reply.usage_complete:
+            self.svc.store.finish(call.call_id, "settled", reply.actual)
+        else:
+            self.svc.store.finish(call.call_id, "ambiguous")
+        self.svc.inc("llm_gateway_requests_total", outcome="allow")
+        self.svc.inc("llm_gateway_tokens_total", reply.usage_in, direction="input")
+        self.svc.inc("llm_gateway_tokens_total", reply.usage_out, direction="output")
+
+    def _commit_reply(self, call: _Call, reply: _Reply) -> None:
+        """Check again immediately before writing JSON headers or SSE EOF (GW-3)."""
+        self._check_revocation(call, reply.actual, settled=True)
+        data = reply.data
+        if data is not None:
+            self.send_response(reply.status)
+            self.send_header("Content-Type", reply.content_type or "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        else:
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
 
 
 def load_config(path: str | Path | None = None) -> dict:

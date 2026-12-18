@@ -386,6 +386,21 @@ class GatewayServerFunctionalTests(unittest.TestCase):
         self.assertEqual(last_audit["gen_ai.usage.input_tokens"], 11)
         self.assertEqual(last_audit["gen_ai.usage.output_tokens"], 7)
 
+    def test_oversize_json_keeps_reservation_after_dispatch(self) -> None:
+        """The gateway may release an unsent call only before dispatch."""
+        key = self._issue()
+        self.svc.limits["max_response_bytes"] = 8
+        req = {"model": "coder", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 32}
+        status, _, raw = _http_req(
+            self.host, self.port, "POST", "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {key}"}, body=json.dumps(req).encode(),
+        )
+        self.assertEqual(status, 502)
+        self.assertEqual(json.loads(raw)["error"]["type"], "response_too_large")
+        self.assertEqual(self.store.list_calls("sbx-1")[0]["state"], "ambiguous")
+        self.assertTrue(self.svc.audit_events[-1]["upstream_dispatched"])
+        self.assertEqual(self.store.usage(key)["used"], self.svc.audit_events[-1]["budget.reserved_tokens"])
+
     def test_zero_silent_failover_when_local_upstream_down(self):
         # Allocate an unused port (closed socket) for the internal local AI server
         s = socket.socket()
