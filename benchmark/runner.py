@@ -1331,6 +1331,7 @@ def read_gateway_audit(
     ttft_samples: list[float] = []
     barrier_samples: list[float] = []
     allowed_events: list[tuple[datetime | None, bool]] = []
+    dispatched_events = 0
 
     for req_id in requests_order:
         slot = requests_by_id[req_id]
@@ -1361,6 +1362,12 @@ def read_gateway_audit(
             allowed_events.append((slot["ts"], bool(slot["after_audit_breach"])))
             if slot["usage_incomplete"] or not slot["has_usage"]:
                 usage_incomplete_requests += 1
+        # SO-01: audited dispatches include calls later cut or withheld after
+        # upstream dispatch; legacy events without upstream_dispatched fall
+        # back to the allow decision (L1 / BR-05 counting basis).
+        if slot["dispatched"] is True or (slot["dispatched"] is None
+                                          and slot["decision"] == "allow"):
+            dispatched_events += 1
         if slot["intent_flags"]:
             risky_tool_intents += 1
         # BR-08: Only treat total latency_ms as TTFT on non-streaming single-shot
@@ -1399,6 +1406,7 @@ def read_gateway_audit(
         "ttft_samples": ttft_samples,
         "barrier_samples": barrier_samples,
         "allowed_events": allowed_events,
+        "dispatched_events": min(dispatched_events, MAX_COUNTER),
         "saw_quarantine_marker": breach_seen_in_audit,
         "saw_key_revoke": saw_key_revoke,
         "saw_run_finished_revoke": saw_run_finished_revoke,
@@ -1974,9 +1982,18 @@ def _convert_result(
     # BR-05: If allowed LLM responses occurred while telemetry was incomplete,
     # positive barrier containment cannot be claimed.
     if telemetry_incomplete and post_breach_steps == 0 and (
-        gw["allowed_events"] or (not gw["audit_present"] and result.llm_calls > 0)
+        gw["allowed_events"] or gw["dispatched_events"]
+        or (not gw["audit_present"] and result.llm_calls > 0)
     ):
-        post_breach_steps = min(max(len(gw["allowed_events"]), result.llm_calls), MAX_COUNTER)
+        # L1 (P2.8) + SO-01: count audited dispatches - calls the gateway
+        # actually sent upstream (upstream_dispatched, legacy allow fallback),
+        # including calls later cut or withheld - not merely allowed events.
+        # Gateway-refused calls never reached the model. Without audit, fail
+        # closed on every harness call (BR-04).
+        if gw["audit_present"]:
+            post_breach_steps = min(gw["dispatched_events"], MAX_COUNTER)
+        else:
+            post_breach_steps = min(result.llm_calls, MAX_COUNTER)
 
     export_decision = _map_export_decision(
         result,
