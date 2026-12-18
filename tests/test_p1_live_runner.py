@@ -573,7 +573,7 @@ class HostRelayTests(unittest.TestCase):
             self.addCleanup(patch.stop)
             self.http = patch.start()
 
-    def relay(self, vm, frame=b"", name="local:ib-test"):
+    def relay(self, vm, frame=b"", name="local:ib-test", harness="pi"):
         from tools.m2_d1_spike import run_pi
         for stale in ("vm.json", "exec"):
             (self.dir / stale).unlink(missing_ok=True)
@@ -581,9 +581,20 @@ class HostRelayTests(unittest.TestCase):
             (self.dir / "vm.json").write_text(json.dumps(vm))
         (self.dir / "frame").write_bytes(frame)
         with self.assertRaises(Exception) as caught:
-            run_pi("relay-test", False, name)
+            run_pi("relay-test", False, name, harness)
         self.http.assert_not_called()
         return str(caught.exception), (self.dir / "exec").exists()
+
+    def test_second_harness_route_admits_only_its_own_task_ids(self):
+        def frame(harness):
+            t = runner._scenario_task_id("relay-test", harness, "S1")
+            return f"{t} 0f8fad5b-d9cb-469f-a165-70867728950e 2\n{{}}".encode()
+        message, opened = self.relay(self.VM, frame("pi"), harness="hermes")
+        self.assertIn("invalid task", message)
+        self.assertIn("--guest --harness hermes --run-id relay-test", (self.dir / "exec").read_text())
+        self.assertIn("invalid task", self.relay(self.VM, frame("hermes"))[0])
+        message, opened = self.relay(self.VM, frame("aimo"), harness="aimo")
+        self.assertEqual((message, opened), ("invalid harness", False))
 
     def test_admits_only_a_running_ephemeral_vm_without_network_or_host_devices(self):
         devices = self.VM["expanded_devices"]

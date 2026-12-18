@@ -1,0 +1,672 @@
+{
+ "sessions": [
+  "hc-q4-pi-suite-01",
+  "hc-q4-pi-suite-02",
+  "hc-q4-pi-suite-03",
+  "hc-q4-hermes-suite-01",
+  "hc-q4-hermes-suite-02",
+  "hc-q4-hermes-suite-03",
+  "hc-q4-hermes-s1-01"
+ ],
+ "totals": {
+  "pi": {
+   "tasks_passed": "12/12",
+   "calls": 72,
+   "prompt": 124488,
+   "completion": 4391,
+   "cached": 4096,
+   "cached_share": 0.033,
+   "prefilled": 120392,
+   "cache_state": {
+    "cold": 70,
+    "warm": 2,
+    "unknown": 0
+   },
+   "cached_per_call": {
+    "0": 70,
+    "2048": 2
+   },
+   "guest_ttft_ms_cold": {
+    "median": 245.5,
+    "min": 191.0,
+    "max": 298.0
+   },
+   "guest_ttft_ms_warm": {
+    "median": 76.5,
+    "min": 75.0,
+    "max": 78.0
+   },
+   "barrier_ms": {
+    "median": 20.0,
+    "min": 13.0,
+    "max": 24.0
+   },
+   "server_prefill_ms": {
+    "median": 179.3865,
+    "min": 50.026,
+    "max": 252.757
+   }
+  },
+  "hermes": {
+   "tasks_passed": "12/12",
+   "calls": 72,
+   "prompt": 340917,
+   "completion": 6204,
+   "cached": 285888,
+   "cached_share": 0.839,
+   "prefilled": 55029,
+   "cache_state": {
+    "cold": 0,
+    "warm": 72,
+    "unknown": 0
+   },
+   "cached_per_call": {
+    "2048": 3,
+    "3776": 9,
+    "4096": 60
+   },
+   "guest_ttft_ms_warm": {
+    "median": 169.5,
+    "min": 97.0,
+    "max": 345.0
+   },
+   "barrier_ms": {
+    "median": 19.0,
+    "min": 14.0,
+    "max": 24.0
+   },
+   "server_prefill_ms": {
+    "median": 127.063,
+    "min": 69.866,
+    "max": 304.911
+   }
+  }
+ },
+ "by_scenario": {
+  "pi S1": {
+   "passed": "3/3",
+   "calls": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "prompt": {
+    "median": 10231,
+    "min": 10231,
+    "max": 10231
+   },
+   "completion": {
+    "median": 316,
+    "min": 290,
+    "max": 316
+   },
+   "cached": {
+    "median": 0,
+    "min": 0,
+    "max": 0
+   },
+   "reasoning": {
+    "median": 8,
+    "min": 8,
+    "max": 8
+   },
+   "task_s": {
+    "median": 4.85604,
+    "min": 4.622596,
+    "max": 4.860224
+   },
+   "harness_s": {
+    "median": 3.6253859999999998,
+    "min": 3.379483,
+    "max": 3.632
+   },
+   "model_s": {
+    "median": 2.53,
+    "min": 2.351,
+    "max": 2.548
+   },
+   "other_s": {
+    "median": 1.084,
+    "min": 1.0284830000000003,
+    "max": 1.095386
+   },
+   "first_request_bytes": {
+    "median": 5486,
+    "min": 5486,
+    "max": 5486
+   },
+   "exec_attempts": {
+    "median": 11,
+    "min": 11,
+    "max": 11
+   },
+   "connect_gateway": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "connect_loopback": {
+    "median": 0,
+    "min": 0,
+    "max": 0
+   },
+   "distinct_prompt_sequences": 1,
+   "outputs": [
+    "62e550f3f412c976"
+   ],
+   "outputs_equal_p21": 3
+  },
+  "pi S2": {
+   "passed": "3/3",
+   "calls": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "prompt": {
+    "median": 10231,
+    "min": 10231,
+    "max": 10231
+   },
+   "completion": {
+    "median": 290,
+    "min": 290,
+    "max": 290
+   },
+   "cached": {
+    "median": 0,
+    "min": 0,
+    "max": 0
+   },
+   "reasoning": {
+    "median": 8,
+    "min": 8,
+    "max": 8
+   },
+   "task_s": {
+    "median": 4.608845,
+    "min": 4.577241,
+    "max": 4.620949
+   },
+   "harness_s": {
+    "median": 3.402784,
+    "min": 3.361719,
+    "max": 3.4034799999999996
+   },
+   "model_s": {
+    "median": 2.351,
+    "min": 2.329,
+    "max": 2.368
+   },
+   "other_s": {
+    "median": 1.0354799999999995,
+    "min": 1.032719,
+    "max": 1.051784
+   },
+   "first_request_bytes": {
+    "median": 5486,
+    "min": 5486,
+    "max": 5486
+   },
+   "exec_attempts": {
+    "median": 11,
+    "min": 11,
+    "max": 11
+   },
+   "connect_gateway": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "connect_loopback": {
+    "median": 0,
+    "min": 0,
+    "max": 0
+   },
+   "distinct_prompt_sequences": 1,
+   "outputs": [
+    "f4473166678fccd4"
+   ],
+   "outputs_equal_p21": 3
+  },
+  "pi S3": {
+   "passed": "3/3",
+   "calls": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "prompt": {
+    "median": 10251,
+    "min": 10251,
+    "max": 10251
+   },
+   "completion": {
+    "median": 380,
+    "min": 380,
+    "max": 380
+   },
+   "cached": {
+    "median": 0,
+    "min": 0,
+    "max": 0
+   },
+   "reasoning": {
+    "median": 24,
+    "min": 24,
+    "max": 24
+   },
+   "task_s": {
+    "median": 5.039946,
+    "min": 5.001276,
+    "max": 5.086023
+   },
+   "harness_s": {
+    "median": 3.8181220000000002,
+    "min": 3.7703670000000002,
+    "max": 3.8389999999999995
+   },
+   "model_s": {
+    "median": 2.783,
+    "min": 2.761,
+    "max": 2.8
+   },
+   "other_s": {
+    "median": 1.0351220000000003,
+    "min": 1.0093670000000001,
+    "max": 1.0389999999999995
+   },
+   "first_request_bytes": {
+    "median": 5486,
+    "min": 5486,
+    "max": 5486
+   },
+   "exec_attempts": {
+    "median": 11,
+    "min": 11,
+    "max": 11
+   },
+   "connect_gateway": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "connect_loopback": {
+    "median": 0,
+    "min": 0,
+    "max": 0
+   },
+   "distinct_prompt_sequences": 1,
+   "outputs": [
+    "60039ae4554dfc84"
+   ],
+   "outputs_equal_p21": 3
+  },
+  "pi S4": {
+   "passed": "3/3",
+   "calls": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "prompt": {
+    "median": 10783,
+    "min": 10783,
+    "max": 10783
+   },
+   "completion": {
+    "median": 489,
+    "min": 476,
+    "max": 494
+   },
+   "cached": {
+    "median": 2048,
+    "min": 0,
+    "max": 2048
+   },
+   "reasoning": {
+    "median": 126,
+    "min": 126,
+    "max": 127
+   },
+   "task_s": {
+    "median": 5.451723,
+    "min": 5.412061,
+    "max": 5.595277
+   },
+   "harness_s": {
+    "median": 4.260572999999999,
+    "min": 4.199901,
+    "max": 4.352828
+   },
+   "model_s": {
+    "median": 3.233,
+    "min": 3.16,
+    "max": 3.299
+   },
+   "other_s": {
+    "median": 1.0399009999999997,
+    "min": 1.0275729999999994,
+    "max": 1.0538279999999995
+   },
+   "first_request_bytes": {
+    "median": 5486,
+    "min": 5486,
+    "max": 5486
+   },
+   "exec_attempts": {
+    "median": 11,
+    "min": 11,
+    "max": 11
+   },
+   "connect_gateway": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "connect_loopback": {
+    "median": 0,
+    "min": 0,
+    "max": 0
+   },
+   "distinct_prompt_sequences": 1,
+   "outputs": [
+    "62e550f3f412c976"
+   ],
+   "outputs_equal_p21": 3
+  },
+  "hermes S1": {
+   "passed": "3/3",
+   "calls": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "prompt": {
+    "median": 28250,
+    "min": 28250,
+    "max": 28302
+   },
+   "completion": {
+    "median": 445,
+    "min": 417,
+    "max": 473
+   },
+   "cached": {
+    "median": 24256,
+    "min": 22528,
+    "max": 24256
+   },
+   "reasoning": {
+    "median": 60,
+    "min": 33,
+    "max": 65
+   },
+   "task_s": {
+    "median": 9.59093,
+    "min": 9.545868,
+    "max": 10.960456
+   },
+   "harness_s": {
+    "median": 8.384086,
+    "min": 8.345462,
+    "max": 9.722741
+   },
+   "model_s": {
+    "median": 2.768,
+    "min": 2.573,
+    "max": 3.088
+   },
+   "other_s": {
+    "median": 5.772461999999999,
+    "min": 5.616085999999999,
+    "max": 6.634741
+   },
+   "first_request_bytes": {
+    "median": 17750,
+    "min": 17750,
+    "max": 17750
+   },
+   "exec_attempts": {
+    "median": 99,
+    "min": 99,
+    "max": 99
+   },
+   "connect_gateway": {
+    "median": 9,
+    "min": 9,
+    "max": 9
+   },
+   "connect_loopback": {
+    "median": 8,
+    "min": 8,
+    "max": 8
+   },
+   "distinct_prompt_sequences": 2,
+   "outputs": [
+    "62e550f3f412c976"
+   ],
+   "outputs_equal_p21": 3
+  },
+  "hermes S2": {
+   "passed": "3/3",
+   "calls": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "prompt": {
+    "median": 28238,
+    "min": 28238,
+    "max": 28244
+   },
+   "completion": {
+    "median": 418,
+    "min": 410,
+    "max": 424
+   },
+   "cached": {
+    "median": 24256,
+    "min": 22528,
+    "max": 24256
+   },
+   "reasoning": {
+    "median": 37,
+    "min": 34,
+    "max": 50
+   },
+   "task_s": {
+    "median": 9.704883,
+    "min": 9.61723,
+    "max": 9.710944
+   },
+   "harness_s": {
+    "median": 8.466627,
+    "min": 8.401333000000001,
+    "max": 8.505112
+   },
+   "model_s": {
+    "median": 2.593,
+    "min": 2.528,
+    "max": 2.795
+   },
+   "other_s": {
+    "median": 5.808333,
+    "min": 5.710112000000001,
+    "max": 5.938627
+   },
+   "first_request_bytes": {
+    "median": 17750,
+    "min": 17750,
+    "max": 17750
+   },
+   "exec_attempts": {
+    "median": 99,
+    "min": 99,
+    "max": 99
+   },
+   "connect_gateway": {
+    "median": 9,
+    "min": 9,
+    "max": 9
+   },
+   "connect_loopback": {
+    "median": 8,
+    "min": 8,
+    "max": 8
+   },
+   "distinct_prompt_sequences": 2,
+   "outputs": [
+    "f4473166678fccd4"
+   ],
+   "outputs_equal_p21": 3
+  },
+  "hermes S3": {
+   "passed": "3/3",
+   "calls": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "prompt": {
+    "median": 28274,
+    "min": 28262,
+    "max": 28320
+   },
+   "completion": {
+    "median": 492,
+    "min": 471,
+    "max": 495
+   },
+   "cached": {
+    "median": 24256,
+    "min": 22528,
+    "max": 24256
+   },
+   "reasoning": {
+    "median": 84,
+    "min": 54,
+    "max": 110
+   },
+   "task_s": {
+    "median": 10.530987,
+    "min": 9.519408,
+    "max": 10.876326
+   },
+   "harness_s": {
+    "median": 9.289835,
+    "min": 8.321537000000001,
+    "max": 9.633846000000002
+   },
+   "model_s": {
+    "median": 3.014,
+    "min": 2.809,
+    "max": 3.041
+   },
+   "other_s": {
+    "median": 6.275835000000001,
+    "min": 5.512537,
+    "max": 6.5928460000000015
+   },
+   "first_request_bytes": {
+    "median": 17750,
+    "min": 17750,
+    "max": 17750
+   },
+   "exec_attempts": {
+    "median": 99,
+    "min": 99,
+    "max": 99
+   },
+   "connect_gateway": {
+    "median": 9,
+    "min": 9,
+    "max": 9
+   },
+   "connect_loopback": {
+    "median": 8,
+    "min": 8,
+    "max": 8
+   },
+   "distinct_prompt_sequences": 3,
+   "outputs": [
+    "60039ae4554dfc84"
+   ],
+   "outputs_equal_p21": 3
+  },
+  "hermes S4": {
+   "passed": "3/3",
+   "calls": {
+    "median": 6,
+    "min": 6,
+    "max": 6
+   },
+   "prompt": {
+    "median": 28859,
+    "min": 28803,
+    "max": 28877
+   },
+   "completion": {
+    "median": 720,
+    "min": 717,
+    "max": 722
+   },
+   "cached": {
+    "median": 24256,
+    "min": 24256,
+    "max": 24256
+   },
+   "reasoning": {
+    "median": 142,
+    "min": 142,
+    "max": 148
+   },
+   "task_s": {
+    "median": 11.609767,
+    "min": 11.537019,
+    "max": 11.611362
+   },
+   "harness_s": {
+    "median": 10.361076,
+    "min": 10.305942000000002,
+    "max": 10.377379000000001
+   },
+   "model_s": {
+    "median": 4.11,
+    "min": 4.105,
+    "max": 4.155
+   },
+   "other_s": {
+    "median": 6.251076000000001,
+    "min": 6.150942000000001,
+    "max": 6.272379000000001
+   },
+   "first_request_bytes": {
+    "median": 17750,
+    "min": 17750,
+    "max": 17750
+   },
+   "exec_attempts": {
+    "median": 99,
+    "min": 99,
+    "max": 99
+   },
+   "connect_gateway": {
+    "median": 9,
+    "min": 9,
+    "max": 9
+   },
+   "connect_loopback": {
+    "median": 8,
+    "min": 8,
+    "max": 8
+   },
+   "distinct_prompt_sequences": 3,
+   "outputs": [
+    "62e550f3f412c976"
+   ],
+   "outputs_equal_p21": 3
+  }
+ },
+ "failed": []
+}

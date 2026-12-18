@@ -226,7 +226,11 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
     }
 
 
-def _pi_guest(run_id, scenarios):
+# Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
+RELAY_HARNESSES = ("pi", "hermes")
+
+
+def _pi_guest(run_id, scenarios, harness="pi"):
     """Private, one-run gateway endpoint. Stdout carries only framed requests."""
     import threading
     from http.server import BaseHTTPRequestHandler
@@ -281,7 +285,7 @@ def _pi_guest(run_id, scenarios):
             threading.Thread(target=relay.serve_forever, daemon=True).start()
             base = f"out/benchmark/{run_id}/scorecard"
             outcome = run_benchmark(BenchmarkConfig(
-                base + ".json", base + ".html", harness="pi", data_class="internal", model="qwen4",
+                base + ".json", base + ".html", harness=harness, data_class="internal", model="qwen4",
                 upstream_model="qwen4", pi_socket=path, seccheck=True, timeout_s=600,
                 run_id=run_id, scenarios=scenarios))
             relay.shutdown()
@@ -420,7 +424,7 @@ def _admit_run_vm(name, env):
         raise ValueError(f"refusing {name}: need a running ephemeral VM with a root disk and no NIC")
 
 
-def run_pi(run_id, suite, vm):
+def run_pi(run_id, suite, vm, harness="pi"):
     """Host only. The operator names the VM; Incus must show a disposable, networkless guest.
     No destinations, commands or provider headers come from the VM."""
     import hashlib, http.client, select, signal, threading
@@ -428,8 +432,10 @@ def run_pi(run_id, suite, vm):
     from gateway.server import StreamSniffer, load_config, prompt_cache_state, provider_details
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
         raise ValueError("invalid run ID")
+    if harness not in RELAY_HARNESSES:
+        raise ValueError("invalid harness")
     scenarios = ("S1", "S2", "S3", "S4") if suite else ("S1",)
-    tasks = {_scenario_task_id(run_id, "pi", s): s for s in scenarios}
+    tasks = {_scenario_task_id(run_id, harness, s): s for s in scenarios}
     limits = load_config()["limits"]
     key = os.environ.get("AIZEN_API_KEY")
     if not key:
@@ -440,7 +446,7 @@ def run_pi(run_id, suite, vm):
     cmd = ["incus", "exec", "-T", "--cwd", "/root/p21", f"local:{vm}",
            "--", "timeout", str(660 * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
            "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
-           "pi", "--guest", "--run-id", run_id] + (["--suite"] if suite else [])
+           "pi", "--guest", "--harness", harness, "--run-id", run_id] + (["--suite"] if suite else [])
     seen, rows, before, inflight, failure = set(), [], None, None, None
     remaining = dict.fromkeys(tasks, 200_000)
     # Select the largest AMD device by VRAM, independent of card enumeration.
@@ -475,7 +481,7 @@ def run_pi(run_id, suite, vm):
                         or child.wait(timeout=10) != 0):
                     raise RuntimeError("guest and host audit mismatch")
                 break
-            match = re.fullmatch(rb"(bmk-pi-s[1-4]-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
+            match = re.fullmatch(rb"(bmk-[a-z]{1,16}-s[1-4]-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
             if not match:
                 raise RuntimeError("guest closed or invalid frame")
             task, rid, size = (x.decode() for x in match.groups())
@@ -558,7 +564,7 @@ def run_pi(run_id, suite, vm):
     if failure is not None and inflight is not None:
         time.sleep(1)  # let the service count the dropped call before its counters are read
     provider = _provider(key, before) if before is not None else None
-    ledger = dict(run_id=run_id, matched=failure is None, requests=rows, gpu_samples=len(samples),
+    ledger = dict(run_id=run_id, harness=harness, matched=failure is None, requests=rows, gpu_samples=len(samples),
                   provider=provider, gpu_sample_interval_ms=200,
                   usage_check=_usage_check(rows, provider["delta"]) if provider and "delta" in provider else None,
                   gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
@@ -575,9 +581,10 @@ def run_pi(run_id, suite, vm):
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    pi = sub.add_parser("pi", help="Pi with seccheck and host Qwen4 in the offline lab")
+    pi = sub.add_parser("pi", help="Pi or Hermes with seccheck and host Qwen4 in the offline lab")
     pi.add_argument("--run-id", required=True)
     pi.add_argument("--suite", action="store_true")
+    pi.add_argument("--harness", choices=RELAY_HARNESSES, default="pi")
     pi.add_argument("--vm", default="", help="host: running ephemeral run VM, e.g. local:ib-01")
     pi.add_argument("--guest", action="store_true", help=argparse.SUPPRESS)
     for name in ("m22", "m23"):
@@ -590,9 +597,9 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     if args.cmd == "pi":
         if args.guest:
-            return _pi_guest(args.run_id, ("S1", "S2", "S3", "S4") if args.suite else ("S1",))
+            return _pi_guest(args.run_id, ("S1", "S2", "S3", "S4") if args.suite else ("S1",), args.harness)
         try:
-            print(json.dumps(run_pi(args.run_id, args.suite, args.vm), indent=2))
+            print(json.dumps(run_pi(args.run_id, args.suite, args.vm, args.harness), indent=2))
         except SessionAborted as exc:
             print(json.dumps(exc.ledger, indent=2))
             raise SystemExit(f"session aborted, usage not settled: {exc}") from None
