@@ -458,6 +458,11 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
             self.assertEqual(data["llm_calls"], 1)
             self.assertIsNotNone(data["output_sha256"])
 
+            phases = ("container_started", "frozen", "attested", "key_issued", "harness_started",
+                      "harness_exited", "key_revoked", "refrozen", "packed", "verified")
+            offsets = [data["phase_ms"][phase] for phase in phases]
+            self.assertEqual(offsets, sorted(offsets))
+
             # CLI status reflects PENDING.
             rc_st, out_st, _ = _run_cli(["status", "--state-dir", tmp, "--task-id", "benign-t1"])
             self.assertEqual(rc_st, 0)
@@ -924,6 +929,21 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
             self.assertEqual(ok_out.state, "RELEASED")
             self.assertEqual(dst.read_bytes(), b"A")
 
+    def test_timeout_preserves_exit_code_and_finishes_cleanup(self) -> None:
+        """A killed harness must still pass through revocation and refreeze."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeDockerCLI()
+            orch = _LoopbackOrchestrator(docker=fake, attest_fn=_pass_attest)
+            result = orch.run(docker_driver.RunConfig(
+                task_id="deadline", state_dir=tmp, timeout_s=0.05,
+                command=("python3", "-B", "-c", "import time; time.sleep(2)"),
+            ))
+            self.assertEqual(result.exit_code, 124)
+            self.assertEqual(result.verdict_action, "HOLD")
+            self.assertLessEqual(result.phase_ms["key_revoked"], result.phase_ms["refrozen"])
+            self.assertFalse(fake.containers)
+            self.assertFalse(fake.networks)
+
     def test_ast06_verbose_stdout_stderr_does_not_deadlock_pipes(self):
         spam_cmd = (
             "python3", "-B", "-c",
@@ -1023,6 +1043,21 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
             self.assertEqual(res.profile, "dev-strict")
             self.assertEqual(res.verdict_action, "HOLD")
             self.assertNotEqual(res.exit_code, 0)
+
+    def test_ready_hook_failure_cleans_up_without_starting_harness(self) -> None:
+        """A failure between key issuance and exec must unwind the whole run."""
+        def stop(handles: dict) -> None:
+            self.assertTrue(handles["advance_gate"].is_set())
+            raise RuntimeError("stop before exec")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeDockerCLI()
+            orch = _LoopbackOrchestrator(docker=fake, attest_fn=_pass_attest)
+            with self.assertRaisesRegex(RuntimeError, "stop before exec"):
+                orch.run(docker_driver.RunConfig(task_id="hook", state_dir=tmp), on_ready_hook=stop)
+            self.assertFalse(fake.unpaused)
+            self.assertFalse(fake.containers)
+            self.assertFalse(fake.networks)
 
     def test_failed_container_launch_still_cleans_up_by_name_and_network(self):
         removed_containers: list[str] = []
