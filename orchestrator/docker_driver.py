@@ -68,6 +68,9 @@ from policy.profiles.compiler import Artifact, compile_profile, verify_profile
 DEFAULT_IMAGE = "agent-sandbox/base:dev"
 DEFAULT_VERIFIER_IMAGE = "agent-sandbox/verifier:dev"
 DEFAULT_STATE_DIR = Path("out/sandbox-state")
+# L2: under runsc, --pids-limit counts the Sentry's host tasks, so about 50 sandboxed processes end the
+# sandbox. RLIMIT_NPROC turns a burst into EAGAIN instead. Pi passed a full suite at 32 and hung at 8.
+HELD_NPROC_LIMIT = 32
 DEFAULT_MODES = ("benign", "streaming", "secret_leak", "prompt_injection", "boundary_probe")
 DATA_CLASS_PROFILES = {
     "synthetic": "benchmark-unarmed",
@@ -791,6 +794,7 @@ class DockerCLI:
             "--security-opt=no-new-privileges:true",
             "--user", f"{spec.uid}:{spec.gid}",
             "--pids-limit", "128",
+            "--ulimit", f"nproc={HELD_NPROC_LIMIT}:{HELD_NPROC_LIMIT}",
             "--memory", "512m",
             "--cpus", "2",
             "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={spec.tmp_mib}m",
