@@ -1031,6 +1031,15 @@ def _nonneg_finite_num(val) -> float | None:
     return None
 
 
+def _sampled_num(val) -> int | float | None:
+    """A sampling value as sent; penalties and seeds may be negative."""
+    if type(val) is int:
+        return val
+    if type(val) is float and math.isfinite(val):
+        return val
+    return None
+
+
 def _call_details(ev: dict) -> dict:
     """Upstream diagnostics the gateway attached to an allowed call; None when absent."""
     fin, timings = ev.get("gen_ai.response.finish_reasons"), ev.get("upstream.timings")
@@ -1040,6 +1049,10 @@ def _call_details(ev: dict) -> dict:
         "reasoning": count(ev.get("gen_ai.usage.reasoning_tokens")),
         "temperature": _nonneg_finite_num(ev.get("gen_ai.request.temperature")),
         "top_p": _nonneg_finite_num(ev.get("gen_ai.request.top_p")),
+        "frequency_penalty": _sampled_num(ev.get("gen_ai.request.frequency_penalty")),
+        "presence_penalty": _sampled_num(ev.get("gen_ai.request.presence_penalty")),
+        "seed": _sampled_num(ev.get("gen_ai.request.seed")),
+        "top_k": _sampled_num(ev.get("gen_ai.request.top_k")),
         "cached": count(ev.get("gen_ai.usage.cached_tokens")),
         "upstream": ({k: v for k, v in timings.items() if type(k) is str and len(k) <= 32
                       and _nonneg_finite_num(v) is not None} or None) if isinstance(timings, dict) else None,
@@ -1395,6 +1408,9 @@ def read_gateway_audit(
                    "ttft_ms": slot["ttft_ms"], "barrier_ms": slot["barrier_ms"],
                    "latency_ms": slot["latency_ms"], "finish": slot["finish"],
                    "temperature": slot["temperature"], "top_p": slot["top_p"],
+                   "frequency_penalty": slot["frequency_penalty"],
+                   "presence_penalty": slot["presence_penalty"], "seed": slot["seed"],
+                   "top_k": slot["top_k"],
                    "cache_state": prompt_cache_state(slot["cached"], slot["upstream"]),
                    "reasoning": slot["reasoning"], "cached": slot["cached"], "upstream": slot["upstream"]}
                   for req_id, slot in requests_by_id.items()],
