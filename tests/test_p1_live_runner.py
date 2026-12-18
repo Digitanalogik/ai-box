@@ -50,6 +50,19 @@ class P1LiveRunnerTests(unittest.TestCase):
                 _qwen_body(json.dumps({**fixture, **override}).encode(), limits)
 
 
+    def test_provider_never_warms_an_evicted_or_unknown_model_for_final_telemetry(self):
+        from tools import m2_d1_spike as spike
+        before = {"state": "resident", "prompt_tokens_total": 3.0}
+        metrics = b'vllm:prompt_tokens_total{model_name="qwen4",engine="0"} 8\n'
+        for health in (b'{"models":{"qwen4":"cold"}}', b'{"models":{"qwen4":"loading"}}', None):
+            with self.subTest(health=health), mock.patch.object(
+                spike, "_radiance", side_effect=[metrics, health]
+            ) as get:
+                report = spike._provider("k", before)
+                self.assertEqual([call.args[0] for call in get.call_args_list], ["/metrics", "/health"])
+                self.assertIsNone(report["model_file"])
+                self.assertEqual(report["delta"], {"prompt_tokens_total": 5.0})
+
     def test_provider_telemetry_is_bounded_and_host_records_actual_usage(self):
         from tools import m2_d1_spike as spike
         hostile = {"choices": {"finish_reason": "x"}, "timings": {"ttft_ms": float("nan"), "total_ms": -1,
@@ -81,7 +94,7 @@ class P1LiveRunnerTests(unittest.TestCase):
                       b'radiance_fleet_wait_seconds_bucket{model="qwen4",le="1"} 1\n' + engine(100, 1).encode(),
                       b'{"models":{"qwen4":"cold"}}', engine(137, 2).encode() +
                       b'radiance_fleet_loads_total{model="qwen4"} 1\nradiance_fleet_vram_bytes{model="qwen4"} 7\n',
-                      b'{"models":{"qwen4":"warm"}}', b'{"root":"/srv/m/q.rad","max_model_len":8}',
+                      b'{"models":{"qwen4":"resident"}}', b'{"root":"/srv/m/q.rad","max_model_len":8}',
                       b'{"model_path":"/srv/m/q.rad","total_slots":1,"default_generation_settings":'
                       b'{"n_ctx":8,"params":{"temperature":1.0}}}'])
         with mock.patch.object(spike, "_radiance", side_effect=lambda *_a, **_k: next(pages)):
@@ -92,7 +105,7 @@ class P1LiveRunnerTests(unittest.TestCase):
         self.assertEqual((seen["model_file"], seen["n_ctx"], seen["after"]["vram_bytes"]), ("q.rad", 8, 7.0))
         self.assertEqual(seen["delta"], {"loads_total": 1.0, "prompt_tokens_total": 37.0, "requests_stop_total": 1.0})
         self.assertEqual((seen["state_before"], seen["state_after"], seen["defaults"]["temperature"]),
-                         ("cold", "warm", 1.0))
+                         ("cold", "resident", 1.0))
         # The engine counters settle a session only when every token and outcome is the host's own.
         rows = [{"tokens": [37, 28], "cached": None, "finish": ["stop"]}]
         exact = {"prompt_tokens_total": 37.0, "generated_tokens_total": 28.0, "cached_tokens_total": 0.0,

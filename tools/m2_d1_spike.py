@@ -367,8 +367,12 @@ def _provider(key, before):
     Self-reported by the service. A failure here never costs the reconciled calls."""
     try:
         after = _fleet(key)
-        model = json.loads(_radiance("/v1/models/qwen4", key) or b"{}")
-        props = json.loads(_radiance("/props?model=qwen4", key) or b"{}")
+        # /props can load a cold model. Keep counter deltas even when identity
+        # is unavailable, including final telemetry after an interrupted run.
+        model, props = {}, {}
+        if after.get("state") == "resident":
+            model = json.loads(_radiance("/v1/models/qwen4", key) or b"{}")
+            props = json.loads(_radiance("/props?model=qwen4", key) or b"{}")
         settings = props.get("default_generation_settings") or {}
         sampling = settings.get("params") or {}
         return dict(
