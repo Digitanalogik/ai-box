@@ -199,7 +199,8 @@ gateway with the `coder` alias, a 65,536-token context and 2,048 output tokens.
 It turns off the title request, automatic summaries, project instruction files,
 the official DeepSeek routes, uploads, telemetry, and the web tools (`D10`). By
 owner decision (2026-12-18), dsh keeps its other default tools, so it offers more
-tools than the other clients. Record the list on the wire. The wrapper selects
+tools than the other clients, 22 in the [scripted S1](../../docs/results/ds-s1-02.md).
+Record the list on the wire. The wrapper selects
 `danger-full-access`: dsh's own sandbox needs bubblewrap or Landlock, and its
 approval prompts have no channel in headless mode. The container is the boundary.
 
