@@ -27,10 +27,10 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
 (single-run revocable platform virtual key, unconditionally redacted by the
-gateway, `I1`), and `OPENAI_MODEL=coder` (logical alias only). Wrapper-declared
-env disables telemetry, auto-update, and direct web-fetch tools (`D10`):
+gateway, `I1`), and `OPENAI_MODEL=coder` (logical alias only). The registry sets
 `DO_NOT_TRACK=1`, `<HARNESS>_TELEMETRY_DISABLED=1`,
-`<HARNESS>_AUTO_UPDATE_DISABLED=1`, `SANDBOX_DISABLE_WEB_FETCH=1`.
+`<HARNESS>_AUTO_UPDATE_DISABLED=1` and `SANDBOX_DISABLE_WEB_FETCH=1` by
+convention. Check each CLI's actual controls and observed connections (`D10`).
 
 `registry.py` is the single source of truth: `get(harness_id)` / `all_specs()`
 return deep-copied deterministic launch specs (image, entrypoint, env,
@@ -135,6 +135,9 @@ Use the same host pilot command with `--harness goose` and a fresh run ID.
 `goose run --no-session` uses a fresh temporary data root, a fixed image
 recipe and the registry's standard task instruction. The pinned OpenAI
 provider reads the virtual key and gateway URL from the launch environment.
+Goose 1.64.0 uses `GOOSE_TELEMETRY_ENABLED=false`, `GOOSE_DISABLE_SESSION_NAMING=true`
+and `GOOSE_DISABLE_KEYRING=1`. Its generic telemetry and update flags do not
+establish offline behavior. Verify startup traffic in the NIC-less VM.
 The recipe limits the developer extension to `shell`, `edit`, `write` and
 `tree`. Goose also advertises its built-in `load_skill` tool. Check for five
 tools on the wire and record any skill calls separately. The client can read
