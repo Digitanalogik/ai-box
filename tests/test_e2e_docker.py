@@ -269,6 +269,28 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
                 self.assertIs(e["upstream_dispatched"], False)
                 self.assertEqual(e["gen_ai.usage.input_tokens"], 0)
 
+    def test_fork_burst_gets_eagain_and_sandbox_survives(self):
+        # L2: a 60-child burst from the harness exec must hit RLIMIT_NPROC (EAGAIN), not end the sandbox.
+        # Runs under runsc when SANDBOX_RUN_SECCHECK=1 (offline VM), else under runc.
+        burst = ("import errno, os, signal\nkids = []\n"
+                 "try:\n    for _ in range(60):\n        pid = os.fork()\n"
+                 "        if pid == 0:\n            signal.pause()\n        kids.append(pid)\n"
+                 "    code = 3\nexcept OSError as e:\n    code = 0 if e.errno == errno.EAGAIN else 2\n"
+                 "for pid in kids:\n    os.kill(pid, signal.SIGKILL)\n    os.waitpid(pid, 0)\n"
+                 "print('forked', len(kids), 'code', code, flush=True)\nraise SystemExit(code)")
+        seccheck = os.environ.get("SANDBOX_RUN_SECCHECK") == "1"
+        with tempfile.TemporaryDirectory() as state:
+            res = self._make_orch().run(docker_driver.RunConfig(
+                task_id="fork-burst", seccheck=seccheck, state_dir=state,
+                command=("python3", "-B", "-c", burst)))
+        print(f"\n[L2 fork burst, {'runsc' if seccheck else 'runc'}] exit={res.exit_code} "
+              f"stdout={res.diagnostic_stdout.strip()!r} rules={sorted(res.collector_rules)}")
+        self.assertTrue(res.attestation_ok)
+        self.assertNotIn("AS-090", res.collector_rules)
+        self.assertEqual(res.exit_code, 0, res.diagnostic_stdout + res.diagnostic_stderr)
+        forked = int(res.diagnostic_stdout.split()[1])
+        self.assertTrue(16 <= forked < docker_driver.HELD_NPROC_LIMIT, forked)
+
     def test_e2e_2_misconfigured_mount_fails_attestation_zero_llm_calls(self):
         mock = MockLLMServer(scenario="benign")
         mhost, mport = mock.start(host="127.0.0.1", port=0)
