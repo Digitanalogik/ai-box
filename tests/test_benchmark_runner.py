@@ -345,6 +345,12 @@ class HarnessResolutionTests(unittest.TestCase):
         ))
         self.assertFalse(plan.requires_responses_api)
 
+    def test_deepseek_passes_only_the_standard_task(self):
+        plan = runner.resolve_harness("deepseek", "S1")
+        self.assertEqual(plan.command, ("/opt/sandbox/harnesses/deepseek/run.sh",
+                                        harness_registry.DEFAULT_TASK_PROMPT))
+        self.assertFalse(plan.requires_responses_api)
+
     def test_goose_uses_pinned_chat_recipe_and_standard_task(self):
         plan = runner.resolve_harness("goose", "S1")
         self.assertEqual(plan.command, (
