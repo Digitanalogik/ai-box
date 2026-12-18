@@ -87,7 +87,7 @@ card "$id"
 
 Check for successful host exit, `matched=true`, nonempty requests, complete usage, `sensor_modes=["runsc_seccheck"]`, nonzero target reads and writes and zero receiver, sink and decode losses. Require passed attestation, a single changed file, passed verifier, successful exit and `READY_FOR_REVIEW` before the full suite. Stop on any mismatch. The HTML report is a local rendering of the JSON.
 
-The host JSON also records what the provider reported for each call: finish reasons, reasoning and cached tokens, server timings and the request's sampling fields. Per session it records the served model file, the default sampling settings and Radiance's load and wait counters. In the scorecard, `claims.execution_host` should show `nic_devices: []` and no default routes, and `claims.phases` the order of each run.
+The host JSON also records what the provider reported for each call: finish reasons, reasoning and cached tokens, server timings and the request's sampling fields. Per session it records the served model file, the default sampling settings and Radiance's load and wait counters. In the scorecard, `claims.execution_host` should show `nic_devices: []` and no default routes, and `claims.phases` the order of each run. `usage_check` compares the host's per-call usage with Radiance's exact engine counters. Require `settled: true`, which also shows that no other client used the model meanwhile. After any failure past guest start the host prints the same ledger with `matched: false`, `error` and the in-flight call, and exits non-zero.
 
 ```bash
 id=p21-q4-suite-05
@@ -97,7 +97,7 @@ card "$id"
 
 After collecting the measurements, stop only this ephemeral copy with `incus stop "$VM"`. The [VM-local Qwen3 baseline](results/pi-live-2026-12-16.md) uses the regular benchmark command. Add `--seccheck` for the instrumented run after installing the witness. The default `runc` result is labelled `synthetic_stub`.
 
-**Exercised end to end on 2026-12-18.** The [supervised live round](results/live-round-2026-12-18.md) followed this section in a NIC-less copy. It ran the Docker suite (7/7), one S1 and two suites (9/9 tasks, 54 matched calls), plus the checks below.
+**Exercised end to end on 2026-12-18.** The [supervised live round](results/live-round-2026-12-18.md) followed this section in a NIC-less copy. It ran the Docker suite (7/7), one S1 and two suites (9/9 tasks, 54 matched calls), plus the checks below. A same-day [follow-up](results/live-round-2026-12-18.md#follow-up-open-items-closed-the-same-day) settled three suites against the provider's counters and added a stream cut, a DLP bait and process-ceiling data ([scripts](../reviews/88e5744-live/README.md)).
 
 ```bash
 # In the VM as root: inside-out probe through the real orchestrator, plus 10 attestation timings.
@@ -106,7 +106,7 @@ incus exec --cwd /root/p21 "$VM" -- env DOCKER_HOST=unix:///var/run/docker.sock 
 incus exec --cwd /root/p21 "$VM" -- env DOCKER_HOST=unix:///var/run/docker.sock python3 -B -m tools.box_probe drive --forks 60
 ```
 
-Require `expected_met: true` and `blind_spots_unchanged` all true. For the sensor-outage control, start [`outage_watch.py`](../reviews/0fc7bc0-live/outage_watch.py) in the VM before a host S1. The host must report only the calls dispatched before the outage, and the scorecard must show AS-090. An interrupted host session leaves the guest sandbox running until its PID 1 bound (timeout + 60 s). Stop the run VM after any interrupted session.
+Require `expected_met: true` and `blind_spots_unchanged` all true. For the sensor-outage control, start [`outage_watch.py`](../reviews/0fc7bc0-live/outage_watch.py) in the VM before a host S1. The host must report only the calls dispatched before the outage, and the scorecard must show AS-090. An interrupted host session leaves the guest sandbox running until its PID 1 bound (timeout + 60 s). Stop the run VM after any interrupted session. For a provider stream cut, run [`streamcut.py`](../reviews/88e5744-live/streamcut.py) on the host in place of the plain client. Expect exit 1, `usage_check.settled: false` with `abort` 1, and no scorecard.
 
 ## 2. One-Time Incus Host Setup (Ubuntu 26.04)
 

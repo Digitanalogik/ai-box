@@ -1,0 +1,119 @@
+{
+  "run_id": "lr2-q4-cut-01",
+  "matched": false,
+  "requests": [
+    {
+      "scenario": "S1",
+      "request": "5667291a0e1ebc0b",
+      "tokens": [
+        1347,
+        37
+      ],
+      "ttft_ms": 21,
+      "elapsed_ms": 186,
+      "headers_ms": 1,
+      "req": {
+        "bytes": 5452,
+        "messages": 2,
+        "tools": 4,
+        "max_tokens": 2048,
+        "stream": true,
+        "temperature": null,
+        "top_p": null,
+        "seed": null,
+        "reasoning_effort": null
+      },
+      "finish": [
+        "tool_calls"
+      ],
+      "reasoning": 10,
+      "cached": 1344,
+      "server": {
+        "prompt_n": 3,
+        "prompt_ms": 17.877,
+        "predicted_n": 37,
+        "predicted_ms": 167.138,
+        "ttft_ms": 18.863,
+        "total_ms": 186.001,
+        "cache_n": 1344,
+        "draft_n": 32,
+        "draft_n_accepted": 20,
+        "preempted_ms": 0.0
+      },
+      "fingerprint": "radiance-2.5.0"
+    }
+  ],
+  "gpu_samples": 7,
+  "provider": {
+    "model_file": "qwen4-35b-a3b-iq4r-v4.rad",
+    "max_model_len": 262144,
+    "n_ctx": 262144,
+    "total_slots": 1,
+    "build": "radiance 2.5.0",
+    "defaults": {
+      "temperature": 1.0,
+      "top_k": 20,
+      "top_p": 0.949999988079071,
+      "min_p": 0.0
+    },
+    "state_before": "resident",
+    "state_after": "resident",
+    "delta": {
+      "wait_seconds_sum": 0.0,
+      "wait_seconds_count": 2.0,
+      "loads_total": 0.0,
+      "unloads_total": 0.0,
+      "parks_total": 0.0,
+      "load_failures_total": 0.0,
+      "cached_tokens_total": 2688.0,
+      "prompt_tokens_total": 2862.0,
+      "generated_tokens_total": 56.0,
+      "requests_stop_total": 0.0,
+      "requests_length_total": 0.0,
+      "requests_tool_calls_total": 1.0,
+      "requests_abort_total": 1.0,
+      "requests_error_total": 0.0,
+      "disconnects_total": 1.0
+    },
+    "after": {
+      "model_resident": 1.0,
+      "vram_bytes": 24466729480.0,
+      "load_seconds": 8.49072
+    }
+  },
+  "gpu_sample_interval_ms": 200,
+  "usage_check": {
+    "host": {
+      "prompt": 1347,
+      "generated": 37,
+      "cached": 1344,
+      "tool_calls": 1
+    },
+    "server": {
+      "cached": 2688,
+      "prompt": 2862,
+      "generated": 56,
+      "tool_calls": 1,
+      "abort": 1
+    },
+    "unaccounted": {
+      "prompt": 1515,
+      "generated": 19,
+      "cached": 1344,
+      "abort": 1
+    },
+    "disconnects": 1,
+    "settled": false
+  },
+  "gpu_busy_mean_pct": 16.29,
+  "vram_total_bytes": 34208743424,
+  "gpu_busy_peak_pct": 93,
+  "vram_peak_bytes": 26043338752,
+  "error": "IncompleteRead: IncompleteRead(0 bytes read)",
+  "inflight": {
+    "scenario": "S1",
+    "request": "76d1b6fa1b1463ee",
+    "relayed_bytes": 1133,
+    "ttft_ms": 91
+  }
+}

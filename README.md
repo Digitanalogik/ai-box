@@ -35,7 +35,7 @@ An isolated, observable execution environment and behavioral benchmark platform 
 | **M2 · Incus KVM `runsc` / `D1` spike** | **Done** | [ADR-0001](docs/adr/0001-runtime-d1-decision.md) selected gVisor + seccheck. The initial [D1 experiment](docs/results/d1-gvisor-spike-2026-12-16.md) used a separate workload. |
 | **P1 · First real harness** | **Done** | Runner gates merged in `8871259`. Pi integration and both suites merged in `1f7f52e`. See [the evidence](docs/results/pi-study-2026-12-16.md). |
 | **P2.1 · Live Pi observations** | **Done** | [Host Qwen4, runsc and seccheck](docs/results/p21-study.md) in the offline VM lab. |
-| **Supervised live round** | **Run, awaiting review** | [NIC-less run VM, calibration, inside-out probe and failure handling](docs/results/live-round-2026-12-18.md). Owner decisions `L1`–`L5` in [P2.8](docs/ROADMAP.md). |
+| **Supervised live round** | **Run, awaiting review** | [NIC-less run VM, calibration, inside-out probe and failure handling](docs/results/live-round-2026-12-18.md), with a follow-up on usage settlement, live DLP and a stream cut. Owner decisions `L1`–`L6` in [P2.8](docs/ROADMAP.md). |
 | **M4 · Enterprise Kubernetes** | **FROZEN (Future Vision)** | Static/Tier-1 artifacts (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) frozen per `AGENTS.md` §4 #1 until PoC v1 completes `>=10` consecutive real live VM runs and a real target cluster or sponsor exists. |
 
 Start with the single active execution tracker in [docs/ROADMAP.md](docs/ROADMAP.md) (especially §5) and the routing map in [docs/README.md](docs/README.md).
