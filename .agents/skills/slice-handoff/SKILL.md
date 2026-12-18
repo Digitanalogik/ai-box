@@ -22,7 +22,7 @@ git diff --check master..HEAD
 - Confirm linear commit history on `feat/<slice>` (no merge commits).
 
 ## 2. Local Automated Verification
-- Run `make check` (all Tier-1 unit, contract, worktree, and link tests + HTML roadmap build must pass in `<5 s`).
+- Run `make check` (all Tier-1 unit, contract, worktree, and link tests + HTML roadmap build must pass, typically in about 5 seconds).
 - Run your slice's dedicated test module(s) with `-v`.
 - Execute and paste output from at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command) for runtime/gateway/export/runner slices. Say `"not run"` for anything not executed.
 
