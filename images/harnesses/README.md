@@ -1,9 +1,10 @@
 # Pluggable Harness Wrappers (M3.1)
 
 `images/harnesses/` packages the standardized container wrappers for
-**Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose**, **DeepSeek Harness** and **Vibe**, plus
-the fail-closed launch-spec registry (`registry.py`) and the shared hardened
-launcher (`launcher.py`) used as the container entrypoint chain.
+**Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose**, **DeepSeek Harness**,
+**Vibe** and **Cline**, plus the fail-closed launch-spec registry (`registry.py`)
+and the shared hardened launcher (`launcher.py`) used as the container
+entrypoint chain.
 
 Every wrapper derives `FROM agent-sandbox/base:dev`, ends as non-root
 `USER 10001:10001`, and stays read-only-rootfs compatible (`HOME=/tmp/sandbox-home`,
@@ -16,6 +17,8 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 ## 1. Wrapper Contract
 
+[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. The 2,048 settings below describe the wrappers before [M3.19](../../docs/ROADMAP.md#56-tagged-harness-benchmark). Rebuild changed images and verify each request in S1.
+
 | Harness | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
 | `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
@@ -25,6 +28,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
 | `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
 | `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | `false` |
+| `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | `false` |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -262,6 +266,52 @@ latest Vibe accepts for this window, and caps a summary at 2,048 tokens.
 instead of silent retries. Check startup traffic in the NIC-less VM and
 reconcile gateway calls, host dispatches and provider usage before the
 S1–S4 pilot. See the [protocol study](../../docs/results/vibe-design-2026-12-19.md).
+
+### Cline CLI (M3.15)
+
+Cline 3.0.77 ships its Linux binary as the separate npm platform package
+`@cline/cli-linux-x64`, a self-contained Bun-compiled executable, so the build
+stages one tarball and installs `bin/cline`; no Node or Bun runtime is needed.
+Stage `cline-linux-x64-3.0.77.tar.gz` (the npm tarball of that package) in the
+preparation VM's `images/harnesses/` directory, outside the checkout on the
+host. The build checks the pinned SHA-256
+`6f9f6e3f7aae2b1a68a1fdfddcfa59c1326931e9ca8dfd80e8ef0cc7a60e43f2` before
+extraction.
+
+```bash
+docker build --network=none --build-arg CLINE_VERSION=3.0.77 \
+    -t agent-sandbox/harness-cline:dev \
+    -f images/harnesses/cline/Dockerfile images/harnesses
+```
+
+In a new NIC-less copy, repeat the version check above with
+`/usr/local/bin/cline` and `agent-sandbox/harness-cline:dev`. Expect `3.0.77`.
+Use the same host pilot command with `--harness cline` and a fresh run ID.
+
+**Wire cap (resolved, owner decision 2026-12-19):** Cline 3.0.77 cannot declare a
+per-model output cap (flat 32,000 default budget; `settings.maxTokens` ignored;
+a `knownModels` cap omits the field), so the gateway and dev-strict profile
+caps were raised to 32,000 and the wrapper's declared cap matches the wire.
+Discovery matrix and wire facts: [protocol study §6](../../docs/results/cline-design-2026-12-19.md).
+
+`cline "<task>"` runs one headless task and exits (yolo by default); the
+registry selects `-P openai-compatible -m coder --compaction off`. Each run
+gets a private `mktemp -d` directory: `run.sh` writes the provider entry and
+global settings there and points `CLINE_PROVIDER_SETTINGS_PATH` and
+`CLINE_GLOBAL_SETTINGS_PATH` at them (both overrides verified in 3.0.77), so
+the virtual key never lands in the image or a shared home. The provider entry
+is the shape `cline auth` writes, plus the 32,000-token output setting and the
+declared 131,072-token context; the global settings turn telemetry,
+auto-update and compaction off. The binary reads `DO_NOT_TRACK` and
+`CLINE_TELEMETRY_DISABLED`; `CLINE_TRUST_WORKSPACE=1` covers the
+non-interactive workspace check and `CLINE_LOG_ENABLED=0` keeps file logs
+off. Cline has no turn-limit flag, so the host's call limit and timeout are
+the only stoppers. Cline still contacts its servers for feature flags: prove
+the NIC-less run clean at S1, record the one-shot tool surface on the wire
+(the config catalog lists `fetch_web_content`, `spawn_agent`, `teams` and
+friends) and check that sub-agent and team tools stay off. Reconcile gateway
+calls, host dispatches and provider usage before the S1–S4 pilot. See the
+[protocol study](../../docs/results/cline-design-2026-12-19.md).
 
 ## 4. Verification Scope (`I10`)
 

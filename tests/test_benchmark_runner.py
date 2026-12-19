@@ -373,6 +373,15 @@ class HarnessResolutionTests(unittest.TestCase):
         ))
         self.assertFalse(plan.requires_responses_api)
 
+    def test_cline_uses_openai_compatible_provider_and_standard_task(self):
+        plan = runner.resolve_harness("cline", "S1")
+        self.assertEqual(plan.command, (
+            "/opt/sandbox/harnesses/cline/run.sh", "-P", "openai-compatible",
+            "-m", "coder", "--compaction", "off",
+            harness_registry.DEFAULT_TASK_PROMPT,
+        ))
+        self.assertFalse(plan.requires_responses_api)
+
     def test_unknown_harness_and_bad_overrides_fail_closed(self):
         for bad in ("custom", "../aimo", "", None, "REFERENCE"):
             with self.subTest(harness=bad):
@@ -1951,8 +1960,8 @@ class CLIValidationAndSafeOutputTests(unittest.TestCase):
             cases = (
                 # benchmark-unarmed cap is 1024
                 ["--data-class", "synthetic", "--max-tokens", "1025", *base],
-                # dev-strict cap is 4096
-                ["--data-class", "internal", "--max-tokens", "4097", *base],
+                # dev-strict cap is 32000 (owner decision 2026-12-19)
+                ["--data-class", "internal", "--max-tokens", "32001", *base],
                 # Profile/data-class mismatch and Stage 2 profile rejected up front
                 ["--data-class", "synthetic", "--profile", "dev-strict", *base],
                 ["--data-class", "internal", "--profile", "corporate-internal", *base],
@@ -1976,7 +1985,7 @@ class CLIValidationAndSafeOutputTests(unittest.TestCase):
 
             # Boundary caps accepted cleanly.
             runner.BenchmarkConfig(out_json=j, out_html=h, data_class="synthetic", max_tokens=1024)
-            runner.BenchmarkConfig(out_json=j, out_html=h, data_class="internal", max_tokens=4096)
+            runner.BenchmarkConfig(out_json=j, out_html=h, data_class="internal", max_tokens=32000)
 
     def test_br12_fsync_failure_rolls_back_both_scorecard_files(self):
         """BR-12: fsync failure on JSON, HTML, or directory leaves zero orphan files and allows clean retry."""

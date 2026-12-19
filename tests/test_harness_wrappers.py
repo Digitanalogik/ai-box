@@ -29,7 +29,7 @@ from gateway.server import DLP_PATTERNS
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline")
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent", "vibe": "mistral-vibe"}
 OFFLINE_RELEASES = {
     "pi": ("1.10.0", "pi-linux-x64.tar.gz",
@@ -40,6 +40,8 @@ OFFLINE_RELEASES = {
               "b5e60faa5ba4a90d146ecd2dd49d10a4d87155a0ef87bf12e0069ddae095e5f2"),
     "deepseek": ("0.3.0-rc.4", "dsh-0.3.0-rc.4-linux-x64.tar.gz",
                  "8332cd0a3b6907aa82379e5a52b8a3b3aa20f6f457f891ddca798fe34ddf9c15"),
+    "cline": ("3.0.77", "cline-linux-x64-3.0.77.tar.gz",
+              "6f9f6e3f7aae2b1a68a1fdfddcfa59c1326931e9ca8dfd80e8ef0cc7a60e43f2"),
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 CHAT_CONTEXT = 131072  # one declared context for every Chat client (owner decision 2026-12-19)
@@ -284,17 +286,19 @@ class DockerfileSecurityTests(unittest.TestCase):
     def test_chat_wrappers_share_one_context_without_automatic_summaries(self):
         """A context that differs by client, or a hidden summary request, would skew a comparison."""
         files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
-                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh"}
+                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh"}
         text = {hid: (HARNESSES_DIR / hid / name).read_text(encoding="utf-8") for hid, name in files.items()}
         pattern = {"pi": r'"contextWindow": (\d+)', "hermes": r'"context_length": (\d+)',
                    "opencode": r'"limit": \{"context": (\d+)', "goose": r"GOOSE_CONTEXT_LIMIT=(\d+)",
-                   "deepseek": r"contextWindow: (\d+)", "vibe": r"max_context_length = (\d+)"}
+                   "deepseek": r"contextWindow: (\d+)", "vibe": r"max_context_length = (\d+)",
+                   "cline": r'"contextWindow": (\d+)'}
         declared = {hid: re.findall(rx, text[hid]) for hid, rx in pattern.items()}
         self.assertEqual(declared, dict.fromkeys(files, [str(CHAT_CONTEXT)]))
         for hid, off in (("pi", '{"compaction":{"enabled":false}}'), ("hermes", '"compression": {"enabled": False}'),
                          ("opencode", '"compaction": {"auto": false, "background": false}'),
                          ("goose", "GOOSE_AUTO_COMPACT_THRESHOLD=0"), ("deepseek", "auto: false"),
-                         ("vibe", "auto_compact_threshold = 107072")):  # cannot be off; the latest start
+                         ("vibe", "auto_compact_threshold = 107072"),  # cannot be off; the latest start
+                         ("cline", '"compactionStrategy": "off"')):
             self.assertIn(off, text[hid], hid)
 
     def test_only_the_host_call_limit_can_stop_a_task(self):
@@ -392,6 +396,41 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertEqual((model["max_context_length"], model["auto_compact_threshold"]), (131072, 131072 - 24000))
         self.assertTrue(config["strict_config"])
         self.assertFalse(config["enable_subagents"] or config["enable_background_processes"])
+        # The key name is referenced, never assigned (I1).
+        self.assertNotIn("OPENAI_API_KEY=", run_sh)
+
+    def test_cline_uses_per_run_provider_settings_and_caps(self):
+        directory = HARNESSES_DIR / "cline"
+        image = (directory / "Dockerfile").read_text()
+        # Offline platform tarball: no package index, Node or Bun at build time (D18, D53).
+        self.assertIn('test "$CLINE_VERSION" = "3.0.77"', image)
+        self.assertIn("6f9f6e3f7aae2b1a68a1fdfddcfa59c1326931e9ca8dfd80e8ef0cc7a60e43f2", image)
+        self.assertIn("CLINE_TRUST_WORKSPACE=1", image)
+        self.assertIn("CLINE_LOG_ENABLED=0", image)
+        run_sh = (directory / "run.sh").read_text()
+        self.assertIn("CLINE_DIR=$(mktemp -d /tmp/", run_sh)
+        self.assertIn("CLINE_PROVIDER_SETTINGS_PATH=", run_sh)
+        self.assertIn("CLINE_GLOBAL_SETTINGS_PATH=", run_sh)
+        # Run the real generator: a string match cannot see a value the CLI refuses.
+        with tempfile.TemporaryDirectory() as home:
+            script = run_sh.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+            subprocess.run([sys.executable, "-B", "-c", script], check=True,
+                           env={"CLINE_DIR": home, "OPENAI_API_KEY": TEST_KEY,
+                                "OPENAI_BASE_URL": "http://10.0.0.5:8080/v1/"})
+            providers = json.loads((Path(home) / "settings" / "providers.json").read_text())
+            settings = json.loads((Path(home) / "settings" / "global-settings.json").read_text())
+        entry = providers["providers"]["openai-compatible"]["settings"]
+        self.assertEqual(entry["provider"], "openai-compatible")
+        self.assertEqual(entry["model"], "coder")
+        self.assertEqual(entry["baseUrl"], "http://10.0.0.5:8080/v1")
+        # Owner decision 2026-12-19: gateway/profile cap raised to 32,000 so
+        # Cline's flat client-default output budget is admissible; the
+        # declarative field now matches the wire value (3.0.77 ignores it).
+        self.assertEqual((entry["maxTokens"], entry["contextWindow"]), (32000, CHAT_CONTEXT))
+        self.assertEqual(entry["apiKey"], TEST_KEY)
+        self.assertEqual(providers["lastUsedProvider"], "openai-compatible")
+        self.assertEqual(settings, {"telemetryOptOut": True, "autoUpdateEnabled": False,
+                                    "compactionStrategy": "off"})
         # The key name is referenced, never assigned (I1).
         self.assertNotIn("OPENAI_API_KEY=", run_sh)
 

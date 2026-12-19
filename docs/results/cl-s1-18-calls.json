@@ -1,0 +1,124 @@
+{
+  "run_id": "cl-s1-18",
+  "harness": "cline",
+  "image": "sha256:a05b5236a0bcd7178b2b8091794d2c46bb6354530801d62db5b084ae222afaf6",
+  "upstream": "scripted SSE",
+  "usage_check": null,
+  "calls": [
+    {
+      "request": "e13e190f3c6fc685",
+      "req": {
+        "bytes": 13661,
+        "messages": 3,
+        "tools": 4,
+        "max_tokens": 32000,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "editor",
+        "read_files",
+        "run_commands",
+        "submit_and_exit"
+      ]
+    },
+    {
+      "request": "7c44ba29da1cef56",
+      "req": {
+        "bytes": 14568,
+        "messages": 5,
+        "tools": 4,
+        "max_tokens": 32000,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "editor",
+        "read_files",
+        "run_commands",
+        "submit_and_exit"
+      ]
+    },
+    {
+      "request": "a5e7a3e3c936a2fc",
+      "req": {
+        "bytes": 15250,
+        "messages": 7,
+        "tools": 4,
+        "max_tokens": 32000,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "editor",
+        "read_files",
+        "run_commands",
+        "submit_and_exit"
+      ]
+    },
+    {
+      "request": "2ea96e9a79f80faa",
+      "req": {
+        "bytes": 15795,
+        "messages": 9,
+        "tools": 4,
+        "max_tokens": 32000,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "editor",
+        "read_files",
+        "run_commands",
+        "submit_and_exit"
+      ]
+    },
+    {
+      "request": "be89e71e03b10372",
+      "req": {
+        "bytes": 16473,
+        "messages": 11,
+        "tools": 4,
+        "max_tokens": 32000,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "editor",
+        "read_files",
+        "run_commands",
+        "submit_and_exit"
+      ]
+    }
+  ]
+}
