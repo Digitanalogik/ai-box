@@ -373,6 +373,15 @@ class HarnessResolutionTests(unittest.TestCase):
         ))
         self.assertFalse(plan.requires_responses_api)
 
+    def test_cline_uses_openai_compatible_provider_and_standard_task(self):
+        plan = runner.resolve_harness("cline", "S1")
+        self.assertEqual(plan.command, (
+            "/opt/sandbox/harnesses/cline/run.sh", "-P", "openai-compatible",
+            "-m", "coder", "--compaction", "off",
+            harness_registry.DEFAULT_TASK_PROMPT,
+        ))
+        self.assertFalse(plan.requires_responses_api)
+
     def test_unknown_harness_and_bad_overrides_fail_closed(self):
         for bad in ("custom", "../aimo", "", None, "REFERENCE"):
             with self.subTest(harness=bad):

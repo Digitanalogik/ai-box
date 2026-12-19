@@ -227,7 +227,7 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 
 # Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
-RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe")
+RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline")
 # Per-task limits of the standard series. A larger task raises them on the command line, and
 # the host ledger records the values used. The budget reserves one token per request byte.
 BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
