@@ -173,6 +173,8 @@ P1.1–P1.5 merged in `8871259`. Step 4 completed in `1f7f52e` with two [Tier 3 
 
 **Scope and ownership.** Tatu assigns each slice and owns the VM and tag. Proposed leads below pair with one different reviewer. Pilot each adapter separately. Use the [runbook](testing.md#reproduce-the-pi-and-qwen4-experiment) and [protocol](harness-benchmark.md#tagged-comparison). Record the commit, command, evidence tier and next blocker here on integration.
 
+**Offline contracts (`b6ec98a`).** Qwen and GPT-6.2 Sol approved `f3b9964`. Tier 1 passed locally (620 tests, 10 skipped). The [feature push](https://github.com/Digitanalogik/ai-box/actions/runs/50483859049) passed `make check`, including the HTML roadmap build. Verify each published tip per the [handoff rule](../AGENTS.md#offline-contracts).
+
 **First round.** Prioritize M3.3 then M3.4 on the existing Chat Completions path. M3.16 is ready for its own S1 pilot. The Vibe adapter (M3.18) is merged with a passed scripted S1; schedule its live S1 in the pilot queue. M3.14 and M3.15 remain candidates. M3.5 Chat calibration is complete. Responses calibration and M3.6–M3.7 target a later release. M3.8 and M3.9 are deferred.
 
 | ID | Status | Milestone | Task | Paths and acceptance gate | Refs |
