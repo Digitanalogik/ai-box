@@ -28,7 +28,7 @@ class Profiles(unittest.TestCase):
     def test_floors(self):
         name = "dev-strict"
         for key, value in (("dlp_action", "warn"), ("network", "host"), ("rules", []),
-                           ("uid", 0), ("gid", 0), ("default_routes", True), ("rpm", True),
+                           ("uid", 0), ("gid", 0), ("default_routes", True), ("rpm", True), ("rpm", 241),
                            ("max_tokens", -1), ("writable", ["/proc"])):
             p = json.loads(compile_profile(name).canonical)["profile"]
             target = p["attestation"] if key in p["attestation"] else p

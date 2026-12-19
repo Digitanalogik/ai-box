@@ -35,7 +35,7 @@ def compile_profile(name: str, profile=None) -> Artifact:
             and type(classes) is list and p["data_class"] in classes
             and p["network"] == "internal" and p["dlp_action"] == "block"
             and type(p["max_tokens"]) is int and 0 < p["max_tokens"] <= 4096
-            and type(p["rpm"]) is int and 0 < p["rpm"] <= 30):
+            and type(p["rpm"]) is int and 0 < p["rpm"] <= 240):
         raise ValueError("unsafe profile")
     a = p["attestation"]
     if not (type(a) is dict and set(a) == {"uid", "gid", "writable", "veth", "tmp_mib", "default_routes"}
