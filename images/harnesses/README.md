@@ -361,7 +361,7 @@ Run the orchestrator as root inside the disposable VM. It assigns staged
 workspace files to the configured agent UID and GID so Qwen can restore file
 modes. Unprivileged staging leaves ownership unchanged and can still produce
 [QC-01](../../docs/results/qc-s1-07.md). Check tool replies, the four local
-tools, 2,048-token cap, sampling, background connections and usage
+tools, 32,000-token cap, sampling, background connections and usage
 reconciliation before trying a suite.
 
 ## 4. Verification Scope (`I10`)

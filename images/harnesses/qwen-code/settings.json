@@ -24,7 +24,7 @@
       "envKey": "OPENAI_API_KEY",
       "generationConfig": {
         "contextWindowSize": 131072,
-        "samplingParams": {"max_tokens": 2048, "temperature": 0, "top_p": 1}
+        "samplingParams": {"max_tokens": 32000, "temperature": 0, "top_p": 1}
       }
     }]
   },

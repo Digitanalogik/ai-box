@@ -262,7 +262,7 @@ class DockerfileSecurityTests(unittest.TestCase):
             "id": "coder", "baseUrl": "$OPENAI_BASE_URL", "envKey": "OPENAI_API_KEY",
             "wireApi": "chat-completions",
             "generationConfig": {"contextWindowSize": CHAT_CONTEXT,
-                                 "samplingParams": {"max_tokens": 2048, "temperature": 0, "top_p": 1}},
+                                 "samplingParams": {"max_tokens": CHAT_OUTPUT_LIMIT, "temperature": 0, "top_p": 1}},
         }]})
         self.assertEqual(settings["tools"]["core"], ["read_file", "edit", "write_file", "run_shell_command"])
         # These tools were still advertised on the first S1 despite tools.core.
@@ -346,11 +346,12 @@ class DockerfileSecurityTests(unittest.TestCase):
     def test_chat_wrappers_share_one_output_limit(self):
         """ADR-0005: one per-call output ceiling for every Chat client; Cline is the control."""
         files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
-                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh"}
+                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh",
+                 "qwen-code": "settings.json"}
         pattern = {"pi": r'"maxTokens": (\d+)', "hermes": r'"max_tokens": (\d+)',
                    "opencode": r'"output": (\d+)', "goose": r"GOOSE_MAX_TOKENS=(\d+)",
                    "deepseek": r"maxTokens: (\d+)", "vibe": r"agent_max_output_tokens = (\d+)",
-                   "cline": r'"maxTokens": (\d+)'}
+                   "cline": r'"maxTokens": (\d+)', "qwen-code": r'"max_tokens": (\d+)'}
         for hid, rx in pattern.items():
             text = (HARNESSES_DIR / hid / files[hid]).read_text(encoding="utf-8")
             with self.subTest(harness=hid):
