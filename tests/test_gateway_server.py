@@ -162,6 +162,29 @@ def _unix_req(sock_path: str, method: str, path: str, payload: dict | None = Non
 
 
 class ReplayedToolCallTests(unittest.TestCase):
+    def test_chat_rebuild_preserves_reasoning_and_only_forwards_request_fields(self):
+        call = {"id": "c1", "function": {"name": "lookup", "arguments": "{}"}}
+        definition = {"name": "lookup", "parameters": {}, "strict": False}
+        reply = {"role": "tool", "tool_call_id": "c1", "content": "ok"}
+        request = {
+            "model": "coder", "max_completion_tokens": 64, "temperature": None,
+            "messages": [
+                {"role": "assistant", "content": None, "reasoning_content": "plan",
+                 "refusal": None, "tool_calls": [dict(call, index=0)]},
+                reply,
+            ],
+            "tools": [{"type": "function", "function": dict(definition, description=None)}],
+        }
+        expected = {
+            "messages": [
+                {"role": "assistant", "content": "", "reasoning_content": "plan",
+                 "tool_calls": [dict(call, type="function")]},
+                reply,
+            ],
+            "tools": [{"type": "function", "function": definition}],
+        }
+        self.assertEqual(rebuild_openai(request, load_config()["limits"]), (expected, 64))
+
     def test_stream_index_on_replayed_tool_calls_is_checked_and_dropped(self):
         # Mistral Vibe 3.2.7 sends every earlier tool call back with its stream position.
         def body(**extra):

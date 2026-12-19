@@ -868,7 +868,7 @@ class DockerCLI:
         baseline_tests: Path | None = None,
     ) -> dict:
         args = [
-            "run", "--rm",
+            "run", "--rm", "--init",  # Reap orphaned test children before the verifier checks the group.
             "--network", "none",
             "--ipc=none",
             "--read-only",

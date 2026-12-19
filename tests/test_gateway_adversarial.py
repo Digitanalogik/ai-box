@@ -185,6 +185,27 @@ def _send_raw_http(host: str, port: int, payload: bytes) -> bytes:
         return b"".join(chunks)
 
 
+class ChatValidationOrderTests(unittest.TestCase):
+    def test_first_refusal_preserves_code_and_field_path(self):
+        messages = [{"role": "user", "content": "x"},
+                    {"role": "assistant", "tool_calls": [{"index": True, "type": "other"}]}]
+        request = {"messages": messages, "tools": [None], "temperature": -1}
+        cases = (
+            ({"max_tokens": None, "max_completion_tokens": 1}, "conflicting_max_tokens",
+             "specify at most one of max_tokens or max_completion_tokens"),
+            ({"max_tokens": None}, "invalid_max_tokens", "max_tokens must not be null"),
+            ({"stream_options": {"include_usage": 1}}, "invalid_value", "stream_options.include_usage must be a boolean"),
+            ({}, "invalid_value", "messages[1].tool_calls[0].index must be a non-negative integer"),
+            ({"messages": messages[:1]}, "invalid_value", "tools[0]: must be an object"),
+        )
+        for overrides, code, message in cases:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(gw_server.Refused) as exc:
+                    gw_server.rebuild_openai(request | overrides, load_config()["limits"])
+                error = exc.exception
+                self.assertEqual((error.status, error.code, error.message), (400, code, message))
+
+
 class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

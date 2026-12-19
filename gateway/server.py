@@ -316,6 +316,103 @@ _OPENAI_NULLABLE_OPT = frozenset({
 })
 
 
+def _openai_max_out(req: dict, limits: dict) -> int:
+    if "max_tokens" in req and "max_completion_tokens" in req:
+        raise Refused(400, "conflicting_max_tokens", "specify at most one of max_tokens or max_completion_tokens")
+    field = "max_completion_tokens" if "max_completion_tokens" in req else "max_tokens"
+    if field in req and req[field] is None:
+        raise Refused(400, "invalid_max_tokens", f"{field} must not be null")
+    return _validate_max_tokens(req.get(field), limits)
+
+
+def _openai_tool_call(call: dict, where: str) -> dict:
+    _check_unknown(call, {"id", "type", "function", "index"}, where)
+    # Vibe replays the stream delta's position. Validate it, never forward it.
+    if "index" in call and (type(call["index"]) is not int or call["index"] < 0):
+        raise Refused(400, "invalid_value", f"{where}.index must be a non-negative integer")
+    if call.get("type", "function") != "function":
+        raise Refused(400, "tool_type_not_allowed", f"{where}: only function tool calls")
+    fn = call.get("function")
+    _check_unknown(fn, {"name", "arguments"}, f"{where}.function")
+    if type(fn.get("name")) is not str or type(fn.get("arguments")) is not str:
+        raise Refused(400, "invalid_value", f"{where}.function name and arguments must be strings")
+    if type(call.get("id")) is not str:
+        raise Refused(400, "invalid_value", f"{where}.id must be a string")
+    return {
+        "id": call["id"],
+        "type": "function",
+        "function": {"name": fn["name"], "arguments": fn["arguments"]},
+    }
+
+
+def _openai_assistant_message(message: dict, where: str) -> dict:
+    _check_unknown(message, {"role", "content", "tool_calls", "name", "refusal", "reasoning_content"}, where)
+    for field in ("refusal", "reasoning_content"):
+        value = message.get(field)
+        if value is not None and type(value) is not str:
+            raise Refused(400, "invalid_value", f"{where}.{field} must be a string or null")
+
+    content = message.get("content")
+    entry = {"role": "assistant", "content": "" if content is None else _text_parts(content, where)}
+    if message.get("reasoning_content") is not None:
+        entry["reasoning_content"] = message["reasoning_content"]
+    calls = message.get("tool_calls")
+    if calls is not None and type(calls) is not list:
+        raise Refused(400, "invalid_value", f"{where}.tool_calls must be a list")
+    if calls:
+        entry["tool_calls"] = [
+            _openai_tool_call(call, f"{where}.tool_calls[{j}]") for j, call in enumerate(calls)
+        ]
+    return entry
+
+
+def _openai_message(message: dict, where: str) -> dict:
+    if type(message) is not dict:
+        raise Refused(400, "invalid_messages", f"{where}: must be an object")
+    role = message.get("role")
+    if role in ("system", "developer", "user"):
+        _check_unknown(message, {"role", "content", "name"}, where)
+        if "content" not in message:
+            raise Refused(400, "invalid_content", f"{where}: missing content")
+        entry = {"role": role, "content": _text_parts(message["content"], where)}
+        if "name" in message:
+            if type(message["name"]) is not str:
+                raise Refused(400, "invalid_value", f"{where}.name must be a string")
+            entry["name"] = message["name"]
+        return entry
+    if role == "assistant":
+        return _openai_assistant_message(message, where)
+    if role == "tool":
+        _check_unknown(message, {"role", "content", "tool_call_id", "name"}, where)
+        if type(message.get("tool_call_id")) is not str or "content" not in message:
+            raise Refused(400, "invalid_value", f"{where}: tool_call_id and content required")
+        return {
+            "role": "tool",
+            "tool_call_id": message["tool_call_id"],
+            "content": _text_parts(message["content"], where),
+        }
+    raise Refused(400, "invalid_role", f"{where}: role {role!r} not accepted")
+
+
+def _openai_tool_definition(tool: dict, where: str) -> dict:
+    _check_unknown(tool, {"type", "function"}, where)
+    if tool.get("type") != "function":
+        raise Refused(400, "tool_type_not_allowed",
+                      f"{where}: only function tools; provider-side tools are refused")
+    fn = tool.get("function")
+    _check_unknown(fn, {"name", "description", "parameters", "strict"}, f"{where}.function")
+    if type(fn.get("name")) is not str or not fn["name"]:
+        raise Refused(400, "invalid_value", f"{where}.function.name must be a non-empty string")
+    if fn.get("description") is not None and type(fn["description"]) is not str:
+        raise Refused(400, "invalid_value", f"{where}.function.description must be a string")
+    if "parameters" in fn and type(fn["parameters"]) is not dict:
+        raise Refused(400, "invalid_value", f"{where}.function.parameters must be an object")
+    if "strict" in fn and type(fn["strict"]) is not bool:
+        raise Refused(400, "invalid_value", f"{where}.function.strict must be a boolean")
+    fields = ("name", "description", "parameters", "strict")
+    return {"type": "function", "function": {key: fn[key] for key in fields if fn.get(key) is not None}}
+
+
 def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
     """Allowlist-rebuild an OpenAI /v1/chat/completions payload."""
     _check_unknown(
@@ -331,19 +428,7 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
     req = {k: v for k, v in req.items() if not (v is None and k in _OPENAI_NULLABLE_OPT)}
     if "n" in req and (type(req["n"]) is not int or req["n"] != 1):
         raise Refused(400, "invalid_value", "n must be 1")
-    if "max_tokens" in req and "max_completion_tokens" in req:
-        raise Refused(400, "conflicting_max_tokens", "specify at most one of max_tokens or max_completion_tokens")
-    if "max_completion_tokens" in req:
-        want = req["max_completion_tokens"]
-        if want is None:
-            raise Refused(400, "invalid_max_tokens", "max_completion_tokens must not be null")
-    elif "max_tokens" in req:
-        want = req["max_tokens"]
-        if want is None:
-            raise Refused(400, "invalid_max_tokens", "max_tokens must not be null")
-    else:
-        want = None
-    max_out = _validate_max_tokens(want, limits)
+    max_out = _openai_max_out(req, limits)
 
     if "stream_options" in req:
         so = req["stream_options"]
@@ -354,91 +439,14 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
     raw_msgs = req.get("messages")
     if type(raw_msgs) is not list or not raw_msgs:
         raise Refused(400, "invalid_messages", "messages must be a non-empty list")
-    msgs = []
-    for i, m in enumerate(raw_msgs):
-        where = f"messages[{i}]"
-        if type(m) is not dict:
-            raise Refused(400, "invalid_messages", f"{where}: must be an object")
-        role = m.get("role")
-        if role in ("system", "developer", "user"):
-            _check_unknown(m, {"role", "content", "name"}, where)
-            if "content" not in m:
-                raise Refused(400, "invalid_content", f"{where}: missing content")
-            entry = {"role": role, "content": _text_parts(m["content"], where)}
-            if "name" in m:
-                if type(m["name"]) is not str:
-                    raise Refused(400, "invalid_value", f"{where}.name must be a string")
-                entry["name"] = m["name"]
-            msgs.append(entry)
-        elif role == "assistant":
-            _check_unknown(m, {"role", "content", "tool_calls", "name", "refusal", "reasoning_content"}, where)
-            raw_content = m.get("content")
-            if "refusal" in m and m["refusal"] is not None and type(m["refusal"]) is not str:
-                raise Refused(400, "invalid_value", f"{where}.refusal must be a string or null")
-            if "reasoning_content" in m and m["reasoning_content"] is not None and type(m["reasoning_content"]) is not str:
-                raise Refused(400, "invalid_value", f"{where}.reasoning_content must be a string or null")
-            entry = {"role": "assistant", "content": "" if raw_content is None else _text_parts(raw_content, where)}
-            if type(m.get("reasoning_content")) is str:
-                entry["reasoning_content"] = m["reasoning_content"]
-            if "tool_calls" in m and m["tool_calls"] is not None:
-                if type(m["tool_calls"]) is not list:
-                    raise Refused(400, "invalid_value", f"{where}.tool_calls must be a list")
-                calls = []
-                for j, tc in enumerate(m["tool_calls"]):
-                    tc_where = f"{where}.tool_calls[{j}]"
-                    _check_unknown(tc, {"id", "type", "function", "index"}, tc_where)
-                    # Vibe replays the stream delta's position. Validate it, never forward it.
-                    if "index" in tc and (type(tc["index"]) is not int or tc["index"] < 0):
-                        raise Refused(400, "invalid_value", f"{tc_where}.index must be a non-negative integer")
-                    if tc.get("type", "function") != "function":
-                        raise Refused(400, "tool_type_not_allowed", f"{tc_where}: only function tool calls")
-                    fn = tc.get("function")
-                    _check_unknown(fn, {"name", "arguments"}, f"{tc_where}.function")
-                    if type(fn.get("name")) is not str or type(fn.get("arguments")) is not str:
-                        raise Refused(400, "invalid_value", f"{tc_where}.function name and arguments must be strings")
-                    if type(tc.get("id")) is not str:
-                        raise Refused(400, "invalid_value", f"{tc_where}.id must be a string")
-                    calls.append({"id": tc["id"], "type": "function",
-                                  "function": {"name": fn["name"], "arguments": fn["arguments"]}})
-                if calls:
-                    entry["tool_calls"] = calls
-            msgs.append(entry)
-        elif role == "tool":
-            _check_unknown(m, {"role", "content", "tool_call_id", "name"}, where)
-            if type(m.get("tool_call_id")) is not str or "content" not in m:
-                raise Refused(400, "invalid_value", f"{where}: tool_call_id and content required")
-            msgs.append({"role": "tool", "tool_call_id": m["tool_call_id"],
-                         "content": _text_parts(m["content"], where)})
-        else:
-            raise Refused(400, "invalid_role", f"{where}: role {role!r} not accepted")
+    out = {"messages": [_openai_message(m, f"messages[{i}]") for i, m in enumerate(raw_msgs)]}
 
-    tools = []
-    if "tools" in req:
-        if type(req["tools"]) is not list:
-            raise Refused(400, "invalid_value", "tools must be a list")
-        for i, t in enumerate(req["tools"]):
-            t_where = f"tools[{i}]"
-            _check_unknown(t, {"type", "function"}, t_where)
-            if t.get("type") != "function":
-                raise Refused(400, "tool_type_not_allowed",
-                              f"{t_where}: only function tools; provider-side tools are refused")
-            fn = t.get("function")
-            _check_unknown(fn, {"name", "description", "parameters", "strict"}, f"{t_where}.function")
-            if type(fn.get("name")) is not str or not fn["name"]:
-                raise Refused(400, "invalid_value", f"{t_where}.function.name must be a non-empty string")
-            if "description" in fn and fn["description"] is not None and type(fn["description"]) is not str:
-                raise Refused(400, "invalid_value", f"{t_where}.function.description must be a string")
-            if "parameters" in fn and type(fn["parameters"]) is not dict:
-                raise Refused(400, "invalid_value", f"{t_where}.function.parameters must be an object")
-            if "strict" in fn and type(fn["strict"]) is not bool:
-                raise Refused(400, "invalid_value", f"{t_where}.function.strict must be a boolean")
-            tools.append({"type": "function",
-                          "function": {k: fn[k] for k in ("name", "description", "parameters", "strict")
-                                       if k in fn and not (k == "description" and fn[k] is None)}})
-
-    out = {"messages": msgs}
+    tools = req.get("tools", [])
+    if type(tools) is not list:
+        raise Refused(400, "invalid_value", "tools must be a list")
     if tools:
-        out["tools"] = tools
+        out["tools"] = [_openai_tool_definition(t, f"tools[{i}]") for i, t in enumerate(tools)]
+
     out.update(_validate_scalar_params(
         req,
         ("tool_choice", "temperature", "top_p", "stop", "seed", "parallel_tool_calls",
