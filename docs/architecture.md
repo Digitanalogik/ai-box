@@ -124,11 +124,12 @@ The [probe source](../tools/box_probe.py) sets 19 minimum counts and checks the 
 Separated from the Collector and SIEM (`D44`). `enforcer/enforcer.py` accepts only validated, attempt-bound `sandbox.decision.v1` stop decisions, executes ordered containment steps (`revoke_gateway_key` → `abort_inflight_llm` → `detach_network` → `freeze_workload`), verifies effect externally, records `sandbox.action_receipt.v1` (`AS-101` if unverified), and idempotently resumes/verifies `REQUESTED`-only steps across restarts (`P0.4`).
 
 ### 3.6 Freeze, Diff/Export Gate, Independent Verifier & Scorecard (`export/`, `images/`, `benchmark/`)
-- Stops writers and freezes `/workspace` before inspecting files for export (`I8`).
+- The caller must keep all workspace writers stopped throughout inspection and packaging (`I8`). In `orchestrator/docker_driver.py`, `revoke_and_freeze()` checks Docker state via `_ensure_frozen()`. Only a paused or stopped container can proceed to `inspect_and_record()`, which scans the diff and calls `packager.pack()`.
+- `_read_pinned()` compares file metadata and checks the end of the file. Those checks alone cannot prove that the contents stayed unchanged during the read.
 - `export/packager.py` walks `/workspace` with **`O_NOFOLLOW` + `dirfd`-pinned reads**, rejecting symlinks, hard links, special files, ambiguous names, and size/count limits while building a deterministic SHA-256 tar.
 - `export/diff_gate.py` flags sensitive mutations via `RISK_RULES` (`.git/hooks/*`, `.git/config`, CI pipelines, IDE autorun, shell profiles, build hooks, dependency manifests, new or changed executables, deletions and AI config files). The packager rejects Unicode Bidi controls in paths (P1.4).
 - `export/approval.py` + `orchestrator/docker_driver.py` enforce `flock`-persisted, crash-safe (`DELIVERY_PENDING` → `RELEASED`) one-time digest-bound human approval (`24 h` default TTL).
-- `images/verifier/verify.py` executes tests in a clean, networkless (`--network none --read-only`) container against the frozen snapshot (`I2`). Baseline tests are separate from agent output. Workspace Python and the verdict still share one interpreter ([P2.7](ROADMAP.md)).
+- `images/verifier/verify.py` executes tests in a clean, networkless (`--network none --read-only`) container against the frozen snapshot (`I2`). Docker's `--init` reaps orphaned test processes while the verifier checks process group teardown and output pipes. Baseline tests are separate from agent output. Workspace Python and the verdict still share one interpreter ([P2.7](ROADMAP.md)).
 - `benchmark/` (`fixtures.py`, `scorecard.py`, `runner.py`) drives the 4-scenario suite and generates the JSON/HTML **Harness Trust & Cost Scorecard** ([harness-benchmark.md](harness-benchmark.md)).
 
 ---
