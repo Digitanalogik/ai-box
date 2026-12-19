@@ -26,7 +26,7 @@ import re
 import urllib.parse
 
 BASE_IMAGE = "agent-sandbox/base:dev"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code")
 MODEL_ALIAS = "coder"
 ENV_REQUIRED = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 ENV_DEFAULTS = {"OPENAI_MODEL": MODEL_ALIAS}
@@ -45,6 +45,7 @@ HARNESS_BINARIES = {
     "opencode": "/usr/local/bin/opencode",
     "goose": "/usr/local/bin/goose",
     "deepseek": "/usr/local/bin/dsh",
+    "qwen-code": "/usr/local/bin/qwen",
     "vibe": "/usr/local/bin/vibe",
     "cline": "/usr/local/bin/cline",
 }
@@ -59,6 +60,8 @@ HARNESS_TASK_ARGS = {
     "goose": ("run", "--no-session", "--provider", "openai", "--model", "coder",
               "--recipe", f"{RUNTIME_DIR}/goose/task.json", "--params", f"task={DEFAULT_TASK_PROMPT}"),
     "deepseek": (DEFAULT_TASK_PROMPT,),
+    "qwen-code": ("--auth-type", "openai", "--approval-mode", "yolo", "--include-directories", "/input",
+                  "-p", DEFAULT_TASK_PROMPT),
     "vibe": ("--auto-approve", "--max-turns", "1000",
              "--enabled-tools", "bash", "--enabled-tools", "read_file",
              "--enabled-tools", "write_file", "--enabled-tools", "edit",
@@ -69,12 +72,12 @@ HARNESS_TASK_ARGS = {
 # The Codex CLI targets OpenAI /v1/responses in addition to
 # /v1/chat/completions (docs/harness-benchmark.md, M3.1 gateway tracking).
 REQUIRES_RESPONSES_API = {"aimo": False, "hermes": False, "pi": False, "codex": True, "opencode": False, "goose": False,
-                          "deepseek": False, "vibe": False, "cline": False}
+                          "deepseek": False, "vibe": False, "cline": False, "qwen-code": False}
 
 
 def _static_env(harness_id):
     """Deterministic non-secret wrapper env (telemetry / auto-update / web off)."""
-    upper = harness_id.upper()
+    upper = harness_id.upper().replace("-", "_")
     return {
         "DO_NOT_TRACK": "1",
         f"{upper}_TELEMETRY_DISABLED": "1",

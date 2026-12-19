@@ -227,7 +227,7 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 
 # Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
-RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline")
+RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code")
 # Per-task limits of the standard series. A larger task raises them on the command line, and
 # the host ledger records the values used. The budget reserves one token per request byte.
 BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
@@ -490,7 +490,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                         or child.wait(timeout=10) != 0):
                     raise RuntimeError("guest and host audit mismatch")
                 break
-            match = re.fullmatch(rb"(bmk-[a-z]{1,16}-s[1-4]-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
+            match = re.fullmatch(rb"(bmk-[a-z-]{1,16}-s[1-4]-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
             if not match:
                 raise RuntimeError("guest closed or invalid frame")
             task, rid, size = (x.decode() for x in match.groups())

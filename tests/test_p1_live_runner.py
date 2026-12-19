@@ -604,12 +604,14 @@ class HostRelayTests(unittest.TestCase):
         def frame(harness):
             t = runner._scenario_task_id("relay-test", harness, "S1")
             return f"{t} 0f8fad5b-d9cb-469f-a165-70867728950e 2\n{{}}".encode()
-        for hid in ("hermes", "opencode", "goose", "deepseek", "vibe", "cline"):
+        for hid in ("hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code"):
             with self.subTest(harness=hid):
                 message, opened = self.relay(self.VM, frame("pi"), harness=hid)
                 self.assertIn("invalid task", message)
                 self.assertIn(f"--guest --harness {hid} --run-id relay-test", (self.dir / "exec").read_text())
                 self.assertIn("invalid task", self.relay(self.VM, frame(hid))[0])
+                # Its own frame must reach body validation, including a hyphenated ID.
+                self.assertIn("unexpected model", self.relay(self.VM, frame(hid), harness=hid)[0])
         message, opened = self.relay(self.VM, frame("aimo"), harness="aimo")
         self.assertEqual((message, opened), ("invalid harness", False))
 

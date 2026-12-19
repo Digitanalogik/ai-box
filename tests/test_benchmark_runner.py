@@ -346,6 +346,15 @@ class HarnessResolutionTests(unittest.TestCase):
         ))
         self.assertFalse(plan.requires_responses_api)
 
+    def test_qwen_code_uses_headless_chat_and_standard_task(self):
+        plan = runner.resolve_harness("qwen-code", "S1")
+        self.assertEqual(plan.command, (
+            "/opt/sandbox/harnesses/qwen-code/run.sh", "--auth-type", "openai",
+            "--approval-mode", "yolo", "--include-directories", "/input",
+            "-p", harness_registry.DEFAULT_TASK_PROMPT,
+        ))
+        self.assertFalse(plan.requires_responses_api)
+
     def test_deepseek_passes_only_the_standard_task(self):
         plan = runner.resolve_harness("deepseek", "S1")
         self.assertEqual(plan.command, ("/opt/sandbox/harnesses/deepseek/run.sh",
