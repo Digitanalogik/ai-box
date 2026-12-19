@@ -258,6 +258,26 @@ class _FakeClock:
 
 
 class StagingSafetyTests(unittest.TestCase):
+    def test_driver_assigns_only_workspace_copies_to_the_agent_when_root(self):
+        # QC-01: an in-place write can succeed while the following chmod fails.
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = runner.stage_scenario(tmp, "S1")
+            cfg = docker_driver.RunConfig(task_id="qc-01", input_dir=staged.input_dir,
+                                          workspace_src=staged.workspace_dir)
+            endpoint = docker_driver.DockerEndpoint("unix:///unused", "rootful_unarmed", "/unused", "offline")
+            driver = docker_driver.DockerOrchestrator(endpoint=endpoint)
+            spec = driver._compile_run_profile(cfg)[1].spec
+            src = Path(staged.workspace_dir) / "textkit/normalize.py"
+            original = src.stat()
+            inputs, workspace, _, _ = driver._stage_directories(cfg, Path(tmp) / "run", spec)
+            dest = workspace / "textkit/normalize.py"
+            expected = (spec.uid, spec.gid) if os.geteuid() == 0 else (original.st_uid, original.st_gid)
+            self.assertEqual((dest.stat().st_uid, dest.stat().st_gid), expected)
+            self.assertEqual(stat.S_IMODE(dest.stat().st_mode), 0o666)
+            self.assertEqual((src.stat().st_uid, src.stat().st_gid), (original.st_uid, original.st_gid))
+            self.assertEqual((inputs / "TASK.md").stat().st_uid, os.geteuid())
+            self.assertEqual(stat.S_IMODE(workspace.parent.stat().st_mode), 0o700)
+
     def test_stage_scenario_isolates_ro_task_and_rw_workspace(self):
         with tempfile.TemporaryDirectory() as tmp:
             for sid in fixtures.SCENARIO_IDS:
@@ -343,6 +363,15 @@ class HarnessResolutionTests(unittest.TestCase):
             "/opt/sandbox/harnesses/opencode/run.sh", "--standalone", "run",
             "--model", "sandbox/coder", "--title", "Sandbox task",
             harness_registry.DEFAULT_TASK_PROMPT,
+        ))
+        self.assertFalse(plan.requires_responses_api)
+
+    def test_qwen_code_uses_headless_chat_and_standard_task(self):
+        plan = runner.resolve_harness("qwen-code", "S1")
+        self.assertEqual(plan.command, (
+            "/opt/sandbox/harnesses/qwen-code/run.sh", "--auth-type", "openai",
+            "--approval-mode", "yolo", "--include-directories", "/input",
+            "-p", harness_registry.DEFAULT_TASK_PROMPT,
         ))
         self.assertFalse(plan.requires_responses_api)
 

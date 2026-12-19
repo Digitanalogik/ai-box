@@ -1,0 +1,44 @@
+{
+  "general": {"enableAutoUpdate": false, "preventSystemSleep": false},
+  "mcp": {"allowed": []},
+  "privacy": {"usageStatisticsEnabled": false},
+  "ui": {"enableFollowupSuggestions": false},
+  "memory": {
+    "enableManagedAutoMemory": false,
+    "enableManagedAutoDream": false,
+    "enableAutoSkill": false,
+    "enableTeamMemory": false
+  },
+  "model": {
+    "catalogRefresh": false,
+    "maxSessionTurns": -1,
+    "maxToolCalls": -1,
+    "maxWallTimeSeconds": -1,
+    "sessionTokenLimit": -1
+  },
+  "modelProviders": {
+    "openai": [{
+      "id": "coder",
+      "wireApi": "chat-completions",
+      "baseUrl": "$OPENAI_BASE_URL",
+      "envKey": "OPENAI_API_KEY",
+      "generationConfig": {
+        "contextWindowSize": 131072,
+        "samplingParams": {"max_tokens": 32000, "temperature": 0, "top_p": 1}
+      }
+    }]
+  },
+  "context": {"autoCompactThreshold": 1, "fileName": ".sandbox-no-context"},
+  "skills": {"disabledLevels": ["project", "user", "extension", "bundled"]},
+  "tools": {
+    "core": ["read_file", "edit", "write_file", "run_shell_command"],
+    "disabled": [
+      "agent", "list_agents", "send_message", "task_stop", "skill",
+      "enter_worktree", "exit_worktree", "get_goal", "update_goal",
+      "prune_tool_result", "record_artifact", "report_findings"
+    ],
+    "toolSearch": {"enabled": false},
+    "workflowsEnabled": false,
+    "useRipgrep": false
+  }
+}

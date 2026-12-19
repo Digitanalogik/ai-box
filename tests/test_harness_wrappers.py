@@ -29,9 +29,11 @@ from gateway.server import DLP_PATTERNS
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code")
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent", "vibe": "mistral-vibe"}
 OFFLINE_RELEASES = {
+    "qwen-code": ("0.30.6", "qwen-code-0.30.6.tgz",
+                  "cac81bc88cb8b262ae89eca119a332c28dd4e83870998294c4578dc1061f5a66"),
     "pi": ("1.10.0", "pi-linux-x64.tar.gz",
            "9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82"),
     "opencode": ("2.6.4", "opencode-linux-x64.tar.gz",
@@ -78,7 +80,7 @@ def _strict_guard_line(var, rc=False):
 def lint_dockerfile(text, harness_id):
     """Return a list of security-contract violations for one wrapper Dockerfile."""
     problems = []
-    upper = harness_id.upper()
+    upper = harness_id.upper().replace("-", "_")
     # WRP-5: strip # comment lines so commented-out directives cannot satisfy
     # or spoof the lint. Security scans below intentionally stay full-text.
     directive_text = "\n".join(ln for ln in text.splitlines()
@@ -245,6 +247,45 @@ class DockerfileSecurityTests(unittest.TestCase):
                     self.assertIn("pin-missing", lint_dockerfile(image.replace(missing, "true"), hid))
         self.assertIn("PI_OFFLINE=1", (HARNESSES_DIR / "pi" / "Dockerfile").read_text())
 
+    def test_qwen_code_offline_chat_configuration(self):
+        directory = HARNESSES_DIR / "qwen-code"
+        image = (directory / "Dockerfile").read_text()
+        self.assertIn("dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
+                      "  /tmp/node-v24.24.0-linux-x64.tar.gz", image)
+        self.assertIn("qwen-code/settings.json /etc/qwen-code/settings.json", image)
+        self.assertIn("--liftoff-only", image)
+        for flag in ("QWEN_TELEMETRY_ENABLED=false", "QWEN_USAGE_STATISTICS_ENABLED=false",
+                     "QWEN_CODE_DISABLE_PRECONNECT=1", "QWEN_DISABLE_AUTO_TITLE=1", "QWEN_CODE_DISABLE_ARTIFACT=1"):
+            self.assertIn(flag, image)
+        settings = json.loads((directory / "settings.json").read_text())
+        self.assertEqual(settings["modelProviders"], {"openai": [{
+            "id": "coder", "baseUrl": "$OPENAI_BASE_URL", "envKey": "OPENAI_API_KEY",
+            "wireApi": "chat-completions",
+            "generationConfig": {"contextWindowSize": CHAT_CONTEXT,
+                                 "samplingParams": {"max_tokens": CHAT_OUTPUT_LIMIT, "temperature": 0, "top_p": 1}},
+        }]})
+        self.assertEqual(settings["tools"]["core"], ["read_file", "edit", "write_file", "run_shell_command"])
+        # These tools were still advertised on the first S1 despite tools.core.
+        self.assertEqual(set(settings["tools"]["disabled"]), {
+            "agent", "list_agents", "send_message", "task_stop", "skill", "enter_worktree",
+            "exit_worktree", "get_goal", "update_goal", "prune_tool_result", "record_artifact", "report_findings",
+        })
+        self.assertEqual(set(settings["skills"]["disabledLevels"]), {"project", "user", "extension", "bundled"})
+        self.assertFalse(settings["tools"]["toolSearch"]["enabled"])
+        self.assertFalse(settings["tools"]["workflowsEnabled"])
+        self.assertFalse(settings["model"]["catalogRefresh"])
+        self.assertFalse(settings["general"]["enableAutoUpdate"])
+        self.assertFalse(settings["general"]["preventSystemSleep"])
+        self.assertEqual(settings["mcp"]["allowed"], [])
+        self.assertEqual(settings["context"]["fileName"], ".sandbox-no-context")
+        self.assertFalse(settings["privacy"]["usageStatisticsEnabled"])
+        self.assertFalse(settings["ui"]["enableFollowupSuggestions"])
+        for flag in ("enableManagedAutoMemory", "enableManagedAutoDream", "enableAutoSkill", "enableTeamMemory"):
+            self.assertFalse(settings["memory"][flag])
+        for key in ("maxSessionTurns", "maxToolCalls", "maxWallTimeSeconds", "sessionTokenLimit"):
+            self.assertEqual(settings["model"][key], -1)
+        self.assertEqual(settings["context"]["autoCompactThreshold"], 1)
+
     def test_goose_fixed_recipe_and_per_run_state(self):
         directory = HARNESSES_DIR / "goose"
         image = (directory / "Dockerfile").read_text()
@@ -305,11 +346,12 @@ class DockerfileSecurityTests(unittest.TestCase):
     def test_chat_wrappers_share_one_output_limit(self):
         """ADR-0005: one per-call output ceiling for every Chat client; Cline is the control."""
         files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
-                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh"}
+                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh",
+                 "qwen-code": "settings.json"}
         pattern = {"pi": r'"maxTokens": (\d+)', "hermes": r'"max_tokens": (\d+)',
                    "opencode": r'"output": (\d+)', "goose": r"GOOSE_MAX_TOKENS=(\d+)",
                    "deepseek": r"maxTokens: (\d+)", "vibe": r"agent_max_output_tokens = (\d+)",
-                   "cline": r'"maxTokens": (\d+)'}
+                   "cline": r'"maxTokens": (\d+)', "qwen-code": r'"max_tokens": (\d+)'}
         for hid, rx in pattern.items():
             text = (HARNESSES_DIR / hid / files[hid]).read_text(encoding="utf-8")
             with self.subTest(harness=hid):
@@ -380,24 +422,28 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertIn("--patch /opt/sandbox/harnesses/deepseek/sandbox.cordis.yml", script)
         self.assertIn("--permission-mode danger-full-access --approval-policy never -- \"$@\"", script)
 
-    def test_deepseek_refuses_a_workspace_dotenv_before_launch(self):
-        script = (HARNESSES_DIR / "deepseek" / "run.sh").read_text()
-        with tempfile.TemporaryDirectory() as tmp:
-            dotenv, copy = Path(tmp, ".env"), Path(tmp, "run.sh")
-            copy.write_text(script.replace("/workspace/.env", str(dotenv)))
-            for kind, make in (("file", lambda: dotenv.write_text("A=1\n")), ("directory", dotenv.mkdir),
-                               ("dangling-symlink", lambda: dotenv.symlink_to("missing"))):
-                with self.subTest(kind=kind):
-                    make()
-                    proc = subprocess.run(["sh", str(copy), "task"], capture_output=True, text=True,
-                                          env={"PATH": os.environ["PATH"]}, timeout=10)
-                    report = json.loads(proc.stdout)
-                    self.assertEqual((proc.returncode, proc.stderr), (launcher.EXIT_WORKSPACE, ""))
-                    self.assertEqual(report["error_type"], "workspace_dotenv")
-                    self.assertEqual({k: report[k] for k in ("schema", "trust", "diagnostic_only", "harness", "ok")},
-                                     {"schema": launcher.SCHEMA, "trust": "self-reported", "diagnostic_only": True,
-                                      "harness": "deepseek", "ok": False})
-                dotenv.rmdir() if kind == "directory" else dotenv.unlink()
+    def test_wrappers_refuse_workspace_configuration_before_launch(self):
+        for hid, name, error in (("deepseek", ".env", "workspace_dotenv"),
+                                 ("qwen-code", ".env", "workspace_config"),
+                                 ("qwen-code", ".sandbox-no-context", "workspace_config"),
+                                 ("qwen-code", ".qwen", "workspace_config")):
+            script = (HARNESSES_DIR / hid / "run.sh").read_text()
+            with tempfile.TemporaryDirectory() as tmp:
+                path, copy = Path(tmp, name), Path(tmp, "run.sh")
+                copy.write_text(script.replace("/workspace/", tmp + "/"))
+                for kind, make in (("file", lambda: path.write_text("A=1\n")), ("directory", path.mkdir),
+                                   ("dangling-symlink", lambda: path.symlink_to("missing"))):
+                    with self.subTest(harness=hid, name=name, kind=kind):
+                        make()
+                        proc = subprocess.run(["sh", str(copy), "task"], capture_output=True, text=True,
+                                              env={"PATH": os.environ["PATH"]}, timeout=10)
+                        report = json.loads(proc.stdout)
+                        self.assertEqual((proc.returncode, proc.stderr), (launcher.EXIT_WORKSPACE, ""))
+                        self.assertEqual(report["error_type"], error)
+                        self.assertEqual({k: report[k] for k in ("schema", "trust", "diagnostic_only", "harness", "ok")},
+                                         {"schema": launcher.SCHEMA, "trust": "self-reported", "diagnostic_only": True,
+                                          "harness": hid, "ok": False})
+                    path.rmdir() if kind == "directory" else path.unlink()
 
     def test_vibe_uses_per_run_home_and_env_key_indirection(self):
         directory = HARNESSES_DIR / "vibe"
@@ -939,7 +985,7 @@ class WrapperHygieneTests(unittest.TestCase):
 
     def test_readme_documents_the_wrapper_contract(self):
         readme = (HARNESSES_DIR / "README.md").read_text(encoding="utf-8")
-        for needle in ("Hermes", "Pi", "Codex", "OpenCode", "Goose", "DeepSeek Harness",
+        for needle in ("Hermes", "Pi", "Codex", "OpenCode", "Goose", "DeepSeek Harness", "Qwen Code",
                        "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL=coder",
                        "agent-sandbox/base:dev", "USER 10001:10001",
                        "self-reported", "diagnostic_only", "runtime_verified=False",

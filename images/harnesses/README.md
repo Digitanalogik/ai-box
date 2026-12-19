@@ -2,7 +2,7 @@
 
 `images/harnesses/` packages the standardized container wrappers for
 **Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose**, **DeepSeek Harness**,
-**Vibe** and **Cline**, plus the fail-closed launch-spec registry (`registry.py`)
+**Vibe**, **Cline** and **Qwen Code**, plus the fail-closed launch-spec registry (`registry.py`)
 and the shared hardened launcher (`launcher.py`) used as the container
 entrypoint chain.
 
@@ -29,6 +29,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
 | `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | `false` |
 | `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | `false` |
+| `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | `false` |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -259,7 +260,7 @@ through `api_key_env_var` so the value never touches disk, caps each
 completion at 32,000 output tokens in a declared 131,072-token context
 (Vibe refuses anything below 13,334), and disables telemetry and update
 checks, which Vibe documents as the fully offline contract.
-Unlike the other clients, Vibe cannot turn automatic summaries off. The
+Vibe cannot turn automatic summaries off. The
 config moves their start from the default 71,072 tokens to 107,072, the
 latest Vibe accepts for this window, and caps a summary at 32,000 tokens.
 `output_limit_retries = 0` surfaces a cut-off answer as outcome `length`
@@ -313,10 +314,60 @@ friends) and check that sub-agent and team tools stay off. Reconcile gateway
 calls, host dispatches and provider usage before the S1–S4 pilot. See the
 [protocol study](../../docs/results/cline-design-2026-12-19.md).
 
+### Qwen Code CLI (M3.14)
+
+Stage the [Node.js Linux x64 archive](https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz)
+and the [Qwen Code npm bundle](https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.30.6.tgz)
+in the isolated preparation VM's `images/harnesses/`. Keep both archives
+outside the host checkout. The build checks both SHA-256 pins and installs
+the Node binary and CLI without running package scripts or installing
+optional dependencies. The shim uses `--liftoff-only` for WebAssembly.
+With default Node settings the [scripted S1](../../docs/results/qc-s1-06.md)
+hit the common 512 MiB container limit during the shell step.
+
+```bash
+docker build --network=none --build-arg QWEN_CODE_VERSION=0.30.6 \
+    -t agent-sandbox/harness-qwen-code:dev \
+    -f images/harnesses/qwen-code/Dockerfile images/harnesses
+```
+
+Stop and snapshot the preparation VM. In a fresh NIC-less run copy, use
+the OpenCode version check above with `/usr/local/bin/qwen` and
+`agent-sandbox/harness-qwen-code:dev`. Expect `0.30.6`.
+
+The registry runs [headless](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/)
+with `-p`, the shared task instruction and read access to `/input`. CLI
+approval mode `yolo` permits unattended edits and tests inside the container.
+Human export approval still applies. [System settings](qwen-code/settings.json)
+select Chat Completions, resolve the gateway URL at startup and read the
+virtual key by environment variable name. The launcher rejects workspace
+`.qwen` and `.env` entries and reserves `.sandbox-no-context` as the unused
+context filename. This keeps `AGENTS.md` and `QWEN.md` out of automatic
+context loading. The MCP allowlist is empty. Sleep inhibition and artifact
+instructions are disabled. State lives in the container's temporary home.
+The image disables preconnection, telemetry, usage statistics, catalog
+refresh, updates, automatic titles, memory extraction, skill review and
+follow-up suggestions.
+
+After independent review, reserve the GPU and follow the
+[pilot procedure](../../docs/testing.md#tagged-benchmark-preparation).
+Use a fresh S1 ID on the host.
+
+```bash
+python3 -B tools/m2_d1_spike.py pi --harness qwen-code --vm "$VM" --run-id "$id"
+```
+
+Run the orchestrator as root inside the disposable VM. It assigns staged
+workspace files to the configured agent UID and GID so Qwen can restore file
+modes. Unprivileged staging leaves ownership unchanged and can still produce
+[QC-01](../../docs/results/qc-s1-07.md). Check tool replies, the four local
+tools, 32,000-token cap, sampling, background connections and usage
+reconciliation before trying a suite.
+
 ## 4. Verification Scope (`I10`)
 
 Tier-1 (`tests/test_harness_wrappers.py`) is static: Dockerfile/launcher
 security linting, registry validation, redaction, and in-process launcher
-preflight runs, and the DeepSeek `.env` refusal. No `docker build`, container runtime, or real model is
+preflight runs, and workspace configuration refusals for DeepSeek and Qwen Code. No `docker build`, container runtime, or real model is
 involved, so every spec keeps `runtime_verified=False` and no release gate is
 opened from Tier-1 evidence.
