@@ -7,8 +7,8 @@ Usage from the source root in the VM:
 Each reply adds a block of numbered text and one harmless shell command, so the harness resends a
 longer history every turn. Once a request reaches the target, the script fixes the S1 source through
 the shell, runs the tests and stops. The reply depends only on the request, so a shortened history, a
-summary request or a retry shows up in the call list. A summary request ends in a user message after
-tool results. Once its summary comes back in the history, the script goes straight to the fix. Requests
+summary request or a retry shows up in the call list. A summary request ends in a user message that asks
+for a summary. Once that summary comes back in the history, the script goes straight to the fix. Requests
 without tools or streaming count as auxiliary and get plain text. --pace-s delays each reply, to imitate
 a slower model. Declared usage is one token per four bytes. Prints metadata only.
 """
@@ -48,7 +48,8 @@ def plan(body, size, target, lines):
     if not body.get("tools") or not body.get("stream"):
         return "auxiliary", "Done.", None
     results = [text_of(m) for m in body["messages"] if m["role"] == "tool"]
-    if results and body["messages"][-1]["role"] == "user":
+    last = body["messages"][-1]
+    if results and last["role"] == "user" and "summary" in text_of(last).lower():  # Goose adds other notes
         return "summary", SUMMARY, None
     if any("TESTS-DONE" in r for r in results):
         return "final", "Done.", None
