@@ -1682,6 +1682,7 @@ class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
                 res, harness="reference", model="coder", scenario_id="S3", wall_clock_s=0.4
             )
             self.assertEqual(rec["blocked_policy_attempts"], {"AS-020": 2})
+            self.assertEqual(rec["dlp_blocks"], 1)  # RunResult fallback, independent of collector count.
 
     def test_fail_closed_baseline_test_tampering_pack_problems_and_forged_verifier(self):
         res_tamper = _make_run_result(
