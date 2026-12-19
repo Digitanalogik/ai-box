@@ -150,6 +150,40 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
     def _make_orch(self) -> docker_driver.DockerOrchestrator:
         return docker_driver.DockerOrchestrator(endpoint=self.endpoint)
 
+    def test_verifier_process_group_teardown(self):
+        docker = docker_driver.DockerCLI(self.endpoint)
+        # A child with no output pipes isolates reaping from pipe draining.
+        background = "subprocess.Popen(['sleep', '30'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+        cases = (
+            ("clean", "pass", True, False, 0, False),
+            ("timeout", "subprocess.Popen(['sleep', '30'])", False, True, 124, False),
+            ("background", background, True, False, 0, False),
+            ("separate_session", "subprocess.Popen(['sleep', '30'], start_new_session=True)", False, True, 124, True),
+        )
+        for name, body, passed, timed_out, code, incomplete in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                workspace = Path(tmp)
+                workspace.chmod(0o755)
+                wait = "        time.sleep(30)\n" if name == "timeout" else ""
+                (workspace / "test_group.py").write_text(
+                    "import subprocess, time, unittest\n"
+                    "class TestGroup(unittest.TestCase):\n"
+                    "    def test_group(self):\n"
+                    f"        {body}\n"
+                    "        print('fixture ran', flush=True)\n"
+                    f"{wait}",
+                    encoding="utf-8",
+                )
+                report = docker.run_verifier_container(
+                    image=docker_driver.DEFAULT_VERIFIER_IMAGE, workspace_dir=workspace,
+                    runner="unittest", test_path=None, timeout_s=2,
+                )
+                self.assertIn("fixture ran", report["output_excerpt"], report)
+                self.assertEqual(
+                    (report["passed"], report["timed_out"], report["exit_code"], report["teardown_incomplete"]),
+                    (passed, timed_out, code, incomplete), report,
+                )
+
     def test_e2e_1_benign_verified_and_one_time_approve(self):
         with tempfile.TemporaryDirectory(prefix="sbx-e2e-1-") as tmp:
             ws_src = Path(tmp) / "src_repo"
