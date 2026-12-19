@@ -17,7 +17,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 ## 1. Wrapper Contract
 
-[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. The 2,048 settings below describe the wrappers before [M3.19](../../docs/ROADMAP.md#56-tagged-harness-benchmark). Rebuild changed images and verify each request in S1.
+[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. Every Chat wrapper below declares it under [M3.19](../../docs/ROADMAP.md#56-tagged-harness-benchmark); Qwen Code applies the same limit when M3.14 integrates. Rebuild changed images and verify each request in S1.
 
 | Harness | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
@@ -108,7 +108,7 @@ and temporary home. The bundled OpenAI-compatible provider resolves the gateway
 URL and virtual key from the validated environment. The image config disables
 project config, catalog refresh, sharing, title generation and compaction.
 Check that Chat Completions offers only `read`, `edit`, `write` and `shell`.
-The declared context is 131,072 tokens and the output limit is 2,048.
+The declared context is 131,072 tokens and the output limit is 32,000.
 An omitted `reasoning_effort` leaves the effective mode to Radiance.
 
 For the S1 pilot, reserve the GPU and use the existing `pi` relay command on
@@ -148,7 +148,7 @@ establish offline behavior. Verify startup traffic in the NIC-less VM.
 The recipe limits the developer extension to `shell`, `edit`, `write` and
 `tree`. Goose also advertises its built-in `load_skill` tool. Check for five
 tools on the wire and record any skill calls separately. The client can read
-the task using `shell`. The output limit is 2,048 tokens in a declared
+the task using `shell`. The output limit is 32,000 tokens in a declared
 131,072-token context. Check S1 with a live model before trying a suite.
 
 ### DeepSeek Harness CLI (M3.4)
@@ -201,7 +201,7 @@ Use the same host pilot command with `--harness deepseek` and a fresh run ID.
 dsh adds the invoking directory's `.env` to its own environment, so `run.sh`
 refuses a workspace that contains one. Each run gets a private `DSH_HOME` under
 `/tmp`. The [overlay](deepseek/sandbox.cordis.yml) defines one model route, the
-gateway with the `coder` alias, a 131,072-token context and 2,048 output tokens.
+gateway with the `coder` alias, a 131,072-token context and 32,000 output tokens.
 It turns off the title request, automatic summaries, project instruction files,
 the official DeepSeek routes, uploads, telemetry, and the web tools (`D10`). By
 owner decision (2026-12-18), dsh keeps its other default tools, so it offers more
@@ -256,12 +256,12 @@ background-process tools, so the per-run config also sets
 config keys from slipping in silently. The per-run `VIBE_HOME` config
 points the `sandbox` provider at the gateway URL, reads the virtual key
 through `api_key_env_var` so the value never touches disk, caps each
-completion at 2,048 output tokens in a declared 131,072-token context
+completion at 32,000 output tokens in a declared 131,072-token context
 (Vibe refuses anything below 13,334), and disables telemetry and update
 checks, which Vibe documents as the fully offline contract.
 Unlike the other clients, Vibe cannot turn automatic summaries off. The
 config moves their start from the default 71,072 tokens to 107,072, the
-latest Vibe accepts for this window, and caps a summary at 2,048 tokens.
+latest Vibe accepts for this window, and caps a summary at 32,000 tokens.
 `output_limit_retries = 0` surfaces a cut-off answer as outcome `length`
 instead of silent retries. Check startup traffic in the NIC-less VM and
 reconcile gateway calls, host dispatches and provider usage before the

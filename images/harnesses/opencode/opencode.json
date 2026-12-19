@@ -30,7 +30,7 @@
       "models": {
         "coder": {
           "name": "coder",
-          "limit": {"context": 131072, "output": 2048},
+          "limit": {"context": 131072, "output": 32000},
           "capabilities": {"tools": true, "input": ["text"], "output": ["text"]}
         }
       }
