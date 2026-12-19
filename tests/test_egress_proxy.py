@@ -350,6 +350,8 @@ class DefaultDialerTests(unittest.TestCase):
     """EGR-1 regression: family selection works for IPv4 and never leaks."""
 
     def test_family_selection_and_close_on_connect_error(self):
+        import errno
+
         from egress import egress_proxy
 
         created: list = []
@@ -359,15 +361,24 @@ class DefaultDialerTests(unittest.TestCase):
                 super().__init__(*args, **kwargs)
                 created.append(self)
 
-        for ip, expected_family in (("127.0.0.1", socket.AF_INET),
-                                    ("::1", socket.AF_INET6)):
-            created.clear()
-            with mock.patch.object(egress_proxy.socket, "socket", SpySocket):
-                with self.assertRaises(OSError):
-                    egress_proxy._default_dialer(ip, 1, 1.0)
-            self.assertEqual(len(created), 1)
-            self.assertEqual(created[0].family, expected_family)
-            self.assertEqual(created[0].fileno(), -1)  # closed on connect error
+        for ip, family in (("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)):
+            with self.subTest(ip=ip):
+                if family == socket.AF_INET6:
+                    try:
+                        probe = socket.socket(family, socket.SOCK_STREAM)
+                    except OSError as exc:
+                        if exc.errno in (errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT):
+                            self.skipTest(f"IPv6 unavailable: {exc}")
+                        raise
+                    probe.close()
+
+                created.clear()
+                with mock.patch.object(egress_proxy.socket, "socket", SpySocket):
+                    with self.assertRaises(OSError):
+                        egress_proxy._default_dialer(ip, 1, 1.0)
+                self.assertEqual(len(created), 1)
+                self.assertEqual(created[0].family, family)
+                self.assertEqual(created[0].fileno(), -1)  # closed on connect error
 
 
 _RUNPY_HELP_SCRIPT = (
