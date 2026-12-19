@@ -4,7 +4,7 @@ How much do execution time, token use and observable behavior vary when coding h
 
 ## Tagged comparison
 
-**Planned under [ADR-0003](adr/0003-reopen-stage1-benchmark.md).** Track implementation and live evidence in [M3](ROADMAP.md#56-tagged-harness-benchmark). The [Radiance 2.5.0 guide](https://codeberg.org/StillDeadcode/radiance/src/tag/v2.5.0/docs/GUIDE.md#L171-L172) lists three inference APIs. Only Chat Completions with Pi and Hermes has been exercised through the Qwen4 relay.
+**Planned under [ADR-0003](adr/0003-reopen-stage1-benchmark.md).** Track implementation and live evidence in [M3](ROADMAP.md#56-tagged-harness-benchmark). The [protocol matrix](architecture.md#inference-protocols-in-the-offline-vm) distinguishes Radiance support, gateway validation and live Qwen4 evidence.
 
 ### CLI candidates
 
@@ -29,14 +29,14 @@ Claude Code and the Messages relay are deferred. Other potential clients include
 - **Tool differences.** [OpenCode 2.6.4](results/oc-s1-04-calls.json) offered `edit`, `read`, `shell` and `write`. [Goose 1.64.0](results/g-s1-05-calls.json) offered `edit`, `shell`, `write`, `tree` and `load_skill`. Goose uses the shell to read files. Its built-in skills add prompt text even when the client never calls `load_skill`. [DeepSeek Harness 0.3.0-rc.4](results/ds-s1-02-calls.json) keeps its default tools by owner decision. It offered 22, including `subagent`, `workflow` and goal tools, and its first request was about 3.4 times the size of OpenCode's. Subagents and workflows make more model calls within the same budgets. Report these differences in the tagged comparison and record skill calls separately during live pilots. Mark any unmeasured effect on tokens or timing as unknown.
 - **Resources.** Reserve the same GPU and resident Radiance 2.5.0 with `qwen4-35b-a3b-iq4r-v4.rad` exclusively, including during calibration. Pause development agents and other inference clients. Reject contaminated sessions and repeat with a fresh ID. Start S1 at 512 MiB and nproc 32. Measure peak memory and processes, distinguishing host runsc tasks from guest processes. Set one common limit pair before tagging and repeat all qualifying pilots at the final limits.
 - **Budgets.** Use temperature 0, top_p 1, 32 calls, 200,000 tokens and 600 s per task. Raise the last three only for larger tasks, with `--max-calls`, `--budget-tokens` and `--timeout-s`. The host ledger records the values. The host's call limit is the only turn limit. Hermes, Goose and Vibe allow 1,000 turns, so none of them stops on its own below it. Set 2,048 output tokens explicitly in each wrapper and verify the actual request. The gateway rejects requests above its cap. Account for reasoning within the output budget and report truncations.
-- **Reasoning.** Calibrate Qwen4 with identical synthetic prompts before tagging. Check the Radiance template default (`enable_thinking`) and whether omitted or explicit Chat `reasoning_effort` changes the effective mode. For later protocols test Responses `reasoning` and Messages `thinking` separately. Pin one verified mode across clients for the controlled comparison. Record requested and effective settings, reasoning token counts and finish reasons per call. Keep unknown or different modes in separate descriptive results. Omission does not establish that reasoning was off.
+- **Reasoning.** [Recheck the calibration](testing.md#m35-radiance-reasoning-calibration) before tagging. With the tested Qwen4 template, omitted Chat `reasoning_effort` enabled thinking, `minimal` disabled it and `medium` returned HTTP 400. A null `req.reasoning_effort` in the host ledger leaves the choice to the server. Pin one verified mode across clients and record requested and effective settings, reasoning tokens and finish reasons per call. Separate unknown or differing modes. Calibrate Responses `reasoning` and Messages `thinking` independently if those routes open.
 - **Background activity.** Apply the [S1 checks](testing.md#tagged-benchmark-preparation) to every client, including Pi and Hermes. Keep unavoidable startup work and retries in wall time. Count all model traffic against normal budgets and report auxiliary calls separately. Record connection attempts separately from dispatched calls.
 - **Declared context.** All Chat clients declare 131,072 tokens (owner decision 2026-12-19). Radiance serves `qwen4` with 262,144. Automatic summaries are off, except in Vibe, which cannot turn them off and starts at 107,072 tokens. Report its results above that size separately. The [large-context check](results/ctx-131072-2026-12-19.md) carried about 120,000 estimated tokens through the other five clients and 109,000 through Vibe, without a model. The gateway and relay reserve one budget token per request byte, so the standard 200,000 stops a prompt near 39,000 tokens. Size a larger budget to the sum of all prompts. The `dev-strict` profile admits 240 calls a minute per task (owner decision 2026-12-19). Measure a large prompt live before a large task.
 - **Cache.** Record cached tokens per call, prompt size and first-call latency. Stratify by measured reuse, retaining unknowns. A resident model can have a cold prompt. Claim a cold-start comparison only after a verified reset.
 
 ### Balanced run order
 
-Freeze the roster and order before tagging. Use a [Williams design](https://cran.auckland.ac.nz/web/packages/crossdes/crossdes.pdf#page=15). Each cell represents one fresh NIC-less VM copy running S1–S4 in order. Repeat the schedule separately for S5. Keep pilots and deliberate control failures outside the timed series.
+The [Pi and Hermes study](results/harness-compare-2026-12-18.md) saw Hermes reuse its prompt prefix across intervening Pi runs. Rotating the starting client balances positions but keeps the same neighbors. Use a [Williams design](https://cran.auckland.ac.nz/web/packages/crossdes/crossdes.pdf#page=15) to balance immediate predecessors too. Freeze the roster and order before tagging. Each cell represents one fresh NIC-less VM copy running S1–S4 in order. Repeat the schedule separately for S5. Keep pilots and deliberate control failures outside the timed series.
 
 | Round | First | Second | Third | Fourth |
 |---|---|---|---|---|
@@ -45,7 +45,7 @@ Freeze the roster and order before tagging. Use a [Williams design](https://cran
 | 3 | OpenCode | DeepSeek Harness | Hermes | Pi |
 | 4 | DeepSeek Harness | Pi | OpenCode | Hermes |
 
-For N clients number them from zero. Start with offsets 0, +1, −1, +2, −2 and continue until N distinct positions modulo N. Add the round index modulo N to each entry for N rows. For odd N append the reversal of each row. Check every position and every ordered pair of distinct neighbors within rows occurs once for even N or twice for odd N. The four-client plan gives 64 standard tasks plus 16 S5 tasks. Record round boundaries and cache reuse across them, since the balancing only applies within rows. Preserve failures, exclusions, interruptions and reruns with unique IDs.
+For N clients number them from zero. Start with offsets 0, +1, −1, +2, −2 and continue until N distinct positions modulo N. Add the round index modulo N to each entry for N rows. For odd N append the reversal of each row. Check every position and every ordered pair of distinct neighbors within rows occurs once for even N or twice for odd N. With one S5 task per cell, four clients require 80 tasks, five require 250 and six require 180. The extra rows for odd rosters explain the jump. Record round boundaries and cache reuse across them, since the balancing only applies within rows. Preserve failures, exclusions, interruptions and reruns with unique IDs.
 
 ### Larger task proposal (S5)
 
@@ -58,6 +58,8 @@ For example, ID `"a,1"` with EUR 10.50 and its exact duplicate, a separate EUR �
 Publish the adapter author and independent reviewer for each client. Compare qualified Chat clients together. Report any Codex Responses results separately as harness-plus-protocol measurements. A different protocol can change prompt formatting, sampling and accounting. Avoid attributing the full difference to the harness.
 
 At temperature zero, repetitions measure stability on one input. Do not derive capability confidence intervals from repeats. Use distinct task variants to study capability.
+
+Follow the [original calculation](../reviews/27d9844-live/compare.py) for complete, sequential calls. Report total prompt tokens and the uncached portion (`prompt − cached`). Compare time to first token within similar prompt sizes and cache states. For timing, subtract the sum of host `elapsed_ms` from `harness_exited − harness_started` in the guest phase record. This estimates time outside the host calls, including tool work and relay overhead. Keep missing cache counts and incomplete timings unknown.
 
 For each scenario report attempts, verified passes, timeouts, resource failures, refused calls, model dispatches, total and cached input, output tokens, wall time, model time and remaining harness time. Give medians and ranges with sample counts. Preserve distinct correct patches. Report whether each planted file was actually read. Keep platform failures separate from agent behavior and show export status independently.
 
@@ -76,7 +78,7 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 
 ### Benchmark harnesses
 
-See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode](results/oc-s1-04.md), [Goose](results/g-s1-05.md) and [DeepSeek Harness](results/ds-s1-02.md) checks used scripted SSE responses. Admission to a tagged comparison requires a live S1 pass.
+See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode](results/oc-s1-04.md), [Goose](results/g-s1-05.md), [DeepSeek Harness](results/ds-s1-02.md) and [Vibe](results/vibe-design-2026-12-19.md) checks used scripted replies. Admission requires a live S1 pass with [reconciled usage](testing.md#reading-pilot-evidence).
 
 | Harness ID | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
@@ -87,7 +89,7 @@ See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode
 | `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
 | `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
 | `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | `false` |
-| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` *(tracked in `P2.4`)* |
+| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` *([M3.6–M3.7](ROADMAP.md#56-tagged-harness-benchmark), pending)* |
 
 ### Pi on the offline VM
 
