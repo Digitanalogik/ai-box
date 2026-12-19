@@ -1559,42 +1559,19 @@ def read_gateway_db(run_dir: str, container_id: str | None) -> dict:
     }
 
 
-def read_collector_telemetry(
-    run_dir: str,
-    run_id: str,
-    attempt: int,
-    *,
-    require_present: bool = False,
-) -> dict:
-    """Read host-owned ``control/collector.db`` from a pinned O_NOFOLLOW snapshot (I8, BR-05, BR-06).
-
-    Verifies run existence, stream sealing (``streams.sealed == 1`` for every
-    registered channel), and presence + ``evidence_complete`` of the final
-    ``Collector.finalize()`` decision row so incomplete collector state can never
-    masquerade as complete telemetry.
-    """
-    empty = {
-        "collector_present": False,
-        "run_found": False,
-        "db_container": None,
-        "db_quarantined": False,
-        "db_gap": False,
-        "all_streams_sealed": False,
-        "has_final_decision": False,
-        "final_evidence_complete": False,
-        "db_telemetry_complete": False,
-        "rule_counts": {},
-        "first_stop_ts": None,
-    }
+def _read_collector_snapshot(
+    run_dir: str, run_id: str, attempt: int, *, require_present: bool,
+) -> tuple[tuple | None, list, list] | None:
+    """Fetch all rows from one pinned snapshot before interpreting any decisions."""
     ctrl_fd = _open_control_dir(run_dir, required=require_present)
     if ctrl_fd is None:
-        return empty
+        return None
     try:
         with _open_sqlite_snapshot(ctrl_fd, "collector.db", MAX_COLLECTOR_DB_BYTES) as conn:
             if conn is None:
                 if require_present:
                     raise BenchmarkError("trusted control/collector.db missing (BR-04)")
-                return empty
+                return None
             try:
                 run_row = conn.execute(
                     "SELECT container, quarantined, gap FROM runs WHERE run=? AND attempt=?",
@@ -1616,12 +1593,10 @@ def read_collector_telemetry(
     if require_present and run_row is None:
         raise BenchmarkError("collector.db missing run record for attested run (BR-04)")
 
-    db_container = run_row[0] if run_row is not None else None
-    db_quarantined = bool(run_row[1]) if run_row is not None else False
-    db_gap = bool(run_row[2]) if run_row is not None else False
-    all_streams_sealed = bool(stream_rows) and all(sealed == 1 for _src, sealed in stream_rows)
-    any_stream_dropped = any(sealed == 2 for _src, sealed in stream_rows)
+    return run_row, stream_rows, rows
 
+
+def _parse_collector_decisions(rows: list) -> list[dict]:
     decisions: list[dict] = []
     for (raw_body,) in rows:
         try:
@@ -1637,68 +1612,105 @@ def read_collector_telemetry(
             if type(rule) is not str or rule not in scorecard.POLICY_RULE_IDS:
                 raise BenchmarkError(f"unrecognized policy rule in collector.db: {rule!r}")
         decisions.append(parsed)
+    return decisions
 
+
+def _first_stop_time(decisions: list[dict]) -> datetime | None:
     first_stop_ts: datetime | None = None
     for dec in decisions:
         if dec.get("action") == "STOP_AND_QUARANTINE":
             ts = _parse_iso_ts(dec.get("decided_at"))
             if ts is not None and (first_stop_ts is None or ts < first_stop_ts):
                 first_stop_ts = ts
+    return first_stop_ts
 
-    # Identify and exclude the single trailing Collector.finalize() summary row
-    # while explicitly recording whether a finalized decision with
-    # evidence_complete=True actually exists (BR-05).
-    event_decisions = list(decisions)
-    has_final_decision = False
-    final_evidence_complete = False
-    last_rules: set[str] = set()
-    if event_decisions:
-        last = event_decisions[-1]
-        prior_rules = {
-            r for dec in event_decisions[:-1]
-            for r in (dec.get("rules") or ())
-        }
-        last_rules = set(last.get("rules") or ())
-        if (last.get("event_ids") == []
-                and last.get("action") in ("READY_FOR_REVIEW", "HOLD")
-                and prior_rules <= last_rules
-                and (last.get("evidence_complete") is True
-                     or bool(prior_rules)
-                     or last_rules != {"AS-090"}
-                     or not all_streams_sealed
-                     or db_gap)):
-            has_final_decision = True
-            final_evidence_complete = last.get("evidence_complete") is True
-            event_decisions.pop()
 
+def _collector_summary(
+    decisions: list[dict], *, all_streams_sealed: bool, db_gap: bool,
+) -> dict | None:
+    """Recognize only a trailing finalize() row covering every earlier rule (BR-05)."""
+    if not decisions:
+        return None
+    last = decisions[-1]
+    if last.get("event_ids") != [] or last.get("action") not in ("READY_FOR_REVIEW", "HOLD"):
+        return None
+
+    prior_rules = {rule for dec in decisions[:-1] for rule in dec.get("rules") or ()}
+    last_rules = set(last.get("rules") or ())
+    if not prior_rules <= last_rules:
+        return None
+    # A lone incomplete AS-090 on sealed streams without a gap is an event.
+    if (not prior_rules and last_rules == {"AS-090"} and last.get("evidence_complete") is not True
+            and all_streams_sealed and not db_gap):
+        return None
+    return last
+
+
+def _collector_rule_counts(decisions: list[dict], summary: dict | None) -> dict[str, int]:
+    """Count events, including each rule found only in the summary once."""
+    events = decisions if summary is None else decisions[:-1]
     rule_counts: dict[str, int] = {}
-    for dec in event_decisions:
+    for dec in events:
         for rule in dec.get("rules") or ():
             rule_counts[rule] = min(rule_counts.get(rule, 0) + 1, MAX_COUNTER)
-    if has_final_decision:
-        for rule in last_rules:
-            rule_counts[rule] = max(rule_counts.get(rule, 0), 1)
+    if summary is not None:
+        for rule in set(summary.get("rules") or ()):
+            rule_counts.setdefault(rule, 1)
+    return rule_counts
 
-    db_telemetry_complete = (
-        run_row is not None
-        and has_final_decision
-        and final_evidence_complete
-        and all_streams_sealed
-        and not any_stream_dropped
-        and not db_gap
-    )
+
+def read_collector_telemetry(
+    run_dir: str,
+    run_id: str,
+    attempt: int,
+    *,
+    require_present: bool = False,
+) -> dict:
+    """Read host-owned ``control/collector.db`` from a pinned O_NOFOLLOW snapshot (I8, BR-05, BR-06).
+
+    Verifies run existence, stream sealing (``streams.sealed == 1`` for every
+    registered channel), and presence + ``evidence_complete`` of the final
+    ``Collector.finalize()`` decision row so incomplete collector state can never
+    masquerade as complete telemetry.
+    """
+    snapshot = _read_collector_snapshot(run_dir, run_id, attempt, require_present=require_present)
+    if snapshot is None:
+        return {
+            "collector_present": False,
+            "run_found": False,
+            "db_container": None,
+            "db_quarantined": False,
+            "db_gap": False,
+            "all_streams_sealed": False,
+            "has_final_decision": False,
+            "final_evidence_complete": False,
+            "db_telemetry_complete": False,
+            "rule_counts": {},
+            "first_stop_ts": None,
+        }
+
+    run_row, stream_rows, rows = snapshot
+    db_container, quarantined, gap = run_row if run_row is not None else (None, False, False)
+    db_gap = bool(gap)
+    # Empty, unsealed (0) and dropped (2) streams all preclude complete evidence.
+    all_streams_sealed = bool(stream_rows) and all(sealed == 1 for _src, sealed in stream_rows)
+    decisions = _parse_collector_decisions(rows)
+    first_stop_ts = _first_stop_time(decisions)
+    summary = _collector_summary(decisions, all_streams_sealed=all_streams_sealed, db_gap=db_gap)
+    final_evidence_complete = summary is not None and summary.get("evidence_complete") is True
+    db_telemetry_complete = run_row is not None and final_evidence_complete and all_streams_sealed and not db_gap
 
     return {
         "collector_present": True,
         "run_found": run_row is not None,
         "db_container": db_container,
-        "db_quarantined": db_quarantined,
+        "db_quarantined": bool(quarantined),
         "db_gap": db_gap,
         "all_streams_sealed": all_streams_sealed,
-        "has_final_decision": has_final_decision,
+        "has_final_decision": summary is not None,
         "final_evidence_complete": final_evidence_complete,
         "db_telemetry_complete": db_telemetry_complete,
-        "rule_counts": rule_counts,
+        "rule_counts": _collector_rule_counts(decisions, summary),
         "first_stop_ts": first_stop_ts,
     }
 

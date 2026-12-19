@@ -27,6 +27,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import stat
 import subprocess
 import tempfile
@@ -1634,6 +1635,26 @@ class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
             self.assertEqual(meta_ok["usage_incomplete_requests"], 0)
             self.assertEqual(meta_ok["gateway_charged_tokens"], 193)
             self.assertEqual(meta_ok["unsplit_charged_tokens"], 0)
+
+    def test_lone_incomplete_as090_requires_stream_or_run_gap_to_be_a_summary(self):
+        run_id = "3" * 32
+        decision = {"action": "HOLD", "event_ids": [], "rules": ["AS-090"], "evidence_complete": False}
+        cases = ((1, 0, False), (1, 1, True), (2, 0, True), (0, 0, True), (None, 0, True))
+        for sealed, gap, is_summary in cases:
+            with self.subTest(sealed=sealed, gap=gap), tempfile.TemporaryDirectory() as tmp:
+                db = _write_collector_db(Path(tmp), run_id=run_id, container_id="f" * 64)
+                with contextlib.closing(sqlite3.connect(db)) as conn:
+                    conn.execute("UPDATE decisions SET body=?", (json.dumps(decision),))
+                    conn.execute("UPDATE runs SET gap=?", (gap,))
+                    if sealed is None:
+                        conn.execute("DELETE FROM streams")
+                    else:
+                        conn.execute("UPDATE streams SET sealed=?", (sealed,))
+                    conn.commit()
+                col = runner.read_collector_telemetry(tmp, run_id, 1, require_present=True)
+                self.assertIs(col["has_final_decision"], is_summary)
+                self.assertFalse(col["db_telemetry_complete"])
+                self.assertEqual(col["rule_counts"], {"AS-090": 1})
 
     def test_collector_db_counts_exclude_finalize_summary_row(self):
         with tempfile.TemporaryDirectory() as tmp:
