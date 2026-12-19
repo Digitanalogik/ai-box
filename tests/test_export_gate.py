@@ -1,4 +1,5 @@
 """Positive and adversarial filesystem tests for the M1.3 export gate."""
+import errno
 import hashlib
 import json
 import os
@@ -230,13 +231,17 @@ class PackagerAdversarial(unittest.TestCase):
         with open(path, "wb") as fh:
             fh.write(b"original")
         st = os.lstat(path)
-        os.remove(path)
+        os.rename(path, path + ".old")  # Keep the original inode allocated.
         with open(path, "wb") as fh:
-            fh.write(b"REPLACED")           # same size, different inode
+            fh.write(b"REPLACED")
+        replacement = os.lstat(path)
+        self.assertEqual(st.st_size, replacement.st_size)
+        self.assertNotEqual(st.st_ino, replacement.st_ino)
         root_fd = os.open(self.root, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
         self.addCleanup(os.close, root_fd)
-        with self.assertRaises(OSError):
+        with self.assertRaises(OSError) as exc:
             packager._read_pinned(root_fd, "a.txt", st)
+        self.assertEqual(exc.exception.errno, errno.ESTALE)
 
     def test_read_pinned_rejects_growth(self):
         path = os.path.join(self.root, "a.txt")
