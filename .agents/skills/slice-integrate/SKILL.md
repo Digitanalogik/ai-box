@@ -34,6 +34,8 @@ python3 -B tools/wt.py check <slice> --base "$BASE"
 git merge-tree --write-tree master feat/<slice> >/dev/null
 ```
 
+Check the handoff for the published feature tip's push result per [Offline contracts](../../../AGENTS.md#offline-contracts). Record unpublished work as pending.
+
 Stop immediately if `master` has tracked modifications, the branch is not linear, or `merge-tree` reports conflicts. Leave any unrelated untracked files untouched.
 
 ---
@@ -69,10 +71,13 @@ Never use `git merge --squash`, fast-forward, `git reset --hard`, or `tools/wt.p
 make check
 git add -- docs/ROADMAP.md <any other updated active docs>
 git diff --cached --check
-git commit -m "[<Milestone> docs] Mark <slice/milestone> Done in ROADMAP and sync docs"
+git commit -m "[<Milestone> docs] Record <slice/milestone> integration and sync docs"
+PUSH_SHA="$(git rev-parse master)"
 git push origin master
 git status -sb
 git log -n 4 --oneline
 ```
 
 Confirm `make check` exits `0` (including `tools.backlog` regenerating `out/AI-Agent-Sandbox-roadmap.html`), `git push origin master` succeeds, and report merge SHA, docs commit SHA, pushed `origin/master` SHA, test count, and remaining active worktrees.
+
+After the authorized push, verify [Offline contracts](../../../AGENTS.md#offline-contracts) for `master` at `$PUSH_SHA`, even when the docs commit follows the merge. Report the full SHA, run URL, status and conclusion. Keep integration open until that push is green.

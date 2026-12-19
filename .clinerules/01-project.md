@@ -24,4 +24,4 @@ Stage 1 is open for the tagged Qwen4 harness benchmark. Follow `docs/harness-ben
 1. Run your slice's unit tests, `make check` (about 5 seconds), and a concise (`<=50 LOC`) unmocked smoke check where applicable (`AGENTS.md` §4 #5).
 2. Inspect `git diff --stat` and `git diff --cached --check`.
 3. Stage files explicitly by name (`git add -- <files>`) — NEVER `git add .` — and commit with a clear slice prefix (e.g. `[P1 <slice>] ...` or `[M2 <slice>] ...`).
-4. Return a short structured handoff per `.agents/skills/slice-handoff/SKILL.md`.
+4. Record the branch CI result or pending state per [Offline contracts](../AGENTS.md#offline-contracts) in the `.agents/skills/slice-handoff/SKILL.md` report.

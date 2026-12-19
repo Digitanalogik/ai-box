@@ -42,6 +42,14 @@ python3 -B tools/wt.py remove m1-gateway        # safe cleanup after merge to ma
 4. Run `make check` locally before handoff (plus Tier-2 Docker tests when touching runtime slices).
 5. Stage files explicitly by name (`git add -- <files>`), verify `git diff --cached --check`, commit with milestone prefix (e.g. `[M1 gateway] ...`), and follow `.agents/skills/slice-handoff/SKILL.md`.
 
+### Offline contracts
+
+Report local `make check`, cross-model review and GitHub Actions separately. Local commits can go to review before publication. Mark CI pending until published and while running. This check grants no push or merge authority.
+
+After publication, verify the feature branch's own `push` run of `.github/workflows/ci.yml` for the exact branch and full pushed SHA. After authorized integration, repeat for the final published `master` SHA, including a docs-only tip. Check any PR merge commit separately. Its `pull_request` run cannot satisfy a push check.
+
+Report full SHA, run URL, `status` and `conclusion` for each check. State explicitly if missing, inaccessible or cancelled. Only report the corresponding work complete when the required run is `completed` + `success` and other gates pass. See [lookup instructions](docs/testing.md#offline-contracts).
+
 > **Trust boundary:** Local Git worktrees share `.git` and your OS UID. They are strictly for **trusted coding agents building the sandbox**. Never point an untrusted or benchmarked target agent at a Git worktree — target agents always run inside the isolated sandbox container.
 
 ---
