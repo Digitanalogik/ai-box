@@ -135,3 +135,15 @@ host budget (200,000 tokens/task) and call limits are unchanged, so the
 raised ceiling cannot silently enlarge a task; it only admits the client's
 own default. Scripted S1 for Cline must assert `max_tokens == 32000` and the
 Cline tool surface (`read_files`, `run_commands`, `editor`, `submit_and_exit`).
+
+### 6.5 Scripted S1 at the 32,000 cap (cl-s1-18): passed
+
+`docs/results/cl-s1-18.md` (+ `.json`, `-calls.json`, `.sha256`): five model
+calls, every one `max_tokens: 32000` with the four-tool Cline surface; the
+gateway accepted all; the task completed (edit applied, tests passed), one
+file changed, independent verification passed, `READY_FOR_REVIEW`,
+`TRUSTWORTHY_CLEAN`, `runtime_verified` false. Scripted SSE only — excluded
+from model comparisons. Wire shapes for the S1 script: `read_files`
+`{"files":[…]}`, `run_commands` `{"commands":[…]}`, `editor` `old_text`/
+`new_text`, `submit_and_exit` requires boolean `verified`; answering the
+terminal tool with text or missing fields loops instead of exiting.
