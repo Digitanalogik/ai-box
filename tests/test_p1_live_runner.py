@@ -11,7 +11,9 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unittest
@@ -676,6 +678,36 @@ class HostRelayTests(unittest.TestCase):
         for bad in (["--budget-tokens", "0"], ["--max-calls", "1001"], ["--timeout-s", "3601"]):
             with self.subTest(option=bad), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 spike.main(base + bad)
+
+    def test_long_suite_reconciles_every_call(self):
+        """The guest's last line lists every call, so it grows with the call limit (CTX-03)."""
+        from tools import m2_d1_spike as spike
+        (self.dir / "vm.json").write_text(json.dumps(self.VM))
+        (self.dir / "tasks").write_text(json.dumps([runner._scenario_task_id("relay-test", "pi", s)
+                                                    for s in ("S1", "S2", "S3", "S4")]))
+        (self.dir / "incus").write_text(f"#!{sys.executable} -I\n" + textwrap.dedent("""
+            import hashlib, json, pathlib, sys, uuid
+            here, out, done = pathlib.Path(__file__).parent, sys.stdout.buffer, []
+            if sys.argv[1] == "query":
+                sys.exit(print((here / "vm.json").read_text()))
+            body = json.dumps(dict(model="qwen4", messages=[dict(role="user", content="3 + 4")], max_tokens=64)).encode()
+            for task in json.loads((here / "tasks").read_text()):
+                for _ in range(250):
+                    rid = str(uuid.uuid4())
+                    out.write(f"{task} {rid} {len(body)}\\n".encode() + body)
+                    out.flush()
+                    assert sys.stdin.buffer.readline() == b"json\\n"
+                    while size := int(sys.stdin.buffer.readline()):
+                        sys.stdin.buffer.read(size)
+                    done.append([task.split("-")[2].upper(), hashlib.sha256(rid.encode()).hexdigest()[:16], [90, 30]])
+            out.write(b"done " + json.dumps(done).encode() + b"\\n")
+            """))
+        reply = b'{"usage": {"prompt_tokens": 90, "completion_tokens": 30}}'
+        self.http.side_effect = lambda *_a, **_k: mock.Mock(getresponse=mock.Mock(return_value=mock.Mock(
+            status=200, getheader=mock.Mock(return_value="application/json"), read1=mock.Mock(side_effect=[reply, b""]))))
+        with mock.patch.object(spike, "_radiance", return_value=None):
+            ledger = spike.run_pi("relay-test", True, "local:ib-test", max_calls=250)
+        self.assertEqual((ledger["matched"], len(ledger["requests"])), (True, 1000))
 
     def test_stream_cut_keeps_the_host_ledger_and_leaves_usage_unsettled(self):
         from tools import m2_d1_spike as spike

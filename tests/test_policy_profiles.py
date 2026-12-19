@@ -25,10 +25,18 @@ class Profiles(unittest.TestCase):
                 compile_profile("dev-strict")
             compile_profile("benchmark-unarmed")
 
+    def test_only_dev_strict_admits_more_than_30_calls_a_minute(self):
+        for name, top in (("dev-strict", 240), ("benchmark-unarmed", 30), ("corporate-internal", 30)):
+            p = json.loads(compile_profile(name).canonical)["profile"]
+            with self.subTest(name=name):
+                compile_profile(name, dict(p, rpm=top))
+                with self.assertRaises(ValueError):
+                    compile_profile(name, dict(p, rpm=top + 1))
+
     def test_floors(self):
         name = "dev-strict"
         for key, value in (("dlp_action", "warn"), ("network", "host"), ("rules", []),
-                           ("uid", 0), ("gid", 0), ("default_routes", True), ("rpm", True), ("rpm", 241),
+                           ("uid", 0), ("gid", 0), ("default_routes", True), ("rpm", True),
                            ("max_tokens", -1), ("writable", ["/proc"])):
             p = json.loads(compile_profile(name).canonical)["profile"]
             target = p["attestation"] if key in p["attestation"] else p

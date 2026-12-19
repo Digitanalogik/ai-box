@@ -457,6 +457,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
            "--timeout-s", str(timeout)] + (["--suite"] if suite else [])
     seen, rows, before, inflight, failure = set(), [], None, None, None
     remaining = dict.fromkeys(tasks, budget)
+    line_limit = 1024 + 64 * max_calls * len(tasks)  # the guest's last line lists every call in under 64 bytes
     # Select the largest AMD device by VRAM, independent of card enumeration.
     devices = [p for p in Path("/sys/class/drm").glob("card[0-9]*/device")
                if (p / "vendor").is_file() and (p / "vendor").read_text().strip() == "0x1002"
@@ -482,7 +483,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     threading.Thread(target=sample, daemon=True).start()
     try:
         while True:
-            header = child.stdout.readline(32768)
+            header = child.stdout.readline(line_limit)
             if header.startswith(b"done "):
                 expected = [[r["scenario"], r["request"], r["tokens"]] for r in rows]
                 if (json.loads(header[5:]) != expected or not rows

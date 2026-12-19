@@ -11,6 +11,7 @@ _GATEWAY = policy.ROOT / "gateway/config.json"
 _BASE = "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717"
 _CLASSES = {"dev-strict": (1, "internal"), "benchmark-unarmed": (1, "synthetic"),
             "corporate-internal": (2, "internal")}
+_MAX_RPM = {"dev-strict": 240}  # owner decision 2026-12-19; the other profiles stay at 30
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,7 @@ def compile_profile(name: str, profile=None) -> Artifact:
             and type(classes) is list and p["data_class"] in classes
             and p["network"] == "internal" and p["dlp_action"] == "block"
             and type(p["max_tokens"]) is int and 0 < p["max_tokens"] <= 4096
-            and type(p["rpm"]) is int and 0 < p["rpm"] <= 240):
+            and type(p["rpm"]) is int and 0 < p["rpm"] <= _MAX_RPM.get(name, 30)):
         raise ValueError("unsafe profile")
     a = p["attestation"]
     if not (type(a) is dict and set(a) == {"uid", "gid", "writable", "veth", "tmp_mib", "default_routes"}
