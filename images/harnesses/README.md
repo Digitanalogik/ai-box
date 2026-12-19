@@ -17,6 +17,8 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 ## 1. Wrapper Contract
 
+[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. The 2,048 settings below describe the wrappers before [M3.19](../../docs/ROADMAP.md#56-tagged-harness-benchmark). Rebuild changed images and verify each request in S1.
+
 | Harness | Image | Binary | `requires_responses_api` |
 |---|---|---|---|
 | `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
@@ -298,7 +300,7 @@ gets a private `mktemp -d` directory: `run.sh` writes the provider entry and
 global settings there and points `CLINE_PROVIDER_SETTINGS_PATH` and
 `CLINE_GLOBAL_SETTINGS_PATH` at them (both overrides verified in 3.0.77), so
 the virtual key never lands in the image or a shared home. The provider entry
-is the shape `cline auth` writes, plus the 2,048-output-token cap and the
+is the shape `cline auth` writes, plus the 32,000-token output setting and the
 declared 131,072-token context; the global settings turn telemetry,
 auto-update and compaction off. The binary reads `DO_NOT_TRACK` and
 `CLINE_TELEMETRY_DISABLED`; `CLINE_TRUST_WORKSPACE=1` covers the
