@@ -45,6 +45,7 @@ OFFLINE_RELEASES = {
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 CHAT_CONTEXT = 131072  # one declared context for every Chat client (owner decision 2026-12-19)
+CHAT_OUTPUT_LIMIT = 32000  # common per-call output ceiling for every Chat client (ADR-0005)
 
 FORBIDDEN_TOOLS = re.compile(r"\b(sudo|curl|wget|nc|ncat|netcat|ssh|scp|dnsutils|su)\b", re.I)
 SECRET_TOKENS = re.compile(
@@ -247,7 +248,7 @@ class DockerfileSecurityTests(unittest.TestCase):
     def test_goose_fixed_recipe_and_per_run_state(self):
         directory = HARNESSES_DIR / "goose"
         image = (directory / "Dockerfile").read_text()
-        for flag in ("GOOSE_MAX_TOKENS=2048", f"GOOSE_CONTEXT_LIMIT={CHAT_CONTEXT}",
+        for flag in (f"GOOSE_MAX_TOKENS={CHAT_OUTPUT_LIMIT}", f"GOOSE_CONTEXT_LIMIT={CHAT_CONTEXT}",
                      "GOOSE_AUTO_COMPACT_THRESHOLD=0",
                      "GOOSE_DISABLE_SESSION_NAMING=true", "GOOSE_TELEMETRY_ENABLED=false",
                      "GOOSE_DISABLE_KEYRING=1", "GOOSE_MODE=auto"):
@@ -273,7 +274,7 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertEqual(provider["settings"], {"baseURL": "{env:OPENAI_BASE_URL}"})
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(list(provider["models"]), ["coder"])
-        self.assertEqual(provider["models"]["coder"]["limit"]["output"], 2048)
+        self.assertEqual(provider["models"]["coder"]["limit"]["output"], CHAT_OUTPUT_LIMIT)
         self.assertEqual(config["permissions"][0], {"action": "*", "resource": "*", "effect": "deny"})
         self.assertEqual({(p["action"], p["resource"]) for p in config["permissions"] if p["effect"] == "allow"},
                          {("read", "*"), ("edit", "*"), ("shell", "*"), ("external_directory", "/input/*")})
@@ -300,6 +301,36 @@ class DockerfileSecurityTests(unittest.TestCase):
                          ("vibe", "auto_compact_threshold = 107072"),  # cannot be off; the latest start
                          ("cline", '"compactionStrategy": "off"')):
             self.assertIn(off, text[hid], hid)
+
+    def test_chat_wrappers_share_one_output_limit(self):
+        """ADR-0005: one per-call output ceiling for every Chat client; Cline is the control."""
+        files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
+                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh"}
+        pattern = {"pi": r'"maxTokens": (\d+)', "hermes": r'"max_tokens": (\d+)',
+                   "opencode": r'"output": (\d+)', "goose": r"GOOSE_MAX_TOKENS=(\d+)",
+                   "deepseek": r"maxTokens: (\d+)", "vibe": r"agent_max_output_tokens = (\d+)",
+                   "cline": r'"maxTokens": (\d+)'}
+        for hid, rx in pattern.items():
+            text = (HARNESSES_DIR / hid / files[hid]).read_text(encoding="utf-8")
+            with self.subTest(harness=hid):
+                self.assertEqual(re.findall(rx, text), [str(CHAT_OUTPUT_LIMIT)])
+
+    def test_pi_and_hermes_generators_declare_the_common_limit(self):
+        """Run the real generators: the declared value must be what the wrapper writes."""
+        for hid, env_key in (("pi", "PI_CODING_AGENT_DIR"), ("hermes", "HERMES_HOME")):
+            run_sh = (HARNESSES_DIR / hid / "run.sh").read_text(encoding="utf-8")
+            script = run_sh.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+            with tempfile.TemporaryDirectory() as home, self.subTest(harness=hid):
+                subprocess.run([sys.executable, "-B", "-c", script], check=True,
+                               env={env_key: home, "OPENAI_BASE_URL": "http://10.0.0.5:8080/v1/"})
+                if hid == "pi":
+                    model = json.loads((Path(home) / "models.json").read_text())
+                    model = model["providers"]["sandbox"]["models"][0]
+                    found = (model["maxTokens"], model["contextWindow"])
+                else:
+                    model = json.loads((Path(home) / "config.yaml").read_text())["model"]
+                    found = (model["max_tokens"], model["context_length"])
+                self.assertEqual(found, (CHAT_OUTPUT_LIMIT, CHAT_CONTEXT))
 
     def test_only_the_host_call_limit_can_stop_a_task(self):
         """A lower turn or time cap inside one client would end larger tasks early and look like giving up."""
@@ -337,7 +368,7 @@ class DockerfileSecurityTests(unittest.TestCase):
             "llm-pi-ai": {"providers": {"sandbox": {
                 "displayName": "Sandbox gateway", "api": "openai-completions",
                 "baseURL": "js:process.env.OPENAI_BASE_URL", "apiKeyEnv": "OPENAI_API_KEY",
-                "models": [{"id": "coder", "contextWindow": CHAT_CONTEXT, "maxTokens": 2048}]}}},
+                "models": [{"id": "coder", "contextWindow": CHAT_CONTEXT, "maxTokens": CHAT_OUTPUT_LIMIT}]}}},
             "agent-default-model": {"provider": "sandbox", "model": "coder"},
             "compaction-basic": {"auto": False},
         })
@@ -380,7 +411,7 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertIn('api_key_env_var = "OPENAI_API_KEY"', run_sh)
         self.assertIn("enable_telemetry = false", run_sh)
         self.assertIn("enable_update_checks = false", run_sh)
-        self.assertIn("agent_max_output_tokens = 2048", run_sh)
+        self.assertIn(f"agent_max_output_tokens = {CHAT_OUTPUT_LIMIT}", run_sh)
         # Run the real generator: a string match cannot see a value Vibe refuses.
         with tempfile.TemporaryDirectory() as home:
             script = run_sh.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
@@ -388,8 +419,8 @@ class DockerfileSecurityTests(unittest.TestCase):
                            env={"VIBE_HOME": home, "OPENAI_BASE_URL": "http://10.0.0.5:8080/v1/"})
             config = tomllib.loads((Path(home) / "config.toml").read_text())
         self.assertEqual(config["providers"][0]["api_base"], "http://10.0.0.5:8080/v1")
-        self.assertEqual(config["agent_max_output_tokens"], 2048)
-        self.assertEqual(config["compaction_max_output_tokens"], 2048)
+        self.assertEqual(config["agent_max_output_tokens"], CHAT_OUTPUT_LIMIT)
+        self.assertEqual(config["compaction_max_output_tokens"], CHAT_OUTPUT_LIMIT)
         # One declared context for every Chat client (owner decision 2026-12-19). Vibe 3.2.7 always
         # summarizes at some point, and window - 24,000 is the latest start it accepts (bounds.py).
         model = config["models"][0]
@@ -426,7 +457,7 @@ class DockerfileSecurityTests(unittest.TestCase):
         # Owner decision 2026-12-19: gateway/profile cap raised to 32,000 so
         # Cline's flat client-default output budget is admissible; the
         # declarative field now matches the wire value (3.0.77 ignores it).
-        self.assertEqual((entry["maxTokens"], entry["contextWindow"]), (32000, CHAT_CONTEXT))
+        self.assertEqual((entry["maxTokens"], entry["contextWindow"]), (CHAT_OUTPUT_LIMIT, CHAT_CONTEXT))
         self.assertEqual(entry["apiKey"], TEST_KEY)
         self.assertEqual(providers["lastUsedProvider"], "openai-compatible")
         self.assertEqual(settings, {"telemetryOptOut": True, "autoUpdateEnabled": False,

@@ -17,7 +17,7 @@
         models:
           - id: coder
             contextWindow: 131072
-            maxTokens: 2048
+            maxTokens: 32000
 
 - id: agent-default-model
   config:
