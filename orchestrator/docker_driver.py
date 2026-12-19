@@ -464,7 +464,8 @@ def _atomic_write_json(path: Path, payload: dict) -> None:
         os.close(dir_fd)
 
 
-def _safe_stage_tree(src_root: str, dst_root: Path, *, dir_mode: int = 0o755, file_mode: int = 0o644) -> None:
+def _safe_stage_tree(src_root: str, dst_root: Path, *, dir_mode: int = 0o755, file_mode: int = 0o644,
+                     file_owner: tuple[int, int] | None = None) -> None:
     """Copy a host directory into a run stage dir using dirfd-pinned O_NOFOLLOW opens (I8)."""
     try:
         st_root = os.lstat(src_root)
@@ -534,6 +535,8 @@ def _safe_stage_tree(src_root: str, dst_root: Path, *, dir_mode: int = 0o755, fi
                                             raise OrchestratorError("short write during staging")
                                         sent += n
                                 os.fchmod(wfd, mode)
+                                if file_owner is not None:
+                                    os.fchown(wfd, *file_owner)
                             finally:
                                 os.close(wfd)
                         finally:
@@ -985,6 +988,7 @@ class DockerOrchestrator:
         self,
         cfg: RunConfig,
         run_dir: Path,
+        spec: attest.AttestationSpec,
     ) -> tuple[Path, Path, str, tuple[dict, dict]]:
         stage_dir = run_dir / "stage"
         stage_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1008,9 +1012,10 @@ class DockerOrchestrator:
             raise OrchestratorError(f"staged /input rejected by packager: {probs}")
 
         if cfg.workspace_src is not None:
-            # Workspace dirs must be writable by UID 10001 inside the container while
-            # parent `stage/` stays 0o700 on the host (zero sudo/chown needed).
-            _safe_stage_tree(cfg.workspace_src, workspace_dir, dir_mode=0o777, file_mode=0o666)
+            # Qwen Code restores file modes after writing. Only the owner can
+            # do that without capabilities. Keep unprivileged staging writable.
+            _safe_stage_tree(cfg.workspace_src, workspace_dir, dir_mode=0o777, file_mode=0o666,
+                             file_owner=(spec.uid, spec.gid) if os.geteuid() == 0 else None)
         else:
             workspace_dir.mkdir(mode=0o777, exist_ok=True)
             os.chmod(workspace_dir, 0o777)
@@ -1249,7 +1254,7 @@ class _SandboxRun:
 
         self.registry = ApprovalRegistryHelper(self.state_root / "approvals.jsonl")
         self.input_dir, self.workspace_dir, self.input_sha256, self.before_manifest = (
-            owner._stage_directories(cfg, self.run_dir)
+            owner._stage_directories(cfg, self.run_dir, self.profile_artifact.spec)
         )
         self.baseline_tests_dir: Path | None = None
         if cfg.verifier_baseline_tests is not None:

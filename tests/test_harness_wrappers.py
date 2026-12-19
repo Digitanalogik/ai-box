@@ -255,7 +255,7 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertIn("qwen-code/settings.json /etc/qwen-code/settings.json", image)
         self.assertIn("--liftoff-only", image)
         for flag in ("QWEN_TELEMETRY_ENABLED=false", "QWEN_USAGE_STATISTICS_ENABLED=false",
-                     "QWEN_CODE_DISABLE_PRECONNECT=1", "QWEN_DISABLE_AUTO_TITLE=1"):
+                     "QWEN_CODE_DISABLE_PRECONNECT=1", "QWEN_DISABLE_AUTO_TITLE=1", "QWEN_CODE_DISABLE_ARTIFACT=1"):
             self.assertIn(flag, image)
         settings = json.loads((directory / "settings.json").read_text())
         self.assertEqual(settings["modelProviders"], {"openai": [{
@@ -275,6 +275,9 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertFalse(settings["tools"]["workflowsEnabled"])
         self.assertFalse(settings["model"]["catalogRefresh"])
         self.assertFalse(settings["general"]["enableAutoUpdate"])
+        self.assertFalse(settings["general"]["preventSystemSleep"])
+        self.assertEqual(settings["mcp"]["allowed"], [])
+        self.assertEqual(settings["context"]["fileName"], ".sandbox-no-context")
         self.assertFalse(settings["privacy"]["usageStatisticsEnabled"])
         self.assertFalse(settings["ui"]["enableFollowupSuggestions"])
         for flag in ("enableManagedAutoMemory", "enableManagedAutoDream", "enableAutoSkill", "enableTeamMemory"):
@@ -421,6 +424,7 @@ class DockerfileSecurityTests(unittest.TestCase):
     def test_wrappers_refuse_workspace_configuration_before_launch(self):
         for hid, name, error in (("deepseek", ".env", "workspace_dotenv"),
                                  ("qwen-code", ".env", "workspace_config"),
+                                 ("qwen-code", ".sandbox-no-context", "workspace_config"),
                                  ("qwen-code", ".qwen", "workspace_config")):
             script = (HARNESSES_DIR / hid / "run.sh").read_text()
             with tempfile.TemporaryDirectory() as tmp:

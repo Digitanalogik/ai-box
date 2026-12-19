@@ -1,5 +1,6 @@
 {
-  "general": {"enableAutoUpdate": false},
+  "general": {"enableAutoUpdate": false, "preventSystemSleep": false},
+  "mcp": {"allowed": []},
   "privacy": {"usageStatisticsEnabled": false},
   "ui": {"enableFollowupSuggestions": false},
   "memory": {
@@ -27,7 +28,7 @@
       }
     }]
   },
-  "context": {"autoCompactThreshold": 1},
+  "context": {"autoCompactThreshold": 1, "fileName": ".sandbox-no-context"},
   "skills": {"disabledLevels": ["project", "user", "extension", "bundled"]},
   "tools": {
     "core": ["read_file", "edit", "write_file", "run_shell_command"],

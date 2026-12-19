@@ -103,6 +103,8 @@ Use the [M3.19 implementation map](adr/0005-common-chat-output-limit.md#implemen
 - **Tools offered.** The host records a count in `req.tools`. The [Goose replay](results/g-s1-05-calls.json) also saved names separately. Its recipe filters extension tools. Built-in `load_skill` remained available on all five calls.
 - **Tools proposed.** The [scorecard](../benchmark/runner.py) preserves only `read`, `bash`, `edit` and `write` by name. The [Goose scorecard](results/g-s1-05.json) shows `other` three times for scripted `shell` proposals. A live `other` could also be `load_skill`. Before shutdown, inspect `llm.request` events in the guest under `out/benchmark-state/run-*/runs/*/control/gateway_audit.jsonl`. Match `sha256(request_id.encode()).hexdigest()[:16]` to the scorecard's `request`. Deduplicate events by request ID and count proposals by expected `tool_calls[].name`. Export only those counts. Keep raw logs, arbitrary names and arguments inside the VM.
 - **Tools executed.** Corroborate actions with sensor events or workspace changes. If the audit is missing, leave the identity of `other` unknown. Report execution as unknown when independent evidence is missing.
+- **Tool results.** Check the next request for the result returned to the model. A successful write and passing tests can coexist with a client error ([QC-01](results/qc-s1-07.md)). For Qwen Code watch for retries and calls to unadvertised `glob` or `grep_search`. Export only counts and success flags.
+- **Memory.** Report the maximum sampled `anon + shmem` from the harness cgroup's `memory.stat` alongside `memory.peak`, which includes file cache. Record the sampling interval and keep verifier measurements separate.
 
 ### Reproduce the Pi and Qwen4 experiment
 

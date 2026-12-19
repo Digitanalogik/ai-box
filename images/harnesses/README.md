@@ -341,7 +341,10 @@ approval mode `yolo` permits unattended edits and tests inside the container.
 Human export approval still applies. [System settings](qwen-code/settings.json)
 select Chat Completions, resolve the gateway URL at startup and read the
 virtual key by environment variable name. The launcher rejects workspace
-`.qwen` and `.env` entries. Qwen's state lives in the container's temporary home.
+`.qwen` and `.env` entries and reserves `.sandbox-no-context` as the unused
+context filename. This keeps `AGENTS.md` and `QWEN.md` out of automatic
+context loading. The MCP allowlist is empty. Sleep inhibition and artifact
+instructions are disabled. State lives in the container's temporary home.
 The image disables preconnection, telemetry, usage statistics, catalog
 refresh, updates, automatic titles, memory extraction, skill review and
 follow-up suggestions.
@@ -354,8 +357,12 @@ Use a fresh S1 ID on the host.
 python3 -B tools/m2_d1_spike.py pi --harness qwen-code --vm "$VM" --run-id "$id"
 ```
 
-Check the four local tools, 2,048-token cap, effective sampling, background
-connections and usage reconciliation before trying a suite.
+Run the orchestrator as root inside the disposable VM. It assigns staged
+workspace files to the configured agent UID and GID so Qwen can restore file
+modes. Unprivileged staging leaves ownership unchanged and can still produce
+[QC-01](../../docs/results/qc-s1-07.md). Check tool replies, the four local
+tools, 2,048-token cap, sampling, background connections and usage
+reconciliation before trying a suite.
 
 ## 4. Verification Scope (`I10`)
 
