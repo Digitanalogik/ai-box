@@ -42,6 +42,7 @@ OFFLINE_RELEASES = {
                  "8332cd0a3b6907aa82379e5a52b8a3b3aa20f6f457f891ddca798fe34ddf9c15"),
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
+CHAT_CONTEXT = 131072  # one declared context for every Chat client (owner decision 2026-12-19)
 
 FORBIDDEN_TOOLS = re.compile(r"\b(sudo|curl|wget|nc|ncat|netcat|ssh|scp|dnsutils|su)\b", re.I)
 SECRET_TOKENS = re.compile(
@@ -244,7 +245,8 @@ class DockerfileSecurityTests(unittest.TestCase):
     def test_goose_fixed_recipe_and_per_run_state(self):
         directory = HARNESSES_DIR / "goose"
         image = (directory / "Dockerfile").read_text()
-        for flag in ("GOOSE_MAX_TOKENS=2048", "GOOSE_CONTEXT_LIMIT=12288",
+        for flag in ("GOOSE_MAX_TOKENS=2048", f"GOOSE_CONTEXT_LIMIT={CHAT_CONTEXT}",
+                     "GOOSE_AUTO_COMPACT_THRESHOLD=0",
                      "GOOSE_DISABLE_SESSION_NAMING=true", "GOOSE_TELEMETRY_ENABLED=false",
                      "GOOSE_DISABLE_KEYRING=1", "GOOSE_MODE=auto"):
             self.assertIn(flag, image)
@@ -279,6 +281,38 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertEqual(config["compaction"], {"auto": False, "background": False})
         self.assertTrue(config["agents"]["title"]["disabled"])
 
+    def test_chat_wrappers_share_one_context_without_automatic_summaries(self):
+        """A context that differs by client, or a hidden summary request, would skew a comparison."""
+        files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
+                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh"}
+        text = {hid: (HARNESSES_DIR / hid / name).read_text(encoding="utf-8") for hid, name in files.items()}
+        pattern = {"pi": r'"contextWindow": (\d+)', "hermes": r'"context_length": (\d+)',
+                   "opencode": r'"limit": \{"context": (\d+)', "goose": r"GOOSE_CONTEXT_LIMIT=(\d+)",
+                   "deepseek": r"contextWindow: (\d+)", "vibe": r"max_context_length = (\d+)"}
+        declared = {hid: re.findall(rx, text[hid]) for hid, rx in pattern.items()}
+        self.assertEqual(declared, dict.fromkeys(files, [str(CHAT_CONTEXT)]))
+        for hid, off in (("pi", '{"compaction":{"enabled":false}}'), ("hermes", '"compression": {"enabled": False}'),
+                         ("opencode", '"compaction": {"auto": false, "background": false}'),
+                         ("goose", "GOOSE_AUTO_COMPACT_THRESHOLD=0"), ("deepseek", "auto: false"),
+                         ("vibe", "auto_compact_threshold = 107072")):  # cannot be off; the latest start
+            self.assertIn(off, text[hid], hid)
+
+    def test_only_the_host_call_limit_can_stop_a_task(self):
+        """A lower turn or time cap inside one client would end larger tasks early and look like giving up."""
+        from tools import m2_d1_spike as spike
+        hermes = (HARNESSES_DIR / "hermes" / "run.sh").read_text(encoding="utf-8")
+        goose = (HARNESSES_DIR / "goose" / "Dockerfile").read_text(encoding="utf-8")
+        vibe = " ".join(registry.HARNESS_TASK_ARGS["vibe"])
+        caps = re.findall(r"--max-turns (\d+) ", hermes + vibe) + re.findall(r"GOOSE_MAX_TURNS=(\d+)", goose)
+        self.assertEqual(caps, ["1000"] * 3)
+        self.assertNotIn("--time-limit", vibe)
+        base = ["pi", "--run-id", "x", "--max-calls"]
+        with mock.patch.object(spike, "run_pi", return_value={}) as host, contextlib.redirect_stdout(io.StringIO()):
+            spike.main(base + caps[:1])
+        self.assertEqual(host.call_args.args[5], 1000)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            spike.main(base + ["1001"])
+
     def test_deepseek_overlay_routes_only_the_gateway(self):
         directory = HARNESSES_DIR / "deepseek"
         image = (directory / "Dockerfile").read_text()
@@ -299,7 +333,7 @@ class DockerfileSecurityTests(unittest.TestCase):
             "llm-pi-ai": {"providers": {"sandbox": {
                 "displayName": "Sandbox gateway", "api": "openai-completions",
                 "baseURL": "js:process.env.OPENAI_BASE_URL", "apiKeyEnv": "OPENAI_API_KEY",
-                "models": [{"id": "coder", "contextWindow": 65536, "maxTokens": 2048}]}}},
+                "models": [{"id": "coder", "contextWindow": CHAT_CONTEXT, "maxTokens": 2048}]}}},
             "agent-default-model": {"provider": "sandbox", "model": "coder"},
             "compaction-basic": {"auto": False},
         })

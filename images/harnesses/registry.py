@@ -58,7 +58,7 @@ HARNESS_TASK_ARGS = {
     "goose": ("run", "--no-session", "--provider", "openai", "--model", "coder",
               "--recipe", f"{RUNTIME_DIR}/goose/task.json", "--params", f"task={DEFAULT_TASK_PROMPT}"),
     "deepseek": (DEFAULT_TASK_PROMPT,),
-    "vibe": ("--auto-approve", "--max-turns", "24", "--time-limit", "570",
+    "vibe": ("--auto-approve", "--max-turns", "1000",
              "--enabled-tools", "bash", "--enabled-tools", "read_file",
              "--enabled-tools", "write_file", "--enabled-tools", "edit",
              "--prompt", DEFAULT_TASK_PROMPT),

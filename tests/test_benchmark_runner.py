@@ -365,7 +365,7 @@ class HarnessResolutionTests(unittest.TestCase):
         plan = runner.resolve_harness("vibe", "S1")
         self.assertEqual(plan.command, (
             "/opt/sandbox/harnesses/vibe/run.sh", "--auto-approve",
-            "--max-turns", "24", "--time-limit", "570",
+            "--max-turns", "1000",
             "--enabled-tools", "bash", "--enabled-tools", "read_file",
             "--enabled-tools", "write_file", "--enabled-tools", "edit",
             "--prompt", harness_registry.DEFAULT_TASK_PROMPT,

@@ -248,6 +248,23 @@ class SQLiteStoreTests(unittest.TestCase):
         self.assertEqual(store.usage(key)["used"], 80 + 50)
         self.assertEqual(store.stats()["unreconciled"], 0)
 
+    def test_rate_limit_counts_every_call_of_the_last_minute(self):
+        store = SQLiteStore(self.db_path)
+        self.addCleanup(store.close)
+        row = store.get_key(store.issue_key(sandbox_id="sbx-1", task_id="task-1", data_class="internal",
+                                            budget_tokens=500, models=["coder"], rpm=2))
+        now = time.time()
+
+        def call(name, at):
+            store.reserve(row, name, 1, at, max_inflight=1, replica="gw-1")
+            store.finish(name, "settled", 1)
+        call("a", now)
+        call("b", now + 59)
+        with self.assertRaises(Refused) as ctx:  # finished calls still count
+            call("c", now + 59.5)
+        self.assertEqual((ctx.exception.status, ctx.exception.code), (429, "rate_limited"))
+        call("d", now + 60.5)  # "a" has left the window
+
 
 class GatewayServerFunctionalTests(unittest.TestCase):
     def setUp(self):

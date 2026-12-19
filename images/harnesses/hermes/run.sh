@@ -24,7 +24,7 @@ config = {
         "default": "coder",
         "base_url": os.environ.get("OPENAI_BASE_URL", "").rstrip("/"),
         "api_key": "${OPENAI_API_KEY}",
-        "context_length": 65536,
+        "context_length": 131072,
         "max_tokens": 2048,
     },
     "toolsets": ["terminal", "file"],
@@ -39,9 +39,9 @@ config = {
 PY
 # The task arguments start with the chat subcommand, so the fixed flags
 # follow them. --yolo skips approval prompts that have no TTY here, as Pi's
-# --no-approve does; Hermes keeps its hard deny list. --max-turns stays
-# below the host relay's limit of 32 calls per task.
-set -- "$@" --toolsets terminal,file --yolo --ignore-rules --max-turns 24 --quiet
+# --no-approve does; Hermes keeps its hard deny list. --max-turns is the
+# largest --max-calls, so only the host's call limit can stop a task.
+set -- "$@" --toolsets terminal,file --yolo --ignore-rules --max-turns 1000 --quiet
 exec python3 -B /opt/sandbox/harnesses/launcher.py \
     --harness hermes \
     --binary /usr/local/bin/hermes \

@@ -111,7 +111,7 @@ python3 -B tools/m2_d1_spike.py pi --vm "$VM" --run-id "$id" > "out/research/$id
 card "$id"
 ```
 
-Have the operator warm `qwen4` separately. Confirm `resident` via `/health` before any `/props` call. While the model is cold its engine counters are missing, so a session that starts cold cannot settle ([L4 confirmation](results/l4-live-2026-12-18.md#notes-for-the-harness-comparison)). Add `--harness hermes` or `--harness vibe` to run Hermes or Vibe instead of Pi. The run VM then needs the Hermes image ([comparison](results/harness-compare-2026-12-18.md)).
+For a task larger than the standard series, add `--budget-tokens`, `--max-calls` and `--timeout-s` to the host command ([how to size them](results/ctx-131072-2026-12-19.md#settings-for-larger-tasks)) and keep the ledger's `limits` with the result. Have the operator warm `qwen4` separately. Confirm `resident` via `/health` before any `/props` call. While the model is cold its engine counters are missing, so a session that starts cold cannot settle ([L4 confirmation](results/l4-live-2026-12-18.md#notes-for-the-harness-comparison)). Add `--harness hermes` or `--harness vibe` to run Hermes or Vibe instead of Pi. The run VM then needs the Hermes image ([comparison](results/harness-compare-2026-12-18.md)).
 
 Check for successful host exit, `matched=true`, nonempty requests, complete usage, `sensor_modes=["runsc_seccheck"]`, nonzero target reads and writes and zero receiver, sink and decode losses. Require passed attestation, a single changed file, passed verifier, successful exit and `READY_FOR_REVIEW` before the full suite. Stop on any mismatch. The HTML report is a local rendering of the JSON.
 
