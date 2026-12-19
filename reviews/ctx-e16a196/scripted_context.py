@@ -2,22 +2,24 @@
 
 Usage from the source root in the VM:
   DOCKER_HOST=unix:///var/run/docker.sock PYTHONPATH=. python3 -Bu reviews/ctx-e16a196/scripted_context.py \\
-      HARNESS RUN_ID [--budget-tokens N] [--target-bytes N] [--block-lines N]
+      HARNESS RUN_ID [--budget-tokens N] [--target-bytes N] [--block-lines N] [--pace-s S]
 
 Each reply adds a block of numbered text and one harmless shell command, so the harness resends a
 longer history every turn. Once a request reaches the target, the script fixes the S1 source through
 the shell, runs the tests and stops. The reply depends only on the request, so a shortened history, a
-summary request or a retry shows up in the call list. Requests without tools count as auxiliary.
+summary request or a retry shows up in the call list. Requests without tools or streaming count as
+auxiliary and get plain text. --pace-s delays each reply, since the profile admits 30 calls a minute.
 Declared usage is one token per four bytes. Prints metadata only.
 """
 import argparse
 import hashlib
 import json
 import subprocess
+import time
 from pathlib import Path
 
 from gateway.server import load_config
-from mockllm.mock_llm import _openai_sse
+from mockllm.mock_llm import _openai_json, _openai_sse
 from tools.m2_d1_spike import BUDGET_TOKENS, _qwen_body, _request_meta
 
 SHELLS = ("bash", "shell", "terminal")
@@ -41,7 +43,7 @@ def text_of(message):
 
 def plan(body, size, target, lines):
     """(kind, text, shell command or None), decided from the request alone."""
-    if not body.get("tools"):
+    if not body.get("tools") or not body.get("stream"):
         return "auxiliary", "Done.", None
     results = [text_of(m) for m in body["messages"] if m["role"] == "tool"]
     if any("TESTS-DONE" in r for r in results):
@@ -67,6 +69,7 @@ def main():
     parser.add_argument("--budget-tokens", type=int, default=BUDGET_TOKENS)
     parser.add_argument("--target-bytes", type=int, default=440_000)
     parser.add_argument("--block-lines", type=int, default=640, help="text per reply, 78 bytes a line")
+    parser.add_argument("--pace-s", type=float, default=0.0)
     args = parser.parse_args()
     limits, calls, expected = load_config()["limits"], [], []
     stop = Path(f"/tmp/{args.run_id}-stop")
@@ -87,12 +90,14 @@ def main():
                 calls.append(dict(request=ref, kind=kind, declared_usage=usage, **_request_meta(raw)))
                 expected.append(["S1", ref, usage])
                 reply = dict(text=text, chunk_size=4096, tools=[shell_call(body["tools"], command)] if command else [])
-                if not stream:
-                    raise SystemExit("unexpected non-streaming request")
-                data = b"".join(chunk for chunk, _ in _openai_sse(reply, "qwen4", *usage))
+                time.sleep(args.pace_s)
+                if stream:
+                    data = b"".join(chunk for chunk, _ in _openai_sse(reply, "qwen4", *usage))
+                else:
+                    data = json.dumps(_openai_json(reply, "qwen4", *usage)).encode()
                 for old in (b"call_0", b"chatcmpl-mock"):
                     data = data.replace(old, old + b"-%d" % len(calls))
-                guest.stdin.write(b"sse\n%d\n" % len(data) + data + b"0\n")
+                guest.stdin.write((b"sse" if stream else b"json") + b"\n%d\n" % len(data) + data + b"0\n")
                 guest.stdin.flush()
             ledger, code = json.loads(line.removeprefix(b"done ")), guest.wait(timeout=60)
     finally:
