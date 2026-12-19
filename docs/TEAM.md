@@ -53,6 +53,7 @@ python3 -B tools/wt.py list
 - Edit only assigned paths inside `../agent-sandbox-poc-<slice>`.
 - Run `make check` (about 5 seconds), targeted tests, and at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command).
 - Stage files explicitly (`git add -- <files>`), check `git diff --cached --check`, commit cleanly, and hand off per `.agents/skills/slice-handoff/SKILL.md`.
+- Review may start locally with CI pending. After publication the builder reports the branch run per [Offline contracts](../AGENTS.md#offline-contracts).
 
 ### Step 4 · Single Cross-Model Adversarial Review (`Author != Reviewer`)
 Point one different model at the worktree in read-only audit mode using `.agents/skills/security-review/SKILL.md`:
@@ -68,4 +69,4 @@ python3 -B tools/wt.py check <slice> --base "$BASE"
 git merge --no-ff -m "[<Scope>] Merge <summary>" feat/<slice>
 python3 -B tools/wt.py remove <slice>
 ```
-Update [ROADMAP.md](ROADMAP.md) (plus any affected active docs and recorded M3 follow-ups — historical [SPRINT.md](archive/m1-sprint/SPRINT.md) stays frozen), run `make check`, commit cleanly, and immediately run `git push origin master`.
+Update [ROADMAP.md](ROADMAP.md) (plus any affected active docs and recorded M3 follow-ups — historical [SPRINT.md](archive/m1-sprint/SPRINT.md) stays frozen), run `make check`, commit cleanly, and run the authorized `git push origin master`. The integrator verifies [Offline contracts](../AGENTS.md#offline-contracts) on the final pushed commit before reporting completion.

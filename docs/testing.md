@@ -14,6 +14,24 @@ This testing model keeps your daily-driver Ubuntu workstation clean while lettin
 
 ---
 
+### Offline contracts
+
+[CI](../.github/workflows/ci.yml) runs `make check PYTHON=/usr/bin/python3` on pushes and pull requests. This adds the HTML roadmap build to the unittest discovery previously run by `make test PYTHON=/usr/bin/python3`.
+
+Follow [the reporting rule](../AGENTS.md#offline-contracts). An unfiltered `gh run list --limit 1` may return another branch. For the public Actions API, set `branch` and `sha` to the pushed branch name and full SHA. These defaults assume the current tip was just pushed. No credentials are needed or stored.
+
+```bash
+branch=$(git branch --show-current)
+sha=$(git rev-parse HEAD)
+set -o pipefail
+curl -qfsSG https://api.github.com/repos/Digitanalogik/ai-box/actions/workflows/ci.yml/runs \
+  --data-urlencode event=push --data-urlencode "branch=$branch" --data-urlencode "head_sha=$sha" |
+  jq -r 'if .total_count == 0 then "missing" else
+    .workflow_runs[] | [.head_branch,.head_sha,.html_url,.status,(.conclusion // "pending")] | @tsv end'
+```
+
+Verify the returned branch and SHA. Report API errors as unavailable. For a PR, inspect the `pull_request` run and its checked-out merge SHA separately in Actions.
+
 ### Step 4 reproduction
 
 Use [QUICKSTART-LIVE §5](fi/QUICKSTART-LIVE.md) to create a fresh offline copy of `runsc-ready`. Rebuild the verifier from the runner commit before `make test-docker`. The updated benign test requires `baseline_tests_used=True`. A stale verifier can accept the CLI option and still omit this field.
@@ -187,7 +205,7 @@ bash tools/incus_lab.sh restore clean-base
 bash tools/incus_lab.sh destroy
 ```
 
-> **Note on running `make check` inside `incus exec`:** `incus exec` executes as `UID 0` (`CAP_DAC_OVERRIDE`), which triggers two known test-harness quirks (`test_reference_harness.py` `chmod 0555` check and ext4 inode reuse in `test_export_gate.py`) logged in [results/vm-rehearsal-2026-12-15.md](results/vm-rehearsal-2026-12-15.md). `make test-docker` (6/6) and `benchmark.runner` (`S1`–`S4`) pass cleanly inside the dark VM.
+> Run `make check` as an unprivileged user in a writable checkout. By default `incus exec` runs as UID 0 with `CAP_DAC_OVERRIDE`, which can bypass the `0555` permission check in `test_reference_harness.py`. The [rehearsal](results/vm-rehearsal-2026-12-15.md) also recorded a separate ext4 inode reuse issue. Commit `2431292` fixed the swap test in `test_export_gate.py` by renaming the original file to keep its inode allocated.
 
 ---
 

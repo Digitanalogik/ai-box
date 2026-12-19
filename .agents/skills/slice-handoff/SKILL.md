@@ -27,6 +27,8 @@ git diff --check master..HEAD
 - Execute and paste output from at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command) for runtime/gateway/export/runner slices. Say `"not run"` for anything not executed.
 
 ## 3. Handoff Report Template
+After publication, look up the feature branch push for the reported HEAD per [Offline contracts](../../../AGENTS.md#offline-contracts). Update the local review handoff when the run finishes.
+
 Output this concise summary (do not paste raw logs or secrets):
 
 - **Slice & Task ID:** M3 row in `docs/ROADMAP.md` §5.6 and branch
@@ -36,6 +38,8 @@ Output this concise summary (do not paste raw logs or secrets):
 - **Flaws / Audit IDs Closed:** e.g. `CBN-03, FBL-04`
 - **Files Changed:** brief bullet list with net LOC (justify scope if `> 500 LOC` net product code)
 - **Verification Executed:** exact commands + test counts + unmocked proof output (or `"not run"`)
+- **Peer review** — reviewer and verdict or pending
+- **GitHub Actions** — branch, full SHA, run URL, status and conclusion, or pending with reason if unpublished or unavailable
 - **Security Invariants Checked:** list verified `I1`–`I10` items and negative tests added
 - **Deferred / Open Risks:** anything explicitly outside this slice's scope
 - **Recommended Next Reviewer:** single cross-model peer (`Author != Reviewer`, 2-agent default loop)
