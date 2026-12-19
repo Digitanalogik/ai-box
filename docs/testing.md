@@ -16,7 +16,7 @@ This testing model keeps your daily-driver Ubuntu workstation clean while lettin
 
 ### Offline contracts
 
-[CI](../.github/workflows/ci.yml) runs `make test PYTHON=/usr/bin/python3` (unittest discovery) on pushes and pull requests. Local `make check` also builds the HTML roadmap.
+[CI](../.github/workflows/ci.yml) runs `make check PYTHON=/usr/bin/python3` on pushes and pull requests. This adds the HTML roadmap build to the unittest discovery previously run by `make test PYTHON=/usr/bin/python3`.
 
 Follow [the reporting rule](../AGENTS.md#offline-contracts). An unfiltered `gh run list --limit 1` may return another branch. For the public Actions API, set `branch` and `sha` to the pushed branch name and full SHA. These defaults assume the current tip was just pushed. No credentials are needed or stored.
 
