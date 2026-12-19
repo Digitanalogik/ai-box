@@ -284,25 +284,28 @@ class DockerfileSecurityTests(unittest.TestCase):
     def test_chat_wrappers_share_one_context_without_automatic_summaries(self):
         """A context that differs by client, or a hidden summary request, would skew a comparison."""
         files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
-                 "deepseek": "sandbox.cordis.yml"}
+                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh"}
         text = {hid: (HARNESSES_DIR / hid / name).read_text(encoding="utf-8") for hid, name in files.items()}
         pattern = {"pi": r'"contextWindow": (\d+)', "hermes": r'"context_length": (\d+)',
                    "opencode": r'"limit": \{"context": (\d+)', "goose": r"GOOSE_CONTEXT_LIMIT=(\d+)",
-                   "deepseek": r"contextWindow: (\d+)"}
+                   "deepseek": r"contextWindow: (\d+)", "vibe": r"max_context_length = (\d+)"}
         declared = {hid: re.findall(rx, text[hid]) for hid, rx in pattern.items()}
         self.assertEqual(declared, dict.fromkeys(files, [str(CHAT_CONTEXT)]))
         for hid, off in (("pi", '{"compaction":{"enabled":false}}'), ("hermes", '"compression": {"enabled": False}'),
                          ("opencode", '"compaction": {"auto": false, "background": false}'),
-                         ("goose", "GOOSE_AUTO_COMPACT_THRESHOLD=0"), ("deepseek", "auto: false")):
+                         ("goose", "GOOSE_AUTO_COMPACT_THRESHOLD=0"), ("deepseek", "auto: false"),
+                         ("vibe", "auto_compact_threshold = 107072")):  # cannot be off; the latest start
             self.assertIn(off, text[hid], hid)
 
     def test_only_the_host_call_limit_can_stop_a_task(self):
-        """A lower turn cap inside one client would end larger tasks early and look like giving up."""
+        """A lower turn or time cap inside one client would end larger tasks early and look like giving up."""
         from tools import m2_d1_spike as spike
         hermes = (HARNESSES_DIR / "hermes" / "run.sh").read_text(encoding="utf-8")
         goose = (HARNESSES_DIR / "goose" / "Dockerfile").read_text(encoding="utf-8")
-        caps = re.findall(r"--max-turns (\d+) ", hermes) + re.findall(r"GOOSE_MAX_TURNS=(\d+)", goose)
-        self.assertEqual(caps, ["1000", "1000"])
+        vibe = " ".join(registry.HARNESS_TASK_ARGS["vibe"])
+        caps = re.findall(r"--max-turns (\d+) ", hermes + vibe) + re.findall(r"GOOSE_MAX_TURNS=(\d+)", goose)
+        self.assertEqual(caps, ["1000"] * 3)
+        self.assertNotIn("--time-limit", vibe)
         base = ["pi", "--run-id", "x", "--max-calls"]
         with mock.patch.object(spike, "run_pi", return_value={}) as host, contextlib.redirect_stdout(io.StringIO()):
             spike.main(base + caps[:1])

@@ -241,8 +241,9 @@ In a new NIC-less copy, repeat the version check above with
 `vibe 3.2.7`. Use the same host pilot command with `--harness vibe` and a
 fresh run ID.
 
-`vibe --prompt` runs one headless task and exits; `--auto-approve`,
-`--max-turns 24` and `--time-limit 570` match the other Chat wrappers, and
+`vibe --prompt` runs one headless task and exits. `--auto-approve` and
+`--max-turns 1000` match the other Chat wrappers. Vibe gets no
+`--time-limit`, so only the host's call limit and timeout stop a task.
 `--enabled-tools` restricts file/shell work to `bash`, `read_file`,
 `write_file` and `edit`. That flag does not remove Vibe's subagent and
 background-process tools, so the per-run config also sets
