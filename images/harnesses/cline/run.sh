@@ -23,9 +23,11 @@ settings = Path(os.environ["CLINE_DIR"]) / "settings"
 settings.mkdir(parents=True, exist_ok=True)
 # The openai-compatible provider speaks Chat Completions against the gateway.
 # The caps match every other Chat client: 2,048 output tokens in a declared
-# 131,072-token context (owner decision 2026-12-19). The file shape mirrors
-# what `cline auth -p openai-compatible -k ... -m ... -b ...` writes, plus the
-# two cap fields the provider settings schema accepts.
+# 131,072-token context (owner decision 2026-12-19). NOTE: with Cline 3.0.77
+# these fields are declarative only — the CLI ignores settings.maxTokens on
+# the wire (flat 32,000 default budget) — see protocol study §6; wire
+# enforcement is blocked pending an owner contract decision. The file shape
+# mirrors what `cline auth -p openai-compatible -k ... -m ... -b ...` writes.
 providers = {
     "version": 1,
     "lastUsedProvider": "openai-compatible",

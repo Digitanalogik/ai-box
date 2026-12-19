@@ -40,3 +40,73 @@ Follow-up to [ADR-0004](../adr/0004-require-qwen-code-and-cline.md) (Tatu requir
 - Tier 1 `make check`: 626 tests, 11 skipped, green. New: `test_cline_uses_per_run_provider_settings_and_caps` (runs the real generator in-process), `test_cline_uses_openai_compatible_provider_and_standard_task`; the context/compaction parity test now covers Cline.
 - Unmocked smoke (≤50 LOC, host): `resolve_harness("cline")` command tuple; generator output (caps, settings, normalized base URL, key field); launcher fail-closed (`invalid_binary` diagnostic, rc 3, no key echo). All passed.
 - Not run: Docker image build, scripted S1, live S1, NIC-less traffic check.
+
+## 6. Post-review verification (2026-12-19, after Astra's REQUEST_CHANGES)
+
+Astra's review (`CL-01`) reproduced the failure in a NIC-less KVM copy: the
+adapter declares 2,048 but the wire carried `max_tokens: 32000`; the gateway
+(4,096 cap) refused the first call, so scripted S1 ran 0/3 tasks. This section
+records the follow-up verification, run entirely inside a disposable
+NIC-masked KVM copy (`agent-sandbox-cline-probe`, deleted afterwards — no
+third-party harness executed on the host, per `CL-04`).
+
+### 6.1 Discovery matrix (real binary 3.0.77, in-container loopback logger)
+
+| Candidate (`providers.json` shape) | Wire `max_tokens` | Verdict |
+|---|---:|---|
+| A: `settings.maxTokens=2048, contextWindow=131072` | 32000 | gateway 400 (`>4096`) |
+| B: `knownModels.coder.maxTokens=2048` | omitted | gateway applies `default_max_tokens` (1024) ≠ 2048 |
+| C: both A + B | 32000 | gateway 400 |
+| D: B + `maxInputTokens` | omitted | as B |
+| E: provider id `openrouter` + A | 32000 | gateway 400 |
+| F: provider id `openai` + A | (no request) | vendor-fixed endpoint |
+| G: `openrouter` + B | omitted | as B |
+
+No configuration shape available in 3.0.77 puts 2,048 (or any value ≤4,096)
+on the wire for a custom model. `knownModels.<id>.maxTokens` makes the CLI
+omit the field entirely; the gateway's missing-field default is 1,024, which
+is neither the benchmark's 2,048 nor something the measurement pipeline can
+read (`_request_meta` requires the field).
+
+Root cause of the 32,000: CHANGELOG 3.0.64 — models whose advertised output
+limit is under roughly 107k tokens get a **flat 32,000-token default output
+budget** (the 30%-of-limit rule only raises the budget for larger limits).
+`coder` is not in the refreshed catalog, so it takes the flat default. The
+per-provider "max output tokens" override that works in the VS Code extension
+(issue #9592 workaround) is not exposed on the CLI 3.0.77 task path.
+
+### 6.2 Wire facts recorded for the future S1 script
+
+- Tool surface on the wire: `read_files`, `run_commands`, `editor`,
+  `submit_and_exit` (4 tools; differs from the Pi/Hermes `read/edit/write/shell`
+  set the existing scripted script asserts).
+- `providers.json` shape matters: `tokenSource: "manual"` + ISO `updatedAt` +
+  `settings.baseUrl` is honored (requests reach the configured base URL); a
+  `tokenSource: "api-key"` + epoch-`updatedAt` shape is silently ignored and
+  the CLI falls back to `api.openai.com`. The run.sh shape is the correct one.
+- `CLINE_PROVIDER_SETTINGS_PATH` / `CLINE_GLOBAL_SETTINGS_PATH` are honored at
+  runtime; `CLINE_TRUST_WORKSPACE=1` is required (3.0.77 trust gate).
+- The `api.cline.bot` fetch happens on the default cloud-provider path only;
+  with explicit `-P openai-compatible` runs proceed on a NIC-less network.
+- `max_completion_tokens` is NOT needed anywhere: the gateway allowlist already
+  accepts both names (refusing only a request carrying both), Cline sends
+  `max_tokens` for non-GPT-6-series model ids (wire-verified above), and the
+  3.0.73 rename (issue #14478 / PR #15137) applies only to GPT-6-series ids.
+  Radiance and this benchmark speak `max_tokens`. No gateway change.
+
+### 6.3 Blocker and owner decision required
+
+The 2,048 wire cap is unreachable with Cline CLI 3.0.77 as shipped; both
+achievable wire behaviors violate the current contract (32,000 refused;
+omitted → 1,024 default). No newer upstream pin exists (changelog top is
+3.0.77) and older pins carry the same or worse default-budget behavior, so
+re-pinning does not fix it. Options for the owner (Tatu), none taken
+unilaterally:
+
+1. Contract change: gateway accepts/defaults the Cline wire to 2,048 (changes
+   benchmark conditions for one client).
+2. Drop Cline from the benchmark (conflicts with ADR-0004).
+3. Wait for an upstream release that honors a per-provider output cap.
+
+Scripted S1 (the `CL-02` integration detector) stays blocked until the owner
+picks an option; Tier-1 tests assert config shape only and say so.
