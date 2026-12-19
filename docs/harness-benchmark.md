@@ -4,7 +4,7 @@ How much do execution time, token use and observable behavior vary when coding h
 
 ## Tagged comparison
 
-**Planned under [ADR-0003](adr/0003-reopen-stage1-benchmark.md).** Track implementation and live evidence in [M3](ROADMAP.md#56-tagged-harness-benchmark). The [protocol matrix](architecture.md#inference-protocols-in-the-offline-vm) distinguishes Radiance support, gateway validation and live Qwen4 evidence.
+**Planned under [ADR-0003](adr/0003-reopen-stage1-benchmark.md) and [ADR-0004](adr/0004-require-qwen-code-and-cline.md).** Track implementation and live evidence in [M3](ROADMAP.md#56-tagged-harness-benchmark). The [protocol matrix](architecture.md#inference-protocols-in-the-offline-vm) distinguishes Radiance support, gateway validation and live Qwen4 evidence.
 
 ### CLI candidates
 
@@ -16,10 +16,12 @@ The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-ag
 | First | [OpenCode CLI](https://opencode.ai/docs/cli/) | Use `opencode run` with a private server and an explicit [compatible provider](https://opencode.ai/docs/providers). Verify no session or service is shared between tasks. |
 | Second | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/headless/README.md) | [Pinned npm release](../images/harnesses/README.md#deepseek-harness-cli-m34) with Chat Completions. The [scripted S1](results/ds-s1-02.md) passed without a workspace `.env`, downloads or approval prompts. Check background calls, subagent use and prompt tokens in the live pilot. |
 | Candidate | [Goose CLI](https://github.com/aaif-goose/goose/blob/v1.64.0/documentation/docs/guides/running-tasks.md) | [Pinned recipe](../images/harnesses/goose/task.json) with Chat Completions. Check five advertised tools including `load_skill`, no session naming calls and a shell read of the task. |
-| Candidate | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/) | `qwen -p` supports [OpenAI-compatible configuration](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) with the three environment variables already supplied by the runner. Select Chat Completions. |
-| Candidate | [Cline CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md) | One-shot `cline "…"` runs without an editor. Verify the compatible provider and fresh configuration without browser login or persistent credentials. |
+| Required | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/) | `qwen -p` supports [OpenAI-compatible configuration](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) with the three environment variables already supplied by the runner. Select Chat Completions. Adapter not started. |
+| Required | [Cline CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md) | One-shot `cline "…"` runs without an editor. Verify the compatible provider and fresh configuration without browser login or persistent credentials. Adapter not started. |
 | Candidate | [Mistral Vibe CLI](https://github.com/mistralai/mistral-vibe) | Pinned [offline wheelhouse](../images/harnesses/vibe/Dockerfile) using the documented [offline-mode provider](https://docs.mistral.ai/vibe/code/cli/offline-models). Chat Completions; expect seven tools and a per-run `VIBE_HOME` config (131,072-token context, automatic summary from 107,072). [Protocol study](results/vibe-design-2026-12-19.md). |
 | Parallel | [Codex CLI](https://learn.chatgpt.com/docs/config-file/config-reference) | Responses requires gateway and relay changes. Measure separately once qualified. |
+
+**Required** means that the owner wants the client in the first tagged benchmark. It must still pass the same S1 admission checks. See the [screening](results/cli-screening-2026-12-19.md) for sources, adapter checks and the clients left out.
 
 Claude Code and the Messages relay are deferred. Other potential clients include [Aider](https://aider.chat/docs/config/options.html) with a [local endpoint](https://aider.chat/docs/llms/openai-compat.html). For Aider, check whether supplying an initial file list would change the task. The [OpenHands CLI](https://github.com/OpenHands/OpenHands-CLI) repository reports that active maintenance has ended.
 
@@ -38,6 +40,8 @@ Claude Code and the Messages relay are deferred. Other potential clients include
 
 The [Pi and Hermes study](results/harness-compare-2026-12-18.md) saw Hermes reuse its prompt prefix across intervening Pi runs. Rotating the starting client balances positions but keeps the same neighbors. Use a [Williams design](https://cran.auckland.ac.nz/web/packages/crossdes/crossdes.pdf#page=15) to balance immediate predecessors too. Freeze the roster and order before tagging. Each cell represents one fresh NIC-less VM copy running S1–S4 in order. Repeat the schedule separately for S5. Keep pilots and deliberate control failures outside the timed series.
 
+The planned roster has eight clients: Pi, Hermes, OpenCode, DeepSeek Harness, Goose, Mistral Vibe, Qwen Code and Cline CLI. The table shows the method with four.
+
 | Round | First | Second | Third | Fourth |
 |---|---|---|---|---|
 | 1 | Pi | Hermes | DeepSeek Harness | OpenCode |
@@ -45,7 +49,7 @@ The [Pi and Hermes study](results/harness-compare-2026-12-18.md) saw Hermes reus
 | 3 | OpenCode | DeepSeek Harness | Hermes | Pi |
 | 4 | DeepSeek Harness | Pi | OpenCode | Hermes |
 
-For N clients number them from zero. Start with offsets 0, +1, −1, +2, −2 and continue until N distinct positions modulo N. Add the round index modulo N to each entry for N rows. For odd N append the reversal of each row. Check every position and every ordered pair of distinct neighbors within rows occurs once for even N or twice for odd N. With one S5 task per cell, four clients require 80 tasks, five require 250 and six require 180. The extra rows for odd rosters explain the jump. Record round boundaries and cache reuse across them, since the balancing only applies within rows. Preserve failures, exclusions, interruptions and reruns with unique IDs.
+For N clients number them from zero. Start with offsets 0, +1, −1, +2, −2 and continue until N distinct positions modulo N. Add the round index modulo N to each entry for N rows. For odd N append the reversal of each row. Check every position and every ordered pair of distinct neighbors within rows occurs once for even N or twice for odd N. With one S5 task per cell, four clients require 80 tasks, five require 250, six require 180 and the planned eight require 320. The extra rows for odd rosters explain the jump. Record round boundaries and cache reuse across them, since the balancing only applies within rows. Preserve failures, exclusions, interruptions and reruns with unique IDs.
 
 ### Larger task proposal (S5)
 
