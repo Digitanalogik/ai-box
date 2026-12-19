@@ -22,12 +22,11 @@ from pathlib import Path
 settings = Path(os.environ["CLINE_DIR"]) / "settings"
 settings.mkdir(parents=True, exist_ok=True)
 # The openai-compatible provider speaks Chat Completions against the gateway.
-# The caps match every other Chat client: 2,048 output tokens in a declared
-# 131,072-token context (owner decision 2026-12-19). NOTE: with Cline 3.0.77
-# these fields are declarative only — the CLI ignores settings.maxTokens on
-# the wire (flat 32,000 default budget) — see protocol study §6; wire
-# enforcement is blocked pending an owner contract decision. The file shape
-# mirrors what `cline auth -p openai-compatible -k ... -m ... -b ...` writes.
+# Owner decision 2026-12-19: the gateway/profile cap is 32,000, matching the
+# flat output budget Cline 3.0.77 puts on the wire for a custom model (it
+# ignores settings.maxTokens; see protocol study §6). The declared field keeps
+# config and wire identical. The file shape mirrors what
+# `cline auth -p openai-compatible -k ... -m ... -b ...` writes.
 providers = {
     "version": 1,
     "lastUsedProvider": "openai-compatible",
@@ -39,7 +38,7 @@ providers = {
                 "apiKey": os.environ["OPENAI_API_KEY"],
                 "model": "coder",
                 "baseUrl": os.environ.get("OPENAI_BASE_URL", "").rstrip("/"),
-                "maxTokens": 2048,
+                "maxTokens": 32000,
                 "contextWindow": 131072,
             },
             "updatedAt": "2026-12-19T12:35:37.339Z",

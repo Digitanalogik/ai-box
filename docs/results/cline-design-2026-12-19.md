@@ -110,3 +110,28 @@ unilaterally:
 
 Scripted S1 (the `CL-02` integration detector) stays blocked until the owner
 picks an option; Tier-1 tests assert config shape only and say so.
+
+### 6.4 Resolution (owner decision, 2026-12-19)
+
+Tatu chose the contract-change option: raise the cap so Cline's flat 32,000
+wire budget is admissible ("32000 overall"). Minimal implemented change:
+
+- `gateway/config.json`: `max_tokens_cap` 4,096 → 32,000.
+- `policy/profiles/profiles.json`: `dev-strict` (the live/internal profile)
+  `max_tokens` 4,096 → 32,000. The runner's effective cap is
+  `min(gateway cap, profile cap)`, so both had to move together.
+- `policy/profiles/compiler.py`: profile bound `<= 4096` → `<= 32000`.
+- `benchmark-unarmed` (synthetic/mock route) stays at 1,024 and
+  `corporate-internal` (Stage 2) at 2,048; `gateway/stage2.py` is frozen and
+  untouched.
+- Wrapper caps: every harness keeps 2,048; Cline's declared `maxTokens` now
+  reads 32,000 so config and wire agree (3.0.77 ignores the field anyway).
+- `gateway/contract.py`'s own `MODEL` ceiling (control-plane normalize path,
+  not the benchmark limit path) is unchanged.
+
+Consequence for measurement: Cline's effective per-call output ceiling in the
+benchmark is 32,000 (client default), other clients 2,048 (declared). The
+host budget (200,000 tokens/task) and call limits are unchanged, so the
+raised ceiling cannot silently enlarge a task; it only admits the client's
+own default. Scripted S1 for Cline must assert `max_tokens == 32000` and the
+Cline tool surface (`read_files`, `run_commands`, `editor`, `submit_and_exit`).

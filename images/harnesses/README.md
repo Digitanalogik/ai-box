@@ -286,11 +286,11 @@ In a new NIC-less copy, repeat the version check above with
 `/usr/local/bin/cline` and `agent-sandbox/harness-cline:dev`. Expect `3.0.77`.
 Use the same host pilot command with `--harness cline` and a fresh run ID.
 
-**Wire blocker (study §6):** Cline 3.0.77 cannot emit `max_tokens=2048` for a
-custom model — `settings.maxTokens` is ignored (flat 32,000 default output
-budget, CHANGELOG 3.0.64) and a `knownModels` cap makes the CLI omit the field
-(gateway default 1,024). Both violate the gateway contract, so scripted S1 is
-blocked pending an owner decision (contract change / drop / wait upstream).
+**Wire cap (resolved, owner decision 2026-12-19):** Cline 3.0.77 cannot declare a
+per-model output cap (flat 32,000 default budget; `settings.maxTokens` ignored;
+a `knownModels` cap omits the field), so the gateway and dev-strict profile
+caps were raised to 32,000 and the wrapper's declared cap matches the wire.
+Discovery matrix and wire facts: [protocol study §6](../../docs/results/cline-design-2026-12-19.md).
 
 `cline "<task>"` runs one headless task and exits (yolo by default); the
 registry selects `-P openai-compatible -m coder --compaction off`. Each run

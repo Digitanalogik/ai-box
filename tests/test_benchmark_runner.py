@@ -1960,8 +1960,8 @@ class CLIValidationAndSafeOutputTests(unittest.TestCase):
             cases = (
                 # benchmark-unarmed cap is 1024
                 ["--data-class", "synthetic", "--max-tokens", "1025", *base],
-                # dev-strict cap is 4096
-                ["--data-class", "internal", "--max-tokens", "4097", *base],
+                # dev-strict cap is 32000 (owner decision 2026-12-19)
+                ["--data-class", "internal", "--max-tokens", "32001", *base],
                 # Profile/data-class mismatch and Stage 2 profile rejected up front
                 ["--data-class", "synthetic", "--profile", "dev-strict", *base],
                 ["--data-class", "internal", "--profile", "corporate-internal", *base],
@@ -1985,7 +1985,7 @@ class CLIValidationAndSafeOutputTests(unittest.TestCase):
 
             # Boundary caps accepted cleanly.
             runner.BenchmarkConfig(out_json=j, out_html=h, data_class="synthetic", max_tokens=1024)
-            runner.BenchmarkConfig(out_json=j, out_html=h, data_class="internal", max_tokens=4096)
+            runner.BenchmarkConfig(out_json=j, out_html=h, data_class="internal", max_tokens=32000)
 
     def test_br12_fsync_failure_rolls_back_both_scorecard_files(self):
         """BR-12: fsync failure on JSON, HTML, or directory leaves zero orphan files and allows clean retry."""

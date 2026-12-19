@@ -423,11 +423,10 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertEqual(entry["provider"], "openai-compatible")
         self.assertEqual(entry["model"], "coder")
         self.assertEqual(entry["baseUrl"], "http://10.0.0.5:8080/v1")
-        # Config-shape only: with Cline 3.0.77 these cap fields are declarative
-        # (the CLI ignores settings.maxTokens on the wire; study §6). Wire
-        # enforcement is blocked pending an owner contract decision, so the
-        # scripted S1 integration check cannot run yet.
-        self.assertEqual((entry["maxTokens"], entry["contextWindow"]), (2048, CHAT_CONTEXT))
+        # Owner decision 2026-12-19: gateway/profile cap raised to 32,000 so
+        # Cline's flat client-default output budget is admissible; the
+        # declarative field now matches the wire value (3.0.77 ignores it).
+        self.assertEqual((entry["maxTokens"], entry["contextWindow"]), (32000, CHAT_CONTEXT))
         self.assertEqual(entry["apiKey"], TEST_KEY)
         self.assertEqual(providers["lastUsedProvider"], "openai-compatible")
         self.assertEqual(settings, {"telemetryOptOut": True, "autoUpdateEnabled": False,
