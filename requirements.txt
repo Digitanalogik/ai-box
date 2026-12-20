@@ -1,0 +1,2 @@
+# Runtime of the checked local build. Ubuntu/Debian python3-jsonschema also works.
+jsonschema==4.26.0

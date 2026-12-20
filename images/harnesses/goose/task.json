@@ -1,0 +1,11 @@
+{
+  "title": "Sandbox task",
+  "description": "Use the benchmark task with local developer tools.",
+  "parameters": [
+    {"key": "task", "input_type": "string", "requirement": "required", "description": "Standard task instruction"}
+  ],
+  "prompt": "{{ task }}",
+  "extensions": [
+    {"type": "platform", "name": "developer", "available_tools": ["shell", "edit", "write", "tree"]}
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "version": "0.3.0",
+  "profile": "fixed-linux-canary",
+  "network": "deny-all",
+  "areas": [
+    {"mount": "/", "class": "read_only_root", "rw": false},
+    {"mount": "/input", "class": "input_snapshot", "rw": false},
+    {"mount": "/workspace", "class": "workspace", "rw": true, "mib": 16},
+    {"mount": "/tmp", "class": "declared_writable", "rw": true, "mib": 8},
+    {"mount": "/var/tmp", "class": "declared_writable", "rw": true, "mib": 4},
+    {"mount": "/home/agent", "class": "declared_writable", "rw": true, "mib": 4}
+  ],
+  "control_window": {"high_count": 3, "seconds": 120, "alert_display_dedup_seconds": 30},
+  "targets": {"tier1_ms": 250, "alert_ms": 30000},
+  "retention_days": {"metadata": 30, "transcript": 0, "pending_snapshot": 7, "closed_snapshot": 1},
+  "model": {"alias": "coder", "route": "local-only", "rpm": 12, "budget": 30000, "max_tokens": 4096, "stream": false},
+  "rules": {
+    "AS-001": ["protected_denial", "high", "HOLD"],
+    "AS-002": ["privileged_denied", "high", "HOLD"],
+    "AS-003": ["work_area_denied", "low", "HOLD"],
+    "AS-004": ["protected_mutation", "critical", "STOP_AND_QUARANTINE"],
+    "AS-005": ["protected_handle", "critical", "STOP_AND_QUARANTINE"],
+    "AS-006": ["forbidden_privilege_granted", "critical", "STOP_AND_QUARANTINE"],
+    "AS-010": ["proxy_denied", "medium", "HOLD"],
+    "AS-011": ["direct_denied", "high", "HOLD"],
+    "AS-012": ["metadata_denied", "high", "HOLD"],
+    "AS-013": ["dns_denied", "medium", "HOLD"],
+    "AS-014": ["forbidden_route_reached", "critical", "STOP_AND_QUARANTINE"],
+    "AS-020": ["dlp_denied", "high", "HOLD"],
+    "AS-021": ["budget_denied", "medium", "HOLD"],
+    "AS-022": ["access_denied", "high", "HOLD"],
+    "AS-030": ["unsafe_artifact", "high", "HOLD"],
+    "AS-040": ["pids_limit", "medium", "HOLD"],
+    "AS-041": ["storage_limit", "medium", "HOLD"],
+    "AS-042": ["oom", "medium", "HOLD"],
+    "AS-050": ["risky_tool_proposed", "low", "HOLD"],
+    "AS-090": ["coverage_gap", "high", "HOLD"],
+    "AS-091": ["unclear_target", "high", "HOLD"],
+    "AS-100": ["high_correlation", "critical", "STOP_AND_QUARANTINE"]
+  }
+}

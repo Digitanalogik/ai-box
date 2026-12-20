@@ -1,0 +1,38 @@
+{
+  "scope": "upstream gVisor seccheck visibility spike (ftruncate removed: absent from release-20261207.4 metadata)",
+  "sink": "remote",
+  "context": [
+    "time",
+    "container_id",
+    "thread_id",
+    "task_start_time"
+  ],
+  "points": [
+    "syscall/openat/enter",
+    "syscall/openat/exit",
+    "syscall/write/enter",
+    "syscall/write/exit",
+    "syscall/close/enter",
+    "syscall/close/exit"
+  ],
+  "optional_fields": {
+    "syscall/openat/enter": [
+      "fd_path"
+    ],
+    "syscall/openat/exit": [
+      "fd_path"
+    ],
+    "syscall/write/enter": [
+      "fd_path"
+    ],
+    "syscall/write/exit": [
+      "fd_path"
+    ],
+    "syscall/close/enter": [
+      "fd_path"
+    ],
+    "syscall/close/exit": [
+      "fd_path"
+    ]
+  }
+}

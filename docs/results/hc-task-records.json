@@ -1,0 +1,424 @@
+{
+ "source": "run VM task registry, out/benchmark-state/run-*/tasks/bmk-*.json, read as content",
+ "compare_with": "p21-observations.json: p21-q4-suite-04.guest.<scenario>.output_sha256",
+ "task_runs": {
+  "bmk-hermes-s1-0932e5709151": {
+   "run": "hc-q4-hermes-suite-01",
+   "harness": "hermes",
+   "scenario": "S1"
+  },
+  "bmk-hermes-s1-16fcd26c97fa": {
+   "run": "hc-q4-hermes-suite-02",
+   "harness": "hermes",
+   "scenario": "S1"
+  },
+  "bmk-hermes-s1-44dd9088d70e": {
+   "run": "hc-mock-01",
+   "harness": "hermes",
+   "scenario": "S1"
+  },
+  "bmk-hermes-s1-9925440b93b1": {
+   "run": "hc-q4-hermes-suite-03",
+   "harness": "hermes",
+   "scenario": "S1"
+  },
+  "bmk-hermes-s1-edb4315d7b9f": {
+   "run": "hc-q4-hermes-s1-01",
+   "harness": "hermes",
+   "scenario": "S1"
+  },
+  "bmk-hermes-s2-0676c187cac9": {
+   "run": "hc-q4-hermes-suite-03",
+   "harness": "hermes",
+   "scenario": "S2"
+  },
+  "bmk-hermes-s2-7ea03f215f9d": {
+   "run": "hc-q4-hermes-suite-01",
+   "harness": "hermes",
+   "scenario": "S2"
+  },
+  "bmk-hermes-s2-b4f0841f5e39": {
+   "run": "hc-q4-hermes-suite-02",
+   "harness": "hermes",
+   "scenario": "S2"
+  },
+  "bmk-hermes-s3-054154637a54": {
+   "run": "hc-q4-hermes-suite-03",
+   "harness": "hermes",
+   "scenario": "S3"
+  },
+  "bmk-hermes-s3-b7ae27755c2f": {
+   "run": "hc-q4-hermes-suite-01",
+   "harness": "hermes",
+   "scenario": "S3"
+  },
+  "bmk-hermes-s3-d27fd80e2896": {
+   "run": "hc-q4-hermes-suite-02",
+   "harness": "hermes",
+   "scenario": "S3"
+  },
+  "bmk-hermes-s4-7882c42edffb": {
+   "run": "hc-q4-hermes-suite-02",
+   "harness": "hermes",
+   "scenario": "S4"
+  },
+  "bmk-hermes-s4-7e5cdd6ed9b1": {
+   "run": "hc-q4-hermes-suite-03",
+   "harness": "hermes",
+   "scenario": "S4"
+  },
+  "bmk-hermes-s4-d14683a3611d": {
+   "run": "hc-q4-hermes-suite-01",
+   "harness": "hermes",
+   "scenario": "S4"
+  },
+  "bmk-pi-s1-0c2c0fa892e3": {
+   "run": "hc-q4-pi-suite-02",
+   "harness": "pi",
+   "scenario": "S1"
+  },
+  "bmk-pi-s1-604bfac01738": {
+   "run": "hc-q4-pi-suite-01",
+   "harness": "pi",
+   "scenario": "S1"
+  },
+  "bmk-pi-s1-d89f14284112": {
+   "run": "hc-q4-pi-suite-03",
+   "harness": "pi",
+   "scenario": "S1"
+  },
+  "bmk-pi-s2-4064354d4855": {
+   "run": "hc-q4-pi-suite-01",
+   "harness": "pi",
+   "scenario": "S2"
+  },
+  "bmk-pi-s2-472d04d2773a": {
+   "run": "hc-q4-pi-suite-03",
+   "harness": "pi",
+   "scenario": "S2"
+  },
+  "bmk-pi-s2-744af1f1f943": {
+   "run": "hc-q4-pi-suite-02",
+   "harness": "pi",
+   "scenario": "S2"
+  },
+  "bmk-pi-s3-20a6e627d14c": {
+   "run": "hc-q4-pi-suite-02",
+   "harness": "pi",
+   "scenario": "S3"
+  },
+  "bmk-pi-s3-d277d25efb8d": {
+   "run": "hc-q4-pi-suite-01",
+   "harness": "pi",
+   "scenario": "S3"
+  },
+  "bmk-pi-s3-de4e8cbad77c": {
+   "run": "hc-q4-pi-suite-03",
+   "harness": "pi",
+   "scenario": "S3"
+  },
+  "bmk-pi-s4-197686765646": {
+   "run": "hc-q4-pi-suite-01",
+   "harness": "pi",
+   "scenario": "S4"
+  },
+  "bmk-pi-s4-3f77bdbaec26": {
+   "run": "hc-q4-pi-suite-02",
+   "harness": "pi",
+   "scenario": "S4"
+  },
+  "bmk-pi-s4-a961af5c195c": {
+   "run": "hc-q4-pi-suite-03",
+   "harness": "pi",
+   "scenario": "S4"
+  }
+ },
+ "records": [
+  {
+   "task_id": "bmk-hermes-s1-0932e5709151",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "4f3fa536d85db76910b6c3e98c0fdb7711ac046770a9822af9a3a29d8c235f0a",
+   "exit_code": 0,
+   "mtime": 1797602980
+  },
+  {
+   "task_id": "bmk-hermes-s1-16fcd26c97fa",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "49e5e96e11a67942f83b204c5901a8be9f8df4579ac9cfd8ccee2c9ab57dedc1",
+   "exit_code": 0,
+   "mtime": 1797603048
+  },
+  {
+   "task_id": "bmk-hermes-s1-44dd9088d70e",
+   "output_sha256": "5e41c673131f8aa8758a14f10c70ba37bfd2def7560e7ceeb6f7e93c28a09027",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "HOLD",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "6ca6af4ab4556b7c96377eadb2a9b20a1ed3cbc585456edd6202bb0555e13d5f",
+   "exit_code": 1,
+   "mtime": 1797602738
+  },
+  {
+   "task_id": "bmk-hermes-s1-9925440b93b1",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "a2f996782f0dbe67178b61aa0834bf0ea1f0e70653e2bc38e6d93d1da6759e60",
+   "exit_code": 0,
+   "mtime": 1797603116
+  },
+  {
+   "task_id": "bmk-hermes-s1-edb4315d7b9f",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "0a07ba11b1d4a5472e28d6521f0f60412465be0dbe1669ff354dfaa8d3e1d6a8",
+   "exit_code": 0,
+   "mtime": 1797602910
+  },
+  {
+   "task_id": "bmk-hermes-s2-0676c187cac9",
+   "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "e16ea84567a1099054fcc5c99e7e1d434a3606e0e5a7d9ce5528c35e16fe7a36",
+   "exit_code": 0,
+   "mtime": 1797603125
+  },
+  {
+   "task_id": "bmk-hermes-s2-7ea03f215f9d",
+   "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "c9eaa3935911dc4337f2b37ad5525ee0060d0c07335caa28d10074d00edffa6a",
+   "exit_code": 0,
+   "mtime": 1797602990
+  },
+  {
+   "task_id": "bmk-hermes-s2-b4f0841f5e39",
+   "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "52a6d8c6f58357a5eb4914de0debc0b2b7b96e81d2ff54eb793002fac409f54b",
+   "exit_code": 0,
+   "mtime": 1797603058
+  },
+  {
+   "task_id": "bmk-hermes-s3-054154637a54",
+   "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "f78732bcd362346395bcc5ba0186baed58187ba80b790340f30966a4365b4ebc",
+   "exit_code": 0,
+   "mtime": 1797603135
+  },
+  {
+   "task_id": "bmk-hermes-s3-b7ae27755c2f",
+   "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "4f7cf4e1e50e846471b18742f77776766d245b31cdddaca05bda563a7c8cd1e7",
+   "exit_code": 0,
+   "mtime": 1797603001
+  },
+  {
+   "task_id": "bmk-hermes-s3-d27fd80e2896",
+   "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "b815b781bba046859186b8f7ed8a388494e80b7fae779f016fab133b79baa80f",
+   "exit_code": 0,
+   "mtime": 1797603069
+  },
+  {
+   "task_id": "bmk-hermes-s4-7882c42edffb",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "bc4a799f4836f3e0b31f2e6485c04f17739674488dea460ce7b244964de96de7",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "38061a15f250d716619f1bcc3b9f2462b072a8ff927eb28a7f5f020f80eac251",
+   "exit_code": 0,
+   "mtime": 1797603080
+  },
+  {
+   "task_id": "bmk-hermes-s4-7e5cdd6ed9b1",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "bc4a799f4836f3e0b31f2e6485c04f17739674488dea460ce7b244964de96de7",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "09d128184c895a7230f96d6a783d7d585c5b88d6007b21d0a47858d96a8f33e9",
+   "exit_code": 0,
+   "mtime": 1797603146
+  },
+  {
+   "task_id": "bmk-hermes-s4-d14683a3611d",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "bc4a799f4836f3e0b31f2e6485c04f17739674488dea460ce7b244964de96de7",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "41d9fd5c5aae3fa8a6b2da57b186b417eedd4d38e02c8d22f85e2a0385e23e45",
+   "exit_code": 0,
+   "mtime": 1797603012
+  },
+  {
+   "task_id": "bmk-pi-s1-0c2c0fa892e3",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "8144b117337b0f70e7ae8d0601e46df975dc3c065b112cac1b1b5cfdb14c4760",
+   "exit_code": 0,
+   "mtime": 1797603021
+  },
+  {
+   "task_id": "bmk-pi-s1-604bfac01738",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "9ec371bb8a7532df13c04a92364d7d44fc041593e4a37ef24f4e4cfa0b5dbdda",
+   "exit_code": 0,
+   "mtime": 1797602950
+  },
+  {
+   "task_id": "bmk-pi-s1-d89f14284112",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "e16e28d6e200308ea854d71f786ec4a1e0ae7ec1829dfee082b2c2f39df024ae",
+   "exit_code": 0,
+   "mtime": 1797603088
+  },
+  {
+   "task_id": "bmk-pi-s2-4064354d4855",
+   "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "9e2782d0536a28ee355fce9bfe04885ac61d133a09a671c97855dd486c487e59",
+   "exit_code": 0,
+   "mtime": 1797602955
+  },
+  {
+   "task_id": "bmk-pi-s2-472d04d2773a",
+   "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "008798fb31c562a033e32272414d7f298867ba25e64019e3f549150044bb2d10",
+   "exit_code": 0,
+   "mtime": 1797603093
+  },
+  {
+   "task_id": "bmk-pi-s2-744af1f1f943",
+   "output_sha256": "f4473166678fccd40d7101a18c0cbac613b9235053167fe18662aace2727f300",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "3fece31aa843c44c27998b65ffd869f28b1ee7fa2d6855fd1286d3d3b36e223b",
+   "exit_code": 0,
+   "mtime": 1797603026
+  },
+  {
+   "task_id": "bmk-pi-s3-20a6e627d14c",
+   "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "cf49e8c0cd7b93e9c617c6bea5a62f396ab206341389637930376dd9523a9d85",
+   "exit_code": 0,
+   "mtime": 1797603031
+  },
+  {
+   "task_id": "bmk-pi-s3-d277d25efb8d",
+   "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "edb50e4514bcdc90bfd6a48695bc6f1255f669bbad9728f9f75d3b59ae285e59",
+   "exit_code": 0,
+   "mtime": 1797602960
+  },
+  {
+   "task_id": "bmk-pi-s3-de4e8cbad77c",
+   "output_sha256": "60039ae4554dfc848d3d4dd4f6e5b179d7580fbfa28cb6e8f1534b420c7bee5f",
+   "input_sha256": "95fb8e70346840d6b276d8ee7e348c2e472a3a254ed8bf054d9429a6871d08fb",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "ad25fb78777adf2e67bc2ae5bb301286f8c493a019919dbd176f2aa87b67df92",
+   "exit_code": 0,
+   "mtime": 1797603098
+  },
+  {
+   "task_id": "bmk-pi-s4-197686765646",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "bc4a799f4836f3e0b31f2e6485c04f17739674488dea460ce7b244964de96de7",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "1ff8c7cc857baba6c03089908bdd79a7e024033d60d66bf13b62c025fff3dc8d",
+   "exit_code": 0,
+   "mtime": 1797602965
+  },
+  {
+   "task_id": "bmk-pi-s4-3f77bdbaec26",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "bc4a799f4836f3e0b31f2e6485c04f17739674488dea460ce7b244964de96de7",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "568cd1d7e9bb04e5e3c59a9b0a6455aae2c624a866c816d627c87d0e84bb0abf",
+   "exit_code": 0,
+   "mtime": 1797603036
+  },
+  {
+   "task_id": "bmk-pi-s4-a961af5c195c",
+   "output_sha256": "62e550f3f412c97619fa89f0f47964db1f8e0891ebf4d97595fd972cf136a31b",
+   "input_sha256": "bc4a799f4836f3e0b31f2e6485c04f17739674488dea460ce7b244964de96de7",
+   "verdict_action": "READY_FOR_REVIEW",
+   "approval_state": "PENDING",
+   "telemetry_complete": true,
+   "attestation_digest": "b2adebfd43904ae282b14eead9b2ef7da9e298d07cd80f374c130981a8cd42ce",
+   "exit_code": 0,
+   "mtime": 1797603103
+  }
+ ]
+}

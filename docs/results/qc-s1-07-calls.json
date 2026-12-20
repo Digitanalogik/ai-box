@@ -1,0 +1,166 @@
+{
+  "run_id": "qc-s1-07",
+  "harness": "qwen-code",
+  "image": "sha256:f4167ec1b51dea9de3c3f1c3f7f0508413be74bbdee79befb5a1763fad9f7987",
+  "upstream": "scripted SSE",
+  "usage_check": null,
+  "mutation": "edit",
+  "calls": [
+    {
+      "request": "2806051ec600de98",
+      "req": {
+        "bytes": 23085,
+        "messages": 2,
+        "tools": 4,
+        "max_tokens": 2048,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "edit",
+        "read_file",
+        "run_shell_command",
+        "write_file"
+      ],
+      "result_ok": true
+    },
+    {
+      "request": "61f7336b87317035",
+      "req": {
+        "bytes": 23858,
+        "messages": 4,
+        "tools": 4,
+        "max_tokens": 2048,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "edit",
+        "read_file",
+        "run_shell_command",
+        "write_file"
+      ],
+      "result_ok": true
+    },
+    {
+      "request": "76da2cf941d69760",
+      "req": {
+        "bytes": 24424,
+        "messages": 6,
+        "tools": 4,
+        "max_tokens": 2048,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "edit",
+        "read_file",
+        "run_shell_command",
+        "write_file"
+      ],
+      "result_ok": true
+    },
+    {
+      "request": "7f8d1331f079b093",
+      "req": {
+        "bytes": 24862,
+        "messages": 8,
+        "tools": 4,
+        "max_tokens": 2048,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "edit",
+        "read_file",
+        "run_shell_command",
+        "write_file"
+      ],
+      "result_ok": true
+    },
+    {
+      "request": "e179bd3297b8427f",
+      "req": {
+        "bytes": 25596,
+        "messages": 10,
+        "tools": 4,
+        "max_tokens": 2048,
+        "stream": true,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": null,
+        "reasoning_effort": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "top_k": null
+      },
+      "tools": [
+        "edit",
+        "read_file",
+        "run_shell_command",
+        "write_file"
+      ],
+      "result_ok": true
+    }
+  ],
+  "cgroups": {
+    "9a78792e8e76": {
+      "image": "agent-sandbox/harness-qwen-code:dev",
+      "runtime": "runsc",
+      "task": "bmk-qwen-code-s1-beeb7622b623",
+      "pids_limit": "128",
+      "cgroup": "system.slice",
+      "first_s": 0.48,
+      "samples": 59,
+      "pids_max": 42,
+      "mem_max": 217677824,
+      "last_s": 3.43,
+      "anon_shmem_max": 162902016,
+      "pids.peak": 42,
+      "memory.peak": 218124288,
+      "memory.max": 536870912,
+      "pids.max": 128
+    },
+    "0701ebda7150": {
+      "image": "agent-sandbox/verifier:dev",
+      "runtime": "runc",
+      "task": "",
+      "pids_limit": "128",
+      "cgroup": "system.slice",
+      "first_s": 3.13,
+      "samples": 5,
+      "pids_max": 6,
+      "mem_max": 25018368,
+      "last_s": 3.33,
+      "anon_shmem_max": 23863296,
+      "pids.peak": 6,
+      "memory.peak": 30261248,
+      "memory.max": 536870912,
+      "pids.max": 128
+    }
+  }
+}

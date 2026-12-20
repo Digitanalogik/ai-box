@@ -1,0 +1,21 @@
+{
+  "trace_session": {
+    "name": "Default",
+    "points": [
+      {"name": "container/start", "context_fields": ["time", "container_id"]},
+      {"name": "syscall/openat/enter", "optional_fields": ["fd_path"], "context_fields": ["time", "thread_id", "task_start_time", "container_id", "cwd"]},
+      {"name": "syscall/openat/exit", "optional_fields": ["fd_path"], "context_fields": ["time", "thread_id", "task_start_time", "container_id", "cwd"]},
+      {"name": "syscall/write/enter", "optional_fields": ["fd_path"], "context_fields": ["time", "thread_id", "task_start_time", "container_id"]},
+      {"name": "syscall/write/exit", "optional_fields": ["fd_path"], "context_fields": ["time", "thread_id", "task_start_time", "container_id"]},
+      {"name": "syscall/close/enter", "optional_fields": ["fd_path"], "context_fields": ["time", "thread_id", "task_start_time", "container_id"]},
+      {"name": "syscall/close/exit", "optional_fields": ["fd_path"], "context_fields": ["time", "thread_id", "task_start_time", "container_id"]},
+      {"name": "syscall/sysno/@TRUNCATE@/enter", "context_fields": ["time", "thread_id", "task_start_time", "container_id"]},
+      {"name": "syscall/sysno/@TRUNCATE@/exit", "context_fields": ["time", "thread_id", "task_start_time", "container_id"]},
+      {"name": "syscall/sysno/@FTRUNCATE@/enter", "context_fields": ["time", "thread_id", "task_start_time", "container_id"]},
+      {"name": "syscall/sysno/@FTRUNCATE@/exit", "context_fields": ["time", "thread_id", "task_start_time", "container_id"]}
+    ],
+    "sinks": [
+      {"name": "remote", "config": {"endpoint": "@ENDPOINT@"}, "ignore_setup_error": false}
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "update": "disable",
+  "share": "disabled",
+  "snapshots": false,
+  "automations": false,
+  "compaction": {"auto": false, "background": false},
+  "agents": {"title": {"disabled": true}},
+  "plugins": [
+    "-opencode.provider.ollama",
+    "-opencode.provider.lmstudio",
+    "-opencode.provider.vllm",
+    "-opencode.tools",
+    "-opencode.tool.webfetch",
+    "-opencode.tool.websearch",
+    "-opencode.tool.subagent"
+  ],
+  "permissions": [
+    {"action": "*", "resource": "*", "effect": "deny"},
+    {"action": "read", "resource": "*", "effect": "allow"},
+    {"action": "external_directory", "resource": "/input/*", "effect": "allow"},
+    {"action": "edit", "resource": "*", "effect": "allow"},
+    {"action": "shell", "resource": "*", "effect": "allow"}
+  ],
+  "providers": {
+    "sandbox": {
+      "name": "Sandbox",
+      "env": ["OPENAI_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {"baseURL": "{env:OPENAI_BASE_URL}"},
+      "models": {
+        "coder": {
+          "name": "coder",
+          "limit": {"context": 131072, "output": 32000},
+          "capabilities": {"tools": true, "input": ["text"], "output": ["text"]}
+        }
+      }
+    }
+  }
+}

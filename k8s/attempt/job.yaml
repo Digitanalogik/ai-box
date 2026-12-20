@@ -1,0 +1,142 @@
+# Render a fresh name everywhere for each attempt, including the enforcer identity.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: enforcer-attempt-001, namespace: agent-platform}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: stop-attempt-001, namespace: agent-sandboxes}
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    resourceNames: [attempt-001]
+    verbs: [delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: stop-attempt-001, namespace: agent-sandboxes}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: stop-attempt-001}
+subjects:
+  - {kind: ServiceAccount, name: enforcer-attempt-001, namespace: agent-platform}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: workspace-attempt-001, namespace: agent-sandboxes}
+spec:
+  accessModes: [ReadWriteOncePod]
+  resources: {requests: {storage: 4Gi}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: input-attempt-001, namespace: agent-sandboxes}
+immutable: true
+data:
+  TASK.md: "REPLACE_WITH_APPROVED_TASK"
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: attempt-001, namespace: agent-sandboxes}
+spec:
+  backoffLimit: 0
+  completions: 1
+  parallelism: 1
+  podReplacementPolicy: Failed
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels: {app: sandbox, sandbox.agent/attempt: attempt-001}
+    spec:
+      serviceAccountName: sandbox
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      shareProcessNamespace: false
+      runtimeClassName: gvisor
+      restartPolicy: Never
+      nodeSelector: {sandbox.node-restriction.kubernetes.io/gvisor: "true"}
+      tolerations:
+        - {key: sandbox.agent/runtime, operator: Equal, value: gvisor, effect: NoSchedule}
+      # D29. Only the pinned Service address is needed, even for TLS.
+      dnsPolicy: None
+      dnsConfig: {nameservers: [127.0.0.1]}
+      hostAliases:
+        - ip: 10.43.0.80
+          hostnames: [llm-gateway.agent-platform.svc.cluster.local]
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+        fsGroup: 10003
+      initContainers:
+        # Native sidecar exits with the Job. Its loopback listener is not a Pod port.
+        - name: llm-auth-sidecar
+          restartPolicy: Always
+          image: registry.corp.invalid/agent/auth-sidecar:m4.1
+          command: [python, -B, -m, gateway.auth_sidecar]
+          securityContext:
+            runAsUser: 10002
+            runAsGroup: 10002
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: GATEWAY_HOST, value: llm-gateway.agent-platform.svc.cluster.local}
+            - {name: GATEWAY_CA, value: /etc/gateway/ca.crt}
+          startupProbe:
+            exec:
+              command:
+                - python
+                - -B
+                - -c
+                - |
+                  import socket
+                  from gateway.token_review import read_token
+                  read_token('/var/run/agent-identity/token')
+                  socket.create_connection(('127.0.0.1', 8080), 1).close()
+            periodSeconds: 2
+          resources:
+            requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 16Mi}
+            limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 64Mi}
+          volumeMounts:
+            - {name: identity, mountPath: /var/run/agent-identity, readOnly: true}
+            - {name: gateway-ca, mountPath: /etc/gateway, readOnly: true}
+      containers:
+        - name: agent
+          image: registry.corp.invalid/agent/harness:m4.2
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: OPENAI_BASE_URL, value: "http://127.0.0.1:8080/v1"}
+            - {name: OPENAI_API_KEY, value: placeholder}
+            - {name: OPENAI_MODEL, value: coder}
+          workingDir: /workspace
+          resources:
+            requests: {cpu: 750m, memory: 1Gi, ephemeral-storage: 64Mi}
+            limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 512Mi}
+          volumeMounts:
+            - {name: workspace, mountPath: /workspace}
+            - {name: input, mountPath: /input, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: workspace
+          persistentVolumeClaim: {claimName: workspace-attempt-001}
+        - name: input
+          configMap:
+            name: input-attempt-001
+            defaultMode: 0444
+            items: [{key: TASK.md, path: TASK.md}]
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 128Mi}
+        - name: gateway-ca
+          configMap: {name: gateway-ca}
+        - name: identity
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: llm-gateway.agent-platform.svc
+                  expirationSeconds: 600

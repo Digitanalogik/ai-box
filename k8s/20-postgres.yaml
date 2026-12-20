@@ -1,0 +1,104 @@
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: agent-platform}
+spec:
+  clusterIP: None
+  selector: {app: postgres}
+  ports: [{name: postgres, port: 5432, targetPort: 5432}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: postgres-bootstrap, namespace: agent-platform}
+data:
+  gateway.sql: |
+    \getenv gateway_password GATEWAY_PASSWORD
+    CREATE ROLE gateway LOGIN PASSWORD :'gateway_password';
+    REVOKE ALL ON DATABASE gateway FROM PUBLIC;
+    GRANT CONNECT ON DATABASE gateway TO gateway;
+    REVOKE ALL ON SCHEMA public FROM PUBLIC;
+    CREATE SCHEMA gateway AUTHORIZATION gateway;
+    ALTER ROLE gateway SET search_path = gateway;
+  pg_hba.conf: |
+    local all postgres peer
+    hostssl gateway gateway all scram-sha-256
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres, namespace: agent-platform}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      serviceAccountName: postgres
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: postgres
+          image: postgres:17-bookworm
+          args:
+            - postgres
+            - -c
+            - ssl=on
+            - -c
+            - ssl_cert_file=/etc/postgres/tls/tls.crt
+            - -c
+            - ssl_key_file=/etc/postgres/tls/tls.key
+            - -c
+            - hba_file=/etc/postgres/auth/pg_hba.conf
+          ports: [{containerPort: 5432}]
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: POSTGRES_DB, value: gateway}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-admin, key: password}
+            - name: GATEWAY_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: gateway-db, key: password}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            exec: {command: [pg_isready, -h, "127.0.0.1", -d, gateway, -U, gateway]}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: runtime, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+            - {name: bootstrap, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: auth, mountPath: /etc/postgres/auth, readOnly: true}
+            - {name: tls, mountPath: /etc/postgres/tls, readOnly: true}
+      volumes:
+        - name: runtime
+          emptyDir: {medium: Memory, sizeLimit: 16Mi}
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        - name: bootstrap
+          configMap:
+            name: postgres-bootstrap
+            items: [{key: gateway.sql, path: gateway.sql}]
+        - name: auth
+          configMap:
+            name: postgres-bootstrap
+            items: [{key: pg_hba.conf, path: pg_hba.conf}]
+        - name: tls
+          secret: {secretName: postgres-tls, defaultMode: 0440}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOncePod]
+        resources: {requests: {storage: 16Gi}}

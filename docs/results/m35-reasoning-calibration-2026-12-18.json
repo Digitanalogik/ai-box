@@ -1,0 +1,728 @@
+{
+  "cases": [
+    {
+      "case": "baseline",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 25.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 38.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "thinking",
+      "elapsed_ms": 142.4,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "baseline/json",
+      "outcome": "accepted",
+      "reasoning_text_chars": 55,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 25,
+        "input": 38,
+        "reasoning": 22
+      },
+      "transport": "json",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "baseline",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 25.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 38.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "thinking",
+      "elapsed_ms": 132.4,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "baseline/sse",
+      "outcome": "accepted",
+      "reasoning_text_chars": 55,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 25,
+        "input": 38,
+        "reasoning": 22
+      },
+      "transport": "sse",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "effort-minimal",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 3.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 39.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "off",
+      "elapsed_ms": 33.4,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "effort-minimal/json",
+      "outcome": "accepted",
+      "reasoning_text_chars": 0,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 3,
+        "input": 39,
+        "reasoning": 0
+      },
+      "transport": "json",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 3,
+          "prompt": 39,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 3,
+          "prompt": 39,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "effort-minimal",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 3.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 39.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "off",
+      "elapsed_ms": 33.1,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "effort-minimal/sse",
+      "outcome": "accepted",
+      "reasoning_text_chars": 0,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 3,
+        "input": 39,
+        "reasoning": 0
+      },
+      "transport": "sse",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 3,
+          "prompt": 39,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 3,
+          "prompt": 39,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "effort-low",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 7.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 38.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "thinking",
+      "elapsed_ms": 52.1,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "effort-low/json",
+      "outcome": "accepted",
+      "reasoning_text_chars": 3,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 7,
+        "input": 38,
+        "reasoning": 4
+      },
+      "transport": "json",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 7,
+          "prompt": 38,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 7,
+          "prompt": 38,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "effort-low",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 7.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 38.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "thinking",
+      "elapsed_ms": 51.5,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "effort-low/sse",
+      "outcome": "accepted",
+      "reasoning_text_chars": 3,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 7,
+        "input": 38,
+        "reasoning": 4
+      },
+      "transport": "sse",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 7,
+          "prompt": 38,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 7,
+          "prompt": 38,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "effort-medium",
+      "elapsed_ms": 1.0,
+      "error_code": "unsupported_value",
+      "id": "effort-medium/json",
+      "outcome": "refused",
+      "status": 400,
+      "transport": "json"
+    },
+    {
+      "case": "effort-medium",
+      "elapsed_ms": 0.7,
+      "error_code": "unsupported_value",
+      "id": "effort-medium/sse",
+      "outcome": "refused",
+      "status": 400,
+      "transport": "sse"
+    },
+    {
+      "case": "effort-high",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 25.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 38.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "thinking",
+      "elapsed_ms": 130.5,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "effort-high/json",
+      "outcome": "accepted",
+      "reasoning_text_chars": 55,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 25,
+        "input": 38,
+        "reasoning": 22
+      },
+      "transport": "json",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "effort-high",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 25.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 38.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "thinking",
+      "elapsed_ms": 129.6,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "effort-high/sse",
+      "outcome": "accepted",
+      "reasoning_text_chars": 55,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 25,
+        "input": 38,
+        "reasoning": 22
+      },
+      "transport": "sse",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "thinking-off",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 3.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 39.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "off",
+      "elapsed_ms": 33.1,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "thinking-off/json",
+      "outcome": "accepted",
+      "reasoning_text_chars": 0,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 3,
+        "input": 39,
+        "reasoning": 0
+      },
+      "transport": "json",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 3,
+          "prompt": 39,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 3,
+          "prompt": 39,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "thinking-off",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 3.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 39.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "off",
+      "elapsed_ms": 33.2,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "thinking-off/sse",
+      "outcome": "accepted",
+      "reasoning_text_chars": 0,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 3,
+        "input": 39,
+        "reasoning": 0
+      },
+      "transport": "sse",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 3,
+          "prompt": 39,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 3,
+          "prompt": 39,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "thinking-on",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 25.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 38.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "thinking",
+      "elapsed_ms": 129.7,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "thinking-on/json",
+      "outcome": "accepted",
+      "reasoning_text_chars": 55,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 25,
+        "input": 38,
+        "reasoning": 22
+      },
+      "transport": "json",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    },
+    {
+      "case": "thinking-on",
+      "counter_delta": {
+        "cached_tokens_total": 0.0,
+        "disconnects_total": 0.0,
+        "generated_tokens_total": 25.0,
+        "load_failures_total": 0.0,
+        "loads_total": 0.0,
+        "parks_total": 0.0,
+        "prompt_tokens_total": 38.0,
+        "requests_abort_total": 0.0,
+        "requests_error_total": 0.0,
+        "requests_length_total": 0.0,
+        "requests_stop_total": 1.0,
+        "requests_tool_calls_total": 0.0,
+        "unloads_total": 0.0,
+        "wait_seconds_count": 1.0,
+        "wait_seconds_sum": 0.0
+      },
+      "effective_mode": "thinking",
+      "elapsed_ms": 128.2,
+      "finish_reason": "stop",
+      "has_think_tag_in_answer": false,
+      "id": "thinking-on/sse",
+      "outcome": "accepted",
+      "reasoning_text_chars": 55,
+      "status": 200,
+      "tokens": {
+        "cached": 0,
+        "generated": 25,
+        "input": 38,
+        "reasoning": 22
+      },
+      "transport": "sse",
+      "usage_check": {
+        "disconnects": 0,
+        "host": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "server": {
+          "cached": 0,
+          "generated": 25,
+          "prompt": 38,
+          "stop": 1
+        },
+        "settled": true,
+        "unaccounted": {}
+      }
+    }
+  ],
+  "claims": {
+    "provider_calibration_only": true
+  },
+  "endpoint": "http://127.0.0.1:8000/v1/chat/completions",
+  "mode": "live",
+  "model": "qwen4",
+  "prompt_sha256": "988531ab3aebeaeb",
+  "provider": {
+    "defaults": {
+      "min_p": 0.0,
+      "temperature": 1.0,
+      "top_k": 20,
+      "top_p": 0.949999988079071
+    },
+    "delta_total": {
+      "cached_tokens_total": 0.0,
+      "disconnects_total": 0.0,
+      "generated_tokens_total": 176.0,
+      "load_failures_total": 0.0,
+      "loads_total": 0.0,
+      "parks_total": 0.0,
+      "prompt_tokens_total": 460.0,
+      "requests_abort_total": 0.0,
+      "requests_error_total": 0.0,
+      "requests_length_total": 0.0,
+      "requests_stop_total": 12.0,
+      "requests_tool_calls_total": 0.0,
+      "unloads_total": 0.0,
+      "wait_seconds_count": 15.0,
+      "wait_seconds_sum": 0.0
+    },
+    "end": {
+      "build": "radiance 2.5.0",
+      "max_model_len": 262144,
+      "model_file": "qwen4-35b-a3b-iq4r-v4.rad",
+      "n_ctx": 262144,
+      "state_after": "resident",
+      "state_before": "resident",
+      "total_slots": 1
+    },
+    "start": {
+      "build": "radiance 2.5.0",
+      "max_model_len": 262144,
+      "model_file": "qwen4-35b-a3b-iq4r-v4.rad",
+      "n_ctx": 262144,
+      "state_after": "resident",
+      "state_before": "resident",
+      "total_slots": 1
+    }
+  },
+  "summary": {
+    "accepted": 12,
+    "halt": null,
+    "modes": {
+      "baseline/json": "thinking",
+      "baseline/sse": "thinking",
+      "effort-high/json": "thinking",
+      "effort-high/sse": "thinking",
+      "effort-low/json": "thinking",
+      "effort-low/sse": "thinking",
+      "effort-minimal/json": "off",
+      "effort-minimal/sse": "off",
+      "thinking-off/json": "off",
+      "thinking-off/sse": "off",
+      "thinking-on/json": "thinking",
+      "thinking-on/sse": "thinking"
+    },
+    "refused": [
+      {
+        "error_code": "unsupported_value",
+        "id": "effort-medium/json",
+        "status": 400
+      },
+      {
+        "error_code": "unsupported_value",
+        "id": "effort-medium/sse",
+        "status": 400
+      }
+    ],
+    "single_verified_mode": false,
+    "truncated": []
+  }
+}

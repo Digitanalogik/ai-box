@@ -1,0 +1,634 @@
+{
+ "note": "Every runsc run of the round: phase offsets in ms on the orchestrator's monotonic clock. box-probe-02 ran before 0fc7bc0, which changed only the probe's expectations, not its timing.",
+ "segments": {
+  "witness": "witness_read - container_started",
+  "freeze": "frozen - witness_read",
+  "check": "attested - frozen",
+  "start_to_attested": "attested - container_started",
+  "start_to_key": "key_issued - container_started"
+ },
+ "percentiles": "nearest rank",
+ "summary": {
+  "witness": {
+   "n": 33,
+   "p50": 13.432,
+   "p95": 21.217
+  },
+  "freeze": {
+   "n": 33,
+   "p50": 28.571,
+   "p95": 31.557
+  },
+  "check": {
+   "n": 33,
+   "p50": 2.399,
+   "p95": 3.087
+  },
+  "start_to_attested": {
+   "n": 33,
+   "p50": 44.889,
+   "p95": 55.051
+  },
+  "start_to_key": {
+   "n": 33,
+   "p50": 83.998,
+   "p95": 96.5
+  }
+ },
+ "records": [
+  {
+   "source": "box-probe-02 timing run 1",
+   "phases": {
+    "attested": 358.816,
+    "container_started": 317.771,
+    "frozen": 356.536,
+    "harness_exited": 438.239,
+    "harness_started": 419.808,
+    "key_issued": 398.535,
+    "key_revoked": 447.06,
+    "packed": 557.295,
+    "refrozen": 533.969,
+    "sensor_attached": 366.195,
+    "trace_drained": 546.365,
+    "verified": 581.767,
+    "witness_read": 326.946
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 2",
+   "phases": {
+    "attested": 363.099,
+    "container_started": 317.338,
+    "frozen": 360.75,
+    "harness_exited": 447.085,
+    "harness_started": 425.329,
+    "key_issued": 402.509,
+    "key_revoked": 452.501,
+    "packed": 564.442,
+    "refrozen": 540.682,
+    "sensor_attached": 370.492,
+    "trace_drained": 553.634,
+    "verified": 588.8,
+    "witness_read": 331.55
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 3",
+   "phases": {
+    "attested": 364.909,
+    "container_started": 323.917,
+    "frozen": 362.643,
+    "harness_exited": 445.263,
+    "harness_started": 428.08,
+    "key_issued": 405.409,
+    "key_revoked": 451.877,
+    "packed": 560.861,
+    "refrozen": 539.35,
+    "sensor_attached": 372.444,
+    "trace_drained": 550.174,
+    "verified": 585.936,
+    "witness_read": 334.384
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 4",
+   "phases": {
+    "attested": 370.823,
+    "container_started": 326.655,
+    "frozen": 367.736,
+    "harness_exited": 451.831,
+    "harness_started": 433.572,
+    "key_issued": 409.693,
+    "key_revoked": 459.214,
+    "packed": 576.351,
+    "refrozen": 552.851,
+    "sensor_attached": 378.33,
+    "trace_drained": 565.441,
+    "verified": 601.346,
+    "witness_read": 338.468
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 5",
+   "phases": {
+    "attested": 362.857,
+    "container_started": 316.027,
+    "frozen": 360.409,
+    "harness_exited": 442.702,
+    "harness_started": 425.184,
+    "key_issued": 401.755,
+    "key_revoked": 450.707,
+    "packed": 563.379,
+    "refrozen": 537.505,
+    "sensor_attached": 370.473,
+    "trace_drained": 552.574,
+    "verified": 591.065,
+    "witness_read": 333.0
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 6",
+   "phases": {
+    "attested": 361.388,
+    "container_started": 322.589,
+    "frozen": 359.13,
+    "harness_exited": 440.603,
+    "harness_started": 422.374,
+    "key_issued": 400.68,
+    "key_revoked": 448.789,
+    "packed": 560.658,
+    "refrozen": 537.299,
+    "sensor_attached": 368.841,
+    "trace_drained": 549.582,
+    "verified": 584.451,
+    "witness_read": 331.068
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 7",
+   "phases": {
+    "attested": 383.272,
+    "container_started": 340.248,
+    "frozen": 380.835,
+    "harness_exited": 468.669,
+    "harness_started": 449.825,
+    "key_issued": 426.087,
+    "key_revoked": 475.94,
+    "packed": 593.388,
+    "refrozen": 571.484,
+    "sensor_attached": 391.085,
+    "trace_drained": 582.118,
+    "verified": 618.672,
+    "witness_read": 349.87
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 8",
+   "phases": {
+    "attested": 365.97,
+    "container_started": 315.895,
+    "frozen": 363.725,
+    "harness_exited": 445.597,
+    "harness_started": 427.198,
+    "key_issued": 404.744,
+    "key_revoked": 454.049,
+    "packed": 570.161,
+    "refrozen": 545.043,
+    "sensor_attached": 373.413,
+    "trace_drained": 559.555,
+    "verified": 594.13,
+    "witness_read": 335.65
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 9",
+   "phases": {
+    "attested": 360.768,
+    "container_started": 315.921,
+    "frozen": 358.546,
+    "harness_exited": 439.631,
+    "harness_started": 422.068,
+    "key_issued": 399.199,
+    "key_revoked": 448.383,
+    "packed": 559.549,
+    "refrozen": 537.098,
+    "sensor_attached": 368.158,
+    "trace_drained": 549.098,
+    "verified": 583.072,
+    "witness_read": 331.102
+   }
+  },
+  {
+   "source": "box-probe-02 timing run 10",
+   "phases": {
+    "attested": 365.349,
+    "container_started": 324.596,
+    "frozen": 362.761,
+    "harness_exited": 448.201,
+    "harness_started": 427.997,
+    "key_issued": 405.517,
+    "key_revoked": 455.082,
+    "packed": 572.906,
+    "refrozen": 550.288,
+    "sensor_attached": 373.875,
+    "trace_drained": 562.258,
+    "verified": 596.746,
+    "witness_read": 333.697
+   }
+  },
+  {
+   "source": "box-probe-02 probe run",
+   "phases": {
+    "attested": 401.842,
+    "container_started": 353.36,
+    "frozen": 399.189,
+    "harness_exited": 719.967,
+    "harness_started": 467.492,
+    "key_issued": 444.086,
+    "key_revoked": 729.943,
+    "packed": 845.001,
+    "refrozen": 822.85,
+    "sensor_attached": 410.089,
+    "trace_drained": 834.24,
+    "verified": 868.366,
+    "witness_read": 366.555
+   }
+  },
+  {
+   "source": "box-probe-03-forks probe run",
+   "phases": {
+    "attested": 422.673,
+    "container_started": 367.495,
+    "frozen": 419.925,
+    "harness_exited": 924.542,
+    "harness_started": 488.016,
+    "key_issued": 464.357,
+    "key_revoked": 954.494,
+    "packed": 3073.22,
+    "refrozen": 1049.964,
+    "sensor_attached": 430.548,
+    "trace_drained": 3057.626,
+    "verified": 3094.944,
+    "witness_read": 389.105
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 1",
+   "phases": {
+    "attested": 374.814,
+    "container_started": 335.796,
+    "frozen": 372.533,
+    "harness_exited": 453.017,
+    "harness_started": 435.36,
+    "key_issued": 413.662,
+    "key_revoked": 461.401,
+    "packed": 567.618,
+    "refrozen": 543.38,
+    "sensor_attached": 382.387,
+    "trace_drained": 557.062,
+    "verified": 590.844,
+    "witness_read": 345.32
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 2",
+   "phases": {
+    "attested": 396.104,
+    "container_started": 350.343,
+    "frozen": 393.873,
+    "harness_exited": 477.422,
+    "harness_started": 456.638,
+    "key_issued": 434.337,
+    "key_revoked": 482.973,
+    "packed": 591.602,
+    "refrozen": 570.468,
+    "sensor_attached": 403.658,
+    "trace_drained": 581.029,
+    "verified": 615.557,
+    "witness_read": 365.492
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 3",
+   "phases": {
+    "attested": 364.401,
+    "container_started": 318.816,
+    "frozen": 362.057,
+    "harness_exited": 442.18,
+    "harness_started": 424.485,
+    "key_issued": 403.394,
+    "key_revoked": 451.454,
+    "packed": 567.391,
+    "refrozen": 545.857,
+    "sensor_attached": 372.033,
+    "trace_drained": 556.441,
+    "verified": 590.962,
+    "witness_read": 333.787
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 4",
+   "phases": {
+    "attested": 365.451,
+    "container_started": 323.561,
+    "frozen": 363.081,
+    "harness_exited": 445.865,
+    "harness_started": 425.691,
+    "key_issued": 404.184,
+    "key_revoked": 451.923,
+    "packed": 560.023,
+    "refrozen": 538.085,
+    "sensor_attached": 373.005,
+    "trace_drained": 549.434,
+    "verified": 584.254,
+    "witness_read": 335.09
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 5",
+   "phases": {
+    "attested": 367.843,
+    "container_started": 324.548,
+    "frozen": 365.526,
+    "harness_exited": 449.476,
+    "harness_started": 429.97,
+    "key_issued": 405.999,
+    "key_revoked": 456.1,
+    "packed": 559.391,
+    "refrozen": 536.963,
+    "sensor_attached": 375.364,
+    "trace_drained": 548.712,
+    "verified": 583.735,
+    "witness_read": 337.98
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 6",
+   "phases": {
+    "attested": 365.394,
+    "container_started": 320.304,
+    "frozen": 363.147,
+    "harness_exited": 445.226,
+    "harness_started": 427.082,
+    "key_issued": 404.302,
+    "key_revoked": 452.709,
+    "packed": 559.393,
+    "refrozen": 536.271,
+    "sensor_attached": 372.777,
+    "trace_drained": 548.485,
+    "verified": 583.184,
+    "witness_read": 335.762
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 7",
+   "phases": {
+    "attested": 361.496,
+    "container_started": 322.367,
+    "frozen": 359.242,
+    "harness_exited": 439.764,
+    "harness_started": 421.905,
+    "key_issued": 400.152,
+    "key_revoked": 448.209,
+    "packed": 564.663,
+    "refrozen": 541.448,
+    "sensor_attached": 369.006,
+    "trace_drained": 553.663,
+    "verified": 589.971,
+    "witness_read": 331.154
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 8",
+   "phases": {
+    "attested": 366.881,
+    "container_started": 324.083,
+    "frozen": 364.551,
+    "harness_exited": 449.16,
+    "harness_started": 430.527,
+    "key_issued": 406.676,
+    "key_revoked": 455.596,
+    "packed": 563.644,
+    "refrozen": 539.929,
+    "sensor_attached": 374.468,
+    "trace_drained": 552.688,
+    "verified": 587.615,
+    "witness_read": 335.98
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 9",
+   "phases": {
+    "attested": 368.955,
+    "container_started": 320.497,
+    "frozen": 366.532,
+    "harness_exited": 449.199,
+    "harness_started": 429.914,
+    "key_issued": 408.007,
+    "key_revoked": 456.693,
+    "packed": 573.869,
+    "refrozen": 547.936,
+    "sensor_attached": 376.626,
+    "trace_drained": 563.142,
+    "verified": 597.807,
+    "witness_read": 337.619
+   }
+  },
+  {
+   "source": "box-probe-04 timing run 10",
+   "phases": {
+    "attested": 357.026,
+    "container_started": 317.048,
+    "frozen": 354.574,
+    "harness_exited": 437.341,
+    "harness_started": 418.324,
+    "key_issued": 395.639,
+    "key_revoked": 444.242,
+    "packed": 568.2,
+    "refrozen": 542.961,
+    "sensor_attached": 364.467,
+    "trace_drained": 556.899,
+    "verified": 602.977,
+    "witness_read": 326.904
+   }
+  },
+  {
+   "source": "box-probe-04 probe run",
+   "phases": {
+    "attested": 416.572,
+    "container_started": 365.779,
+    "frozen": 413.484,
+    "harness_exited": 748.679,
+    "harness_started": 483.611,
+    "key_issued": 458.792,
+    "key_revoked": 754.442,
+    "packed": 868.181,
+    "refrozen": 847.005,
+    "sensor_attached": 424.631,
+    "trace_drained": 857.459,
+    "verified": 892.962,
+    "witness_read": 380.922
+   }
+  },
+  {
+   "source": "lr-q4-s1-01 S1",
+   "phases": {
+    "attested": 380.207,
+    "container_started": 335.318,
+    "frozen": 377.654,
+    "harness_exited": 4673.148,
+    "harness_started": 441.059,
+    "key_issued": 419.808,
+    "key_revoked": 4679.923,
+    "packed": 4807.043,
+    "refrozen": 4782.595,
+    "sensor_attached": 387.676,
+    "trace_drained": 4794.07,
+    "verified": 5299.254,
+    "witness_read": 349.79
+   }
+  },
+  {
+   "source": "lr-q4-suite-01 S1",
+   "phases": {
+    "attested": 391.898,
+    "container_started": 336.847,
+    "frozen": 389.324,
+    "harness_exited": 4428.361,
+    "harness_started": 458.772,
+    "key_issued": 433.347,
+    "key_revoked": 4435.338,
+    "packed": 4557.857,
+    "refrozen": 4531.408,
+    "sensor_attached": 399.502,
+    "trace_drained": 4544.612,
+    "verified": 5041.397,
+    "witness_read": 360.312
+   }
+  },
+  {
+   "source": "lr-q4-suite-01 S2",
+   "phases": {
+    "attested": 383.186,
+    "container_started": 327.79,
+    "frozen": 380.384,
+    "harness_exited": 4010.952,
+    "harness_started": 451.658,
+    "key_issued": 426.96,
+    "key_revoked": 4021.25,
+    "packed": 4134.051,
+    "refrozen": 4112.057,
+    "sensor_attached": 390.919,
+    "trace_drained": 4123.109,
+    "verified": 4611.656,
+    "witness_read": 349.007
+   }
+  },
+  {
+   "source": "lr-q4-suite-01 S3",
+   "phases": {
+    "attested": 365.69,
+    "container_started": 322.655,
+    "frozen": 363.374,
+    "harness_exited": 4139.701,
+    "harness_started": 428.817,
+    "key_issued": 404.217,
+    "key_revoked": 4146.684,
+    "packed": 4264.703,
+    "refrozen": 4243.275,
+    "sensor_attached": 373.316,
+    "trace_drained": 4253.74,
+    "verified": 4744.482,
+    "witness_read": 334.433
+   }
+  },
+  {
+   "source": "lr-q4-suite-01 S4",
+   "phases": {
+    "attested": 361.434,
+    "container_started": 312.888,
+    "frozen": 359.081,
+    "harness_exited": 4589.181,
+    "harness_started": 423.203,
+    "key_issued": 400.427,
+    "key_revoked": 4596.232,
+    "packed": 4709.822,
+    "refrozen": 4685.127,
+    "sensor_attached": 368.911,
+    "trace_drained": 4698.523,
+    "verified": 5206.743,
+    "witness_read": 330.325
+   }
+  },
+  {
+   "source": "lr-q4-suite-02 S1",
+   "phases": {
+    "attested": 382.878,
+    "container_started": 336.707,
+    "frozen": 380.164,
+    "harness_exited": 4202.351,
+    "harness_started": 446.22,
+    "key_issued": 422.441,
+    "key_revoked": 4208.511,
+    "packed": 4319.293,
+    "refrozen": 4293.478,
+    "sensor_attached": 390.485,
+    "trace_drained": 4307.051,
+    "verified": 4792.867,
+    "witness_read": 350.132
+   }
+  },
+  {
+   "source": "lr-q4-suite-02 S2",
+   "phases": {
+    "attested": 361.207,
+    "container_started": 318.745,
+    "frozen": 358.789,
+    "harness_exited": 4059.492,
+    "harness_started": 423.691,
+    "key_issued": 399.918,
+    "key_revoked": 4066.624,
+    "packed": 4186.257,
+    "refrozen": 4161.754,
+    "sensor_attached": 368.689,
+    "trace_drained": 4174.675,
+    "verified": 4663.205,
+    "witness_read": 331.415
+   }
+  },
+  {
+   "source": "lr-q4-suite-02 S3",
+   "phases": {
+    "attested": 368.97,
+    "container_started": 318.477,
+    "frozen": 366.536,
+    "harness_exited": 4308.856,
+    "harness_started": 432.842,
+    "key_issued": 407.566,
+    "key_revoked": 4314.734,
+    "packed": 4445.048,
+    "refrozen": 4421.25,
+    "sensor_attached": 376.835,
+    "trace_drained": 4434.098,
+    "verified": 4928.818,
+    "witness_read": 337.9
+   }
+  },
+  {
+   "source": "lr-q4-suite-02 S4",
+   "phases": {
+    "attested": 374.237,
+    "container_started": 322.535,
+    "frozen": 370.948,
+    "harness_exited": 5522.46,
+    "harness_started": 438.42,
+    "key_issued": 413.668,
+    "key_revoked": 5532.622,
+    "packed": 5648.62,
+    "refrozen": 5626.09,
+    "sensor_attached": 381.776,
+    "trace_drained": 5637.862,
+    "verified": 6123.835,
+    "witness_read": 339.391
+   }
+  },
+  {
+   "source": "lr-q4-outage-01 S1",
+   "phases": {
+    "attested": 365.015,
+    "container_started": 324.191,
+    "frozen": 362.616,
+    "harness_exited": 15836.619,
+    "harness_started": 427.024,
+    "key_issued": 404.681,
+    "key_revoked": 15842.725,
+    "packed": 17968.53,
+    "refrozen": 15943.607,
+    "sensor_attached": 372.457,
+    "trace_drained": 17952.238,
+    "verified": 18492.239,
+    "witness_read": 335.138
+   }
+  }
+ ]
+}
