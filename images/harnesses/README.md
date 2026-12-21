@@ -369,18 +369,31 @@ reconciliation before trying a suite.
 
 ### Codex CLI (M3.7)
 
-Codex is the first client on the OpenAI Responses wire (M3.6). The image installs
-`@openai/codex` from npm with `--ignore-scripts`; the release owner supplies the
-reviewed pin as `CODEX_VERSION`, the Dockerfile requires a strict numeric version and
-checks `codex --version` as UID 10001. Offline staging of the npm tree, the
-[DeepSeek pattern](#deepseek-harness-cli-m34), is the build path to adopt next and is
-**not yet exercised**; until then record the build provenance by hand.
+Codex is the first client on the OpenAI Responses wire (M3.6). The image stages the
+pinned **standalone** distribution `codex-x86_64-unknown-linux-musl.tar.gz` from the
+[rust-v0.179.0 release](https://github.com/openai/codex/releases/tag/rust-v0.179.0)
+in `images/harnesses/` **in the preparation VM only**, the same offline pattern as the
+other wrappers. The archive holds one static musl binary, so no Node, npm or apt layer
+is needed at build or run time; the build verifies the pinned SHA-256, requires a
+strict numeric `CODEX_VERSION`, installs the binary as a root-owned `0555` regular
+file and checks `codex --version` as UID 10001.
+
+The earlier npm route (`npm install -g @openai/codex`) could not resolve `nodejs` or
+`npm` under `--network=none` and exited 100 in the review run, so it is gone.
 
 ```bash
-docker build --network=none --build-arg CODEX_VERSION=<pinned-version> \
+docker build --network=none --build-arg CODEX_VERSION=0.179.0 \
     -t agent-sandbox/harness-codex:dev \
     -f images/harnesses/codex/Dockerfile images/harnesses
 ```
+
+Pinned provenance for `0.179.0` (x86_64 Linux, musl), measured on the staged archive
+rather than copied from the Dockerfile: archive SHA-256
+`8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74` (125,716,598
+bytes) and contained-binary SHA-256
+`edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316` (313,966,136
+bytes). The build re-checks the archive digest with `sha256sum -c`, so a mismatch
+fails closed instead of installing an unpinned binary.
 
 In a new NIC-less copy, repeat the version check above with `/usr/local/bin/codex`
 and `agent-sandbox/harness-codex:dev`, then run the same host pilot command with
@@ -411,17 +424,34 @@ private `mktemp -d` `CODEX_HOME`:
   and the `otel.*` exporters set to `none` (`D10`). `web_search` has to be named:
   under a full-access sandbox setting Codex defaults it to `live`, and `analytics.enabled = false`
   is what turns off the built-in Statsig metrics exporter.
+- `features.multi_agent`, `features.goals`, `features.remote_plugin`, `features.apps`,
+  `features.hooks` and `features.view_image` are `false`. A real 0.179 run offered
+  seven tools in two shapes (`function` and `namespace`): `exec_command`,
+  `write_stdin`, `message_user`, `list_agent_models`, plus the `multi_agent_v1` and
+  `goals` groups. Goals add automatic continuation and multi-agent adds sub-agents,
+  either of which would put extra dispatches into the measurement; the plugin catalog
+  and app connectors are egress paths the sandbox must not have. The gateway accepts
+  both tool shapes the client can send and refuses nested namespaces, custom tools and
+  provider-side tools. Re-record the inventory at S1 (`tool_names` in the host ledger).
 - Codex reads a workspace `AGENTS.md` as project instructions (`project_doc_max_bytes`
   caps the read) and may load project `.rules` files. The staged fixtures contain
   neither, so nothing is injected; confirm at S1 that no project doc or rules file is
   loaded, and stop if a fixture ever adds one.
 
 **Not verified live (`I10`).** Tier-1 runs the generator and parses the result
-(`tests/test_harness_wrappers.py`), but no image build, container run or model call
-has exercised this wrapper, and `runtime_verified` stays `false`. Before the S1
-pilot check that the local model server serves `/v1/responses` in JSON and SSE (the
-gateway forwards without translation), record the tool names and count Codex actually
-offers on the wire, and confirm there are no startup or background connections.
+(`tests/test_harness_wrappers.py`), and an unmocked smoke test drives the real
+gateway, SQLite store, mock LLM and relay helpers, but **no image build, container run
+or model call has exercised this wrapper from this branch**, and `runtime_verified`
+stays `false`. A reviewer ran the real CLI 0.179.0 in a disposable NIC-less VM against
+the previous commit: its first request was refused by the gateway allowlist
+(`client_metadata`) before any dispatch and before the evidence barrier. The C1–C5
+corrections answer that run; repeat it before any pilot. Build the pinned offline
+image, check `codex --version` as UID 10001 in the run copy, confirm the local model
+server serves `/v1/responses` in JSON and SSE (the gateway forwards without
+translation), then reconcile gateway calls, host dispatches and engine counters. Codex
+also warns that it cannot create its shell helper aliases while `CODEX_HOME` is under
+`/tmp`; that did not stop the CLI, but real shell and edit commands still need
+verification.
 
 ## 4. Verification Scope (`I10`)
 

@@ -99,32 +99,49 @@ Use the [M3.19 implementation map](adr/0005-common-chat-output-limit.md#implemen
 
 #### Responses route (M3.6, M3.7)
 
-Codex CLI is the first admitted client on the OpenAI `/v1/responses` wire; every
-other roster client uses Chat Completions. The gateway rebuilds only the observed
-stateless subset and refuses the rest with a distinct code (a non-null
-`previous_response_id`, `store: true`, provider-side tools such as `web_search`,
-non-text content parts, `input_file`/`input_image`/`item_reference`/
-`custom_tool_call`, an unsupported `service_tier`, `reasoning.effort`,
-`text.verbosity` and unknown `include` values). `max_output_tokens` is pinned from
-the shared limits exactly as `max_tokens` is on the Chat route.
+Codex CLI is the first client wired to the OpenAI `/v1/responses` route; every other
+roster client uses Chat Completions. The gateway rebuilds only the observed stateless
+subset and refuses the rest with a distinct code (a non-null `previous_response_id`,
+`store: true`, provider-side tools such as `web_search`, nested namespaces,
+custom/freeform tools, non-text content parts, `input_file`/`input_image`/
+`item_reference`/`custom_tool_call`, an unsupported `service_tier`, `reasoning.effort`,
+`text.verbosity` and unknown `include` values). Fields the client sends for its own
+bookkeeping — `client_metadata`, item `id`/`status`, part `annotations`/`logprobs`,
+`defer_loading` — are validated and dropped rather than forwarded; a real CLI 0.179
+run was refused outright on the first of them until this was corrected. Codex sends no
+output limit of its own, so the compiled benchmark profile supplies
+`responses_default_max_tokens` (32,000 for `dev-strict`, always clamped by
+`max_tokens_cap`) before anything is reserved, while the Chat route keeps
+`default_max_tokens`; an explicit `max_output_tokens` is still validated, never
+overridden.
 
 1. **Upstream first.** The gateway forwards to `<upstream>/v1/responses` without
-   translation, so the local model server must serve that path. Check JSON and SSE
-   responses, reasoning items and usage counters directly on the host before any
-   pilot; a missing route surfaces as a failure at the first dispatch, not as a
-   client bug. **Not verified live (`I10`):** so far only the mock LLM and the
-   Tier-1 tests have exercised this route.
+   translation, so the local model server must serve that path. The installed Radiance
+   2.5.0 source does implement it (`core/server/oai_responses.cpp`), including usage on
+   a length-cut `response.incomplete` and `status: incomplete` for that case, and it
+   flattens Codex's namespace tools to `<namespace>__<name>`; it refuses
+   `previous_response_id`, `n != 1` and logprobs. **Still not verified against a live
+   model (`I10`):** check JSON and SSE responses, reasoning items and usage counters on
+   the host before any pilot; a missing route surfaces as a failure at the first
+   dispatch, not as a client bug.
 2. **Relay.** `tools/m2_d1_spike.py` selects `api="responses"` for `--harness codex`
    and rebuilds the request through the same strict `rebuild_responses` the gateway
-   uses. Its ledger row records `input_items`, `tools` and `max_output_tokens`
-   instead of `messages`, and reads `usage.input_tokens`/`usage.output_tokens` from
-   the response object. `matched=true` reconciles dispatched calls with the guest as
-   usual. `usage_check.settled=true` still compares those counters with the engine
-   counters, so a stream that never emitted `response.completed` leaves the call
-   without usage and the session aborts unsettled.
-3. **Evidence.** Record the tool names and the count Codex actually offers on the
-   wire (`tools=` in `_request_meta`) before the S1–S4 pilot; no expected count is
-   published yet. Check that automatic compaction never fires mid-task: a compaction
+   uses. Its ledger row records `input_items`, `tools`, `tool_names` and
+   `max_output_tokens` instead of `messages`, and reads `usage.input_tokens`/
+   `usage.output_tokens` from the response object. A terminal Responses state is mapped
+   onto the finish-reason vocabulary the engine counts — `stop`, `tool_calls`, or
+   `length` only for `status: incomplete` — in JSON and SSE alike, because recording
+   the raw status left every call unsettled against `requests_<reason>_total`.
+   `matched=true` reconciles dispatched calls with the guest as usual, and a stream
+   that never terminalled leaves the call without usage so the session aborts
+   unsettled.
+3. **Evidence.** Record the tool names and the count Codex actually offers on the wire
+   (`tool_names` in `_responses_request_meta`) before the S1–S4 pilot. The only
+   measurement so far is the reviewer's captured inventory of seven tools in two
+   shapes (`exec_command`, `write_stdin`, `message_user`, `list_agent_models`, plus the
+   `multi_agent_v1` and `goals` namespaces); the wrapper now switches multi-agent,
+   goals, plugin-catalog, app and hook features off, so re-record it. No expected count
+   is published yet. Check that automatic compaction never fires mid-task: a compaction
    dispatch would appear as an extra host ledger entry. Check too that Codex loaded no
    workspace project doc (`AGENTS.md`) or `.rules` file; the staged fixtures contain
    neither.

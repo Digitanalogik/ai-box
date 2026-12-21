@@ -48,6 +48,17 @@ history.persistence = "none"
 otel.exporter = "none"
 otel.trace_exporter = "none"
 otel.metrics_exporter = "none"
+# Tool surface (review C1): multi-agent collaboration, persisted goals with
+# automatic continuation, the remote plugin catalog, app connectors and lifecycle
+# hooks are all off. The run then offers only the shell tools the S1-S5 tasks
+# use, and Codex cannot spawn a sub-agent, fetch a catalog or continue a goal on
+# its own — either of which would add dispatches the measurement must not have.
+features.multi_agent = false
+features.goals = false
+features.remote_plugin = false
+features.apps = false
+features.hooks = false
+features.view_image = false
 
 [model_providers.sandbox]
 name = "Sandbox gateway"

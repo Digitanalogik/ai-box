@@ -42,13 +42,18 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(pairs, [["qwen4", "low"], ["qwen38", "low"], ["qwen4", "high"], ["qwen38", "medium"],
                                  ["qwen4", "xhigh"], ["qwen38", "xhigh"]])
         rows = series.schedule(series.ROSTER, fixtures.ALL_SCENARIO_IDS, 3, pairs)
-        self.assertEqual((len(rows), set(Counter(rows).values())), (810, {1}))
-        self.assertEqual([rows[270 * r][3:] for r in range(3)], [("qwen4", "low"), ("qwen38", "low"), ("qwen4", "high")])
+        self.assertEqual((len(rows), set(Counter(rows).values())), (720, {1}))
+        self.assertEqual([rows[240 * r][3:] for r in range(3)], [("qwen4", "low"), ("qwen38", "low"), ("qwen4", "high")])
         repeats = sum(a[3] == b[3] for a, b in zip(rows, rows[1:]))
         self.assertLessEqual(repeats, 2)  # only where a round starts can a model follow itself
         self.assertTrue(all(len(series.cell_name("bench12", *row)) < 40 for row in rows))
-        self.assertEqual(set(series.ROSTER), set(series.spike.RELAY_HARNESSES))
-        self.assertIn("codex", series.ROSTER)  # M3.7: the Responses-track client joined the roster
+        # C5: the default roster is the qualified Chat clients. Codex is relay-supported
+        # but stays opt-in (`--harnesses codex`) until a scripted S1 qualifies it, so the
+        # LB1 comparison size and its protocols are unchanged.
+        self.assertEqual(set(series.ROSTER), set(series.spike.RELAY_HARNESSES) - {"codex"})
+        self.assertNotIn("codex", series.ROSTER)
+        self.assertIn("codex", series.spike.RELAY_HARNESSES)
+        self.assertTrue(series.registry.REQUIRES_RESPONSES_API["codex"])
         self.assertEqual(len({json.dumps(limits) for limits in series.LIMITS.values()}), 1)
 
     def test_models_and_levels_are_lists(self):
@@ -110,6 +115,36 @@ class VerdictTests(unittest.TestCase):
 
     def test_recorded_live_task_passes(self):
         self.assertEqual(series.judge(recorded_cell()), ("passed", []))
+
+    def test_the_output_limit_is_read_per_wire_format(self):
+        """C5: a Responses cell records max_output_tokens, a Chat cell max_tokens.
+
+        The right key with the common limit is a valid measurement. The wrong key,
+        both keys, neither key, or a different limit invalidates the attempt instead
+        of raising KeyError or passing silently.
+        """
+        responses = recorded_cell()
+        responses["harness"] = responses["host"]["harness"] = "codex"
+        for row in responses["host"]["requests"]:
+            row["req"].pop("max_tokens")
+            row["req"]["max_output_tokens"] = 32_000
+        self.assertEqual(series.judge(responses), ("passed", []))
+        for change in (
+                lambda c: c["host"]["requests"][0]["req"].update(max_output_tokens=1024),  # wrong limit
+                lambda c: c["host"]["requests"][0]["req"].update(max_tokens=32_000),       # wrong key
+                lambda c: c["host"]["requests"][0]["req"].pop("max_output_tokens"),        # no limit
+        ):
+            cell = copy.deepcopy(responses)
+            change(cell)
+            status, reasons = series.judge(cell)
+            with self.subTest(reasons=reasons):
+                self.assertEqual(status, "invalid")
+                self.assertIn("request settings", "; ".join(reasons))
+        # A Chat cell that recorded the Responses key is not silently accepted either.
+        chat = recorded_cell()
+        for row in chat["host"]["requests"]:
+            row["req"]["max_output_tokens"] = row["req"].pop("max_tokens")
+        self.assertEqual(series.judge(chat)[0], "invalid")
 
     def test_platform_problems_invalidate_the_attempt(self):
         def claims(cell):

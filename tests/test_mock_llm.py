@@ -224,7 +224,49 @@ class ResponsesScenarioTests(_MockServerCase):
         sniff.feed(self._responses("attack", stream=True))
         self.assertEqual(sniff.calls(), calls)
         self.assertEqual(sniff.details, {"cached_tokens": 0, "reasoning_tokens": 0})
-        self.assertEqual(sniff.finish, ["completed"])
+        # C4: the wire status is not a finish reason. This reply ends on a tool call,
+        # which is what the engine counts as requests_tool_calls_total.
+        self.assertEqual(sniff.finish, ["tool_calls"])
+
+    def test_responses_terminal_states_map_to_the_engine_finish_reasons(self):
+        """C4: the wire status is not a finish reason.
+
+        The engine counts ``requests_stop_total``, ``requests_tool_calls_total``
+        and ``requests_length_total``, so the ledger must derive those names. It
+        also reports usage on a length-cut ``response.incomplete``, which settles
+        the call; a failed reply without usage stays unresolved (GW-4).
+        """
+        usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
+                 "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}}
+
+        def stream(*events):
+            return b"".join(b"data: " + json.dumps(event).encode() + b"\n\n" for event in events)
+
+        def terminal(status, output, **extra):
+            return {"type": f"response.{status}",
+                    "response": dict({"status": status, "usage": usage, "output": output}, **extra)}
+
+        text = [{"type": "message", "role": "assistant",
+                 "content": [{"type": "output_text", "text": "hi"}]}]
+        call = [{"type": "function_call", "call_id": "call_1", "name": "shell", "arguments": "{}"}]
+        for event, expected in (
+                (terminal("completed", text), ["stop"]),
+                (terminal("completed", call), ["tool_calls"]),
+                (terminal("incomplete", text, incomplete_details={"reason": "max_output_tokens"}), ["length"]),
+                ({"type": "response.failed", "response": {"status": "failed", "usage": None}}, []),
+        ):
+            with self.subTest(event=event["type"]):
+                sniff = StreamSniffer("responses")
+                sniff.feed(stream(event))
+                self.assertEqual(sniff.finish, expected)
+                self.assertEqual(sniff.status, event["response"]["status"])
+                self.assertEqual(sniff.complete, expected != [])  # usage decides settlement
+        cut = StreamSniffer("responses")
+        cut.feed(stream({"type": "response.output_text.delta", "delta": "par"}))
+        self.assertEqual((cut.complete, cut.finish), (False, []))  # a lost stream stays ambiguous
+        reasoning = StreamSniffer("responses")
+        reasoning.feed(stream({"type": "response.reasoning_text.delta", "delta": "think"}))
+        self.assertTrue(reasoning.saw_first_token)  # reasoning counts as first output, as in Chat
 
     def test_missing_input_and_methods_are_refused(self):
         status, _ctype, data = self.request("POST", "/v1/responses", body=_rbody(input=[]))

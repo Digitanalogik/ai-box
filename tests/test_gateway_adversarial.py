@@ -305,12 +305,131 @@ class ResponsesRouteTests(unittest.TestCase):
         self.assertIs(sent["parallel_tool_calls"], False)
         self.assertEqual(sent["instructions"], "be brief")
         self.assertEqual(sent["input"][1],
-                         {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "opaque"})
+                         {"type": "reasoning", "summary": [], "encrypted_content": "opaque"})  # id dropped (C1)
         self.assertEqual(sent["input"][2]["call_id"], "call_1")
         self.assertEqual(sent["input"][3]["output"], "7\n")
         self.assertEqual(sent["tools"][0]["name"], "shell")
         row = self.svc.store.list_calls("sbx-resp")[-1]
         self.assertEqual((row["state"], row["actual"]), ("settled", 15))
+
+    def test_observed_codex_0179_request_rebuilds_and_settles(self):
+        """C1: the field names a real Codex CLI 0.179 run put on the wire.
+
+        Captured by a profiler at the gateway during the review VM run: eleven
+        top-level fields, four message items carrying ids, and seven tools of two
+        shapes. The first version of this route refused the request outright on
+        ``client_metadata``, before the evidence barrier and before any dispatch.
+        """
+        def message(role, text, mid):
+            return {"type": "message", "id": mid, "role": role, "status": "completed",
+                    "content": [{"type": "input_text" if role == "user" else "output_text", "text": text,
+                                 "annotations": [], "logprobs": []}]}
+
+        def function(name):
+            return {"type": "function", "name": name, "description": f"{name} tool", "strict": False,
+                    "parameters": {"type": "object", "properties": {}}}
+
+        status, raw = self._post({
+            "model": "coder", "stream": False, "store": False, "include": [],
+            "tool_choice": "auto", "parallel_tool_calls": True,
+            "reasoning": {"effort": "low", "summary": "auto"},
+            "prompt_cache_key": "bmk-s1", "client_metadata": {"originator": "codex_cli_rs"},
+            "input": [message("user", "print 7", "msg_1"), message("assistant", "done", "msg_2"),
+                      message("user", "again", "msg_3"), message("user", "third", "msg_4")],
+            "tools": [function("exec_command"), function("write_stdin"), function("message_user"),
+                      function("list_agent_models"),
+                      {"type": "namespace", "name": "multi_agent_v1",
+                       "description": "Tools in the multi_agent_v1 namespace.",
+                       "tools": [function("spawn_agent"), function("wait_agent")]},
+                      {"type": "namespace", "name": "goals", "description": "",
+                       "tools": [function("create_goal"), function("update_goal")]}],
+        })
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(self.upstream.count, 1)
+        sent = json.loads(self.upstream.bodies[0])
+        self.assertNotIn("client_metadata", sent)   # validated, then dropped (client telemetry)
+        self.assertNotIn("prompt_cache_key", sent)  # a provider routing hint, never forwarded
+        self.assertEqual([item.get("id") for item in sent["input"]], [None] * 4)
+        self.assertTrue(all("status" not in item for item in sent["input"]))
+        # annotations/logprobs are not model input and are dropped from the parts.
+        self.assertEqual(sent["input"][0]["content"], [{"type": "input_text", "text": "print 7"}])
+        self.assertEqual([t["name"] for t in sent["tools"] if t["type"] == "function"],
+                         ["exec_command", "write_stdin", "message_user", "list_agent_models"])
+        grouped = [t for t in sent["tools"] if t["type"] == "namespace"]
+        self.assertEqual([t["name"] for t in grouped], ["multi_agent_v1", "goals"])
+        self.assertEqual([i["name"] for i in grouped[0]["tools"]], ["spawn_agent", "wait_agent"])
+        self.assertEqual(sent["max_output_tokens"], self.svc.limits["default_max_tokens"])
+        self.assertEqual(self.svc.store.list_calls("sbx-resp")[-1]["state"], "settled")
+
+    def test_second_turn_replay_of_server_emitted_items_is_accepted(self):
+        """C1: the local server's own replay shapes survive the strict rebuild.
+
+        It emits reasoning items with ``content``, assistant text parts with
+        ``annotations``/``logprobs`` and namespaced calls; a client replays all
+        three verbatim on the next turn.
+        """
+        status, raw = self._post({
+            "model": "coder", "stream": False, "store": False,
+            "tools": [{"type": "namespace", "name": "collab", "description": "",
+                       "tools": [{"type": "function", "name": "message_user", "description": "",
+                                  "strict": False, "parameters": {}}]}],
+            "input": [
+                {"type": "message", "role": "user", "id": "msg_u", "status": "completed",
+                 "content": [{"type": "input_text", "text": "go"}]},
+                {"type": "reasoning", "id": "rs_1", "status": "completed", "summary": [],
+                 "content": [{"type": "reasoning_text", "text": "thinking"}]},
+                {"type": "message", "role": "assistant", "id": "msg_a", "status": "completed",
+                 "content": [{"type": "output_text", "text": "calling", "annotations": [], "logprobs": []}]},
+                {"type": "function_call", "id": "fc_1", "call_id": "call_1", "namespace": "collab",
+                 "name": "message_user", "arguments": "{}", "status": "completed"},
+                {"type": "function_call_output", "id": "fco_1", "call_id": "call_1", "name": "message_user",
+                 "namespace": "collab", "status": "completed", "output": "ok"},
+            ],
+        })
+        self.assertEqual(status, 200, raw)
+        sent = json.loads(self.upstream.bodies[0])
+        self.assertEqual(sent["input"][1]["content"], [{"type": "reasoning_text", "text": "thinking"}])
+        self.assertEqual(sent["input"][2]["content"], [{"type": "output_text", "text": "calling"}])
+        self.assertEqual(sent["input"][3], {"type": "function_call", "call_id": "call_1",
+                                            "name": "message_user", "arguments": "{}", "namespace": "collab"})
+        self.assertEqual(sent["input"][4], {"type": "function_call_output", "call_id": "call_1", "output": "ok"})
+
+    def test_responses_route_uses_the_profile_ceiling_when_the_client_sends_none(self):
+        """C3: Codex 0.179 has no per-call output-token field, so the profile
+        ceiling applies before anything is reserved. The cap still clamps it."""
+        limits = dict(copy.deepcopy(self.svc.config["limits"]), responses_default_max_tokens=4096)
+        base = {"model": "coder", "stream": False, "store": False,
+                "input": [{"type": "message", "role": "user",
+                           "content": [{"type": "input_text", "text": "hi"}]}]}
+        _body, capped = gw_server.rebuild_responses(base, limits)
+        self.assertEqual(capped, limits["max_tokens_cap"])  # 4,096 clamped to the 1,024 cap
+        _body, explicit = gw_server.rebuild_responses(dict(base, max_output_tokens=64), limits)
+        self.assertEqual(explicit, 64)  # an explicit limit is validated, never overridden
+        _body, fallback = gw_server.rebuild_responses(base, self.svc.config["limits"])
+        self.assertEqual(fallback, self.svc.config["limits"]["default_max_tokens"])  # Chat default
+
+    def test_nested_namespace_custom_and_provider_tools_still_refused(self):
+        base = {"model": "coder", "input": [{"type": "message", "role": "user",
+                                             "content": [{"type": "input_text", "text": "hi"}]}]}
+        for extra in (
+            {"tools": [{"type": "namespace", "name": "a", "tools": [
+                {"type": "namespace", "name": "b", "tools": [{"type": "function", "name": "f"}]}]}]},
+            {"tools": [{"type": "namespace", "name": "a", "tools": [{"type": "custom", "name": "f"}]}]},
+            {"tools": [{"type": "namespace", "name": "a"}]},
+            {"tools": [{"type": "function", "name": "f", "defer_loading": "yes"}]},
+            {"tools": [{"type": "web_search"}]},
+            {"client_metadata": {"originator": 1}},
+            {"client_metadata": {f"k{i}": "v" for i in range(17)}},
+            {"input": [{"type": "message", "role": "user", "id": "x" * 200,
+                        "content": [{"type": "input_text", "text": "hi"}]}]},
+            {"input": [{"type": "message", "role": "user",
+                        "content": [{"type": "output_text", "text": "hi", "logprobs": {}}]}]},
+            {"input": [{"type": "reasoning", "content": [{"type": "summary_text", "text": "x"}]}]},
+        ):
+            with self.subTest(extra=sorted(extra)):
+                status, raw = self._post(dict(base, **extra))
+                self.assertEqual(status, 400, raw)
+        self.assertEqual(self.upstream.count, 0)  # nothing reached the upstream
 
     def test_stateful_provider_tools_and_unknown_fields_refused(self):
         base = {"model": "coder", "input": [{"type": "message", "role": "user",

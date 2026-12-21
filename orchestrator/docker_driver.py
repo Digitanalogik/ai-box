@@ -1092,6 +1092,14 @@ class DockerOrchestrator:
             int(gw_cfg["limits"]["default_max_tokens"]),
             gw_cfg["limits"]["max_tokens_cap"],
         )
+        # Codex CLI 0.179 has no per-call output-token setting, so the benchmark
+        # Responses path takes the profile's agreed ceiling before anything is
+        # reserved (review C3). A stricter profile stays stricter through the same
+        # min(); the Chat route keeps reading default_max_tokens unchanged.
+        gw_cfg["limits"]["responses_default_max_tokens"] = min(
+            int(profile_data["max_tokens"]),
+            gw_cfg["limits"]["max_tokens_cap"],
+        )
         if mock_url is not None:
             gw_cfg["upstreams"]["mock"]["base_url"] = mock_url
         if upstream_url is not None:

@@ -350,10 +350,31 @@ def _responses_body(raw, limits, model="qwen4", reasoning=None):
     return encoded, len(encoded) + 16 * len(body["input"]) + cap, bool(body.get("stream"))
 
 
+def _tool_inventory(tools, depth: int = 0) -> list[str]:
+    """Bounded, name-only inventory of the tools offered on the wire (C1 evidence).
+
+    Codex groups some tools in a namespace, so both levels are recorded; names only,
+    never schemas, arguments or content (I2). Bounded so a pathological tool list
+    cannot inflate the ledger.
+    """
+    names = set()
+    for tool in tools:
+        if type(tool) is not dict:
+            continue
+        inner = tool.get("tools")
+        if tool.get("type") == "namespace" and type(inner) is list and depth < 2:
+            names.update(_tool_inventory(inner, depth + 1))
+        elif type(tool.get("name")) is str:
+            names.add(tool["name"][:64])
+    return sorted(names)[:32]
+
+
 def _responses_request_meta(body):
     """Sampling and size of the host-built Responses request. None means the server default applied."""
     req = json.loads(body)
-    return dict(bytes=len(body), input_items=len(req["input"]), tools=len(req.get("tools") or ()),
+    tools = req.get("tools") or ()
+    return dict(bytes=len(body), input_items=len(req["input"]), tools=len(tools),
+                tool_names=_tool_inventory(tools),
                 max_output_tokens=req["max_output_tokens"], stream=bool(req.get("stream")),
                 **{k: req.get(k) for k in ("temperature", "top_p")},
                 reasoning_effort=(req.get("reasoning") or {}).get("effort"))
@@ -475,7 +496,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     import hashlib, http.client, select, signal, threading
     from benchmark.runner import _scenario_task_id, parse_scenarios
     from gateway.server import (StreamSniffer, _responses_usage_details, load_config,
-                                prompt_cache_state, provider_details)
+                                prompt_cache_state, provider_details, responses_finish_reasons)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
         raise ValueError("invalid run ID")
     if harness not in RELAY_HARNESSES:
@@ -587,6 +608,10 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                     usage = parsed["usage"]
                     if api == "responses":
                         details = _responses_usage_details(usage)
+                        # A non-streamed reply still has to report the finish reason
+                        # the engine counts, or the call never reconciles (C4).
+                        details["finish_reasons"] = responses_finish_reasons(
+                            parsed.get("status"), parsed.get("output"), parsed.get("incomplete_details"))
                         tokens = [usage["input_tokens"], usage["output_tokens"]]
                     else:
                         details = provider_details(parsed)

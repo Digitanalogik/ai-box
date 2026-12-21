@@ -32,6 +32,8 @@ LAUNCHER = HARNESSES_DIR / "launcher.py"
 HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code")
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent", "vibe": "mistral-vibe"}
 OFFLINE_RELEASES = {
+    "codex": ("0.179.0", "codex-x86_64-unknown-linux-musl.tar.gz",
+              "8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74"),
     "qwen-code": ("0.30.6", "qwen-code-0.30.6.tgz",
                   "cac81bc88cb8b262ae89eca119a332c28dd4e83870998294c4578dc1061f5a66"),
     "pi": ("1.10.0", "pi-linux-x64.tar.gz",
@@ -120,12 +122,14 @@ def lint_dockerfile(text, harness_id):
     elif f'"@openai/codex@${{{upper}_VERSION}}"' not in directive_text:
         problems.append("pin-missing")
     if harness_id == "codex":
-        if "--ignore-scripts" not in directive_text:
-            problems.append("npm-scripts")
-        # WRP-4: root-owned 0555 regular shim, npm cache cleaned, SUID re-strip.
-        for frag in ("readlink -f /usr/local/bin/codex", "/root/.npm", "perm /6000"):
+        # C2/WRP-4: the standalone musl binary is installed as a root-owned 0555
+        # regular file (never a symlink), the layer's SUID bits are re-stripped,
+        # and the attested non-root UID must be able to run the pinned version.
+        for frag in ("install -m 0555 -o root -g root", "perm /6000", "codex --version"):
             if frag not in directive_text:
-                problems.append("codex-shim-missing")
+                problems.append("codex-install-missing")
+        if "npm" in directive_text or "apt-get" in directive_text or "node" in directive_text:
+            problems.append("codex-network-build")
     for key, value in registry.get(harness_id)["env"].items():
         if f"{key}={value}" not in directive_text:
             problems.append(f"env-missing:{key}")
@@ -218,9 +222,10 @@ class DockerfileSecurityTests(unittest.TestCase):
             with self.subTest(hostile=name):
                 self.assertNotEqual(lint_dockerfile(text, "aimo"), [])
 
-    def test_lint_rejects_loose_version_guard_and_broken_codex_shim(self):
+    def test_lint_rejects_loose_version_guard_and_broken_codex_install(self):
         # WRP-4: only the strict numeric guard satisfies the lint; the codex
-        # shim fragments (readlink -f, /root/.npm, SUID re-strip) are required.
+        # offline install fragments (0555 regular file, SUID re-strip, UID
+        # version check) are required, and no network build step may return.
         strict = _strict_guard_line("AIMO")
         loose = ('RUN test -n "${AIMO_VERSION}" || { echo "AIMO_VERSION build arg is '
                  'required (D18 pin)" >&2; exit 1; }')
@@ -230,9 +235,13 @@ class DockerfileSecurityTests(unittest.TestCase):
                       lint_dockerfile(real.replace(strict, loose), "aimo"))
 
         codex = (HARNESSES_DIR / "codex" / "Dockerfile").read_text(encoding="utf-8")
-        self.assertIn("readlink -f /usr/local/bin/codex", codex)
-        tampered = codex.replace("readlink -f /usr/local/bin/codex", "true")
-        self.assertIn("codex-shim-missing", lint_dockerfile(tampered, "codex"))
+        self.assertIn("install -m 0555 -o root -g root", codex)
+        self.assertIn("codex-x86_64-unknown-linux-musl.tar.gz", codex)
+        tampered = codex.replace("install -m 0555 -o root -g root", "cp")
+        self.assertIn("codex-install-missing", lint_dockerfile(tampered, "codex"))
+        # C2: the npm/apt route could not resolve nodejs or npm under --network=none.
+        readded = codex.replace("USER root\n", "USER root\nRUN apt-get install -y nodejs npm\n", 1)
+        self.assertIn("codex-network-build", lint_dockerfile(readded, "codex"))
 
         # The release-candidate exception for DeepSeek Harness must not loosen other wrappers.
         goose = (HARNESSES_DIR / "goose" / "Dockerfile").read_text(encoding="utf-8")
@@ -550,6 +559,14 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertFalse(config["check_for_update_on_startup"])
         self.assertFalse(config["analytics"]["enabled"] or config["feedback"]["enabled"])
         self.assertEqual(config["history"]["persistence"], "none")
+        # C1: the tool surface a scripted benchmark run may offer. Multi-agent
+        # collaboration, persisted goals with automatic continuation, the remote
+        # plugin catalog, app connectors and lifecycle hooks would each add
+        # dispatches or egress the measurement must not have.
+        features = config["features"]
+        for flag in ("multi_agent", "goals", "remote_plugin", "apps", "hooks", "view_image"):
+            self.assertIs(features[flag], False, flag)
+        self.assertEqual(set(features), {"multi_agent", "goals", "remote_plugin", "apps", "hooks", "view_image"})
         # One declared context for every client (owner decision 2026-12-19). Codex 0.179 has
         # no per-call output-token key, so the gateway pins it from the shared limits.
         self.assertEqual(config["model_context_window"], CHAT_CONTEXT)

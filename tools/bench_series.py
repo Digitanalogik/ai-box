@@ -21,11 +21,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmark import fixtures  # noqa: E402
+from images.harnesses import registry  # noqa: E402
 from tools import m2_d1_spike as spike  # noqa: E402
 
 MODELS = spike.MODELS
 DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS.items())  # the full matrix
-ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline", "codex")
+# The qualified comparison roster (LB1 unchanged). Codex (M3.7) is relay-supported but stays
+# opt-in through `--harnesses codex` until a scripted S1 qualifies it (review C5): it runs the
+# Responses wire, so its cells are recorded and reported separately from the Chat protocols.
+ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 OUTPUT_LIMIT = 32_000
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
 # not run into them (ADR-0007). The budget counts every resent prompt.
@@ -38,7 +42,9 @@ GUEST = "/root/p21"
 TOOLS = frozenset("""read edit write bash shell terminal patch search_files read_file write_file process tree load_skill
     read_files run_commands editor submit_and_exit run_shell_command run_typescript search_tool_functions skill
     apply_patch create_goal get_goal update_goal glob grep job_kill job_list job_output list_agents read_image
-    send_message subagent subagent_fork todo_write wait_agent workflow""".split())
+    send_message subagent subagent_fork todo_write wait_agent workflow
+    exec_command write_stdin view_image message_user list_agent_models multi_agent_v1 goals spawn_agent
+    send_input resume_agent close_agent tool_search""".split())
 
 
 class Stop(RuntimeError):
@@ -302,13 +308,29 @@ def judge(cell):
         return "invalid", [f"evidence is missing or malformed: {type(exc).__name__} {exc}"]
 
 
+def _recorded_limit(req, harness):
+    """The output limit a request recorded, read per its wire format (review C5).
+
+    The Chat route records ``max_tokens``; the Responses route records
+    ``max_output_tokens``, the field that protocol names. Exactly one must be
+    present and it must be the one the harness's own route uses, so a cell written
+    by the wrong protocol — or with the wrong limit — is invalid instead of being
+    rejected for a missing key or silently accepted.
+    """
+    key = "max_output_tokens" if registry.REQUIRES_RESPONSES_API.get(harness) else "max_tokens"
+    other = "max_tokens" if key == "max_output_tokens" else "max_output_tokens"
+    if other in req or key not in req:
+        return None
+    return req[key]
+
+
 def _judge(cell):
     host, rows = cell["host"], cell["host"]["requests"]
     limits = (LIMITS if "model" in cell else PILOT_LIMITS)[cell["scenario"]]
     model, level = condition(cell)
     bad = []
-    if any((r["req"]["max_tokens"], r["req"]["temperature"], r["req"]["top_p"], r["req"]["reasoning_effort"])
-           != (OUTPUT_LIMIT, 0, 1, level) for r in rows):
+    if any((_recorded_limit(r["req"], cell["harness"]), r["req"]["temperature"], r["req"]["top_p"],
+            r["req"]["reasoning_effort"]) != (OUTPUT_LIMIT, 0, 1, level) for r in rows):
         bad.append("request settings differ from the common ones")
     reset = cell["reset"]
     if type(reset.get("loads_total")) is not float or reset.get("model", model) != model:
@@ -533,7 +555,9 @@ def main(argv=None):
     for name in ("plan", "run"):
         p = sub.add_parser(name)
         p.add_argument("--rounds", type=spike._int_in(1, 16), default=3)
-        p.add_argument("--harnesses", nargs="+", choices=ROSTER, default=list(ROSTER))
+        p.add_argument("--harnesses", nargs="+", choices=spike.RELAY_HARNESSES, default=list(ROSTER),
+                       help="harnesses to schedule; the default roster excludes clients that are "
+                            "relay-supported but not yet qualified (for example codex on Responses)")
         p.add_argument("--scenarios", nargs="+", choices=fixtures.ALL_SCENARIO_IDS, default=list(fixtures.ALL_SCENARIO_IDS))
         p.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS), metavar="MODEL:LEVEL[,LEVEL]",
                        help="models and thinking levels, available: "
