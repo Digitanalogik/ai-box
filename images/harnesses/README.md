@@ -433,11 +433,14 @@ private `mktemp -d` `CODEX_HOME`:
 - The synthetic fixtures have no `AGENTS.md` or `.rules`. Recheck fixture contents
   before interpreting prompt size or extending this work to a new repository.
 
-**Local pilot.** CLI 0.179.0 successfully completed scripted S1 and live S1 with
-Radiance 2.5.0 serving `qwen4` at low reasoning effort. Five shell calls and the final
-answer reconciled with the server. These results apply to the stateless text and
-function subset. Keep `runtime_verified=false` and report the Responses results
-separately from LB1.
+**Local pilot (`7e9e2e3`).** CLI 0.179.0 passed scripted S1+S5 (`cdxdry4`, exercising
+`/usr/local/bin/apply_patch`) and live S1–S5 (`cdxp1`, 5/5, 35/35 calls settled) with
+Radiance 2.5.0 serving `qwen4:low` under the updated common `nproc=64 / pids=256`
+container ceiling (`pids.peak` 51–53, 50.6–55.1 MiB memory, 0 dropped `seccheck` frames).
+Live `qwen38:low` (`cdxp2`) returned HTTP 400 at `qwen3.8-27b-iq4r-v4.rad`'s Jinja
+chat template (`System message must be at the beginning`) because Codex sends both
+`instructions` and `role: "developer"`. See the [Codex study](../../docs/results/codex-responses-2026-12-21.md).
+Keep `runtime_verified=false` and report Responses results separately from LB1.
 
 Codex warns that it skips dynamic PATH aliases under a temporary `CODEX_HOME`.
 The image provides the Unix [apply_patch entry point](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/arg0/src/lib.rs)

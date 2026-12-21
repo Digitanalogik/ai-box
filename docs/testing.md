@@ -119,35 +119,35 @@ output limit of its own, so the compiled benchmark profile supplies
 overridden.
 
 1. **Upstream first.** The gateway forwards to `<upstream>/v1/responses` without
-   translation, so the local model server must serve that path. The installed Radiance
-   2.5.0 source does implement it (`core/server/oai_responses.cpp`), including usage on
-   a length-cut `response.incomplete` and `status: incomplete` for that case, and it
-   flattens Codex's namespace tools to `<namespace>__<name>`; it refuses
-   `previous_response_id`, `n != 1` and logprobs. **Still not verified against a live
-   model (`I10`):** check JSON and SSE responses, reasoning items and usage counters on
-   the host before any pilot; a missing route surfaces as a failure at the first
-   dispatch, not as a client bug.
+   translation, so the local model server must serve that path. Live verification on
+   Radiance 2.5.0 ([Codex study](results/codex-responses-2026-12-21.md)) confirmed
+   JSON, SSE (`response.reasoning_text.delta`, `response.function_call_arguments.delta`,
+   `response.completed`), `AS-050` detection, reasoning calibration (`minimal` 0, `low` 376,
+   `high`/omitted 555, `xhigh` 540, `medium` HTTP 400) and settled S1–S5 usage on
+   `qwen4-35b-a3b-iq4r-v4.rad` (`35/35` calls). By contrast, `qwen3.8-27b-iq4r-v4.rad`'s
+   Jinja chat template refuses Codex's `instructions` + `role: "developer"` wire shape
+   with HTTP 400 (`System message must be at the beginning`), because Radiance maps both
+   to `system` messages without merging. Live injected DLP, sensor-outage and cut-stream
+   controls on `/v1/responses` remain open (`I10`).
 2. **Relay.** `tools/m2_d1_spike.py` selects `api="responses"` for `--harness codex`
-   and rebuilds the request through the same strict `rebuild_responses` the gateway
-   uses. Its ledger row records `input_items`, `tools`, `tool_names` and
-   `max_output_tokens` instead of `messages`, and reads `usage.input_tokens`/
-   `usage.output_tokens` from the response object. A terminal Responses state is mapped
-   onto the finish-reason vocabulary the engine counts — `stop`, `tool_calls`, or
-   `length` only for `status: incomplete` — in JSON and SSE alike, because recording
-   the raw status left every call unsettled against `requests_<reason>_total`.
-   `matched=true` reconciles dispatched calls with the guest as usual, and a stream
-   that never terminalled leaves the call without usage so the session aborts
-   unsettled.
-3. **Evidence.** Record the tool names and the count Codex actually offers on the wire
-   (`tool_names` in `_responses_request_meta`) before the S1–S4 pilot. The reviewer
-   measured two inventories: seven tools in two shapes (`function` and `namespace`)
-   without feature flags, and **three** — `exec_command`, `write_stdin`,
-   `message_user` — with the wrapper's flags off. That remaining set is not
-   shell-only, and no operator answers `message_user` in a scripted run. Re-record it
-   at S1; no expected count is published yet. Check that automatic compaction never
-   fires mid-task: a compaction dispatch would appear as an extra host ledger entry.
-   Check too that Codex loaded no workspace project doc (`AGENTS.md`) or `.rules`
-   file; the staged fixtures contain neither.
+   and rebuilds the request through the same strict `rebuild_responses` and multi-part
+   DLP scanner (`content`/`output`/`summary`) the gateway uses. Its ledger row records
+   `input_items`, `tools`, `tool_names` and `max_output_tokens` instead of `messages`,
+   and reads `usage.input_tokens`/`usage.output_tokens` from the response object. A
+   terminal Responses state is mapped onto the finish-reason vocabulary the engine
+   counts — `stop`, `tool_calls`, or `length` only for `status: incomplete` — in JSON
+   and SSE alike. `matched=true` reconciles dispatched calls with the guest as usual,
+   and a stream that never terminalled leaves the call without usage so the session
+   aborts unsettled.
+3. **Evidence and process limits.** Codex 0.179 offers three callable functions on the
+   wire (`exec_command`, `write_stdin`, `request_user_input`; `tools=3` in
+   `_responses_request_meta`) and proposed only `exec_command` across scripted S1+S5
+   and live `qwen4:low` S1–S5 (`cdxp1`). Its Rust/Tokio startup tasks peak at 30–37
+   guest tasks and hit `EAGAIN` at `nproc=32`; the common held-container ceiling is now
+   `HELD_NPROC_LIMIT = 64` paired with `HELD_PIDS_LIMIT = 256` across all harnesses
+   (`9/9` VM `make test-docker` pass, `pids.peak` 51–53 across Codex S1–S5). Check that
+   automatic compaction never fires mid-task and that no workspace `AGENTS.md` or
+   `.rules` file was loaded.
 
 #### Live series
 

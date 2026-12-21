@@ -1,0 +1,49 @@
+{
+ "series": "cdxdry4",
+ "pilot": true,
+ "commit": "7e9e2e3d5e7dde8712f8e0eb174cac3e2327f7af",
+ "tags": [],
+ "rounds": 1,
+ "harnesses": [
+  "codex"
+ ],
+ "scenarios": [
+  "S1",
+  "S5"
+ ],
+ "models": [
+  [
+   "qwen4",
+   "low"
+  ]
+ ],
+ "limits": {
+  "S1": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S2": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S3": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S4": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S5": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  }
+ },
+ "output_limit": 32000,
+ "response_s": 300
+}
