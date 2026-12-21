@@ -357,6 +357,14 @@ _RESPONSES_TOOLS_MAX = 32
 _RESPONSES_TOOLS_PER_NAMESPACE = 16
 _RESPONSES_REASONING_PARTS = 16
 _RESPONSES_CLIENT_METADATA_MAX = 16
+_RESPONSES_CLIENT_METADATA_VALUE_MAX = 256
+# Codex serializes its turn state into one header-shaped metadata key. The other
+# entries are short ids, but this one grows with the turn's tool calls: a real
+# CLI 0.179 run sent 742 bytes here, which the 256-character id limit refused and
+# blocked the first request (review C1, round 2). It gets its own byte allowance,
+# far inside the 1 MiB request limit, and is still validated and dropped.
+_RESPONSES_TURN_METADATA_KEY = "x-codex-turn-metadata"
+_RESPONSES_TURN_METADATA_MAX = 8192
 
 
 def _openai_max_out(req: dict, limits: dict) -> int:
@@ -734,9 +742,16 @@ def rebuild_responses(req: dict, limits: dict) -> tuple[dict, int]:
             raise Refused(400, "invalid_value",
                           f"client_metadata must be an object of at most {_RESPONSES_CLIENT_METADATA_MAX} pairs")
         for key, value in metadata.items():
-            if (type(key) is not str or not key or len(key) > 64
-                    or type(value) is not str or len(value) > 256):
-                raise Refused(400, "invalid_value", "client_metadata entries must be short strings")
+            if type(key) is not str or not key or len(key) > 64 or type(value) is not str:
+                raise Refused(400, "invalid_value", "client_metadata keys and values must be strings")
+            if key == _RESPONSES_TURN_METADATA_KEY:
+                if len(value.encode("utf-8")) > _RESPONSES_TURN_METADATA_MAX:
+                    raise Refused(400, "invalid_value",
+                                  f"client_metadata {key} exceeds {_RESPONSES_TURN_METADATA_MAX} bytes")
+            elif len(value) > _RESPONSES_CLIENT_METADATA_VALUE_MAX:
+                raise Refused(400, "invalid_value",
+                              f"client_metadata entries must be short strings (at most "
+                              f"{_RESPONSES_CLIENT_METADATA_VALUE_MAX} characters)")
     if "max_output_tokens" in req and req["max_output_tokens"] is None:
         raise Refused(400, "invalid_max_tokens", "max_output_tokens must not be null")
     # Codex 0.179 has no per-call output-token setting, so the profile ceiling
@@ -2134,7 +2149,17 @@ class _DataPlane(BaseHTTPRequestHandler):
                 if api == "openai":
                     reply.details = provider_details(rb)
                 elif api == "responses":
-                    reply.details = _responses_usage_details(rb.get("usage"))
+                    # A buffered JSON reply must record the same finish reasons the
+                    # SSE path derives, or the guest audit and the engine counters
+                    # disagree (review C4-R: JSON rows omitted them entirely).
+                    status = rb.get("status")
+                    output = rb.get("output")
+                    reply.details = dict(
+                        _responses_usage_details(rb.get("usage")),
+                        finish_reasons=responses_finish_reasons(
+                            status[:32] if type(status) is str else "",
+                            output if type(output) is list else None,
+                            rb.get("incomplete_details"))[:8])
         except (ValueError, UnicodeDecodeError):
             pass
         reply.data = data

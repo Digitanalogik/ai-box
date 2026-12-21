@@ -50,9 +50,12 @@ otel.trace_exporter = "none"
 otel.metrics_exporter = "none"
 # Tool surface (review C1): multi-agent collaboration, persisted goals with
 # automatic continuation, the remote plugin catalog, app connectors and lifecycle
-# hooks are all off. The run then offers only the shell tools the S1-S5 tasks
-# use, and Codex cannot spawn a sub-agent, fetch a catalog or continue a goal on
-# its own — either of which would add dispatches the measurement must not have.
+# hooks are all off, so Codex cannot spawn a sub-agent, fetch a catalog or
+# continue a goal on its own — either of which would add dispatches the
+# measurement must not have. What remains is NOT shell-only: a real 0.179 run
+# offered exec_command, write_stdin and message_user (review round 2). No operator
+# sits behind message_user in a scripted run, so a turn that ends on it instead of
+# a tool result is a failed attempt to record, never a completion.
 features.multi_agent = false
 features.goals = false
 features.remote_plugin = false

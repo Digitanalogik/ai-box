@@ -425,13 +425,15 @@ private `mktemp -d` `CODEX_HOME`:
   under a full-access sandbox setting Codex defaults it to `live`, and `analytics.enabled = false`
   is what turns off the built-in Statsig metrics exporter.
 - `features.multi_agent`, `features.goals`, `features.remote_plugin`, `features.apps`,
-  `features.hooks` and `features.view_image` are `false`. A real 0.179 run offered
-  seven tools in two shapes (`function` and `namespace`): `exec_command`,
-  `write_stdin`, `message_user`, `list_agent_models`, plus the `multi_agent_v1` and
-  `goals` groups. Goals add automatic continuation and multi-agent adds sub-agents,
-  either of which would put extra dispatches into the measurement; the plugin catalog
-  and app connectors are egress paths the sandbox must not have. The gateway accepts
-  both tool shapes the client can send and refuses nested namespaces, custom tools and
+  `features.hooks` and `features.view_image` are `false`. An unflagged 0.179 run offered
+  seven tools in two shapes (`function` and `namespace`); with the flags off the reviewer
+  measured **three**: `exec_command`, `write_stdin` and `message_user`. Goals add
+  automatic continuation and multi-agent adds sub-agents, either of which would put
+  extra dispatches into the measurement; the plugin catalog and app connectors are egress
+  paths the sandbox must not have. The remaining set is **not** shell-only: no operator
+  sits behind `message_user` in a scripted run, so a turn that ends on it instead of a
+  tool result is a failed attempt to record, never a completion. The gateway accepts both
+  tool shapes the client can send and refuses nested namespaces, custom tools and
   provider-side tools. Re-record the inventory at S1 (`tool_names` in the host ledger).
 - Codex reads a workspace `AGENTS.md` as project instructions (`project_doc_max_bytes`
   caps the read) and may load project `.rules` files. The staged fixtures contain
@@ -440,18 +442,18 @@ private `mktemp -d` `CODEX_HOME`:
 
 **Not verified live (`I10`).** Tier-1 runs the generator and parses the result
 (`tests/test_harness_wrappers.py`), and an unmocked smoke test drives the real
-gateway, SQLite store, mock LLM and relay helpers, but **no image build, container run
-or model call has exercised this wrapper from this branch**, and `runtime_verified`
-stays `false`. A reviewer ran the real CLI 0.179.0 in a disposable NIC-less VM against
-the previous commit: its first request was refused by the gateway allowlist
-(`client_metadata`) before any dispatch and before the evidence barrier. The C1–C5
-corrections answer that run; repeat it before any pilot. Build the pinned offline
-image, check `codex --version` as UID 10001 in the run copy, confirm the local model
-server serves `/v1/responses` in JSON and SSE (the gateway forwards without
-translation), then reconcile gateway calls, host dispatches and engine counters. Codex
-also warns that it cannot create its shell helper aliases while `CODEX_HOME` is under
-`/tmp`; that did not stop the CLI, but real shell and edit commands still need
-verification.
+gateway, SQLite store, mock LLM and relay helpers. A reviewer built the pinned image
+offline and ran the real CLI 0.179.0 in a disposable NIC-less VM twice: attestation,
+non-root UID, gateway authentication and the three-tool inventory all held, but **both
+runs were refused at their first request before any dispatch** — first on an unknown
+field, then on the length of a serialized `client_metadata` entry — so no model call,
+no tokens and no measurement exist yet, and `runtime_verified` stays `false`. Repeat
+the run before any pilot: build the pinned offline image, check `codex --version` as
+UID 10001 in the run copy, confirm the local model server serves `/v1/responses` in
+JSON and SSE (the gateway forwards without translation), then reconcile gateway calls,
+host dispatches and engine counters. Codex also warns that it cannot create its shell
+helper aliases while `CODEX_HOME` is under `/tmp`; that did not stop the CLI, but real
+shell and edit commands still need verification.
 
 ## 4. Verification Scope (`I10`)
 

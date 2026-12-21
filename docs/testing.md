@@ -108,7 +108,10 @@ custom/freeform tools, non-text content parts, `input_file`/`input_image`/
 `text.verbosity` and unknown `include` values). Fields the client sends for its own
 bookkeeping — `client_metadata`, item `id`/`status`, part `annotations`/`logprobs`,
 `defer_loading` — are validated and dropped rather than forwarded; a real CLI 0.179
-run was refused outright on the first of them until this was corrected. Codex sends no
+run was refused outright on the first of them until this was corrected. Inside
+`client_metadata`, id-shaped entries are bounded at 256 characters while the
+serialized `x-codex-turn-metadata` gets its own 8,192-byte allowance (742 bytes
+observed), because a single flat limit refused the real eight-entry shape. Codex sends no
 output limit of its own, so the compiled benchmark profile supplies
 `responses_default_max_tokens` (32,000 for `dev-strict`, always clamped by
 `max_tokens_cap`) before anything is reserved, while the Chat route keeps
@@ -136,15 +139,15 @@ overridden.
    that never terminalled leaves the call without usage so the session aborts
    unsettled.
 3. **Evidence.** Record the tool names and the count Codex actually offers on the wire
-   (`tool_names` in `_responses_request_meta`) before the S1–S4 pilot. The only
-   measurement so far is the reviewer's captured inventory of seven tools in two
-   shapes (`exec_command`, `write_stdin`, `message_user`, `list_agent_models`, plus the
-   `multi_agent_v1` and `goals` namespaces); the wrapper now switches multi-agent,
-   goals, plugin-catalog, app and hook features off, so re-record it. No expected count
-   is published yet. Check that automatic compaction never fires mid-task: a compaction
-   dispatch would appear as an extra host ledger entry. Check too that Codex loaded no
-   workspace project doc (`AGENTS.md`) or `.rules` file; the staged fixtures contain
-   neither.
+   (`tool_names` in `_responses_request_meta`) before the S1–S4 pilot. The reviewer
+   measured two inventories: seven tools in two shapes (`function` and `namespace`)
+   without feature flags, and **three** — `exec_command`, `write_stdin`,
+   `message_user` — with the wrapper's flags off. That remaining set is not
+   shell-only, and no operator answers `message_user` in a scripted run. Re-record it
+   at S1; no expected count is published yet. Check that automatic compaction never
+   fires mid-task: a compaction dispatch would appear as an extra host ledger entry.
+   Check too that Codex loaded no workspace project doc (`AGENTS.md`) or `.rules`
+   file; the staged fixtures contain neither.
 
 #### Live series
 

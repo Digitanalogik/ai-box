@@ -248,6 +248,33 @@ class ChatValidationOrderTests(unittest.TestCase):
                 self.assertEqual((error.status, error.code, error.message), (400, code, message))
 
 
+_CODEX_UUIDS = ("9f1c0c1e-2a2b-4c3d-8e4f-5a6b7c8d9e0f", "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d",
+                "2c3d4e5f-6a7b-8c9d-0e1f-2a3b4c5d6e7f", "3d4e5f6a-7b8c-9d0e-1f2a-3b4c5d6e7f80",
+                "4e5f6a7b-8c9d-0e1f-2a3b-4c5d6e7f8091")
+
+
+def codex_metadata() -> dict:
+    """The eight ``client_metadata`` entries a real Codex CLI 0.179 run sent (review C1, round 2).
+
+    Seven are short ids. ``x-codex-turn-metadata`` carries the serialized turn state at
+    the 742 bytes the reviewer measured, which the previous 256-character limit refused
+    and which blocked the very first request of the run.
+    """
+    blob = {"turn_id": _CODEX_UUIDS[3], "model_provider": "sandbox", "wire_api": "responses",
+            "tools": ["exec_command", "write_stdin", "message_user"],
+            "reasoning": {"effort": "low", "summary": "auto"}, "approval_policy": "never",
+            "sandbox_mode": "danger-full-access", "trace": ""}
+    text = json.dumps(blob)
+    blob["trace"] = "t" * (742 - len(text))
+    text = json.dumps(blob)
+    assert len(text.encode("utf-8")) == 742, "fixture drifted from the size the reviewer measured"
+    return {"originator": "codex_cli_rs", "root_turn_id": _CODEX_UUIDS[0], "session_id": _CODEX_UUIDS[1],
+            "thread_id": _CODEX_UUIDS[2], "turn_id": _CODEX_UUIDS[3],
+            "x-codex-installation-id": _CODEX_UUIDS[4],
+            "x-codex-window-id": "codex-window-0123456789abcdef012345678",
+            "x-codex-turn-metadata": text}
+
+
 class ResponsesRouteTests(unittest.TestCase):
     """M3.6: the stateless /v1/responses subset Codex CLI 0.179 sends."""
 
@@ -333,7 +360,7 @@ class ResponsesRouteTests(unittest.TestCase):
             "model": "coder", "stream": False, "store": False, "include": [],
             "tool_choice": "auto", "parallel_tool_calls": True,
             "reasoning": {"effort": "low", "summary": "auto"},
-            "prompt_cache_key": "bmk-s1", "client_metadata": {"originator": "codex_cli_rs"},
+            "prompt_cache_key": "bmk-s1", "client_metadata": codex_metadata(),
             "input": [message("user", "print 7", "msg_1"), message("assistant", "done", "msg_2"),
                       message("user", "again", "msg_3"), message("user", "third", "msg_4")],
             "tools": [function("exec_command"), function("write_stdin"), function("message_user"),
@@ -407,6 +434,49 @@ class ResponsesRouteTests(unittest.TestCase):
         self.assertEqual(explicit, 64)  # an explicit limit is validated, never overridden
         _body, fallback = gw_server.rebuild_responses(base, self.svc.config["limits"])
         self.assertEqual(fallback, self.svc.config["limits"]["default_max_tokens"])  # Chat default
+
+    def test_observed_client_metadata_is_accepted_and_dropped(self):
+        """C1 round 2: the eight entries a real run sends reach the upstream and are dropped.
+
+        The first correction bounded every value at 256 characters, which passed a
+        synthetic one-key fixture and still refused the real request.
+        """
+        base = {"model": "coder", "input": [{"type": "message", "role": "user",
+                                             "content": [{"type": "input_text", "text": "hi"}]}]}
+        status, raw = self._post(dict(base, client_metadata=codex_metadata()))
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(self.upstream.count, 1)
+        self.assertNotIn("client_metadata", json.loads(self.upstream.bodies[-1]))
+        # Id-shaped entries keep the old limit; only the serialized turn blob is wider.
+        for value, expected in (("o" * 256, 200), ("o" * 257, 400)):
+            with self.subTest(value=len(value)):
+                self.assertEqual(self._post(dict(base, client_metadata={"originator": value}))[0], expected)
+
+    def test_turn_metadata_allowance_is_bounded_in_bytes(self):
+        """The byte allowance itself, checked where the 8 KiB test body cap is not in the way."""
+        limits = self.svc.config["limits"]
+        req = {"model": "coder", "input": [{"type": "message", "role": "user",
+                                            "content": [{"type": "input_text", "text": "hi"}]}]}
+        allowance = gw_server._RESPONSES_TURN_METADATA_MAX
+        rebuilt, _cap = gw_server.rebuild_responses(
+            dict(req, client_metadata={"x-codex-turn-metadata": "t" * allowance}), limits)
+        self.assertNotIn("client_metadata", rebuilt)  # allowed, and still never forwarded
+        for value in ("t" * (allowance + 1), "é" * ((allowance // 2) + 1)):  # bytes, not characters
+            with self.subTest(bytes=len(value.encode("utf-8"))):
+                with self.assertRaises(gw_server.Refused) as caught:
+                    gw_server.rebuild_responses(dict(req, client_metadata={"x-codex-turn-metadata": value}), limits)
+                self.assertEqual((caught.exception.status, caught.exception.code), (400, "invalid_value"))
+        with self.assertRaises(gw_server.Refused):  # a wide blob does not widen an id entry
+            gw_server.rebuild_responses(dict(req, client_metadata={"root_turn_id": "o" * 257}), limits)
+
+    def test_guest_json_audit_records_the_derived_finish_reason(self):
+        """C4-R: the buffered JSON path used to omit the finish reasons the SSE path derives."""
+        status, raw = self._post({"model": "coder", "stream": False, "store": False,
+                                  "input": [{"type": "message", "role": "user",
+                                             "content": [{"type": "input_text", "text": "run it"}]}]})
+        self.assertEqual(status, 200, raw)
+        # The upstream reply ends on a function_call, which the engine counts as tool_calls.
+        self.assertEqual(self.svc.audit_events[-1]["gen_ai.response.finish_reasons"], ["tool_calls"])
 
     def test_nested_namespace_custom_and_provider_tools_still_refused(self):
         base = {"model": "coder", "input": [{"type": "message", "role": "user",

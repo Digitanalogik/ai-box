@@ -337,8 +337,39 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(out["problems"], [])
         both = out["comparison"]["tasks"]["hermes S1"]
         self.assertEqual([both[m]["tests_passed"] for m in ("qwen4-low", "qwen38-low")], [1, 0])
-        self.assertEqual(out["comparison"]["order_by_tests_then_time"], {"qwen4-low": ["hermes"], "qwen38-low": ["hermes"]})
+        self.assertEqual(out["comparison"]["order_by_protocol"],
+                         {"qwen4-low": {"chat": ["hermes"], "responses": []},
+                          "qwen38-low": {"chat": ["hermes"], "responses": []}})
         self.assertNotIn("prompt", both["qwen4-low"])
+
+    def test_responses_and_chat_rankings_stay_separate(self):
+        """C5-R: a Responses run is harness-plus-protocol, never ranked against Chat."""
+        def cell(harness, model, tag):
+            c = recorded_cell()
+            c.update(run_id=f"t-r1-{harness}-s1-{model}-low{tag}", harness=harness, model=model)
+            c["reset"]["model"] = model
+            c["card"]["records"][0].update(model=model)
+            if harness == "codex":  # the Responses ledger names the limit its own way
+                for row in c["host"]["requests"]:
+                    row["req"]["max_output_tokens"] = row["req"].pop("max_tokens")
+            return c
+
+        cells = [cell("hermes", "qwen4", "a"), cell("codex", "qwen4", "b"),
+                 cell("hermes", "qwen38", "c"), cell("codex", "qwen38", "d")]
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = dict(series="t", commit="c", harnesses=["hermes", "codex"], scenarios=["S1"], rounds=1,
+                        models=[["qwen4", "low"], ["qwen38", "low"]])
+            Path(tmp, "plan.json").write_text(json.dumps(plan))
+            for c in cells:
+                c["status"], c["reasons"] = series.judge(c)
+                Path(tmp, c["run_id"] + ".json").write_text(json.dumps(c))
+            out = series.report(Path(tmp))
+        self.assertEqual(out["problems"], [])
+        self.assertEqual(out["protocols"], {"hermes": "chat", "codex": "responses"})
+        for model in ("qwen4-low", "qwen38-low"):
+            self.assertEqual(out["comparison"]["order_by_protocol"][model],
+                             {"chat": ["hermes"], "responses": ["codex"]})
+        self.assertEqual(sorted(out["comparison"]["tasks"]), ["codex S1", "hermes S1"])
 
     def test_committed_pilot_without_model_fields_still_reports(self):
         out = series.report(RESULTS / "lb-p1")

@@ -533,15 +533,26 @@ def report(folder):
                        for k in ("calls", "prompt", "cached", "uncached", "completion", "reasoning", "harness_s", "model_s",
                                  "oom_kills")})
         by_model[label(*pair)] = dict(model_files=files, totals=totals, by_scenario=tasks)
-        order[label(*pair)] = sorted((h for h in totals if totals[h]["harness_s"] is not None),
-                                     key=lambda h: (-totals[h]["tests_passed"], totals[h]["harness_s"]))
+        # Rankings stay protocol-separated (review C5-R). The experiment protocol says
+        # to compare qualified Chat clients together and to report Codex Responses
+        # results separately: a different wire changes prompt formatting, sampling and
+        # accounting, so ranking a Responses run against a Chat run would attribute the
+        # protocol difference to the harness.
+        order[label(*pair)] = {
+            protocol: sorted((h for h in totals
+                              if registry.REQUIRES_RESPONSES_API.get(h) is (protocol == "responses")
+                              and totals[h]["harness_s"] is not None),
+                             key=lambda h: (-totals[h]["tests_passed"], totals[h]["harness_s"]))
+            for protocol in ("chat", "responses")}
     out = dict(plan=plan, images=cells[0]["images"] if cells else None, attempts=len(cells),
                invalid=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c in cells if c["status"] == "invalid"],
-               reset_s=_span([c["reset"]["seconds"] for c in cells]), by_model=by_model, problems=problems)
+               reset_s=_span([c["reset"]["seconds"] for c in cells]), by_model=by_model, problems=problems,
+               protocols={h: ("responses" if registry.REQUIRES_RESPONSES_API.get(h) else "chat")
+                          for h in plan["harnesses"]})
     if len(pairs) > 1:
         # Token counts are left out: two models can split the same text differently.
         out["comparison"] = dict(
-            order_by_tests_then_time=order,
+            order_by_protocol=order,
             tasks={f"{h} {s}": {name: {k: (v := part["by_scenario"][f"{h} {s}"][k]) and (v if type(v) is int else v["median"])
                                        for k in ("tests_passed", "runs", "calls", "harness_s", "model_s", "slowest_reply_s")}
                                 for name, part in by_model.items() if f"{h} {s}" in part["by_scenario"]}
