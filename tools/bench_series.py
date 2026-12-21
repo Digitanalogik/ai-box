@@ -25,7 +25,7 @@ from tools import m2_d1_spike as spike  # noqa: E402
 
 MODELS = spike.MODELS
 DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS.items())  # the full matrix
-ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
+ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline", "codex")
 OUTPUT_LIMIT = 32_000
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
 # not run into them (ADR-0007). The budget counts every resent prompt.

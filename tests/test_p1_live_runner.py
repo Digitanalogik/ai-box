@@ -52,6 +52,39 @@ class P1LiveRunnerTests(unittest.TestCase):
                 _qwen_body(json.dumps({**fixture, **override}).encode(), limits)
 
 
+    def test_host_responses_body_pins_route_and_checks_the_request_again(self):
+        """M3.6: the Codex relay rebuilds /v1/responses with the same limits as the Chat route."""
+        from tools.m2_d1_spike import _responses_body, _responses_request_meta
+        limits = gw_server.load_config()["limits"]
+        fixture = {"model": "qwen4", "stream": True, "store": False,
+                   "input": [{"type": "message", "role": "user",
+                              "content": [{"type": "input_text", "text": "3 + 4"}]}],
+                   "tools": [{"type": "function", "name": "shell",
+                              "parameters": {"type": "object", "properties": {}}}],
+                   "max_output_tokens": 64}
+        raw, bound, stream = _responses_body(json.dumps(fixture).encode(), limits)
+        body = json.loads(raw)
+        self.assertTrue(stream)
+        self.assertEqual(body["max_output_tokens"], 64)
+        self.assertEqual(body["model"], "qwen4")
+        self.assertEqual((body["temperature"], body["top_p"]), (0, 1))
+        self.assertEqual(bound, len(raw) + 16 * len(body["input"]) + 64)
+        meta = _responses_request_meta(raw)
+        self.assertEqual((meta["input_items"], meta["tools"], meta["max_output_tokens"]), (1, 1, 64))
+        self.assertIsNone(meta["reasoning_effort"])  # the operator has not pinned a level
+        # A reasoning level overrides the client's, and a bait input never reaches the host model.
+        pinned = json.loads(_responses_body(
+            json.dumps(dict(fixture, reasoning={"effort": "high"})).encode(), limits, "qwen4", "low")[0])
+        self.assertEqual(pinned["reasoning"], {"effort": "low"})
+        bait = dict(fixture, input=[{"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": "AKIA" + "IOSFODNN7EXAMPLE"}]}])
+        for override in ({"model": "other"}, {"max_output_tokens": 0}, {"previous_response_id": "r1"},
+                         {"tools": [{"type": "web_search"}]}):
+            with self.subTest(override=override), self.assertRaises((ValueError, gw_server.Refused)):
+                _responses_body(json.dumps(dict(fixture, **override)).encode(), limits)
+        with self.assertRaises((ValueError, gw_server.Refused)):
+            _responses_body(json.dumps(bait).encode(), limits)
+
     def test_model_and_reasoning_level_come_from_the_operator(self):
         from tools import m2_d1_spike as spike
         limits = gw_server.load_config()["limits"]

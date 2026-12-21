@@ -512,6 +512,54 @@ class DockerfileSecurityTests(unittest.TestCase):
         # The key name is referenced, never assigned (I1).
         self.assertNotIn("OPENAI_API_KEY=", run_sh)
 
+    def test_codex_pins_the_responses_provider_and_noninteractive_policy(self):
+        """M3.7: Codex 0.179 speaks only the Responses wire, so the per-run
+        config must pin the gateway provider and a scripted-run policy."""
+        directory = HARNESSES_DIR / "codex"
+        run_sh = (directory / "run.sh").read_text()
+        self.assertIn("CODEX_HOME=$(mktemp -d /tmp/codex.", run_sh)
+        self.assertIn('wire_api = "responses"', run_sh)
+        self.assertIn('env_key = "OPENAI_API_KEY"', run_sh)
+        # Run the real generator: a string match cannot see a key the CLI refuses.
+        script = run_sh.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        with tempfile.TemporaryDirectory() as home:
+            subprocess.run([sys.executable, "-B", "-c", script], check=True,
+                           env={"CODEX_HOME": home, "OPENAI_BASE_URL": "http://10.0.0.5:8080/v1/"},
+                           timeout=10)
+            config = tomllib.loads((Path(home) / "config.toml").read_text())
+        # The URL is interpolated into a TOML basic string, so a value that would
+        # end or escape it fails closed before anything is written (I5, D10).
+        for hostile in ("", 'http://10.0.0.5:8080/v1"x', "http://10.0.0.5:8080/v1\\y",
+                        "http://10.0.0.5:8080/v1\n", "http://10.0.0.5:8080/v1\x7f"):
+            with self.subTest(base_url=hostile), tempfile.TemporaryDirectory() as home:
+                proc = subprocess.run([sys.executable, "-B", "-c", script], check=False, capture_output=True,
+                                      text=True, env={"CODEX_HOME": home, "OPENAI_BASE_URL": hostile}, timeout=10)
+                self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (2, "", ""))
+                self.assertEqual(list(Path(home).iterdir()), [])
+        self.assertEqual(config["model_provider"], "sandbox")
+        self.assertEqual(config["model"], "coder")
+        provider = config["model_providers"]["sandbox"]
+        # Codex appends its own /responses to base_url, so the /v1 prefix stays.
+        self.assertEqual(provider["base_url"], "http://10.0.0.5:8080/v1")
+        self.assertEqual(provider["wire_api"], "responses")
+        self.assertEqual(provider["env_key"], "OPENAI_API_KEY")
+        self.assertNotIn("apiKey", provider)  # the key is read from the environment, never written (I1)
+        self.assertEqual(config["approval_policy"], "never")
+        self.assertEqual(config["sandbox_mode"], "danger-full-access")
+        self.assertEqual(config["web_search"], "disabled")
+        self.assertFalse(config["check_for_update_on_startup"])
+        self.assertFalse(config["analytics"]["enabled"] or config["feedback"]["enabled"])
+        self.assertEqual(config["history"]["persistence"], "none")
+        # One declared context for every client (owner decision 2026-12-19). Codex 0.179 has
+        # no per-call output-token key, so the gateway pins it from the shared limits.
+        self.assertEqual(config["model_context_window"], CHAT_CONTEXT)
+        self.assertEqual(config["model_auto_compact_token_limit"], CHAT_CONTEXT - CHAT_OUTPUT_LIMIT)
+        # The key name is referenced, never assigned (I1).
+        self.assertNotIn("OPENAI_API_KEY=", run_sh)
+        # Registry side: non-interactive invocation and the Responses route (I2, no approver).
+        self.assertEqual(registry.HARNESS_TASK_ARGS["codex"][:3], ("exec", "--skip-git-repo-check", "--ephemeral"))
+        self.assertTrue(registry.REQUIRES_RESPONSES_API["codex"])
+
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.
         base = f"FROM {registry.BASE_IMAGE}\n"

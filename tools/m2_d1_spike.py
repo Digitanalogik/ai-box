@@ -227,7 +227,8 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 
 # Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
-RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code")
+# Codex (M3.6) speaks the /v1/responses wire; the rest use /v1/chat/completions.
+RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex")
 # Per-task limits of the standard series. A larger task raises them on the command line, and
 # the host ledger records the values used. The budget reserves one token per request byte.
 BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
@@ -249,7 +250,7 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
             pass
 
         def do_POST(self):
-            if self.path != "/v1/chat/completions" or "Authorization" in self.headers:
+            if self.path not in ("/v1/chat/completions", "/v1/responses") or "Authorization" in self.headers:
                 return self.send_error(403)
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 1 << 20:
@@ -329,6 +330,33 @@ def _request_meta(body):
                 max_tokens=req["max_tokens"], stream=bool(req.get("stream")),
                 **{k: req.get(k) for k in ("temperature", "top_p", "seed", "reasoning_effort",
                                            "frequency_penalty", "presence_penalty", "top_k")})
+
+
+def _responses_body(raw, limits, model="qwen4", reasoning=None):
+    """Rebuild a /v1/responses request for the host model. A reasoning level overrides the client's."""
+    from gateway.server import (BENCHMARK_SAMPLING, rebuild_responses, scan_and_redact_body,
+                                strict_json_loads)
+    request = strict_json_loads(raw)
+    if request.get("model") != model:
+        raise ValueError("unexpected model")
+    body, cap = rebuild_responses(request, limits)
+    body.update(model=model, max_output_tokens=cap, **BENCHMARK_SAMPLING)
+    if reasoning is not None:
+        body["reasoning"] = dict(body.get("reasoning") or {}, effort=reasoning)
+    body, findings, _ = scan_and_redact_body(body)
+    if findings:
+        raise ValueError("host content check failed")
+    encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
+    return encoded, len(encoded) + 16 * len(body["input"]) + cap, bool(body.get("stream"))
+
+
+def _responses_request_meta(body):
+    """Sampling and size of the host-built Responses request. None means the server default applied."""
+    req = json.loads(body)
+    return dict(bytes=len(body), input_items=len(req["input"]), tools=len(req.get("tools") or ()),
+                max_output_tokens=req["max_output_tokens"], stream=bool(req.get("stream")),
+                **{k: req.get(k) for k in ("temperature", "top_p")},
+                reasoning_effort=(req.get("reasoning") or {}).get("effort"))
 
 
 def _radiance(path, key, limit=1 << 20):
@@ -446,11 +474,13 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     `reasoning` is the thinking level sent with every request. None leaves it to the client and the service."""
     import hashlib, http.client, select, signal, threading
     from benchmark.runner import _scenario_task_id, parse_scenarios
-    from gateway.server import StreamSniffer, load_config, prompt_cache_state, provider_details
+    from gateway.server import (StreamSniffer, _responses_usage_details, load_config,
+                                prompt_cache_state, provider_details)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
         raise ValueError("invalid run ID")
     if harness not in RELAY_HARNESSES:
         raise ValueError("invalid harness")
+    api = "responses" if harness == "codex" else "openai"
     if model not in MODELS or reasoning not in (None, *MODELS[model]):
         raise ValueError("invalid model or reasoning level")
     selected = parse_scenarios(scenarios) if scenarios else None
@@ -513,25 +543,28 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
             raw = child.stdout.read(int(size))
             if len(raw) != int(size):
                 raise EOFError("short request")
-            body, reserve, stream = _qwen_body(raw, limits, model, reasoning)
+            body, reserve, stream = (_responses_body(raw, limits, model, reasoning) if api == "responses"
+                                     else _qwen_body(raw, limits, model, reasoning))
             if reserve > remaining[task]:
                 raise ValueError("host token limit")
             if before is None:  # first admitted call: the service's state before any dispatch
                 before = _fleet(key, model)
             start = time.monotonic()
             inflight = dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
-                            relayed_bytes=0, ttft_ms=None, req=_request_meta(body), cache_state="unknown")
+                            relayed_bytes=0, ttft_ms=None,
+                            req=(_responses_request_meta(body) if api == "responses" else _request_meta(body)),
+                            cache_state="unknown")
             conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=RESPONSE_S)
             try:
-                conn.request("POST", "/v1/chat/completions", body,
-                             {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                conn.request("POST", "/v1/responses" if api == "responses" else "/v1/chat/completions",
+                             body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
                 resp = conn.getresponse()
                 headers_ms = round(1000 * (time.monotonic() - start))
                 mime = "text/event-stream" if stream else "application/json"
                 if resp.status != 200 or resp.getheader("Content-Type", "").split(";")[0] != mime:
                     raise RuntimeError(f"model response refused ({resp.status})")
                 child.stdin.write(b"sse\n" if stream else b"json\n")
-                sniff, data, first = StreamSniffer("openai"), bytearray(), None
+                sniff, data, first = StreamSniffer(api), bytearray(), None
                 while part := resp.read1(8192):
                     data.extend(part)
                     if (len(data) > limits["max_response_bytes"] or time.monotonic()-start > RESPONSE_S
@@ -551,8 +584,13 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                     details = dict(sniff.details, finish_reasons=sniff.finish[:8])
                 else:
                     parsed = json.loads(data)
-                    usage, details = parsed["usage"], provider_details(parsed)
-                    tokens = [usage["prompt_tokens"], usage["completion_tokens"]]
+                    usage = parsed["usage"]
+                    if api == "responses":
+                        details = _responses_usage_details(usage)
+                        tokens = [usage["input_tokens"], usage["output_tokens"]]
+                    else:
+                        details = provider_details(parsed)
+                        tokens = [usage["prompt_tokens"], usage["completion_tokens"]]
                 if not all(type(t) is int and t >= 0 for t in tokens) or sum(tokens) > reserve:
                     raise ValueError("invalid model usage")
                 remaining[task] -= sum(tokens)

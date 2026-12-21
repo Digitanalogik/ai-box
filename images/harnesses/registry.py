@@ -54,7 +54,7 @@ HARNESS_TASK_ARGS = {
     "aimo": ("--task-file", "/input/TASK.md"),
     "hermes": ("chat", "-q", DEFAULT_TASK_PROMPT),
     "pi": ("-p", DEFAULT_TASK_PROMPT),
-    "codex": ("exec", DEFAULT_TASK_PROMPT),
+    "codex": ("exec", "--skip-git-repo-check", "--ephemeral", DEFAULT_TASK_PROMPT),
     "opencode": ("--standalone", "run", "--model", "sandbox/coder",
                  "--title", "Sandbox task", DEFAULT_TASK_PROMPT),
     "goose": ("run", "--no-session", "--provider", "openai", "--model", "coder",
@@ -69,8 +69,8 @@ HARNESS_TASK_ARGS = {
     "cline": ("-P", "openai-compatible", "-m", "coder",
               "--compaction", "off", DEFAULT_TASK_PROMPT),
 }
-# The Codex CLI targets OpenAI /v1/responses in addition to
-# /v1/chat/completions (docs/harness-benchmark.md, M3.1 gateway tracking).
+# The Codex CLI speaks only the OpenAI Responses wire (M3.6 gateway route,
+# M3.7 wrapper); every other client uses Chat Completions.
 REQUIRES_RESPONSES_API = {"aimo": False, "hermes": False, "pi": False, "codex": True, "opencode": False, "goose": False,
                           "deepseek": False, "vibe": False, "cline": False, "qwen-code": False}
 

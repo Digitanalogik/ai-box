@@ -2,8 +2,8 @@
 
 Single inference pipe for isolated sandboxes:
   * Authenticates ephemeral per-run virtual keys (bound to sandbox IP)
-  * Rebuilds OpenAI/Anthropic requests strictly from allowlists (rejects duplicate JSON keys,
-    NaN/Infinity, negative/bool/float max_tokens, URL/file fetch blocks, provider-side tools/MCP)
+  * Rebuilds OpenAI Chat/Responses and Anthropic requests strictly from allowlists (rejects duplicate
+    JSON keys, NaN/Infinity, negative/bool/float max_tokens, URL/file fetch blocks, provider-side tools/MCP)
   * Routes logical model aliases by data class with zero silent failover
   * Enforces blocking DLP on decoded string fields and unconditionally redacts sk-sbx-... keys
   * Reserves token budgets atomically across replicas via a pluggable Store (SQLite WAL / Postgres)
@@ -174,6 +174,20 @@ def _validate_max_tokens(want, limits: dict) -> int:
 
 
 def _rebuild_tool_choice(api: str, v):
+    if api == "responses":
+        # The Responses shape names the function directly, without a nested object.
+        if type(v) is str:
+            if v not in ("auto", "none", "required"):
+                raise Refused(400, "invalid_value", "unsupported tool_choice string")
+            return v
+        if type(v) is not dict:
+            raise Refused(400, "invalid_value", "invalid tool_choice")
+        _check_unknown(v, {"type", "name"}, "tool_choice")
+        if v.get("type") != "function":
+            raise Refused(400, "invalid_value", "tool_choice.type must be 'function'")
+        if type(v.get("name")) is not str or not v["name"]:
+            raise Refused(400, "invalid_value", "tool_choice.name must be a non-empty string")
+        return {"type": "function", "name": v["name"]}
     if api == "openai":
         if type(v) is str:
             if v not in ("auto", "none", "required"):
@@ -315,6 +329,19 @@ _OPENAI_NULLABLE_OPT = frozenset({
     "user", "reasoning_effort", "store",
 })
 
+# M3.6: the stateless OpenAI /v1/responses subset Codex CLI 0.179 sends. A null
+# previous_response_id is dropped; a value means stateful continuation and is refused.
+_RESPONSES_NULLABLE_OPT = frozenset({
+    "instructions", "reasoning", "text", "service_tier", "prompt_cache_key", "previous_response_id",
+})
+_RESPONSES_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
+_RESPONSES_SUMMARIES = ("auto", "concise", "detailed", "none")
+_RESPONSES_VERBOSITY = ("low", "medium", "high")
+_RESPONSES_INCLUDE = ("reasoning.encrypted_content", "output.encrypted_content")
+_RESPONSES_ROLES = ("user", "assistant", "system", "developer")
+_RESPONSES_TEXT_PARTS = ("input_text", "output_text", "text")
+_RESPONSES_SERVICE_TIERS = ("auto", "default", "flex", "priority", "scale")
+
 
 def _openai_max_out(req: dict, limits: dict) -> int:
     if "max_tokens" in req and "max_completion_tokens" in req:
@@ -453,6 +480,200 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
          "response_format", "stream", "frequency_penalty", "presence_penalty",
          "user", "reasoning_effort", "store"),
         api="openai",
+        limits=limits,
+    ))
+    return out, max_out
+
+
+def _responses_reasoning(v, where: str) -> dict:
+    if type(v) is not dict:
+        raise Refused(400, "invalid_value", f"{where}: reasoning must be an object")
+    _check_unknown(v, {"effort", "summary"}, where)
+    out = {}
+    effort = v.get("effort")
+    if effort is not None:
+        if type(effort) is not str or effort not in _RESPONSES_EFFORTS:
+            raise Refused(400, "invalid_value", f"{where}: unsupported reasoning.effort")
+        out["effort"] = effort
+    summary = v.get("summary")
+    if summary is not None:
+        if type(summary) is not str or summary not in _RESPONSES_SUMMARIES:
+            raise Refused(400, "invalid_value", f"{where}: unsupported reasoning.summary")
+        out["summary"] = summary
+    return out
+
+
+def _responses_text(v, where: str) -> dict:
+    if type(v) is not dict:
+        raise Refused(400, "invalid_value", f"{where}: text must be an object")
+    _check_unknown(v, {"verbosity"}, where)
+    verbosity = v.get("verbosity")
+    if verbosity is None:
+        return {}
+    if type(verbosity) is not str or verbosity not in _RESPONSES_VERBOSITY:
+        raise Refused(400, "invalid_value", f"{where}: unsupported text.verbosity")
+    return {"verbosity": verbosity}
+
+
+def _responses_tool(tool: dict, where: str) -> dict:
+    """Flat Responses function definition; provider-side tools are refused (I5)."""
+    _check_unknown(tool, {"type", "name", "description", "parameters", "strict"}, where)
+    if tool.get("type") != "function":
+        raise Refused(400, "tool_type_not_allowed",
+                      f"{where}: only function tools; provider-side tools are refused")
+    if type(tool.get("name")) is not str or not tool["name"]:
+        raise Refused(400, "invalid_value", f"{where}.name must be a non-empty string")
+    out = {"type": "function", "name": tool["name"]}
+    for key, kind in (("description", str), ("parameters", dict), ("strict", bool)):
+        value = tool.get(key)
+        if value is not None:
+            if type(value) is not kind:
+                raise Refused(400, "invalid_value", f"{where}.{key} must be a {kind.__name__}")
+            out[key] = value
+    return out
+
+
+def _responses_text_parts(content, where: str) -> list[dict]:
+    if type(content) is not list or not content:
+        raise Refused(400, "invalid_content", f"{where}: content must be a non-empty part list")
+    parts = []
+    for j, part in enumerate(content):
+        pw = f"{where}[{j}]"
+        if type(part) is not dict:
+            raise Refused(400, "content_type_not_allowed", f"{pw}: content part must be an object")
+        _check_unknown(part, {"type", "text"}, pw)
+        if part.get("type") not in _RESPONSES_TEXT_PARTS or type(part.get("text")) is not str:
+            raise Refused(400, "content_type_not_allowed",
+                          f"{pw}: only text parts are accepted; URL, file and image references are refused")
+        parts.append({"type": part["type"], "text": part["text"]})
+    return parts
+
+
+def _responses_input_item(item: dict, where: str) -> dict:
+    """One stateless input item: message, replayed function call, its output, or encrypted reasoning."""
+    if type(item) is not dict:
+        raise Refused(400, "invalid_input", f"{where}: must be an object")
+    kind = item.get("type")
+    if kind == "message":
+        _check_unknown(item, {"type", "role", "content"}, where)
+        role = item.get("role")
+        if role not in _RESPONSES_ROLES:
+            raise Refused(400, "invalid_role", f"{where}: role {role!r} not accepted")
+        return {"type": "message", "role": role, "content": _responses_text_parts(item.get("content"), where)}
+    if kind == "function_call":
+        _check_unknown(item, {"type", "id", "call_id", "name", "arguments", "status"}, where)
+        for field in ("call_id", "name", "arguments"):
+            if type(item.get(field)) is not str:
+                raise Refused(400, "invalid_value", f"{where}.{field} must be a string")
+        out = {"type": "function_call", "call_id": item["call_id"],
+               "name": item["name"], "arguments": item["arguments"]}
+        for field in ("id", "status"):
+            if item.get(field) is not None:
+                if type(item[field]) is not str:
+                    raise Refused(400, "invalid_value", f"{where}.{field} must be a string")
+                out[field] = item[field]
+        return out
+    if kind == "function_call_output":
+        _check_unknown(item, {"type", "call_id", "output"}, where)
+        if type(item.get("call_id")) is not str:
+            raise Refused(400, "invalid_value", f"{where}.call_id must be a string")
+        output = item.get("output")
+        rebuilt = output if type(output) is str else _responses_text_parts(output, f"{where}.output")
+        return {"type": "function_call_output", "call_id": item["call_id"], "output": rebuilt}
+    if kind == "reasoning":
+        _check_unknown(item, {"type", "id", "summary", "encrypted_content"}, where)
+        out = {"type": "reasoning"}
+        for field in ("id", "encrypted_content"):
+            if item.get(field) is not None:
+                if type(item[field]) is not str:
+                    raise Refused(400, "invalid_value", f"{where}.{field} must be a string")
+                out[field] = item[field]
+        summary = item.get("summary")
+        if summary is not None:
+            if type(summary) is not list:
+                raise Refused(400, "invalid_value", f"{where}.summary must be a list")
+            parts = []
+            for j, part in enumerate(summary):
+                pw = f"{where}.summary[{j}]"
+                if type(part) is not dict:
+                    raise Refused(400, "invalid_value", f"{pw}: summary part must be an object")
+                _check_unknown(part, {"type", "text"}, pw)
+                if part.get("type") != "summary_text" or type(part.get("text")) is not str:
+                    raise Refused(400, "invalid_value", f"{pw}: only summary_text is accepted")
+                parts.append({"type": "summary_text", "text": part["text"]})
+            out["summary"] = parts
+        return out
+    raise Refused(400, "content_type_not_allowed",
+                  f"{where}: input item type {kind!r} refused (only message, function_call, "
+                  "function_call_output and reasoning)")
+
+
+def rebuild_responses(req: dict, limits: dict) -> tuple[dict, int]:
+    """Allowlist-rebuild an OpenAI /v1/responses payload (M3.6, observed stateless subset).
+
+    Codex CLI 0.179 speaks only the Responses wire format. Stateful continuation,
+    provider-side tools and non-text content are refused; the output ceiling is
+    pinned from the same limits as every other route (ADR-0005 / ADR-0007).
+    """
+    _check_unknown(
+        req,
+        {
+            "model", "instructions", "input", "tools", "tool_choice", "parallel_tool_calls",
+            "reasoning", "text", "include", "store", "stream", "max_output_tokens",
+            "temperature", "top_p", "service_tier", "prompt_cache_key", "previous_response_id",
+        },
+        "request",
+    )
+    req = {k: v for k, v in req.items() if not (v is None and k in _RESPONSES_NULLABLE_OPT)}
+    if "max_output_tokens" in req and req["max_output_tokens"] is None:
+        raise Refused(400, "invalid_max_tokens", "max_output_tokens must not be null")
+    max_out = _validate_max_tokens(req.get("max_output_tokens"), limits)
+    if "previous_response_id" in req:  # a null was dropped; a value means stateful continuation
+        raise Refused(400, "invalid_value",
+                      "previous_response_id must be null: stateful continuation is not supported")
+    if "service_tier" in req and (type(req["service_tier"]) is not str
+                                  or req["service_tier"] not in _RESPONSES_SERVICE_TIERS):
+        raise Refused(400, "invalid_value", "unsupported service_tier")
+    if "prompt_cache_key" in req and (type(req["prompt_cache_key"]) is not str
+                                      or not req["prompt_cache_key"]):
+        raise Refused(400, "invalid_value", "prompt_cache_key must be a non-empty string")
+
+    raw_input = req.get("input")
+    if type(raw_input) is not list or not raw_input:
+        raise Refused(400, "invalid_input", "input must be a non-empty list of items")
+    out = {"input": [_responses_input_item(i, f"input[{n}]") for n, i in enumerate(raw_input)]}
+    if "instructions" in req:
+        if type(req["instructions"]) is not str:
+            raise Refused(400, "invalid_value", "instructions must be a string")
+        out["instructions"] = req["instructions"]
+
+    tools = req.get("tools", [])
+    if type(tools) is not list:
+        raise Refused(400, "invalid_value", "tools must be a list")
+    if tools:
+        out["tools"] = [_responses_tool(t, f"tools[{n}]") for n, t in enumerate(tools)]
+
+    if "include" in req:
+        include = req["include"]
+        if (type(include) is not list
+                or any(type(x) is not str or x not in _RESPONSES_INCLUDE for x in include)):
+            raise Refused(400, "invalid_value", "include must list supported response fields only")
+        if include:
+            out["include"] = list(include)
+
+    if "reasoning" in req:
+        reasoning = _responses_reasoning(req["reasoning"], "reasoning")
+        if reasoning:
+            out["reasoning"] = reasoning
+    if "text" in req:
+        text = _responses_text(req["text"], "text")
+        if text:
+            out["text"] = text
+
+    out.update(_validate_scalar_params(
+        req,
+        ("tool_choice", "temperature", "top_p", "parallel_tool_calls", "stream", "store"),
+        api="responses",
         limits=limits,
     ))
     return out, max_out
@@ -735,8 +956,20 @@ def provider_details(ev) -> dict:
     return out
 
 
+def _responses_usage_details(u) -> dict:
+    """Bounded cache/reasoning counters from a Responses usage object. Never content."""
+    out = {}
+    if type(u) is not dict:
+        return out
+    for part, key in (("input_tokens_details", "cached_tokens"), ("output_tokens_details", "reasoning_tokens")):
+        d = u.get(part)
+        if type(d) is dict and _is_nonneg_int(d.get(key)):
+            out[key] = d[key]
+    return out
+
+
 class StreamSniffer:
-    """Incrementally extracts usage and tool-call intents from OpenAI or Anthropic SSE chunks."""
+    """Incrementally extracts usage and tool-call intents from OpenAI, Responses or Anthropic SSE chunks."""
 
     def __init__(self, api: str):
         self.api = api
@@ -799,6 +1032,39 @@ class StreamSniffer:
                                 slot[0] = str(fn["name"])
                             if fn.get("arguments"):
                                 slot[1] += str(fn["arguments"])
+        elif self.api == "responses":
+            kind = ev.get("type")
+            if kind == "response.completed":
+                # The Responses wire nests the usage object inside the response.
+                resp_obj = ev.get("response") if type(ev.get("response")) is dict else {}
+                u = ev.get("usage") if type(ev.get("usage")) is dict else resp_obj.get("usage")
+                if (type(u) is dict and _is_nonneg_int(u.get("input_tokens"))
+                        and _is_nonneg_int(u.get("output_tokens"))):
+                    self.usage = {"in": u["input_tokens"], "out": u["output_tokens"]}
+                    self.has_in = True
+                    self.has_out = True
+                self.details.update(_responses_usage_details(u))
+                status = resp_obj.get("status")
+                if type(status) is str:
+                    self.finish.append(status[:32])
+                self.saw_done = True
+            elif kind in ("response.incomplete", "response.failed"):
+                # Terminal without a complete usage record: GW-4 keeps the reservation ambiguous.
+                self.finish.append("incomplete" if kind == "response.incomplete" else "failed")
+            elif kind == "response.output_item.added":
+                item = ev.get("item")
+                if type(item) is dict and item.get("type") == "function_call":
+                    self.saw_first_token = True
+                    slot = self.tools.setdefault(int(ev.get("output_index", 0)), ["", ""])
+                    if type(item.get("name")) is str:
+                        slot[0] = item["name"]
+            elif kind == "response.function_call_arguments.delta":
+                slot = self.tools.setdefault(int(ev.get("output_index", 0)), ["", ""])
+                if type(ev.get("delta")) is str:
+                    slot[1] += ev["delta"]
+            elif kind == "response.output_text.delta":
+                if ev.get("delta"):
+                    self.saw_first_token = True
         else:
             kind = ev.get("type")
             if kind == "message_start":
@@ -833,6 +1099,11 @@ class StreamSniffer:
 def calls_from_body(api: str, body: dict) -> list[tuple[str, str]]:
     out = []
     if type(body) is not dict:
+        return out
+    if api == "responses":
+        for item in body.get("output") or []:
+            if type(item) is dict and item.get("type") == "function_call":
+                out.append((str(item.get("name") or ""), str(item.get("arguments") or "")))
         return out
     if api == "openai":
         for ch in body.get("choices") or []:
@@ -1485,9 +1756,9 @@ class _DataPlane(BaseHTTPRequestHandler):
     def _read_request(self, ctx: dict) -> tuple[str, dict, dict]:
         """Authenticate before reading a bounded body, closing on unread bytes."""
         route = self.path.rstrip("/")
-        api = "openai" if route.endswith("/chat/completions") else (
-            "anthropic" if route.endswith("/messages") else None
-        )
+        api = ("openai" if route.endswith("/chat/completions") else
+               "responses" if route.endswith("/responses") else
+               "anthropic" if route.endswith("/messages") else None)
         if api is None:
             self.close_connection = True
             raise Refused(404, "not_found", "unknown route")
@@ -1531,7 +1802,7 @@ class _DataPlane(BaseHTTPRequestHandler):
 
     def _prepare_body(self, api: str, req: dict, real_model: str, st: dict, ctx: dict) -> tuple[bytes, int]:
         """Rebuild, scan and bound the exact bytes that will be sent upstream."""
-        rebuild = rebuild_openai if api == "openai" else rebuild_anthropic
+        rebuild = {"openai": rebuild_openai, "responses": rebuild_responses, "anthropic": rebuild_anthropic}[api]
         body, max_out = rebuild(req, self.svc.limits)
         if self.svc.config.get("benchmark_sampling"):
             body.update(BENCHMARK_SAMPLING)
@@ -1539,7 +1810,10 @@ class _DataPlane(BaseHTTPRequestHandler):
         # pinning on or off; None means the server default applied.
         ctx.update({"gen_ai.request." + k: body.get(k) for k in
                     ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
-        body["max_tokens"] = max_out
+        if api == "responses":
+            body["max_output_tokens"] = max_out
+        else:
+            body["max_tokens"] = max_out
         if api == "openai" and body.get("stream"):
             body["stream_options"] = {"include_usage": True}
         body["model"] = real_model
@@ -1557,9 +1831,9 @@ class _DataPlane(BaseHTTPRequestHandler):
                     and any(f["type"] != "platform_key" for f in findings)):
                 raise Refused(403, "dlp_blocked", "request contains secrets")
 
-        n_msgs = len(cleaned_body.get("messages") or [])
+        n_items = len(cleaned_body.get("input") or cleaned_body.get("messages") or [])
         if self.svc.config.get("budget_mode", "hard") == "hard":
-            in_bound = len(out_bytes) + 16 * n_msgs
+            in_bound = len(out_bytes) + 16 * n_items
         else:
             in_bound = max(1, len(out_bytes) // 3)
         return out_bytes, in_bound + max_out
@@ -1607,7 +1881,8 @@ class _DataPlane(BaseHTTPRequestHandler):
                  st: dict) -> tuple[http.client.HTTPConnection, str]:
         """Connect to the approved route with no fallback."""
         if "pi_socket" in up:
-            if api != "openai" or upstream_name != "local" or "Authorization" in hdrs or "x-api-key" in hdrs:
+            if (api not in ("openai", "responses") or upstream_name != "local"
+                    or "Authorization" in hdrs or "x-api-key" in hdrs):
                 raise Refused(503, "upstream_unavailable", "invalid lab route")
             conn = _UnixHTTPConnection(up["pi_socket"], self.svc.limits["upstream_timeout_s"])
             base_path = "/v1"
@@ -1639,7 +1914,8 @@ class _DataPlane(BaseHTTPRequestHandler):
         """After a send attempt, transport failures leave usage ambiguous."""
         try:
             call.sent = True
-            path = base_path + ("/chat/completions" if api == "openai" else "/messages")
+            path = base_path + {"openai": "/chat/completions", "responses": "/responses",
+                                "anthropic": "/messages"}[api]
             conn.request("POST", path, body=body, headers=headers)
             call.ctx["upstream_dispatched"] = True
             resp = conn.getresponse()
@@ -1707,7 +1983,10 @@ class _DataPlane(BaseHTTPRequestHandler):
                     api, rb, reply.status
                 )
                 reply.calls = calls_from_body(api, rb)
-                reply.details = provider_details(rb) if api == "openai" else {}
+                if api == "openai":
+                    reply.details = provider_details(rb)
+                elif api == "responses":
+                    reply.details = _responses_usage_details(rb.get("usage"))
         except (ValueError, UnicodeDecodeError):
             pass
         reply.data = data

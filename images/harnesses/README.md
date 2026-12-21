@@ -77,8 +77,10 @@ before extraction and checks `pi --version` as UID 10001. The release
 needs its adjacent package metadata. The launcher uses a regular executable
 shim and creates Pi's provider configuration in ephemeral storage.
 
-The Codex wrapper uses npm with `--ignore-scripts`. The Docker gate uses
-the reference harness and verifier. Check each third-party wrapper separately.
+The Codex wrapper is the Responses-track client; see
+[Codex CLI (M3.7)](#codex-cli-m37) below for its build, per-run provider config and
+the live checks still open. The Docker gate uses the reference harness and verifier.
+Check each third-party wrapper separately.
 
 ### OpenCode CLI (M3.3)
 
@@ -364,6 +366,62 @@ modes. Unprivileged staging leaves ownership unchanged and can still produce
 [QC-01](../../docs/results/qc-s1-07.md). Check tool replies, the four local
 tools, 32,000-token cap, sampling, background connections and usage
 reconciliation before trying a suite.
+
+### Codex CLI (M3.7)
+
+Codex is the first client on the OpenAI Responses wire (M3.6). The image installs
+`@openai/codex` from npm with `--ignore-scripts`; the release owner supplies the
+reviewed pin as `CODEX_VERSION`, the Dockerfile requires a strict numeric version and
+checks `codex --version` as UID 10001. Offline staging of the npm tree, the
+[DeepSeek pattern](#deepseek-harness-cli-m34), is the build path to adopt next and is
+**not yet exercised**; until then record the build provenance by hand.
+
+```bash
+docker build --network=none --build-arg CODEX_VERSION=<pinned-version> \
+    -t agent-sandbox/harness-codex:dev \
+    -f images/harnesses/codex/Dockerfile images/harnesses
+```
+
+In a new NIC-less copy, repeat the version check above with `/usr/local/bin/codex`
+and `agent-sandbox/harness-codex:dev`, then run the same host pilot command with
+`--harness codex` and a fresh run ID.
+
+**Codex 0.179 speaks only `/v1/responses`**, so the registry sets
+`requires_responses_api=true` and `run.sh` writes a per-run `config.toml` into a
+private `mktemp -d` `CODEX_HOME`:
+
+- `model_provider = "sandbox"` with `wire_api = "responses"`, `base_url` taken from
+  `OPENAI_BASE_URL` and `env_key = "OPENAI_API_KEY"`. Codex appends its own
+  `/responses`, so the `/v1` prefix stays. The virtual key is read from the
+  environment by Codex itself and is never written to disk or into the image (`I1`).
+- `model = "coder"`, `model_context_window = 131072` and
+  `model_auto_compact_token_limit = 99072`, the same declared context and
+  summary-start convention as Vibe. Codex 0.179 has no per-call output-token key, so
+  the gateway pins `max_output_tokens` from the shared limits ([ADR-0005](../../docs/adr/0005-common-chat-output-limit.md))
+  exactly as it pins `max_tokens` on the Chat route. Compaction cannot be switched
+  off; the threshold leaves room for one 32,000-token reply. A compaction dispatch
+  would show up as an extra host ledger entry, so check for none at S1.
+- `approval_policy = "never"` and `sandbox_mode = "danger-full-access"`: a scripted
+  run has no approver (`I2`) and Codex's own bwrap/Landlock sandbox cannot start
+  under gVisor with dropped capabilities. The attested container is the isolation
+  boundary (`I3`). The registry adds `--skip-git-repo-check --ephemeral` so the run
+  stays non-interactive and session-free.
+- `check_for_update_on_startup = false`, `analytics.enabled = false`,
+  `feedback.enabled = false`, `history.persistence = "none"`, `web_search = "disabled"`
+  and the `otel.*` exporters set to `none` (`D10`). `web_search` has to be named:
+  under a full-access sandbox setting Codex defaults it to `live`, and `analytics.enabled = false`
+  is what turns off the built-in Statsig metrics exporter.
+- Codex reads a workspace `AGENTS.md` as project instructions (`project_doc_max_bytes`
+  caps the read) and may load project `.rules` files. The staged fixtures contain
+  neither, so nothing is injected; confirm at S1 that no project doc or rules file is
+  loaded, and stop if a fixture ever adds one.
+
+**Not verified live (`I10`).** Tier-1 runs the generator and parses the result
+(`tests/test_harness_wrappers.py`), but no image build, container run or model call
+has exercised this wrapper, and `runtime_verified` stays `false`. Before the S1
+pilot check that the local model server serves `/v1/responses` in JSON and SSE (the
+gateway forwards without translation), record the tool names and count Codex actually
+offers on the wire, and confirm there are no startup or background connections.
 
 ## 4. Verification Scope (`I10`)
 

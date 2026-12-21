@@ -42,12 +42,13 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(pairs, [["qwen4", "low"], ["qwen38", "low"], ["qwen4", "high"], ["qwen38", "medium"],
                                  ["qwen4", "xhigh"], ["qwen38", "xhigh"]])
         rows = series.schedule(series.ROSTER, fixtures.ALL_SCENARIO_IDS, 3, pairs)
-        self.assertEqual((len(rows), set(Counter(rows).values())), (720, {1}))
-        self.assertEqual([rows[240 * r][3:] for r in range(3)], [("qwen4", "low"), ("qwen38", "low"), ("qwen4", "high")])
+        self.assertEqual((len(rows), set(Counter(rows).values())), (810, {1}))
+        self.assertEqual([rows[270 * r][3:] for r in range(3)], [("qwen4", "low"), ("qwen38", "low"), ("qwen4", "high")])
         repeats = sum(a[3] == b[3] for a, b in zip(rows, rows[1:]))
         self.assertLessEqual(repeats, 2)  # only where a round starts can a model follow itself
         self.assertTrue(all(len(series.cell_name("bench12", *row)) < 40 for row in rows))
         self.assertEqual(set(series.ROSTER), set(series.spike.RELAY_HARNESSES))
+        self.assertIn("codex", series.ROSTER)  # M3.7: the Responses-track client joined the roster
         self.assertEqual(len({json.dumps(limits) for limits in series.LIMITS.values()}), 1)
 
     def test_models_and_levels_are_lists(self):
