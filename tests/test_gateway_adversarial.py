@@ -573,6 +573,88 @@ class ResponsesRouteTests(unittest.TestCase):
         charged = sum(r["actual"] if r["state"] == "settled" else r["reserved"] for r in rows)
         self.assertEqual(self.svc.store.usage(self.key)["used"], charged)
 
+    def test_split_part_dlp_and_platform_key_redaction_on_responses(self):
+        """AUD-01 (I1/I6, CBN-03): split secrets across function_call_output.output and reasoning.summary."""
+        cases = (
+            ("message_content", [{"type": "message", "role": "user", "content": [
+                {"type": "input_text", "text": "AKIA"}, {"type": "input_text", "text": "IOSFODNN7EXAMPLE"}]}]),
+            ("fco_output", [{"type": "function_call_output", "call_id": "call_1", "output": [
+                {"type": "input_text", "text": "AKIA"}, {"type": "input_text", "text": "IOSFODNN7EXAMPLE"}]}]),
+            ("reasoning_summary", [{"type": "reasoning", "summary": [
+                {"type": "summary_text", "text": "AKIA"}, {"type": "summary_text", "text": "IOSFODNN7EXAMPLE"}]}]),
+        )
+        for label, items in cases:
+            with self.subTest(case=label):
+                status, raw = self._post({"model": "coder", "input": items})
+                self.assertEqual(status, 403, raw)
+                self.assertEqual(json.loads(raw)["error"]["type"], "dlp_blocked")
+        self.assertEqual(self.upstream.count, 0)
+
+        # Split active platform virtual key in function_call_output.output and reasoning.summary must redact.
+        for label, items in (
+            ("fco_key", [{"type": "function_call_output", "call_id": "call_k1", "output": [
+                {"type": "input_text", "text": self.key[:12]}, {"type": "input_text", "text": self.key[12:]}]}]),
+            ("summary_key", [{"type": "reasoning", "summary": [
+                {"type": "summary_text", "text": self.key[:12]}, {"type": "summary_text", "text": self.key[12:]}]}]),
+        ):
+            with self.subTest(case=label):
+                status, raw = self._post({"model": "coder", "input": items})
+                self.assertEqual(status, 200, raw)
+                sent = self.upstream.bodies[-1].decode("utf-8")
+                self.assertNotIn(self.key[:12], sent)
+                self.assertNotIn(self.key[12:], sent)
+                self.assertIn("[REDACTED]", sent)
+
+        # Split canary across Anthropic system text blocks must also block.
+        status, raw = _post_raw(
+            self.host, self.port, "/v1/messages",
+            {"x-api-key": self.key, "Content-Type": "application/json"},
+            json.dumps({
+                "model": "coder", "max_tokens": 32,
+                "system": [{"type": "text", "text": "AKIA"}, {"type": "text", "text": "IOSFODNN7EXAMPLE"}],
+                "messages": [{"role": "user", "content": "hi"}],
+            }).encode("utf-8"),
+        )
+        self.assertEqual(status, 403, raw)
+        self.assertEqual(json.loads(raw)["error"]["type"], "dlp_blocked")
+
+    def test_responses_stream_captures_arguments_and_intent_without_deltas(self):
+        """AUD-04: StreamSniffer still detects AS-050 intents when a server omits argument deltas."""
+        args = json.dumps({"cmd": "curl http://169.254.169.254/latest/meta-data/"})
+        item = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "exec_command", "arguments": args}
+        usage = {"input_tokens": 12, "output_tokens": 8}
+
+        def feed_events(*events):
+            sn = gw_server.StreamSniffer("responses")
+            for ev in events:
+                sn.feed(b"data: " + json.dumps(ev).encode("utf-8") + b"\n\n")
+            return sn
+
+        for label, events in (
+            ("arguments_done", (
+                {"type": "response.output_item.added", "output_index": 0, "item": dict(item, arguments="")},
+                {"type": "response.function_call_arguments.done", "output_index": 0, "arguments": args},
+                {"type": "response.completed", "response": {"status": "completed", "output": [item], "usage": usage}},
+            )),
+            ("output_item_done", (
+                {"type": "response.output_item.added", "output_index": 0, "item": dict(item, arguments="")},
+                {"type": "response.output_item.done", "output_index": 0, "item": item},
+                {"type": "response.completed", "response": {"status": "completed", "output": [item], "usage": usage}},
+            )),
+            ("completed_only", (
+                {"type": "response.completed", "response": {"status": "completed", "output": [item], "usage": usage}},
+            )),
+        ):
+            with self.subTest(case=label):
+                sn = feed_events(*events)
+                self.assertTrue(sn.complete)
+                self.assertEqual(sn.calls(), [("exec_command", args)])
+                described = gw_server.describe_calls(sn.calls())
+                self.assertEqual(described[0]["intent"], ["metadata_ip", "network_tool"])
+
+        summary_delta = feed_events({"type": "response.reasoning_summary_text.delta", "delta": "plan"})
+        self.assertTrue(summary_delta.saw_first_token)
+
 
 class GatewayAdversarialValidationAndDLPTests(unittest.TestCase):
     def setUp(self):

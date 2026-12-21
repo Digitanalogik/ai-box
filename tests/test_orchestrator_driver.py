@@ -1110,6 +1110,11 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
         clamped = self._config(dict(profiles["dev-strict"], max_tokens=1 << 20))
         self.assertEqual(clamped["limits"]["responses_default_max_tokens"], clamped["limits"]["max_tokens_cap"])
 
+    def test_held_container_process_limits_stay_paired_and_common(self):
+        """L2 / M3.7: nproc=64 stays paired with --pids-limit 256 so runsc absorbs a burst without AS-090."""
+        self.assertEqual((docker_driver.HELD_NPROC_LIMIT, docker_driver.HELD_PIDS_LIMIT), (64, 256))
+        self.assertGreaterEqual(docker_driver.HELD_PIDS_LIMIT, 2 * docker_driver.HELD_NPROC_LIMIT + 64)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -84,6 +84,15 @@ class P1LiveRunnerTests(unittest.TestCase):
                 _responses_body(json.dumps(dict(fixture, **override)).encode(), limits)
         with self.assertRaises((ValueError, gw_server.Refused)):
             _responses_body(json.dumps(bait).encode(), limits)
+        # AUD-01: split secrets in function_call_output.output and reasoning.summary are also refused on the host.
+        for split_item in (
+            {"type": "function_call_output", "call_id": "c1", "output": [
+                {"type": "input_text", "text": "AKIA"}, {"type": "input_text", "text": "IOSFODNN7EXAMPLE"}]},
+            {"type": "reasoning", "summary": [
+                {"type": "summary_text", "text": "AKIA"}, {"type": "summary_text", "text": "IOSFODNN7EXAMPLE"}]},
+        ):
+            with self.subTest(split_item=split_item["type"]), self.assertRaises((ValueError, gw_server.Refused)):
+                _responses_body(json.dumps(dict(fixture, input=[split_item])).encode(), limits)
 
     def test_codex_inventory_and_audit_keep_known_function_names_only(self):
         from tools.m2_d1_spike import _responses_body, _responses_request_meta

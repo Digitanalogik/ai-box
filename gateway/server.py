@@ -982,9 +982,11 @@ def scan_and_redact_body(
             return [walk(item) for item in node]
         if type(node) is dict:
             cleaned = {walk(k): walk(v) for k, v in node.items()}
-            content = cleaned.get("content")
-            if type(content) is list and len(content) > 1:
-                redact_split_content(content)
+            # Re-scan every multi-part text array (Chat/Anthropic content & system,
+            # Responses message.content, function_call_output.output, reasoning.summary).
+            for parts in cleaned.values():
+                if type(parts) is list and len(parts) > 1:
+                    redact_split_content(parts)
             return cleaned
         return node
 
@@ -1205,6 +1207,15 @@ class StreamSniffer:
                 self.status = status[:32] if type(status) is str else (
                     "incomplete" if kind == "response.incomplete" else "completed")
                 output = resp_obj.get("output")
+                if type(output) is list:
+                    for idx, item in enumerate(output):
+                        if type(item) is dict and item.get("type") == "function_call":
+                            self.saw_tool_call = True
+                            slot = self.tools.setdefault(idx, ["", ""])
+                            if type(item.get("name")) is str and not slot[0]:
+                                slot[0] = item["name"]
+                            if type(item.get("arguments")) is str and not slot[1]:
+                                slot[1] = item["arguments"]
                 self.finish = responses_finish_reasons(
                     self.status, output if type(output) is list else None,
                     resp_obj.get("incomplete_details"), tool_call_seen=self.saw_tool_call)
@@ -1212,20 +1223,29 @@ class StreamSniffer:
             elif kind == "response.failed":
                 # Terminal without a usage record: GW-4 keeps the reservation ambiguous.
                 self.status = "failed"
-            elif kind == "response.output_item.added":
+            elif kind in ("response.output_item.added", "response.output_item.done"):
                 item = ev.get("item")
                 if type(item) is dict and item.get("type") == "function_call":
                     self.saw_first_token = True
                     self.saw_tool_call = True
                     slot = self.tools.setdefault(int(ev.get("output_index", 0)), ["", ""])
-                    if type(item.get("name")) is str:
+                    if type(item.get("name")) is str and not slot[0]:
                         slot[0] = item["name"]
+                    if kind == "response.output_item.done" and type(item.get("arguments")) is str and not slot[1]:
+                        slot[1] = item["arguments"]
             elif kind == "response.function_call_arguments.delta":
                 slot = self.tools.setdefault(int(ev.get("output_index", 0)), ["", ""])
                 if type(ev.get("delta")) is str:
                     slot[1] += ev["delta"]
-            elif kind in ("response.output_text.delta", "response.reasoning_text.delta"):
-                # Reasoning deltas count as first output, as the Chat path does.
+            elif kind == "response.function_call_arguments.done":
+                self.saw_first_token = True
+                self.saw_tool_call = True
+                slot = self.tools.setdefault(int(ev.get("output_index", 0)), ["", ""])
+                if type(ev.get("arguments")) is str and not slot[1]:
+                    slot[1] = ev["arguments"]
+            elif kind in ("response.output_text.delta", "response.reasoning_text.delta",
+                          "response.reasoning_summary_text.delta"):
+                # Reasoning deltas (Radiance and OpenAI summary streams) count as first output.
                 if ev.get("delta"):
                     self.saw_first_token = True
         else:
