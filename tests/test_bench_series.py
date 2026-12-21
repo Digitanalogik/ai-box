@@ -3,6 +3,7 @@ import contextlib
 import copy
 import io
 import json
+import runpy
 import tempfile
 import unittest
 from collections import Counter
@@ -105,6 +106,35 @@ class ResetTests(unittest.TestCase):
         for page in (None, b"", b"{}", b"[]"):
             with mock.patch.object(series.spike, "_radiance", return_value=page), self.assertRaises(series.Stop):
                 series.loaded("key")
+
+
+class RehearsalTests(unittest.TestCase):
+    def test_codex_s1_replays_each_shell_result_before_the_final_message(self):
+        from gateway.server import StreamSniffer
+        rehearsal = runpy.run_path(str(series.ROOT / "reviews/live-benchmark/rehearse.py"))
+        service = rehearsal["Service"]()
+        service.request("POST", "/v1/chat/completions", json.dumps(dict(model="qwen4", messages=[])))
+        body = dict(model="qwen4", stream=True, store=False, reasoning=dict(effort="low"), max_output_tokens=32000,
+                    tools=[dict(type="function", name="exec_command")], input=[])
+        for step, marker in enumerate(["Definition of done", "SOURCE-FIXED", "TESTS-EXIT-0", None]):
+            service.request("POST", "/v1/responses", json.dumps(body))
+            data = service.read()
+            sniffer = StreamSniffer("responses")
+            sniffer.feed(data)
+            self.assertTrue(sniffer.complete)
+            self.assertEqual(sniffer.finish, ["tool_calls" if marker else "stop"])
+            if marker:
+                output = json.loads(data.split(b"data: ")[-1])["response"]["output"]
+                call, = [item for item in output if item["type"] == "function_call"]
+                self.assertEqual(call["name"], "exec_command")
+                if step == 1:
+                    self.assertIn("apply_patch", json.loads(call["arguments"])["cmd"])
+                body["input"].extend(output)
+                body["input"].append(dict(type="function_call_output", call_id=call["call_id"], output=marker))
+        for change in (dict(call_id="wrong"), dict(output="TESTS-EXIT-1")):
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "tool result"):
+                service.request("POST", "/v1/responses", json.dumps(
+                    dict(body, input=body["input"][:-1] + [body["input"][-1] | change])))
 
 
 class VerdictTests(unittest.TestCase):

@@ -125,7 +125,8 @@ def lint_dockerfile(text, harness_id):
         # C2/WRP-4: the standalone musl binary is installed as a root-owned 0555
         # regular file (never a symlink), the layer's SUID bits are re-stripped,
         # and the attested non-root UID must be able to run the pinned version.
-        for frag in ("install -m 0555 -o root -g root", "perm /6000", "codex --version"):
+        for frag in ("install -m 0555 -o root -g root", "perm /6000", "codex --version",
+                     "ln -s /usr/local/bin/codex /usr/local/bin/apply_patch"):
             if frag not in directive_text:
                 problems.append("codex-install-missing")
         if "npm" in directive_text or "apt-get" in directive_text or "node" in directive_text:

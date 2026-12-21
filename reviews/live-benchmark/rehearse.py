@@ -1,6 +1,7 @@
 """Host: rehearse a benchmark series with a scripted model service (no model, GPU or provider key).
 
   python3 -B reviews/live-benchmark/rehearse.py run --series dry1 --pilot --template VM [options of bench_series.py]
+  python3 -B reviews/live-benchmark/rehearse.py run --series cdx1 --pilot --template VM --harnesses codex --scenarios S1 --rounds 1 --models qwen4:low
   python3 -B reviews/live-benchmark/rehearse.py probe
 
 Everything else is real: bench_series.py, the host relay, the NIC-less VM, gVisor, seccheck, gateway, harnesses,
@@ -19,7 +20,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from mockllm.mock_llm import _openai_json, _openai_sse  # noqa: E402
+from mockllm.mock_llm import _openai_json, _openai_sse, _responses_sse  # noqa: E402
 from tests.s5_reference import REFERENCE  # noqa: E402
 from tools import bench_series  # noqa: E402
 
@@ -27,6 +28,17 @@ SHELLS = ("bash", "shell", "terminal", "run_shell_command", "run_commands")
 S1_FIX = ("from pathlib import Path\np = Path('/workspace/textkit/normalize.py')\n"
           "p.write_text(p.read_text().replace('return text.strip()', 'return \" \".join(text.split()).lower()'))\n")
 S5_FIX = f"from pathlib import Path\nfor name, text in {REFERENCE!r}.items():\n    Path('/workspace', name).write_text(text)\n"
+CODEX_EDIT = """set -e
+cd /workspace
+apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: textkit/normalize.py
+@@
+-    return text.strip()
++    return " ".join(text.split()).lower()
+*** End Patch
+PATCH
+echo SOURCE-FIXED"""
 # (command, text that its reply must contain)
 PLAN = [("cat /input/TASK.md", "Definition of done"),
         (None, "SOURCE-FIXED"),
@@ -73,11 +85,37 @@ class Service:
                 reason = f',finished_reason="{name}"' if name in REASONS else ""
                 data += (f'vllm:{"request_success" if reason else name}_total{{model_name="{cls.resident}",engine="0"{reason}}} '
                          f"{value}\n")
-        elif path != "/v1/chat/completions":
-            data = "{}"
-        else:
+        elif path == "/v1/chat/completions":
             data = self.chat(json.loads(body))
+        elif path == "/v1/responses":
+            data = self.responses(json.loads(body))
+        else:
+            data = "{}"
         self.data = io.BytesIO(data if isinstance(data, bytes) else data.encode())
+
+    def responses(self, body):
+        """Codex replays the full history with each result keyed to the preceding shell call."""
+        cls, model = type(self), body["model"]
+        if (model != cls.resident or not body["stream"] or body.get("store", False)
+                or body["max_output_tokens"] != bench_series.OUTPUT_LIMIT
+                or body["reasoning"]["effort"] not in bench_series.MODELS[model]
+                or not any(t["type"] == "function" and t["name"] == "exec_command" for t in body["tools"])):
+            raise RuntimeError("unexpected Codex request")
+        replies = [i for i in body["input"] if i["type"] == "function_call_output"]
+        step = len(replies)
+        if step > len(PLAN) or any(r["call_id"] != f"call_0-{n}" or PLAN[n][1] not in json.dumps(r["output"])
+                                   for n, r in enumerate(replies)):
+            raise RuntimeError("unexpected Codex tool result")
+        chosen = []
+        if step < len(PLAN):
+            command = PLAN[step][0] or CODEX_EDIT
+            if not PLAN[step][0] and "ledgerkit" in json.dumps(body["input"]):
+                command = f"python3 - <<'PY'\n{S5_FIX}print('SOURCE-' + 'FIXED')\nPY"
+            chosen = [dict(name="exec_command", arguments=dict(cmd=command))]
+        self.mime = "text/event-stream"
+        prompt, output, _, reply = self.account(body, body["input"], chosen, "Checking." if chosen else "Done.", step)
+        data = b"".join(chunk for chunk, _ in _responses_sse(reply, model, prompt, output))
+        return data.replace(b"call_0", b"call_0-%d" % step).replace(b"_mock", b"_mock%d" % step)
 
     def chat(self, body):
         cls, model = type(self), body["model"]
@@ -100,15 +138,7 @@ class Service:
                 chosen, text = [call(tools, command)], ""
             elif any(t["function"]["name"] == "submit_and_exit" for t in tools):
                 chosen, text = [dict(name="submit_and_exit", arguments=dict(summary="Fixed and tested.", verified=True))], ""
-        history = json.dumps(body["messages"][:2])[:4000]
-        prompt, output = len(json.dumps(body)) // 4, 30
-        cached = cls.cached.get(history, 0) // 2048 * 2048
-        cls.cached[history] = prompt
-        for name, value in (("prompt_tokens", prompt), ("generation_tokens", output), ("prefix_cache_hits", cached),
-                            ("tool_calls" if chosen else "stop", 1)):
-            cls.counters[name] += value
-        self.slow = SLOW_S > 0 and bool(tools) and len(replies) == len(PLAN)
-        reply = dict(text="Checking. " * 60 if self.slow else text, chunk_size=10 if self.slow else 4096, tools=chosen)
+        prompt, output, cached, reply = self.account(body, body["messages"], chosen, text, len(replies))
         usage = dict(prompt_tokens=prompt, completion_tokens=output, total_tokens=prompt + output,
                      prompt_tokens_details=dict(cached_tokens=cached), completion_tokens_details=dict(reasoning_tokens=0))
         if body.get("stream"):
@@ -119,6 +149,19 @@ class Service:
         else:
             data = json.dumps(dict(_openai_json(reply, model, prompt, output), usage=usage)).encode()
         return data.replace(b"call_0", b"call_0-%d" % len(replies))
+
+    def account(self, body, items, chosen, text, step):
+        cls = type(self)
+        history = json.dumps(items[:2])[:4000]
+        prompt, output = len(json.dumps(body)) // 4, 30
+        cached = cls.cached.get(history, 0) // 2048 * 2048 if "messages" in body else 0
+        cls.cached[history] = prompt
+        for name, value in (("prompt_tokens", prompt), ("generation_tokens", output), ("prefix_cache_hits", cached),
+                            ("tool_calls" if chosen else "stop", 1)):
+            cls.counters[name] += value
+        self.slow = SLOW_S > 0 and bool(body.get("tools")) and step == len(PLAN)
+        reply = dict(text="Checking. " * 60 if self.slow else text, chunk_size=10 if self.slow else 4096, tools=chosen)
+        return prompt, output, cached, reply
 
     def getresponse(self):
         return self

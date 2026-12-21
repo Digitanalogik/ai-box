@@ -426,34 +426,25 @@ private `mktemp -d` `CODEX_HOME`:
   is what turns off the built-in Statsig metrics exporter.
 - `features.multi_agent`, `features.goals`, `features.remote_plugin`, `features.apps`,
   `features.hooks` and `features.view_image` are `false`. An unflagged 0.179 run offered
-  seven tools in two shapes (`function` and `namespace`); with the flags off the reviewer
-  measured **three**: `exec_command`, `write_stdin` and `message_user`. Goals add
-  automatic continuation and multi-agent adds sub-agents, either of which would put
-  extra dispatches into the measurement; the plugin catalog and app connectors are egress
-  paths the sandbox must not have. The remaining set is **not** shell-only: no operator
-  sits behind `message_user` in a scripted run, so a turn that ends on it instead of a
-  tool result is a failed attempt to record, never a completion. The gateway accepts both
-  tool shapes the client can send and refuses nested namespaces, custom tools and
-  provider-side tools. Re-record the inventory at S1 (`tool_names` in the host ledger).
-- Codex reads a workspace `AGENTS.md` as project instructions (`project_doc_max_bytes`
-  caps the read) and may load project `.rules` files. The staged fixtures contain
-  neither, so nothing is injected; confirm at S1 that no project doc or rules file is
-  loaded, and stop if a fixture ever adds one.
+  seven top-level entries. The pinned wrapper offers two shell functions,
+  `exec_command` and `write_stdin`, and the `message_user` namespace containing
+  `request_user_input`. No interactive operator answers questions in this run.
+  The relay counts individual functions and reports unrecognized names as `other`.
+- The synthetic fixtures have no `AGENTS.md` or `.rules`. Recheck fixture contents
+  before interpreting prompt size or extending this work to a new repository.
 
-**Not verified live (`I10`).** Tier-1 runs the generator and parses the result
-(`tests/test_harness_wrappers.py`), and an unmocked smoke test drives the real
-gateway, SQLite store, mock LLM and relay helpers. A reviewer built the pinned image
-offline and ran the real CLI 0.179.0 in a disposable NIC-less VM twice: attestation,
-non-root UID, gateway authentication and the three-tool inventory all held, but **both
-runs were refused at their first request before any dispatch** — first on an unknown
-field, then on the length of a serialized `client_metadata` entry — so no model call,
-no tokens and no measurement exist yet, and `runtime_verified` stays `false`. Repeat
-the run before any pilot: build the pinned offline image, check `codex --version` as
-UID 10001 in the run copy, confirm the local model server serves `/v1/responses` in
-JSON and SSE (the gateway forwards without translation), then reconcile gateway calls,
-host dispatches and engine counters. Codex also warns that it cannot create its shell
-helper aliases while `CODEX_HOME` is under `/tmp`; that did not stop the CLI, but real
-shell and edit commands still need verification.
+**Local pilot.** CLI 0.179.0 successfully completed scripted S1 and live S1 with
+Radiance 2.5.0 serving `qwen4` at low reasoning effort. Five shell calls and the final
+answer reconciled with the server. These results apply to the stateless text and
+function subset. Keep `runtime_verified=false` and report the Responses results
+separately from LB1.
+
+Codex warns that it skips dynamic PATH aliases under a temporary `CODEX_HOME`.
+The image provides the Unix [apply_patch entry point](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/arg0/src/lib.rs)
+as a root-owned link to the pinned binary on the read-only filesystem. The launcher
+still requires the Codex binary itself to be a regular file. The scripted S1
+exercises the helper through `exec_command`. See the [runbook](../../docs/testing.md#responses-route-m36-m37)
+for the rehearsal and the live command.
 
 ## 4. Verification Scope (`I10`)
 

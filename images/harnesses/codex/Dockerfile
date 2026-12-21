@@ -17,12 +17,16 @@ USER root
 # 0555 regular file (WRP-4 — never a symlink the entrypoint could re-point) and
 # re-strip SUID/SGID bits introduced by the layer (D52).
 COPY codex-x86_64-unknown-linux-musl.tar.gz /tmp/codex-x86_64-unknown-linux-musl.tar.gz
+# Codex skips dynamic PATH aliases for a temporary CODEX_HOME. Its Unix
+# apply_patch entry point uses argv[0]. Install that alias in the read-only
+# image and keep the launcher target a regular file.
 RUN set -eux; \
     test "$CODEX_VERSION" = "0.179.0"; \
     echo "8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74  /tmp/codex-x86_64-unknown-linux-musl.tar.gz" | sha256sum -c -; \
     mkdir /tmp/codex-pkg; \
     tar --no-same-owner -xzf /tmp/codex-x86_64-unknown-linux-musl.tar.gz -C /tmp/codex-pkg codex-x86_64-unknown-linux-musl; \
     install -m 0555 -o root -g root /tmp/codex-pkg/codex-x86_64-unknown-linux-musl /usr/local/bin/codex; \
+    ln -s /usr/local/bin/codex /usr/local/bin/apply_patch; \
     rm -rf /tmp/codex-pkg /tmp/codex-x86_64-unknown-linux-musl.tar.gz; \
     find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 COPY --chown=root:root launcher.py /opt/sandbox/harnesses/launcher.py

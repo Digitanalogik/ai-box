@@ -28,6 +28,8 @@ import urllib.parse
 BASE_IMAGE = "agent-sandbox/base:dev"
 HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code")
 MODEL_ALIAS = "coder"
+# Function names seen on the 0.179 Responses route, for redacted reports.
+CODEX_TOOL_NAMES = ("exec_command", "write_stdin", "request_user_input")
 ENV_REQUIRED = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 ENV_DEFAULTS = {"OPENAI_MODEL": MODEL_ALIAS}
 RUNTIME_DIR = "/opt/sandbox/harnesses"

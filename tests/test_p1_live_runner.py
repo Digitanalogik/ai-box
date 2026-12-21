@@ -85,6 +85,20 @@ class P1LiveRunnerTests(unittest.TestCase):
         with self.assertRaises((ValueError, gw_server.Refused)):
             _responses_body(json.dumps(bait).encode(), limits)
 
+    def test_codex_inventory_and_audit_keep_known_function_names_only(self):
+        from tools.m2_d1_spike import _responses_body, _responses_request_meta
+        names = ["exec_command", "write_stdin", "request_user_input", "unlisted"]
+        tools = [dict(type="function", name=n) for n in names]
+        req = dict(model="qwen4", input=[dict(type="message", role="user", content=[dict(type="input_text", text="hi")])],
+                   tools=tools[:2] + [dict(type="namespace", name="message_user", tools=tools[2:])])
+        body = _responses_body(json.dumps(req).encode(), gw_server.load_config()["limits"])[0]
+        meta = _responses_request_meta(body)
+        expected = names[:3] + ["other"]
+        self.assertEqual((meta["tools"], meta["tool_names"]), (4, sorted(expected)))
+        event = dict(tool_calls=[dict(name=n) for n in names])
+        slot = runner._request_fields(event, runner._AuditLog())
+        self.assertEqual(runner._call_summary("r", slot)["proposed"], expected)
+
     def test_model_and_reasoning_level_come_from_the_operator(self):
         from tools import m2_d1_spike as spike
         limits = gw_server.load_config()["limits"]

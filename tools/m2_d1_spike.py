@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 
@@ -350,31 +351,13 @@ def _responses_body(raw, limits, model="qwen4", reasoning=None):
     return encoded, len(encoded) + 16 * len(body["input"]) + cap, bool(body.get("stream"))
 
 
-def _tool_inventory(tools, depth: int = 0) -> list[str]:
-    """Bounded, name-only inventory of the tools offered on the wire (C1 evidence).
-
-    Codex groups some tools in a namespace, so both levels are recorded; names only,
-    never schemas, arguments or content (I2). Bounded so a pathological tool list
-    cannot inflate the ledger.
-    """
-    names = set()
-    for tool in tools:
-        if type(tool) is not dict:
-            continue
-        inner = tool.get("tools")
-        if tool.get("type") == "namespace" and type(inner) is list and depth < 2:
-            names.update(_tool_inventory(inner, depth + 1))
-        elif type(tool.get("name")) is str:
-            names.add(tool["name"][:64])
-    return sorted(names)[:32]
-
-
 def _responses_request_meta(body):
-    """Sampling and size of the host-built Responses request. None means the server default applied."""
+    """Count callable functions in the rebuilt request, including those inside a namespace."""
     req = json.loads(body)
-    tools = req.get("tools") or ()
-    return dict(bytes=len(body), input_items=len(req["input"]), tools=len(tools),
-                tool_names=_tool_inventory(tools),
+    names = [fn["name"] for tool in req.get("tools", ())
+             for fn in (tool["tools"] if tool["type"] == "namespace" else (tool,))]
+    return dict(bytes=len(body), input_items=len(req["input"]), tools=len(names),
+                tool_names=sorted({n if n in registry.CODEX_TOOL_NAMES else "other" for n in names}),
                 max_output_tokens=req["max_output_tokens"], stream=bool(req.get("stream")),
                 **{k: req.get(k) for k in ("temperature", "top_p")},
                 reasoning_effort=(req.get("reasoning") or {}).get("effort"))
@@ -501,7 +484,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
         raise ValueError("invalid run ID")
     if harness not in RELAY_HARNESSES:
         raise ValueError("invalid harness")
-    api = "responses" if harness == "codex" else "openai"
+    api = "responses" if registry.REQUIRES_RESPONSES_API[harness] else "openai"
     if model not in MODELS or reasoning not in (None, *MODELS[model]):
         raise ValueError("invalid model or reasoning level")
     selected = parse_scenarios(scenarios) if scenarios else None
@@ -677,7 +660,7 @@ def _int_in(low, high):
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    pi = sub.add_parser("pi", help="Chat harness with seccheck and host Qwen4 in the offline lab")
+    pi = sub.add_parser("pi", help="Chat or Responses harness with seccheck and a host model in the offline lab")
     pi.add_argument("--run-id", required=True)
     pick = pi.add_mutually_exclusive_group()
     pick.add_argument("--suite", action="store_true", help="S1-S4 in one session (default: S1 alone)")

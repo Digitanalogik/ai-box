@@ -43,8 +43,8 @@ TOOLS = frozenset("""read edit write bash shell terminal patch search_files read
     read_files run_commands editor submit_and_exit run_shell_command run_typescript search_tool_functions skill
     apply_patch create_goal get_goal update_goal glob grep job_kill job_list job_output list_agents read_image
     send_message subagent subagent_fork todo_write wait_agent workflow
-    exec_command write_stdin view_image message_user list_agent_models multi_agent_v1 goals spawn_agent
-    send_input resume_agent close_agent tool_search""".split())
+    view_image message_user list_agent_models multi_agent_v1 goals spawn_agent
+    send_input resume_agent close_agent tool_search""".split()).union(registry.CODEX_TOOL_NAMES)
 
 
 class Stop(RuntimeError):
