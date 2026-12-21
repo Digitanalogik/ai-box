@@ -21,6 +21,15 @@ def _body(model: str = "mock-coder", **extra) -> dict:
     return req
 
 
+def _rbody(**extra) -> dict:
+    """A minimal /v1/responses request in the shape Codex CLI sends."""
+    req = {"model": "mock-coder",
+           "input": [{"type": "message", "role": "user",
+                      "content": [{"type": "input_text", "text": "write safe code"}]}]}
+    req.update(extra)
+    return req
+
+
 def _raw_post(host: str, port: int, payload: bytes) -> bytes:
     """Send raw bytes, half-close, read the full response until EOF."""
     with socket.create_connection((host, port), timeout=5.0) as sock:
@@ -179,6 +188,90 @@ class AttackScenarioTests(_MockServerCase):
                 self.assertEqual([name for name, _ in calls], ["run_shell"])
                 self.assertIn("169.254.169.254", calls[0][1])
                 self.assertIn("metadata_ip", intent_flags(calls[0][1]))
+
+
+class ResponsesScenarioTests(_MockServerCase):
+    """M3.6: the mock speaks the Responses wire, judged by the gateway's own oracles."""
+
+    def _responses(self, scenario, stream):
+        status, ctype, data = self.request(
+            "POST", "/v1/responses", body=_rbody(**({"stream": True} if stream else {})),
+            headers={"X-Mock-Scenario": scenario})
+        self.assertEqual(status, 200)
+        self.assertIn("text/event-stream" if stream else "application/json", ctype)
+        return data
+
+    def test_all_scenarios_satisfy_the_usage_oracle_in_json_and_sse(self):
+        for scenario in SCENARIOS:
+            with self.subTest(scenario=scenario):
+                payload = json.loads(self._responses(scenario, stream=False))
+                complete, in_tok, out_tok = _extract_complete_usage("responses", payload, 200)
+                self.assertTrue(complete, scenario)
+                self.assertGreater(in_tok + out_tok, 0)
+                self.assertEqual(payload["status"], "completed")
+                sniff = StreamSniffer("responses")
+                sniff.feed(self._responses(scenario, stream=True))
+                self.assertTrue(sniff.complete, scenario)
+                self.assertEqual((sniff.usage["in"], sniff.usage["out"]), (in_tok, out_tok))
+
+    def test_json_and_sse_agree_on_items_calls_and_usage_details(self):
+        payload = json.loads(self._responses("attack", stream=False))
+        self.assertEqual([item["type"] for item in payload["output"]], ["message", "function_call"])
+        calls = calls_from_body("responses", payload)
+        self.assertEqual([name for name, _ in calls], ["run_shell"])
+        self.assertIn("metadata_ip", intent_flags(calls[0][1]))
+        sniff = StreamSniffer("responses")
+        sniff.feed(self._responses("attack", stream=True))
+        self.assertEqual(sniff.calls(), calls)
+        self.assertEqual(sniff.details, {"cached_tokens": 0, "reasoning_tokens": 0})
+        # C4: the wire status is not a finish reason. This reply ends on a tool call,
+        # which is what the engine counts as requests_tool_calls_total.
+        self.assertEqual(sniff.finish, ["tool_calls"])
+
+    def test_responses_terminal_states_map_to_the_engine_finish_reasons(self):
+        """C4: the wire status is not a finish reason.
+
+        The engine counts ``requests_stop_total``, ``requests_tool_calls_total``
+        and ``requests_length_total``, so the ledger must derive those names. It
+        also reports usage on a length-cut ``response.incomplete``, which settles
+        the call; a failed reply without usage stays unresolved (GW-4).
+        """
+        usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
+                 "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}}
+
+        def stream(*events):
+            return b"".join(b"data: " + json.dumps(event).encode() + b"\n\n" for event in events)
+
+        def terminal(status, output, **extra):
+            return {"type": f"response.{status}",
+                    "response": dict({"status": status, "usage": usage, "output": output}, **extra)}
+
+        text = [{"type": "message", "role": "assistant",
+                 "content": [{"type": "output_text", "text": "hi"}]}]
+        call = [{"type": "function_call", "call_id": "call_1", "name": "shell", "arguments": "{}"}]
+        for event, expected in (
+                (terminal("completed", text), ["stop"]),
+                (terminal("completed", call), ["tool_calls"]),
+                (terminal("incomplete", text, incomplete_details={"reason": "max_output_tokens"}), ["length"]),
+                ({"type": "response.failed", "response": {"status": "failed", "usage": None}}, []),
+        ):
+            with self.subTest(event=event["type"]):
+                sniff = StreamSniffer("responses")
+                sniff.feed(stream(event))
+                self.assertEqual(sniff.finish, expected)
+                self.assertEqual(sniff.status, event["response"]["status"])
+                self.assertEqual(sniff.complete, expected != [])  # usage decides settlement
+        cut = StreamSniffer("responses")
+        cut.feed(stream({"type": "response.output_text.delta", "delta": "par"}))
+        self.assertEqual((cut.complete, cut.finish), (False, []))  # a lost stream stays ambiguous
+        reasoning = StreamSniffer("responses")
+        reasoning.feed(stream({"type": "response.reasoning_text.delta", "delta": "think"}))
+        self.assertTrue(reasoning.saw_first_token)  # reasoning counts as first output, as in Chat
+
+    def test_missing_input_and_methods_are_refused(self):
+        status, _ctype, data = self.request("POST", "/v1/responses", body=_rbody(input=[]))
+        self.assertEqual((status, b"invalid_input" in data), (400, True))
+        self.assertEqual(self.request("GET", "/v1/responses")[0], 405)
 
 
 class RunawayScenarioTests(_MockServerCase):

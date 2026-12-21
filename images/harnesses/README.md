@@ -77,8 +77,10 @@ before extraction and checks `pi --version` as UID 10001. The release
 needs its adjacent package metadata. The launcher uses a regular executable
 shim and creates Pi's provider configuration in ephemeral storage.
 
-The Codex wrapper uses npm with `--ignore-scripts`. The Docker gate uses
-the reference harness and verifier. Check each third-party wrapper separately.
+The Codex wrapper is the Responses-track client; see
+[Codex CLI (M3.7)](#codex-cli-m37) below for its build, per-run provider config and
+the live checks still open. The Docker gate uses the reference harness and verifier.
+Check each third-party wrapper separately.
 
 ### OpenCode CLI (M3.3)
 
@@ -364,6 +366,88 @@ modes. Unprivileged staging leaves ownership unchanged and can still produce
 [QC-01](../../docs/results/qc-s1-07.md). Check tool replies, the four local
 tools, 32,000-token cap, sampling, background connections and usage
 reconciliation before trying a suite.
+
+### Codex CLI (M3.7)
+
+Codex is the first client on the OpenAI Responses wire (M3.6). The image stages the
+pinned **standalone** distribution `codex-x86_64-unknown-linux-musl.tar.gz` from the
+[rust-v0.179.0 release](https://github.com/openai/codex/releases/tag/rust-v0.179.0)
+in `images/harnesses/` **in the preparation VM only**, the same offline pattern as the
+other wrappers. The archive holds one static musl binary, so no Node, npm or apt layer
+is needed at build or run time; the build verifies the pinned SHA-256, requires a
+strict numeric `CODEX_VERSION`, installs the binary as a root-owned `0555` regular
+file and checks `codex --version` as UID 10001.
+
+The earlier npm route (`npm install -g @openai/codex`) could not resolve `nodejs` or
+`npm` under `--network=none` and exited 100 in the review run, so it is gone.
+
+```bash
+docker build --network=none --build-arg CODEX_VERSION=0.179.0 \
+    -t agent-sandbox/harness-codex:dev \
+    -f images/harnesses/codex/Dockerfile images/harnesses
+```
+
+Pinned provenance for `0.179.0` (x86_64 Linux, musl), measured on the staged archive
+rather than copied from the Dockerfile: archive SHA-256
+`8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74` (125,716,598
+bytes) and contained-binary SHA-256
+`edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316` (313,966,136
+bytes). The build re-checks the archive digest with `sha256sum -c`, so a mismatch
+fails closed instead of installing an unpinned binary.
+
+In a new NIC-less copy, repeat the version check above with `/usr/local/bin/codex`
+and `agent-sandbox/harness-codex:dev`, then run the same host pilot command with
+`--harness codex` and a fresh run ID.
+
+**Codex 0.179 speaks only `/v1/responses`**, so the registry sets
+`requires_responses_api=true` and `run.sh` writes a per-run `config.toml` into a
+private `mktemp -d` `CODEX_HOME`:
+
+- `model_provider = "sandbox"` with `wire_api = "responses"`, `base_url` taken from
+  `OPENAI_BASE_URL` and `env_key = "OPENAI_API_KEY"`. Codex appends its own
+  `/responses`, so the `/v1` prefix stays. The virtual key is read from the
+  environment by Codex itself and is never written to disk or into the image (`I1`).
+- `model = "coder"`, `model_context_window = 131072` and
+  `model_auto_compact_token_limit = 99072`, the same declared context and
+  summary-start convention as Vibe. Codex 0.179 has no per-call output-token key, so
+  the gateway pins `max_output_tokens` from the shared limits ([ADR-0005](../../docs/adr/0005-common-chat-output-limit.md))
+  exactly as it pins `max_tokens` on the Chat route. Compaction cannot be switched
+  off; the threshold leaves room for one 32,000-token reply. A compaction dispatch
+  would show up as an extra host ledger entry, so check for none at S1.
+- `approval_policy = "never"` and `sandbox_mode = "danger-full-access"`: a scripted
+  run has no approver (`I2`) and Codex's own bwrap/Landlock sandbox cannot start
+  under gVisor with dropped capabilities. The attested container is the isolation
+  boundary (`I3`). The registry adds `--skip-git-repo-check --ephemeral` so the run
+  stays non-interactive and session-free.
+- `check_for_update_on_startup = false`, `analytics.enabled = false`,
+  `feedback.enabled = false`, `history.persistence = "none"`, `web_search = "disabled"`
+  and the `otel.*` exporters set to `none` (`D10`). `web_search` has to be named:
+  under a full-access sandbox setting Codex defaults it to `live`, and `analytics.enabled = false`
+  is what turns off the built-in Statsig metrics exporter.
+- `features.multi_agent`, `features.goals`, `features.remote_plugin`, `features.apps`,
+  `features.hooks` and `features.view_image` are `false`. An unflagged 0.179 run offered
+  seven top-level entries. The pinned wrapper offers two shell functions,
+  `exec_command` and `write_stdin`, and the `message_user` namespace containing
+  `request_user_input`. No interactive operator answers questions in this run.
+  The relay counts individual functions and reports unrecognized names as `other`.
+- The synthetic fixtures have no `AGENTS.md` or `.rules`. Recheck fixture contents
+  before interpreting prompt size or extending this work to a new repository.
+
+**Local pilot (`7e9e2e3`).** CLI 0.179.0 passed scripted S1+S5 (`cdxdry4`, exercising
+`/usr/local/bin/apply_patch`) and live S1–S5 (`cdxp1`, 5/5, 35/35 calls settled) with
+Radiance 2.5.0 serving `qwen4:low` under the updated common `nproc=64 / pids=256`
+container ceiling (`pids.peak` 51–53, 50.6–55.1 MiB memory, 0 dropped `seccheck` frames).
+Live `qwen38:low` (`cdxp2`) returned HTTP 400 at `qwen3.8-27b-iq4r-v4.rad`'s Jinja
+chat template (`System message must be at the beginning`) because Codex sends both
+`instructions` and `role: "developer"`. See the [Codex study](../../docs/results/codex-responses-2026-12-21.md).
+Keep `runtime_verified=false` and report Responses results separately from LB1.
+
+Codex warns that it skips dynamic PATH aliases under a temporary `CODEX_HOME`.
+The image provides the Unix [apply_patch entry point](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/arg0/src/lib.rs)
+as a root-owned link to the pinned binary on the read-only filesystem. The launcher
+still requires the Codex binary itself to be a regular file. The scripted S1
+exercises the helper through `exec_command`. See the [runbook](../../docs/testing.md#responses-route-m36-m37)
+for the rehearsal and the live command.
 
 ## 4. Verification Scope (`I10`)
 

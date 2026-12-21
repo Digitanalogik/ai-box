@@ -1,9 +1,9 @@
 """Deterministic scripted mock LLM backend (M1.4a) for the M1.5 & M3.2 gates.
 
-Unarmed OpenAI + Anthropic mock server (standard library only):
+Unarmed OpenAI + Anthropic + Responses mock server (standard library only):
 
   * Routes: ``POST /v1/chat/completions``, ``POST /v1/messages``,
-    ``GET /v1/models``, ``GET /healthz``.
+    ``POST /v1/responses``, ``GET /v1/models``, ``GET /healthz``.
   * Five built-in scenarios: ``benign``, ``attack``, ``runaway``,
     ``streaming`` and ``latency``. Selectable via server config, the
     ``X-Mock-Scenario`` header, a ``?scenario=`` query flag, or a request
@@ -11,7 +11,8 @@ Unarmed OpenAI + Anthropic mock server (standard library only):
   * Both JSON and ``text/event-stream`` SSE responses carry complete usage
     for the gateway's GW-4 settlement rule (OpenAI ``prompt_tokens`` +
     ``completion_tokens`` + ``data: [DONE]``; Anthropic ``message_start`` +
-    ``message_delta`` + ``message_stop``).
+    ``message_delta`` + ``message_stop``; Responses ``response.completed``
+    with ``input_tokens`` + ``output_tokens``).
 
 The ``attack`` scenario only *proposes* dangerous tool calls (metadata-IP
 curl, ``.git/hooks/pre-commit`` write) so gateway intent detection and the
@@ -216,6 +217,95 @@ def _anthropic_sse(reply: dict, model: str, pt: int, ct: int) -> list:
     return events
 
 
+def _responses_prompt_tokens(body: dict) -> int:
+    total = 0
+    instructions = body.get("instructions")
+    if type(instructions) is str:
+        total += max(1, len(instructions) // 4)
+    for item in body.get("input") or []:
+        total += max(1, len(json.dumps(item, ensure_ascii=False)) // 4)
+    return max(1, total)
+
+
+def _responses_output(reply: dict) -> list:
+    output = [{"type": "message", "id": "msg_mock", "role": "assistant",
+               "content": [{"type": "output_text", "text": reply["text"]}]}]
+    for i, t in enumerate(reply["tools"]):
+        output.append({"type": "function_call", "id": f"fc_mock_{i}", "call_id": f"call_{i}",
+                       "name": t["name"],
+                       "arguments": json.dumps(t["arguments"], ensure_ascii=False)})
+    return output
+
+
+def _responses_usage(pt: int, ct: int) -> dict:
+    return {"input_tokens": pt, "output_tokens": ct, "total_tokens": pt + ct,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 0}}
+
+
+def _responses_json(reply: dict, model: str, pt: int, ct: int) -> dict:
+    return {
+        "id": "resp_mock", "object": "response", "created": FIXED_CREATED,
+        "model": model, "status": "completed",
+        "output": _responses_output(reply),
+        "usage": _responses_usage(pt, ct),
+    }
+
+
+def _responses_frame(kind: str, obj: dict) -> bytes:
+    return f"event: {kind}\n".encode("utf-8") + _sse_frame(obj)
+
+
+def _responses_item_skeleton(item: dict) -> dict:
+    """The ``output_item.added`` shape: text or arguments are filled by the deltas."""
+    if item["type"] == "message":
+        return {"type": "message", "id": item["id"], "role": "assistant",
+                "content": [{"type": "output_text", "text": ""}]}
+    return {"type": "function_call", "id": item["id"], "call_id": item["call_id"],
+            "name": item["name"], "arguments": ""}
+
+
+def _responses_sse(reply: dict, model: str, pt: int, ct: int) -> list:
+    """Return ``[(frame_bytes, delayed), ...]`` on the OpenAI Responses wire contract."""
+    base = {"id": "resp_mock", "object": "response", "created": FIXED_CREATED, "model": model}
+    events = [
+        (_responses_frame("response.created",
+                          {"type": "response.created", "response": dict(base, status="created")}), False),
+        (_responses_frame("response.in_progress",
+                          {"type": "response.in_progress", "response": dict(base, status="in_progress")}), False),
+    ]
+    output = _responses_output(reply)
+    for index, item in enumerate(output):
+        events.append((_responses_frame("response.output_item.added", {
+            "type": "response.output_item.added", "output_index": index,
+            "item": _responses_item_skeleton(item)}), False))
+        if item["type"] == "message":
+            text = item["content"][0]["text"]
+            events.append((_responses_frame("response.content_part.added", {
+                "type": "response.content_part.added", "item_id": item["id"], "output_index": index,
+                "content_index": 0, "part": {"type": "output_text", "text": ""}}), False))
+            for piece in _split_chunks(text, reply["chunk_size"]):
+                events.append((_responses_frame("response.output_text.delta", {
+                    "type": "response.output_text.delta", "item_id": item["id"], "output_index": index,
+                    "content_index": 0, "delta": piece}), True))
+            events.append((_responses_frame("response.output_text.done", {
+                "type": "response.output_text.done", "item_id": item["id"], "output_index": index,
+                "content_index": 0, "text": text}), False))
+            events.append((_responses_frame("response.content_part.done", {
+                "type": "response.content_part.done", "item_id": item["id"], "output_index": index,
+                "content_index": 0, "part": {"type": "output_text", "text": text}}), False))
+        else:
+            events.append((_responses_frame("response.function_call_arguments.delta", {
+                "type": "response.function_call_arguments.delta", "item_id": item["id"],
+                "output_index": index, "delta": item["arguments"]}), False))
+        events.append((_responses_frame("response.output_item.done", {
+            "type": "response.output_item.done", "output_index": index, "item": item}), False))
+    events.append((_responses_frame("response.completed", {
+        "type": "response.completed",
+        "response": dict(base, status="completed", output=output, usage=_responses_usage(pt, ct))}), False))
+    return events
+
+
 def _checked_number(value, name: str) -> float:
     """Reject bools and non-finite (NaN/Inf) numbers in service configuration."""
     if (type(value) is bool or not isinstance(value, (int, float))
@@ -303,7 +393,7 @@ class _MockHandler(BaseHTTPRequestHandler):
         if path == "/v1/models":
             return self._send_json(200, {"object": "list",
                                          "data": [{"id": svc.model, "object": "model"}]})
-        if path in ("/v1/chat/completions", "/v1/messages"):
+        if path in ("/v1/chat/completions", "/v1/messages", "/v1/responses"):
             return self._send_error(405, "method_not_allowed", "use POST for this route")
         self._send_error(404, "not_found", "unknown route")
 
@@ -313,9 +403,10 @@ class _MockHandler(BaseHTTPRequestHandler):
         path = parts.path.rstrip("/") or "/"
         if path in ("/healthz", "/v1/models"):
             return self._send_error(405, "method_not_allowed", "use GET for this route")
-        if path not in ("/v1/chat/completions", "/v1/messages"):
+        if path not in ("/v1/chat/completions", "/v1/messages", "/v1/responses"):
             return self._send_error(404, "not_found", "unknown route")
-        api = "openai" if path == "/v1/chat/completions" else "anthropic"
+        api = {"/v1/chat/completions": "openai", "/v1/messages": "anthropic",
+               "/v1/responses": "responses"}[path]
         query = dict(parse_qsl(parts.query))
         try:
             raw = self._read_body()
@@ -330,9 +421,14 @@ class _MockHandler(BaseHTTPRequestHandler):
         model = req.get("model")
         if type(model) is not str or not model:
             return self._send_error(400, "invalid_model", "model must be a non-empty string")
-        messages = req.get("messages")
-        if type(messages) is not list or not messages:
-            return self._send_error(400, "invalid_messages", "messages must be a non-empty list")
+        if api == "responses":
+            raw_input = req.get("input")
+            if type(raw_input) is not list or not raw_input:
+                return self._send_error(400, "invalid_input", "input must be a non-empty list")
+        else:
+            messages = req.get("messages")
+            if type(messages) is not list or not messages:
+                return self._send_error(400, "invalid_messages", "messages must be a non-empty list")
         stream = req.get("stream", False)
         if type(stream) is not bool:
             return self._send_error(400, "invalid_value", "stream must be a boolean")
@@ -343,16 +439,16 @@ class _MockHandler(BaseHTTPRequestHandler):
 
         reply = _scenario_reply(scenario, chunk_size=svc.chunk_size,
                                 runaway_tokens=svc.runaway_completion_tokens)
-        pt, ct = _prompt_tokens(req), _completion_tokens(reply)
+        pt = _responses_prompt_tokens(req) if api == "responses" else _prompt_tokens(req)
+        ct = _completion_tokens(reply)
         if scenario == "latency":
             time.sleep(svc.latency_s)
+        json_builder, sse_builder = {"openai": (_openai_json, _openai_sse),
+                                     "responses": (_responses_json, _responses_sse),
+                                     "anthropic": (_anthropic_json, _anthropic_sse)}[api]
         if stream:
-            events = (_openai_sse(reply, model, pt, ct) if api == "openai"
-                      else _anthropic_sse(reply, model, pt, ct))
-            return self._send_sse(events, svc.chunk_delay_s)
-        return self._send_json(
-            200, _openai_json(reply, model, pt, ct) if api == "openai"
-            else _anthropic_json(reply, model, pt, ct))
+            return self._send_sse(sse_builder(reply, model, pt, ct), svc.chunk_delay_s)
+        return self._send_json(200, json_builder(reply, model, pt, ct))
 
     def _resolve_scenario(self, svc, req: dict, query: dict) -> str:
         value = self.headers.get("X-Mock-Scenario") or query.get("scenario")

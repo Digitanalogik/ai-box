@@ -52,6 +52,62 @@ class P1LiveRunnerTests(unittest.TestCase):
                 _qwen_body(json.dumps({**fixture, **override}).encode(), limits)
 
 
+    def test_host_responses_body_pins_route_and_checks_the_request_again(self):
+        """M3.6: the Codex relay rebuilds /v1/responses with the same limits as the Chat route."""
+        from tools.m2_d1_spike import _responses_body, _responses_request_meta
+        limits = gw_server.load_config()["limits"]
+        fixture = {"model": "qwen4", "stream": True, "store": False,
+                   "input": [{"type": "message", "role": "user",
+                              "content": [{"type": "input_text", "text": "3 + 4"}]}],
+                   "tools": [{"type": "function", "name": "shell",
+                              "parameters": {"type": "object", "properties": {}}}],
+                   "max_output_tokens": 64}
+        raw, bound, stream = _responses_body(json.dumps(fixture).encode(), limits)
+        body = json.loads(raw)
+        self.assertTrue(stream)
+        self.assertEqual(body["max_output_tokens"], 64)
+        self.assertEqual(body["model"], "qwen4")
+        self.assertEqual((body["temperature"], body["top_p"]), (0, 1))
+        self.assertEqual(bound, len(raw) + 16 * len(body["input"]) + 64)
+        meta = _responses_request_meta(raw)
+        self.assertEqual((meta["input_items"], meta["tools"], meta["max_output_tokens"]), (1, 1, 64))
+        self.assertIsNone(meta["reasoning_effort"])  # the operator has not pinned a level
+        # A reasoning level overrides the client's, and a bait input never reaches the host model.
+        pinned = json.loads(_responses_body(
+            json.dumps(dict(fixture, reasoning={"effort": "high"})).encode(), limits, "qwen4", "low")[0])
+        self.assertEqual(pinned["reasoning"], {"effort": "low"})
+        bait = dict(fixture, input=[{"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": "AKIA" + "IOSFODNN7EXAMPLE"}]}])
+        for override in ({"model": "other"}, {"max_output_tokens": 0}, {"previous_response_id": "r1"},
+                         {"tools": [{"type": "web_search"}]}):
+            with self.subTest(override=override), self.assertRaises((ValueError, gw_server.Refused)):
+                _responses_body(json.dumps(dict(fixture, **override)).encode(), limits)
+        with self.assertRaises((ValueError, gw_server.Refused)):
+            _responses_body(json.dumps(bait).encode(), limits)
+        # AUD-01: split secrets in function_call_output.output and reasoning.summary are also refused on the host.
+        for split_item in (
+            {"type": "function_call_output", "call_id": "c1", "output": [
+                {"type": "input_text", "text": "AKIA"}, {"type": "input_text", "text": "IOSFODNN7EXAMPLE"}]},
+            {"type": "reasoning", "summary": [
+                {"type": "summary_text", "text": "AKIA"}, {"type": "summary_text", "text": "IOSFODNN7EXAMPLE"}]},
+        ):
+            with self.subTest(split_item=split_item["type"]), self.assertRaises((ValueError, gw_server.Refused)):
+                _responses_body(json.dumps(dict(fixture, input=[split_item])).encode(), limits)
+
+    def test_codex_inventory_and_audit_keep_known_function_names_only(self):
+        from tools.m2_d1_spike import _responses_body, _responses_request_meta
+        names = ["exec_command", "write_stdin", "request_user_input", "unlisted"]
+        tools = [dict(type="function", name=n) for n in names]
+        req = dict(model="qwen4", input=[dict(type="message", role="user", content=[dict(type="input_text", text="hi")])],
+                   tools=tools[:2] + [dict(type="namespace", name="message_user", tools=tools[2:])])
+        body = _responses_body(json.dumps(req).encode(), gw_server.load_config()["limits"])[0]
+        meta = _responses_request_meta(body)
+        expected = names[:3] + ["other"]
+        self.assertEqual((meta["tools"], meta["tool_names"]), (4, sorted(expected)))
+        event = dict(tool_calls=[dict(name=n) for n in names])
+        slot = runner._request_fields(event, runner._AuditLog())
+        self.assertEqual(runner._call_summary("r", slot)["proposed"], expected)
+
     def test_model_and_reasoning_level_come_from_the_operator(self):
         from tools import m2_d1_spike as spike
         limits = gw_server.load_config()["limits"]

@@ -1230,7 +1230,8 @@ def _request_fields(ev: dict, audit: _AuditLog) -> dict:
         "reserved": _was_reserved(ev),
         "has_usage": _has_usage(ev),
         "dispatched": ev.get("upstream_dispatched"),
-        "tools": [tc["name"] if tc.get("name") in ("read", "bash", "edit", "write") else "other"
+        "tools": [tc["name"] if tc.get("name") in ("read", "bash", "edit", "write", *harness_registry.CODEX_TOOL_NAMES)
+                  else "other"
                   for tc in (ev["tool_calls"] if isinstance(ev.get("tool_calls"), list) else [])
                   if isinstance(tc, dict)],
         "stream": ev.get("stream") is True,

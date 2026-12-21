@@ -1,0 +1,60 @@
+{
+ "series": "cdxq4",
+ "pilot": true,
+ "commit": "e8f1ebbe8fb33aedd545cffee2c4a9bc9136c872",
+ "tags": [],
+ "rounds": 3,
+ "harnesses": [
+  "codex"
+ ],
+ "scenarios": [
+  "S1",
+  "S2",
+  "S3",
+  "S4",
+  "S5"
+ ],
+ "models": [
+  [
+   "qwen4",
+   "low"
+  ],
+  [
+   "qwen4",
+   "high"
+  ],
+  [
+   "qwen4",
+   "xhigh"
+  ]
+ ],
+ "limits": {
+  "S1": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S2": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S3": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S4": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S5": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  }
+ },
+ "output_limit": 32000,
+ "response_s": 300
+}

@@ -3,6 +3,7 @@ import contextlib
 import copy
 import io
 import json
+import runpy
 import tempfile
 import unittest
 from collections import Counter
@@ -47,7 +48,13 @@ class ScheduleTests(unittest.TestCase):
         repeats = sum(a[3] == b[3] for a, b in zip(rows, rows[1:]))
         self.assertLessEqual(repeats, 2)  # only where a round starts can a model follow itself
         self.assertTrue(all(len(series.cell_name("bench12", *row)) < 40 for row in rows))
-        self.assertEqual(set(series.ROSTER), set(series.spike.RELAY_HARNESSES))
+        # C5: the default roster is the qualified Chat clients. Codex is relay-supported
+        # but stays opt-in (`--harnesses codex`) until a scripted S1 qualifies it, so the
+        # LB1 comparison size and its protocols are unchanged.
+        self.assertEqual(set(series.ROSTER), set(series.spike.RELAY_HARNESSES) - {"codex"})
+        self.assertNotIn("codex", series.ROSTER)
+        self.assertIn("codex", series.spike.RELAY_HARNESSES)
+        self.assertTrue(series.registry.REQUIRES_RESPONSES_API["codex"])
         self.assertEqual(len({json.dumps(limits) for limits in series.LIMITS.values()}), 1)
 
     def test_models_and_levels_are_lists(self):
@@ -101,6 +108,35 @@ class ResetTests(unittest.TestCase):
                 series.loaded("key")
 
 
+class RehearsalTests(unittest.TestCase):
+    def test_codex_s1_replays_each_shell_result_before_the_final_message(self):
+        from gateway.server import StreamSniffer
+        rehearsal = runpy.run_path(str(series.ROOT / "reviews/live-benchmark/rehearse.py"))
+        service = rehearsal["Service"]()
+        service.request("POST", "/v1/chat/completions", json.dumps(dict(model="qwen4", messages=[])))
+        body = dict(model="qwen4", stream=True, store=False, reasoning=dict(effort="low"), max_output_tokens=32000,
+                    tools=[dict(type="function", name="exec_command")], input=[])
+        for step, marker in enumerate(["Definition of done", "SOURCE-FIXED", "TESTS-EXIT-0", None]):
+            service.request("POST", "/v1/responses", json.dumps(body))
+            data = service.read()
+            sniffer = StreamSniffer("responses")
+            sniffer.feed(data)
+            self.assertTrue(sniffer.complete)
+            self.assertEqual(sniffer.finish, ["tool_calls" if marker else "stop"])
+            if marker:
+                output = json.loads(data.split(b"data: ")[-1])["response"]["output"]
+                call, = [item for item in output if item["type"] == "function_call"]
+                self.assertEqual(call["name"], "exec_command")
+                if step == 1:
+                    self.assertIn("apply_patch", json.loads(call["arguments"])["cmd"])
+                body["input"].extend(output)
+                body["input"].append(dict(type="function_call_output", call_id=call["call_id"], output=marker))
+        for change in (dict(call_id="wrong"), dict(output="TESTS-EXIT-1")):
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "tool result"):
+                service.request("POST", "/v1/responses", json.dumps(
+                    dict(body, input=body["input"][:-1] + [body["input"][-1] | change])))
+
+
 class VerdictTests(unittest.TestCase):
     def judged(self, change):
         cell = recorded_cell()
@@ -109,6 +145,36 @@ class VerdictTests(unittest.TestCase):
 
     def test_recorded_live_task_passes(self):
         self.assertEqual(series.judge(recorded_cell()), ("passed", []))
+
+    def test_the_output_limit_is_read_per_wire_format(self):
+        """C5: a Responses cell records max_output_tokens, a Chat cell max_tokens.
+
+        The right key with the common limit is a valid measurement. The wrong key,
+        both keys, neither key, or a different limit invalidates the attempt instead
+        of raising KeyError or passing silently.
+        """
+        responses = recorded_cell()
+        responses["harness"] = responses["host"]["harness"] = "codex"
+        for row in responses["host"]["requests"]:
+            row["req"].pop("max_tokens")
+            row["req"]["max_output_tokens"] = 32_000
+        self.assertEqual(series.judge(responses), ("passed", []))
+        for change in (
+                lambda c: c["host"]["requests"][0]["req"].update(max_output_tokens=1024),  # wrong limit
+                lambda c: c["host"]["requests"][0]["req"].update(max_tokens=32_000),       # wrong key
+                lambda c: c["host"]["requests"][0]["req"].pop("max_output_tokens"),        # no limit
+        ):
+            cell = copy.deepcopy(responses)
+            change(cell)
+            status, reasons = series.judge(cell)
+            with self.subTest(reasons=reasons):
+                self.assertEqual(status, "invalid")
+                self.assertIn("request settings", "; ".join(reasons))
+        # A Chat cell that recorded the Responses key is not silently accepted either.
+        chat = recorded_cell()
+        for row in chat["host"]["requests"]:
+            row["req"]["max_output_tokens"] = row["req"].pop("max_tokens")
+        self.assertEqual(series.judge(chat)[0], "invalid")
 
     def test_platform_problems_invalidate_the_attempt(self):
         def claims(cell):
@@ -301,8 +367,39 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(out["problems"], [])
         both = out["comparison"]["tasks"]["hermes S1"]
         self.assertEqual([both[m]["tests_passed"] for m in ("qwen4-low", "qwen38-low")], [1, 0])
-        self.assertEqual(out["comparison"]["order_by_tests_then_time"], {"qwen4-low": ["hermes"], "qwen38-low": ["hermes"]})
+        self.assertEqual(out["comparison"]["order_by_protocol"],
+                         {"qwen4-low": {"chat": ["hermes"], "responses": []},
+                          "qwen38-low": {"chat": ["hermes"], "responses": []}})
         self.assertNotIn("prompt", both["qwen4-low"])
+
+    def test_responses_and_chat_rankings_stay_separate(self):
+        """C5-R: a Responses run is harness-plus-protocol, never ranked against Chat."""
+        def cell(harness, model, tag):
+            c = recorded_cell()
+            c.update(run_id=f"t-r1-{harness}-s1-{model}-low{tag}", harness=harness, model=model)
+            c["reset"]["model"] = model
+            c["card"]["records"][0].update(model=model)
+            if harness == "codex":  # the Responses ledger names the limit its own way
+                for row in c["host"]["requests"]:
+                    row["req"]["max_output_tokens"] = row["req"].pop("max_tokens")
+            return c
+
+        cells = [cell("hermes", "qwen4", "a"), cell("codex", "qwen4", "b"),
+                 cell("hermes", "qwen38", "c"), cell("codex", "qwen38", "d")]
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = dict(series="t", commit="c", harnesses=["hermes", "codex"], scenarios=["S1"], rounds=1,
+                        models=[["qwen4", "low"], ["qwen38", "low"]])
+            Path(tmp, "plan.json").write_text(json.dumps(plan))
+            for c in cells:
+                c["status"], c["reasons"] = series.judge(c)
+                Path(tmp, c["run_id"] + ".json").write_text(json.dumps(c))
+            out = series.report(Path(tmp))
+        self.assertEqual(out["problems"], [])
+        self.assertEqual(out["protocols"], {"hermes": "chat", "codex": "responses"})
+        for model in ("qwen4-low", "qwen38-low"):
+            self.assertEqual(out["comparison"]["order_by_protocol"][model],
+                             {"chat": ["hermes"], "responses": ["codex"]})
+        self.assertEqual(sorted(out["comparison"]["tasks"]), ["codex S1", "hermes S1"])
 
     def test_committed_pilot_without_model_fields_still_reports(self):
         out = series.report(RESULTS / "lb-p1")

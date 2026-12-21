@@ -2,8 +2,8 @@
 
 Single inference pipe for isolated sandboxes:
   * Authenticates ephemeral per-run virtual keys (bound to sandbox IP)
-  * Rebuilds OpenAI/Anthropic requests strictly from allowlists (rejects duplicate JSON keys,
-    NaN/Infinity, negative/bool/float max_tokens, URL/file fetch blocks, provider-side tools/MCP)
+  * Rebuilds OpenAI Chat/Responses and Anthropic requests strictly from allowlists (rejects duplicate
+    JSON keys, NaN/Infinity, negative/bool/float max_tokens, URL/file fetch blocks, provider-side tools/MCP)
   * Routes logical model aliases by data class with zero silent failover
   * Enforces blocking DLP on decoded string fields and unconditionally redacts sk-sbx-... keys
   * Reserves token budgets atomically across replicas via a pluggable Store (SQLite WAL / Postgres)
@@ -163,17 +163,38 @@ def _text_parts(content, where: str):
     return parts
 
 
-def _validate_max_tokens(want, limits: dict) -> int:
-    """Strictly validate positive integer max_tokens <= cap (closes F05)."""
+def _validate_max_tokens(want, limits: dict, default_key: str = "default_max_tokens") -> int:
+    """Strictly validate positive integer max_tokens <= cap (closes F05).
+
+    ``default_key`` picks the fallback for a client that cannot express a limit.
+    The Responses route needs one: Codex CLI 0.179 sends no ``max_output_tokens``
+    at all (its request struct has no such field), so the benchmark profile
+    supplies the agreed ceiling instead of the shared 1,024 default (review C3).
+    An explicitly supplied value is always validated against the cap as before.
+    """
     cap = limits["max_tokens_cap"]
     if want is None:
-        return limits["default_max_tokens"]
+        return min(int(limits.get(default_key, limits["default_max_tokens"])), cap)
     if type(want) is not int or not 1 <= want <= cap:
         raise Refused(400, "invalid_max_tokens", f"max_tokens must be an integer between 1 and {cap}")
     return want
 
 
 def _rebuild_tool_choice(api: str, v):
+    if api == "responses":
+        # The Responses shape names the function directly, without a nested object.
+        if type(v) is str:
+            if v not in ("auto", "none", "required"):
+                raise Refused(400, "invalid_value", "unsupported tool_choice string")
+            return v
+        if type(v) is not dict:
+            raise Refused(400, "invalid_value", "invalid tool_choice")
+        _check_unknown(v, {"type", "name"}, "tool_choice")
+        if v.get("type") != "function":
+            raise Refused(400, "invalid_value", "tool_choice.type must be 'function'")
+        if type(v.get("name")) is not str or not v["name"]:
+            raise Refused(400, "invalid_value", "tool_choice.name must be a non-empty string")
+        return {"type": "function", "name": v["name"]}
     if api == "openai":
         if type(v) is str:
             if v not in ("auto", "none", "required"):
@@ -315,6 +336,36 @@ _OPENAI_NULLABLE_OPT = frozenset({
     "user", "reasoning_effort", "store",
 })
 
+# M3.6: the stateless OpenAI /v1/responses subset Codex CLI 0.179 sends. A null
+# previous_response_id is dropped; a value means stateful continuation and is refused.
+_RESPONSES_NULLABLE_OPT = frozenset({
+    "instructions", "reasoning", "text", "service_tier", "prompt_cache_key", "previous_response_id",
+})
+_RESPONSES_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
+_RESPONSES_SUMMARIES = ("auto", "concise", "detailed", "none")
+_RESPONSES_VERBOSITY = ("low", "medium", "high")
+_RESPONSES_INCLUDE = ("reasoning.encrypted_content", "output.encrypted_content")
+_RESPONSES_ROLES = ("user", "assistant", "system", "developer")
+_RESPONSES_TEXT_PARTS = ("input_text", "output_text", "text")
+_RESPONSES_SERVICE_TIERS = ("auto", "default", "flex", "priority", "scale")
+# Bounds for the shapes Codex CLI 0.179 actually sends (review C1). They stop a
+# client from turning the request into an unbounded prompt or schema dump; the
+# body-size limit still applies on top of them.
+_RESPONSES_TOOL_NAME_MAX = 64
+_RESPONSES_TOOL_TEXT_MAX = 8192
+_RESPONSES_TOOLS_MAX = 32
+_RESPONSES_TOOLS_PER_NAMESPACE = 16
+_RESPONSES_REASONING_PARTS = 16
+_RESPONSES_CLIENT_METADATA_MAX = 16
+_RESPONSES_CLIENT_METADATA_VALUE_MAX = 256
+# Codex serializes its turn state into one header-shaped metadata key. The other
+# entries are short ids, but this one grows with the turn's tool calls: a real
+# CLI 0.179 run sent 742 bytes here, which the 256-character id limit refused and
+# blocked the first request (review C1, round 2). It gets its own byte allowance,
+# far inside the 1 MiB request limit, and is still validated and dropped.
+_RESPONSES_TURN_METADATA_KEY = "x-codex-turn-metadata"
+_RESPONSES_TURN_METADATA_MAX = 8192
+
 
 def _openai_max_out(req: dict, limits: dict) -> int:
     if "max_tokens" in req and "max_completion_tokens" in req:
@@ -453,6 +504,308 @@ def rebuild_openai(req: dict, limits: dict) -> tuple[dict, int]:
          "response_format", "stream", "frequency_penalty", "presence_penalty",
          "user", "reasoning_effort", "store"),
         api="openai",
+        limits=limits,
+    ))
+    return out, max_out
+
+
+def _responses_reasoning(v, where: str) -> dict:
+    if type(v) is not dict:
+        raise Refused(400, "invalid_value", f"{where}: reasoning must be an object")
+    _check_unknown(v, {"effort", "summary"}, where)
+    out = {}
+    effort = v.get("effort")
+    if effort is not None:
+        if type(effort) is not str or effort not in _RESPONSES_EFFORTS:
+            raise Refused(400, "invalid_value", f"{where}: unsupported reasoning.effort")
+        out["effort"] = effort
+    summary = v.get("summary")
+    if summary is not None:
+        if type(summary) is not str or summary not in _RESPONSES_SUMMARIES:
+            raise Refused(400, "invalid_value", f"{where}: unsupported reasoning.summary")
+        out["summary"] = summary
+    return out
+
+
+def _responses_text(v, where: str) -> dict:
+    if type(v) is not dict:
+        raise Refused(400, "invalid_value", f"{where}: text must be an object")
+    _check_unknown(v, {"verbosity"}, where)
+    verbosity = v.get("verbosity")
+    if verbosity is None:
+        return {}
+    if type(verbosity) is not str or verbosity not in _RESPONSES_VERBOSITY:
+        raise Refused(400, "invalid_value", f"{where}: unsupported text.verbosity")
+    return {"verbosity": verbosity}
+
+
+def _responses_text_param(tool: dict, where: str, key: str, kind, limit: int | None = None):
+    """One optional bounded tool-definition field."""
+    value = tool.get(key)
+    if value is None:
+        return None
+    if type(value) is not kind:
+        raise Refused(400, "invalid_value", f"{where}.{key} must be a {kind.__name__}")
+    if limit is not None and len(value) > limit:
+        raise Refused(400, "invalid_value", f"{where}.{key} exceeds {limit} characters")
+    return value
+
+
+def _responses_tool(tool: dict, where: str, depth: int = 0) -> dict:
+    """One Responses tool definition: a function, or a namespace grouping functions.
+
+    Codex CLI 0.179 offers both shapes on the wire (review C1): a flat function
+    tool and ``{"type": "namespace", "name", "description", "tools": [...]}`` for
+    the tool groups it flattens to ``<namespace>__<name>``. Provider-side tools
+    (web search, file search, computer use), freeform/custom tools and nested
+    namespaces stay refused: the local Responses server has no chat-completions
+    counterpart for them, and silently dropping a tool the client believes it has
+    would change what is measured.
+    """
+    if type(tool) is not dict:
+        raise Refused(400, "invalid_value", f"{where}: tool definition must be an object")
+    kind = tool.get("type")
+    if kind == "namespace":
+        if depth:
+            raise Refused(400, "tool_type_not_allowed", f"{where}: nested namespaces are refused")
+        _check_unknown(tool, {"type", "name", "description", "tools"}, where)
+        name = _responses_text_param(tool, where, "name", str, _RESPONSES_TOOL_NAME_MAX)
+        if not name:
+            raise Refused(400, "invalid_value", f"{where}.name must be a non-empty string")
+        inner = tool.get("tools")
+        if type(inner) is not list or not inner or len(inner) > _RESPONSES_TOOLS_PER_NAMESPACE:
+            raise Refused(400, "invalid_value",
+                          f"{where}.tools must list between 1 and {_RESPONSES_TOOLS_PER_NAMESPACE} tools")
+        out = {"type": "namespace", "name": name,
+               "tools": [_responses_tool(t, f"{where}.tools[{j}]", depth + 1) for j, t in enumerate(inner)]}
+        description = _responses_text_param(tool, where, "description", str, _RESPONSES_TOOL_TEXT_MAX)
+        if description is not None:
+            out["description"] = description
+        return out
+    if kind != "function":
+        raise Refused(400, "tool_type_not_allowed",
+                      f"{where}: only function and namespace tools; provider-side and custom tools are refused")
+    _check_unknown(tool, {"type", "name", "description", "parameters", "strict", "defer_loading"}, where)
+    name = _responses_text_param(tool, where, "name", str, _RESPONSES_TOOL_NAME_MAX)
+    if not name:
+        raise Refused(400, "invalid_value", f"{where}.name must be a non-empty string")
+    out = {"type": "function", "name": name}
+    for key, kind_, limit in (("description", str, _RESPONSES_TOOL_TEXT_MAX),
+                              ("parameters", dict, None), ("strict", bool, None)):
+        value = _responses_text_param(tool, where, key, kind_, limit)
+        if value is not None:
+            out[key] = value
+    # defer_loading is Codex's lazy-loading hint for a deferred namespace. It is a
+    # client-side scheduling detail the server has no use for, so it is validated
+    # and dropped rather than refused or forwarded.
+    defer = tool.get("defer_loading")
+    if defer is not None and type(defer) is not bool:
+        raise Refused(400, "invalid_value", f"{where}.defer_loading must be a bool")
+    return out
+
+
+def _responses_text_parts(content, where: str) -> list[dict]:
+    if type(content) is not list or not content:
+        raise Refused(400, "invalid_content", f"{where}: content must be a non-empty part list")
+    parts = []
+    for j, part in enumerate(content):
+        pw = f"{where}[{j}]"
+        if type(part) is not dict:
+            raise Refused(400, "content_type_not_allowed", f"{pw}: content part must be an object")
+        _check_unknown(part, {"type", "text", "annotations", "logprobs"}, pw)
+        if part.get("type") not in _RESPONSES_TEXT_PARTS or type(part.get("text")) is not str:
+            raise Refused(400, "content_type_not_allowed",
+                          f"{pw}: only text parts are accepted; URL, file and image references are refused")
+        # The local server reports no logprobs on /v1/responses and emits empty
+        # annotation lists; a client replays both verbatim (review C1). They are
+        # validated as lists and dropped: neither is model input.
+        for extra in ("annotations", "logprobs"):
+            if part.get(extra) is not None and type(part[extra]) is not list:
+                raise Refused(400, "invalid_value", f"{pw}.{extra} must be a list")
+        parts.append({"type": part["type"], "text": part["text"]})
+    return parts
+
+
+def _responses_bookkeeping(item: dict, where: str) -> None:
+    """Validate the wire bookkeeping fields a stateless request carries and the
+    gateway drops (review C1). Codex replays the ``id`` and ``status`` the server
+    minted; neither is model input, and the local server keys a tool result by
+    ``call_id`` alone."""
+    for field in ("id", "status"):
+        value = item.get(field)
+        if value is not None and (type(value) is not str or not value or len(value) > 128):
+            raise Refused(400, "invalid_value", f"{where}.{field} must be a short string")
+
+
+def _responses_input_item(item: dict, where: str) -> dict:
+    """One stateless input item: message, replayed function call, its output, or reasoning.
+
+    Field sets follow the pinned Codex 0.179 request builder and the local server's
+    own Responses parser, so a real second turn replays without a refusal (C1):
+    message items carry ``id``/``status``, a namespaced call carries ``namespace``
+    (the server flattens it back to ``<namespace>__<name>``), and reasoning items
+    carry the ``content`` parts the server itself emitted.
+    """
+    if type(item) is not dict:
+        raise Refused(400, "invalid_input", f"{where}: must be an object")
+    kind = item.get("type")
+    if kind == "message":
+        _check_unknown(item, {"type", "role", "content", "id", "status"}, where)
+        _responses_bookkeeping(item, where)
+        role = item.get("role")
+        if role not in _RESPONSES_ROLES:
+            raise Refused(400, "invalid_role", f"{where}: role {role!r} not accepted")
+        return {"type": "message", "role": role, "content": _responses_text_parts(item.get("content"), where)}
+    if kind == "function_call":
+        _check_unknown(item, {"type", "id", "call_id", "name", "arguments", "status", "namespace"}, where)
+        for field in ("call_id", "name", "arguments"):
+            if type(item.get(field)) is not str:
+                raise Refused(400, "invalid_value", f"{where}.{field} must be a string")
+        _responses_bookkeeping(item, where)
+        out = {"type": "function_call", "call_id": item["call_id"],
+               "name": item["name"], "arguments": item["arguments"]}
+        namespace = item.get("namespace")
+        if namespace is not None:
+            if type(namespace) is not str or not namespace or len(namespace) > 128:
+                raise Refused(400, "invalid_value", f"{where}.namespace must be a short string")
+            out["namespace"] = namespace
+        return out
+    if kind == "function_call_output":
+        # The server consumes call_id and output only; name/namespace/id/status are
+        # replay bookkeeping and are validated then dropped.
+        _check_unknown(item, {"type", "call_id", "output", "id", "status", "name", "namespace"}, where)
+        if type(item.get("call_id")) is not str:
+            raise Refused(400, "invalid_value", f"{where}.call_id must be a string")
+        _responses_bookkeeping(item, where)
+        for field in ("name", "namespace"):
+            if item.get(field) is not None and (type(item[field]) is not str or len(item[field]) > 128):
+                raise Refused(400, "invalid_value", f"{where}.{field} must be a short string")
+        output = item.get("output")
+        rebuilt = output if type(output) is str else _responses_text_parts(output, f"{where}.output")
+        return {"type": "function_call_output", "call_id": item["call_id"], "output": rebuilt}
+    if kind == "reasoning":
+        _check_unknown(item, {"type", "id", "summary", "encrypted_content", "content", "status"}, where)
+        _responses_bookkeeping(item, where)
+        out = {"type": "reasoning"}
+        encrypted = item.get("encrypted_content")
+        if encrypted is not None:
+            if type(encrypted) is not str:
+                raise Refused(400, "invalid_value", f"{where}.encrypted_content must be a string")
+            out["encrypted_content"] = encrypted
+        for field, part_type in (("summary", "summary_text"), ("content", "reasoning_text")):
+            parts = item.get(field)
+            if parts is None:
+                continue
+            if type(parts) is not list or len(parts) > _RESPONSES_REASONING_PARTS:
+                raise Refused(400, "invalid_value",
+                              f"{where}.{field} must list at most {_RESPONSES_REASONING_PARTS} parts")
+            rebuilt = []
+            for j, part in enumerate(parts):
+                pw = f"{where}.{field}[{j}]"
+                if type(part) is not dict:
+                    raise Refused(400, "invalid_value", f"{pw}: part must be an object")
+                _check_unknown(part, {"type", "text"}, pw)
+                if part.get("type") != part_type or type(part.get("text")) is not str:
+                    raise Refused(400, "invalid_value", f"{pw}: only {part_type} is accepted")
+                rebuilt.append({"type": part_type, "text": part["text"]})
+            out[field] = rebuilt
+        return out
+    raise Refused(400, "content_type_not_allowed",
+                  f"{where}: input item type {kind!r} refused (only message, function_call, "
+                  "function_call_output and reasoning)")
+
+
+def rebuild_responses(req: dict, limits: dict) -> tuple[dict, int]:
+    """Allowlist-rebuild an OpenAI /v1/responses payload (M3.6, observed stateless subset).
+
+    Codex CLI 0.179 speaks only the Responses wire format. Stateful continuation,
+    provider-side tools and non-text content are refused; the output ceiling is
+    pinned from the same limits as every other route (ADR-0005 / ADR-0007).
+    """
+    _check_unknown(
+        req,
+        {
+            "model", "instructions", "input", "tools", "tool_choice", "parallel_tool_calls",
+            "reasoning", "text", "include", "store", "stream", "max_output_tokens",
+            "temperature", "top_p", "service_tier", "prompt_cache_key", "previous_response_id",
+            "client_metadata",
+        },
+        "request",
+    )
+    req = {k: v for k, v in req.items() if not (v is None and k in _RESPONSES_NULLABLE_OPT)}
+    if "client_metadata" in req:
+        # Codex always sends client_metadata (its originator plus optional W3C
+        # trace headers). It is client telemetry the local server does not serve,
+        # so it is validated and dropped instead of refused or forwarded (C1).
+        metadata = req["client_metadata"]
+        if type(metadata) is not dict or len(metadata) > _RESPONSES_CLIENT_METADATA_MAX:
+            raise Refused(400, "invalid_value",
+                          f"client_metadata must be an object of at most {_RESPONSES_CLIENT_METADATA_MAX} pairs")
+        for key, value in metadata.items():
+            if type(key) is not str or not key or len(key) > 64 or type(value) is not str:
+                raise Refused(400, "invalid_value", "client_metadata keys and values must be strings")
+            if key == _RESPONSES_TURN_METADATA_KEY:
+                if len(value.encode("utf-8")) > _RESPONSES_TURN_METADATA_MAX:
+                    raise Refused(400, "invalid_value",
+                                  f"client_metadata {key} exceeds {_RESPONSES_TURN_METADATA_MAX} bytes")
+            elif len(value) > _RESPONSES_CLIENT_METADATA_VALUE_MAX:
+                raise Refused(400, "invalid_value",
+                              f"client_metadata entries must be short strings (at most "
+                              f"{_RESPONSES_CLIENT_METADATA_VALUE_MAX} characters)")
+    if "max_output_tokens" in req and req["max_output_tokens"] is None:
+        raise Refused(400, "invalid_max_tokens", "max_output_tokens must not be null")
+    # Codex 0.179 has no per-call output-token setting, so the profile ceiling
+    # (responses_default_max_tokens) applies before anything is reserved (C3).
+    max_out = _validate_max_tokens(req.get("max_output_tokens"), limits,
+                                   default_key="responses_default_max_tokens")
+    if "previous_response_id" in req:  # a null was dropped; a value means stateful continuation
+        raise Refused(400, "invalid_value",
+                      "previous_response_id must be null: stateful continuation is not supported")
+    if "service_tier" in req and (type(req["service_tier"]) is not str
+                                  or req["service_tier"] not in _RESPONSES_SERVICE_TIERS):
+        raise Refused(400, "invalid_value", "unsupported service_tier")
+    if "prompt_cache_key" in req and (type(req["prompt_cache_key"]) is not str
+                                      or not req["prompt_cache_key"]):
+        raise Refused(400, "invalid_value", "prompt_cache_key must be a non-empty string")
+
+    raw_input = req.get("input")
+    if type(raw_input) is not list or not raw_input:
+        raise Refused(400, "invalid_input", "input must be a non-empty list of items")
+    out = {"input": [_responses_input_item(i, f"input[{n}]") for n, i in enumerate(raw_input)]}
+    if "instructions" in req:
+        if type(req["instructions"]) is not str:
+            raise Refused(400, "invalid_value", "instructions must be a string")
+        out["instructions"] = req["instructions"]
+
+    tools = req.get("tools", [])
+    if type(tools) is not list:
+        raise Refused(400, "invalid_value", "tools must be a list")
+    if len(tools) > _RESPONSES_TOOLS_MAX:
+        raise Refused(400, "invalid_value", f"at most {_RESPONSES_TOOLS_MAX} tools may be offered")
+    if tools:
+        out["tools"] = [_responses_tool(t, f"tools[{n}]") for n, t in enumerate(tools)]
+
+    if "include" in req:
+        include = req["include"]
+        if (type(include) is not list
+                or any(type(x) is not str or x not in _RESPONSES_INCLUDE for x in include)):
+            raise Refused(400, "invalid_value", "include must list supported response fields only")
+        if include:
+            out["include"] = list(include)
+
+    if "reasoning" in req:
+        reasoning = _responses_reasoning(req["reasoning"], "reasoning")
+        if reasoning:
+            out["reasoning"] = reasoning
+    if "text" in req:
+        text = _responses_text(req["text"], "text")
+        if text:
+            out["text"] = text
+
+    out.update(_validate_scalar_params(
+        req,
+        ("tool_choice", "temperature", "top_p", "parallel_tool_calls", "stream", "store"),
+        api="responses",
         limits=limits,
     ))
     return out, max_out
@@ -629,9 +982,11 @@ def scan_and_redact_body(
             return [walk(item) for item in node]
         if type(node) is dict:
             cleaned = {walk(k): walk(v) for k, v in node.items()}
-            content = cleaned.get("content")
-            if type(content) is list and len(content) > 1:
-                redact_split_content(content)
+            # Re-scan every multi-part text array (Chat/Anthropic content & system,
+            # Responses message.content, function_call_output.output, reasoning.summary).
+            for parts in cleaned.values():
+                if type(parts) is list and len(parts) > 1:
+                    redact_split_content(parts)
             return cleaned
         return node
 
@@ -735,8 +1090,41 @@ def provider_details(ev) -> dict:
     return out
 
 
+def responses_finish_reasons(status, output=None, incomplete_details=None, tool_call_seen: bool = False) -> list[str]:
+    """Map a terminal Responses state onto the finish-reason vocabulary the engine counts.
+
+    The local server reports ``status: incomplete`` exactly when the generation was
+    cut by ``max_output_tokens`` (and carries the usage either way), while a tool
+    call keeps ``status: completed``. Its metrics count ``requests_stop_total``,
+    ``requests_tool_calls_total`` and ``requests_length_total``, so the host ledger
+    must derive the same three names instead of recording the raw status (review
+    C4: a status counted as a finish reason left every call unsettled). A stream
+    that never terminalled yields no reason and stays unresolved.
+    """
+    if status == "incomplete" or (type(incomplete_details) is dict
+                                  and incomplete_details.get("reason") == "max_output_tokens"):
+        return ["length"]
+    if status != "completed":
+        return []
+    if tool_call_seen or any(type(i) is dict and i.get("type") == "function_call" for i in output or ()):
+        return ["tool_calls"]
+    return ["stop"]
+
+
+def _responses_usage_details(u) -> dict:
+    """Bounded cache/reasoning counters from a Responses usage object. Never content."""
+    out = {}
+    if type(u) is not dict:
+        return out
+    for part, key in (("input_tokens_details", "cached_tokens"), ("output_tokens_details", "reasoning_tokens")):
+        d = u.get(part)
+        if type(d) is dict and _is_nonneg_int(d.get(key)):
+            out[key] = d[key]
+    return out
+
+
 class StreamSniffer:
-    """Incrementally extracts usage and tool-call intents from OpenAI or Anthropic SSE chunks."""
+    """Incrementally extracts usage and tool-call intents from OpenAI, Responses or Anthropic SSE chunks."""
 
     def __init__(self, api: str):
         self.api = api
@@ -746,6 +1134,8 @@ class StreamSniffer:
         self.has_out = False
         self.saw_done = False
         self.saw_first_token = False
+        self.saw_tool_call = False
+        self.status = ""  # Responses terminal status, kept apart from self.finish (C4)
         self.tools: dict[int, list[str]] = {}
         self.finish: list[str] = []
         self.details: dict = {}  # provider_details() of OpenAI events, finish reasons in self.finish
@@ -799,6 +1189,65 @@ class StreamSniffer:
                                 slot[0] = str(fn["name"])
                             if fn.get("arguments"):
                                 slot[1] += str(fn["arguments"])
+        elif self.api == "responses":
+            kind = ev.get("type")
+            if kind in ("response.completed", "response.incomplete"):
+                # Both terminal events carry the usage inside the response; the
+                # server also reports usage for a length-cut reply, so dropping
+                # it would leave a settled call unresolved (review C4).
+                resp_obj = ev.get("response") if type(ev.get("response")) is dict else {}
+                u = ev.get("usage") if type(ev.get("usage")) is dict else resp_obj.get("usage")
+                if (type(u) is dict and _is_nonneg_int(u.get("input_tokens"))
+                        and _is_nonneg_int(u.get("output_tokens"))):
+                    self.usage = {"in": u["input_tokens"], "out": u["output_tokens"]}
+                    self.has_in = True
+                    self.has_out = True
+                self.details.update(_responses_usage_details(u))
+                status = resp_obj.get("status")
+                self.status = status[:32] if type(status) is str else (
+                    "incomplete" if kind == "response.incomplete" else "completed")
+                output = resp_obj.get("output")
+                if type(output) is list:
+                    for idx, item in enumerate(output):
+                        if type(item) is dict and item.get("type") == "function_call":
+                            self.saw_tool_call = True
+                            slot = self.tools.setdefault(idx, ["", ""])
+                            if type(item.get("name")) is str and not slot[0]:
+                                slot[0] = item["name"]
+                            if type(item.get("arguments")) is str and not slot[1]:
+                                slot[1] = item["arguments"]
+                self.finish = responses_finish_reasons(
+                    self.status, output if type(output) is list else None,
+                    resp_obj.get("incomplete_details"), tool_call_seen=self.saw_tool_call)
+                self.saw_done = True
+            elif kind == "response.failed":
+                # Terminal without a usage record: GW-4 keeps the reservation ambiguous.
+                self.status = "failed"
+            elif kind in ("response.output_item.added", "response.output_item.done"):
+                item = ev.get("item")
+                if type(item) is dict and item.get("type") == "function_call":
+                    self.saw_first_token = True
+                    self.saw_tool_call = True
+                    slot = self.tools.setdefault(int(ev.get("output_index", 0)), ["", ""])
+                    if type(item.get("name")) is str and not slot[0]:
+                        slot[0] = item["name"]
+                    if kind == "response.output_item.done" and type(item.get("arguments")) is str and not slot[1]:
+                        slot[1] = item["arguments"]
+            elif kind == "response.function_call_arguments.delta":
+                slot = self.tools.setdefault(int(ev.get("output_index", 0)), ["", ""])
+                if type(ev.get("delta")) is str:
+                    slot[1] += ev["delta"]
+            elif kind == "response.function_call_arguments.done":
+                self.saw_first_token = True
+                self.saw_tool_call = True
+                slot = self.tools.setdefault(int(ev.get("output_index", 0)), ["", ""])
+                if type(ev.get("arguments")) is str and not slot[1]:
+                    slot[1] = ev["arguments"]
+            elif kind in ("response.output_text.delta", "response.reasoning_text.delta",
+                          "response.reasoning_summary_text.delta"):
+                # Reasoning deltas (Radiance and OpenAI summary streams) count as first output.
+                if ev.get("delta"):
+                    self.saw_first_token = True
         else:
             kind = ev.get("type")
             if kind == "message_start":
@@ -833,6 +1282,11 @@ class StreamSniffer:
 def calls_from_body(api: str, body: dict) -> list[tuple[str, str]]:
     out = []
     if type(body) is not dict:
+        return out
+    if api == "responses":
+        for item in body.get("output") or []:
+            if type(item) is dict and item.get("type") == "function_call":
+                out.append((str(item.get("name") or ""), str(item.get("arguments") or "")))
         return out
     if api == "openai":
         for ch in body.get("choices") or []:
@@ -1485,9 +1939,9 @@ class _DataPlane(BaseHTTPRequestHandler):
     def _read_request(self, ctx: dict) -> tuple[str, dict, dict]:
         """Authenticate before reading a bounded body, closing on unread bytes."""
         route = self.path.rstrip("/")
-        api = "openai" if route.endswith("/chat/completions") else (
-            "anthropic" if route.endswith("/messages") else None
-        )
+        api = ("openai" if route.endswith("/chat/completions") else
+               "responses" if route.endswith("/responses") else
+               "anthropic" if route.endswith("/messages") else None)
         if api is None:
             self.close_connection = True
             raise Refused(404, "not_found", "unknown route")
@@ -1531,7 +1985,7 @@ class _DataPlane(BaseHTTPRequestHandler):
 
     def _prepare_body(self, api: str, req: dict, real_model: str, st: dict, ctx: dict) -> tuple[bytes, int]:
         """Rebuild, scan and bound the exact bytes that will be sent upstream."""
-        rebuild = rebuild_openai if api == "openai" else rebuild_anthropic
+        rebuild = {"openai": rebuild_openai, "responses": rebuild_responses, "anthropic": rebuild_anthropic}[api]
         body, max_out = rebuild(req, self.svc.limits)
         if self.svc.config.get("benchmark_sampling"):
             body.update(BENCHMARK_SAMPLING)
@@ -1539,7 +1993,10 @@ class _DataPlane(BaseHTTPRequestHandler):
         # pinning on or off; None means the server default applied.
         ctx.update({"gen_ai.request." + k: body.get(k) for k in
                     ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
-        body["max_tokens"] = max_out
+        if api == "responses":
+            body["max_output_tokens"] = max_out
+        else:
+            body["max_tokens"] = max_out
         if api == "openai" and body.get("stream"):
             body["stream_options"] = {"include_usage": True}
         body["model"] = real_model
@@ -1557,9 +2014,9 @@ class _DataPlane(BaseHTTPRequestHandler):
                     and any(f["type"] != "platform_key" for f in findings)):
                 raise Refused(403, "dlp_blocked", "request contains secrets")
 
-        n_msgs = len(cleaned_body.get("messages") or [])
+        n_items = len(cleaned_body.get("input") or cleaned_body.get("messages") or [])
         if self.svc.config.get("budget_mode", "hard") == "hard":
-            in_bound = len(out_bytes) + 16 * n_msgs
+            in_bound = len(out_bytes) + 16 * n_items
         else:
             in_bound = max(1, len(out_bytes) // 3)
         return out_bytes, in_bound + max_out
@@ -1607,7 +2064,8 @@ class _DataPlane(BaseHTTPRequestHandler):
                  st: dict) -> tuple[http.client.HTTPConnection, str]:
         """Connect to the approved route with no fallback."""
         if "pi_socket" in up:
-            if api != "openai" or upstream_name != "local" or "Authorization" in hdrs or "x-api-key" in hdrs:
+            if (api not in ("openai", "responses") or upstream_name != "local"
+                    or "Authorization" in hdrs or "x-api-key" in hdrs):
                 raise Refused(503, "upstream_unavailable", "invalid lab route")
             conn = _UnixHTTPConnection(up["pi_socket"], self.svc.limits["upstream_timeout_s"])
             base_path = "/v1"
@@ -1639,7 +2097,8 @@ class _DataPlane(BaseHTTPRequestHandler):
         """After a send attempt, transport failures leave usage ambiguous."""
         try:
             call.sent = True
-            path = base_path + ("/chat/completions" if api == "openai" else "/messages")
+            path = base_path + {"openai": "/chat/completions", "responses": "/responses",
+                                "anthropic": "/messages"}[api]
             conn.request("POST", path, body=body, headers=headers)
             call.ctx["upstream_dispatched"] = True
             resp = conn.getresponse()
@@ -1707,7 +2166,20 @@ class _DataPlane(BaseHTTPRequestHandler):
                     api, rb, reply.status
                 )
                 reply.calls = calls_from_body(api, rb)
-                reply.details = provider_details(rb) if api == "openai" else {}
+                if api == "openai":
+                    reply.details = provider_details(rb)
+                elif api == "responses":
+                    # A buffered JSON reply must record the same finish reasons the
+                    # SSE path derives, or the guest audit and the engine counters
+                    # disagree (review C4-R: JSON rows omitted them entirely).
+                    status = rb.get("status")
+                    output = rb.get("output")
+                    reply.details = dict(
+                        _responses_usage_details(rb.get("usage")),
+                        finish_reasons=responses_finish_reasons(
+                            status[:32] if type(status) is str else "",
+                            output if type(output) is list else None,
+                            rb.get("incomplete_details"))[:8])
         except (ValueError, UnicodeDecodeError):
             pass
         reply.data = data

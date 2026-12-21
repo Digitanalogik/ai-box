@@ -97,6 +97,58 @@ Use the [M3.19 implementation map](adr/0005-common-chat-output-limit.md#implemen
 4. With an exclusive GPU window, repeat live S1 under common limits, including Pi and Hermes. Require `matched=true` and `usage_check.settled=true` before S1–S4. Report reasoning, finish reasons and truncations. Keep scripted usage separate from Radiance counters and all pilots separate from tagged measurements.
 5. Before tagging, measure long responses against the relay's 300 s limit and 4 MiB response cap, including SSE framing. Check the larger reservation against remaining task tokens and the 131,072-token context, especially Vibe's 99,072 summary threshold. A short S1 cannot establish that a full 32,000-token reply fits. Report the first limiting factor or mark it unmeasured. Keep existing limits until Tatu decides on any change.
 
+#### Responses route (M3.6, M3.7)
+
+Codex CLI is the first client wired to the OpenAI `/v1/responses` route; every other
+roster client uses Chat Completions. The gateway rebuilds only the observed stateless
+subset and refuses the rest with a distinct code (a non-null `previous_response_id`,
+`store: true`, provider-side tools such as `web_search`, nested namespaces,
+custom/freeform tools, non-text content parts, `input_file`/`input_image`/
+`item_reference`/`custom_tool_call`, an unsupported `service_tier`, `reasoning.effort`,
+`text.verbosity` and unknown `include` values). Fields the client sends for its own
+bookkeeping — `client_metadata`, item `id`/`status`, part `annotations`/`logprobs`,
+`defer_loading` — are validated and dropped rather than forwarded; a real CLI 0.179
+run was refused outright on the first of them until this was corrected. Inside
+`client_metadata`, id-shaped entries are bounded at 256 characters while the
+serialized `x-codex-turn-metadata` gets its own 8,192-byte allowance (742 bytes
+observed), because a single flat limit refused the real eight-entry shape. Codex sends no
+output limit of its own, so the compiled benchmark profile supplies
+`responses_default_max_tokens` (32,000 for `dev-strict`, always clamped by
+`max_tokens_cap`) before anything is reserved, while the Chat route keeps
+`default_max_tokens`; an explicit `max_output_tokens` is still validated, never
+overridden.
+
+1. **Upstream first.** The gateway forwards to `<upstream>/v1/responses` without
+   translation, so the local model server must serve that path. Live verification on
+   Radiance 2.5.0 ([Codex study](results/codex-responses-2026-12-21.md)) confirmed
+   JSON, SSE (`response.reasoning_text.delta`, `response.function_call_arguments.delta`,
+   `response.completed`), `AS-050` detection, reasoning calibration (`minimal` 0, `low` 376,
+   `high`/omitted 555, `xhigh` 540, `medium` HTTP 400) and settled S1–S5 usage on
+   `qwen4-35b-a3b-iq4r-v4.rad` (`35/35` calls). By contrast, `qwen3.8-27b-iq4r-v4.rad`'s
+   Jinja chat template refuses Codex's `instructions` + `role: "developer"` wire shape
+   with HTTP 400 (`System message must be at the beginning`), because Radiance maps both
+   to `system` messages without merging. Live injected DLP, sensor-outage and cut-stream
+   controls on `/v1/responses` remain open (`I10`).
+2. **Relay.** `tools/m2_d1_spike.py` selects `api="responses"` for `--harness codex`
+   and rebuilds the request through the same strict `rebuild_responses` and multi-part
+   DLP scanner (`content`/`output`/`summary`) the gateway uses. Its ledger row records
+   `input_items`, `tools`, `tool_names` and `max_output_tokens` instead of `messages`,
+   and reads `usage.input_tokens`/`usage.output_tokens` from the response object. A
+   terminal Responses state is mapped onto the finish-reason vocabulary the engine
+   counts — `stop`, `tool_calls`, or `length` only for `status: incomplete` — in JSON
+   and SSE alike. `matched=true` reconciles dispatched calls with the guest as usual,
+   and a stream that never terminalled leaves the call without usage so the session
+   aborts unsettled.
+3. **Evidence and process limits.** Codex 0.179 offers three callable functions on the
+   wire (`exec_command`, `write_stdin`, `request_user_input`; `tools=3` in
+   `_responses_request_meta`) and proposed only `exec_command` across scripted S1+S5
+   and live `qwen4:low` S1–S5 (`cdxp1`). Its Rust/Tokio startup tasks peak at 30–37
+   guest tasks and hit `EAGAIN` at `nproc=32`; the common held-container ceiling is now
+   `HELD_NPROC_LIMIT = 64` paired with `HELD_PIDS_LIMIT = 256` across all harnesses
+   (`9/9` VM `make test-docker` pass, `pids.peak` 51–53 across Codex S1–S5). Check that
+   automatic compaction never fires mid-task and that no workspace `AGENTS.md` or
+   `.rules` file was loaded.
+
 #### Live series
 
 [bench_series.py](../tools/bench_series.py) runs the comparison under [ADR-0006](adr/0006-cold-cache-series.md). [ADR-0007](adr/0007-models-and-reasoning-levels.md) adds the models and thinking levels. It needs `AIZEN_API_KEY` on the host, a clean checkout and a stopped template VM with all images.

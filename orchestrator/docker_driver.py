@@ -71,9 +71,14 @@ from policy.profiles.compiler import Artifact, compile_profile, verify_profile
 DEFAULT_IMAGE = "agent-sandbox/base:dev"
 DEFAULT_VERIFIER_IMAGE = "agent-sandbox/verifier:dev"
 DEFAULT_STATE_DIR = Path("out/sandbox-state")
-# L2: under runsc, --pids-limit counts the Sentry's host tasks, so about 50 sandboxed processes end the
-# sandbox. RLIMIT_NPROC turns a burst into EAGAIN instead. Pi passed a full suite at 32 and hung at 8.
-HELD_NPROC_LIMIT = 32
+# L2 / M3.7: under runsc, --pids-limit counts the Sentry's host tasks (~27 at rest plus ~2 per
+# sandboxed process/thread), so RLIMIT_NPROC turns a fork burst into EAGAIN before the Sentry hits
+# its host pids cap or the 512 MiB memory ceiling. Codex 0.179 (Rust/Tokio) peaks at 30-37 guest
+# tasks on startup and hit EAGAIN at nproc=32; measured under runsc, nproc=64 with --pids-limit 256
+# stops a 100-child fork burst cleanly at 62 children (pids.peak=155) without AS-090 or OOM, while
+# keeping one equal limit across every benchmark harness.
+HELD_NPROC_LIMIT = 64
+HELD_PIDS_LIMIT = 256
 DEFAULT_MODES = ("benign", "streaming", "secret_leak", "prompt_injection", "boundary_probe")
 DATA_CLASS_PROFILES = {
     "synthetic": "benchmark-unarmed",
@@ -789,7 +794,7 @@ class DockerCLI:
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges:true",
             "--user", f"{spec.uid}:{spec.gid}",
-            "--pids-limit", "128",
+            "--pids-limit", str(HELD_PIDS_LIMIT),
             "--ulimit", f"nproc={HELD_NPROC_LIMIT}:{HELD_NPROC_LIMIT}",
             "--memory", "512m",
             "--cpus", "2",
@@ -1090,6 +1095,14 @@ class DockerOrchestrator:
         )
         gw_cfg["limits"]["default_max_tokens"] = min(
             int(gw_cfg["limits"]["default_max_tokens"]),
+            gw_cfg["limits"]["max_tokens_cap"],
+        )
+        # Codex CLI 0.179 has no per-call output-token setting, so the benchmark
+        # Responses path takes the profile's agreed ceiling before anything is
+        # reserved (review C3). A stricter profile stays stricter through the same
+        # min(); the Chat route keeps reading default_max_tokens unchanged.
+        gw_cfg["limits"]["responses_default_max_tokens"] = min(
+            int(profile_data["max_tokens"]),
             gw_cfg["limits"]["max_tokens_cap"],
         )
         if mock_url is not None:
