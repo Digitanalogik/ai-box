@@ -19,4 +19,6 @@ The client's container has always had 512 MiB, a number written into the driver.
 
 LB1 and the Codex matrix ran with 512 MiB and stay valid. Their files have no field for the limit, and reports read them as 512 MiB.
 
+A task that the kernel ends at this limit is a failed task with the reason `memory limit`, like the call and token limits. It is not repeated. Otherwise a series could repeat it until one attempt passes, and the report would hide that the limit is too small.
+
 A limit is not a requirement. A forecast needs the memory that a client really uses, plus what the sandbox around it costs ([study](../results/claude-code-design-2026-12-22.md)).

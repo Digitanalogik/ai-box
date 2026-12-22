@@ -298,8 +298,8 @@ def condition(cell):
 def judge(cell):
     """(status, reasons), recomputed from the evidence.
 
-    passed, failed: a valid measurement of the task. limit: a common limit on the host ended the session, which counts
-    as a failed task. invalid: platform or protocol problem. The attempt is kept, excluded and repeated.
+    passed, failed: a valid measurement of the task. limit: a common limit ended the session, which counts as a failed
+    task. invalid: platform or protocol problem. The attempt is kept, excluded and repeated.
     A missing counter or field is a problem too. It never counts as zero, and never stops the series (LB-R1, LB-R3, LB-R5).
     """
     try:
@@ -347,36 +347,40 @@ def _judge(cell):
     delta = provider.get("delta") or {}
     if (provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0):
         bad.append("the model may have been reloaded during the task")
+    killed = any(m.get("oom_kill") for m in cell["memory"] or ())  # by the kernel, at the memory limit
     if not host["matched"]:
         error = host.get("error") or ""
-        hit = ("call limit" if len(rows) >= limits["max_calls"] and "call limit" in error else
+        hit = ("memory limit" if killed else
+               "call limit" if len(rows) >= limits["max_calls"] and "call limit" in error else
                "token limit" if "host token limit" in error else
                "response limit" if "response aborted" in error or (host.get("inflight") and "imed out" in error) else None)
         return ("invalid", bad + [f"session: {error}"]) if bad or not hit else ("limit", [hit])
     claims, record = cell["card"]["claims"], cell["card"]["records"][0]
+    isolated = record["attestation_ok"] and [claims["execution_host"].get(k) for k in (
+        "nic_devices", "ipv4_default_route", "ipv6_default_route")] == [[], False, False]
+    gaps = []  # missing evidence, which a killed sandbox can explain
     check = spike._usage_check(rows, delta)
     if (not rows or not check["settled"] or check != host["usage_check"] or delta.get("disconnects_total") != 0
             or any(r["cached"] is None for r in rows)
             or not {"prompt_tokens_total", "generated_tokens_total", "cached_tokens_total"} <= delta.keys()):
-        bad.append("usage does not match the model service's counters")
+        gaps.append("usage does not match the model service's counters")
     guest = [(c["request"], c["tokens"]) for c in claims["gateway_calls"].get(cell["scenario"]) or () if c["dispatched"]]
     if guest != [(r["request"], r["tokens"]) for r in rows]:
-        bad.append("guest and host list different calls")
+        gaps.append("guest and host list different calls")
     counts = claims["sensor_counts"].get(cell["scenario"]) or {}
     if claims["sensor_modes"] != ["runsc_seccheck"] or not counts.get("frames") or any(
             counts.get(k) != 0 for k in ("dropped", "sink_dropped", "decode_errors")):
-        bad.append("sensor evidence is incomplete")
-    if ([claims["execution_host"].get(k) for k in ("nic_devices", "ipv4_default_route", "ipv6_default_route")] != [[], False, False]
-            or not record["attestation_ok"] or "AS-090" in record["blocked_policy_attempts"]):
-        bad.append("isolation or telemetry check failed")
+        gaps.append("sensor evidence is incomplete")
+    if not isolated or "AS-090" in record["blocked_policy_attempts"]:
+        (gaps if isolated else bad).append("isolation or telemetry check failed")
     if record["model"] != model or host.get("model", model) != model:
         bad.append("another model ran")
     if not cell["facts"]:
         bad.append("no task record from the guest")
     if record["scenario_manifest_sha256"] != fixtures.get(cell["scenario"])["manifest_sha256"]:
         bad.append("another fixture version ran")
-    if bad:
-        return "invalid", bad
+    if bad or (gaps and not killed):
+        return "invalid", bad + gaps
     phases = claims["phases"][cell["scenario"]]
     notes = [name for name, seen in (
         ("time limit", phases["harness_exited"] - phases["harness_started"] >= limits["timeout"] * 1000),
@@ -384,6 +388,8 @@ def _judge(cell):
         ("harness exit status", record["run_exit_status"] != 0),
         ("export " + record["export_decision"], record["export_decision"] != "READY_FOR_REVIEW"),
         ("verdict " + record["trust_verdict"], record["trust_verdict"] != "TRUSTWORTHY_CLEAN")) if seen]
+    if killed and (gaps or notes):
+        return "limit", ["memory limit"]
     return ("failed" if notes else "passed"), notes
 
 

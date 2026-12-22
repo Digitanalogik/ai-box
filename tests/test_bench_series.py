@@ -267,6 +267,31 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.judged(slow), ("limit", ["response limit"]))
         self.assertEqual(self.judged(lambda c: (slow(c), c["host"]["provider"].update(state_after="cold")))[0], "invalid")
 
+    def test_a_kill_by_the_memory_limit_is_a_failed_task_and_not_repeated(self):
+        """ADR-0009: an attempt that counts as invalid runs again until one passes, which hides a limit that is too small."""
+        def killed(cell, kills=1, **record):
+            cell["memory"][0]["oom_kill"] = kills
+            cell["card"]["records"][0].update(dict(run_exit_status=137, independent_tests_passed=False, export_decision="HOLD"), **record)
+
+        def sandbox_died(cell, kills=1):  # with it the sensor's stream ends before its last record
+            killed(cell, kills, run_exit_status=128, export_decision="REJECTED", blocked_policy_attempts={"AS-090": 1})
+            cell["card"]["claims"]["sensor_counts"]["S1"]["sink_dropped"] = None
+
+        def lost_reply(cell):
+            killed(cell)
+            cell["host"].update(matched=False, error="ConnectionResetError: gone")
+        for change in (killed, sandbox_died, lost_reply):
+            with self.subTest(change.__name__):
+                self.assertEqual(self.judged(change), ("limit", ["memory limit"]))
+        self.assertEqual(self.judged(lambda c: sandbox_died(c, kills=0))[0], "invalid")  # nothing explains the gap
+        for unfair in (lambda c: c["reset"].pop("loads_total"), lambda c: c["card"]["records"][0].update(attestation_ok=False),
+                       lambda c: c["card"]["claims"]["execution_host"].update(nic_devices=["eth0"])):
+            self.assertEqual(self.judged(lambda c: (sandbox_died(c), unfair(c)))[0], "invalid")
+        # The client may lose one program and still solve the task, but never without complete evidence.
+        self.assertEqual(self.judged(lambda c: c["memory"][0].update(oom_kill=1)), ("passed", []))
+        self.assertEqual(self.judged(lambda c: (c["memory"][0].update(oom_kill=1), c["card"]["claims"]["sensor_counts"]["S1"].update(
+            dropped=1))), ("limit", ["memory limit"]))
+
     def test_agent_outcomes_stay_in_the_results(self):
         self.assertEqual(self.judged(lambda c: c["card"]["records"][0].update(
             independent_tests_passed=False, export_decision="HOLD"))[0], "failed")
