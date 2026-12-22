@@ -337,6 +337,87 @@ class _RouteTestCase(unittest.TestCase):
                          {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}, raw)
 
 
+class SplitSecretTests(_RouteTestCase):
+    """I1, I6: a request is one text for whoever receives it, so a secret split over two of its messages is still sent."""
+    sandbox = "sbx-split"
+
+    @staticmethod
+    def _requests(a, b):
+        """The same two halves in every place where one text of a request can follow another."""
+        def said(role, content):
+            return {"role": role, "content": content}
+
+        def result(name, text):
+            return {"type": "tool_result", "tool_use_id": name, "content": text}
+
+        def item(text):
+            return {"type": "message", **said("user", [{"type": "input_text", "text": text}])}
+
+        def output(name, text):
+            return {"type": "function_call_output", "call_id": name, "output": text}
+        calls = said("assistant", [{"type": "tool_use", "id": name, "name": "Bash", "input": {}} for name in ("toolu_1", "toolu_2")])
+        chat_calls = {"role": "assistant", "content": None, "tool_calls": [
+            {"id": name, "type": "function", "function": {"name": "bash", "arguments": "{}"}} for name in ("call_1", "call_2")]}
+        go = said("user", "go")
+        for name, messages in (
+                ("two messages", [go, said("user", a), said("user", b), go]),
+                ("system prompt and first message", [said("system", a), said("user", b), go]),
+                ("two tool results", [go, chat_calls, {"role": "tool", "tool_call_id": "call_1", "content": a},
+                                      {"role": "tool", "tool_call_id": "call_2", "content": b}])):
+            yield "chat, " + name, "/v1/chat/completions", {"messages": messages}
+        for name, body in (
+                ("two items", {"input": [item("go"), item(a), item(b), item("go")]}),
+                ("instructions and first item", {"instructions": a, "input": [item(b)]}),
+                ("two tool results", {"input": [output("call_1", a), output("call_2", b)]})):
+            yield "responses, " + name, "/v1/responses", body
+        for name, body in (
+                ("two messages", {"messages": [go, said("user", a), said("user", b), go]}),
+                ("system prompt and first message", {"system": a, "messages": [said("user", b), go]}),
+                ("message and reminder", {"messages": [said("user", a), said("system", b)]}),
+                ("two tool results", {"messages": [go, calls, said("user", [result("toolu_1", a), result("toolu_2", b)])]}),
+                ("tool result and text", {"messages": [go, calls, said("user", [result("toolu_1", "ok"), result("toolu_2", a), {"type": "text", "text": b}])]}),
+                ("text and tool input", {"messages": [go, said("assistant", [{"type": "text", "text": a}, {
+                    "type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": b}}]), said("user", [result("toolu_1", "ok")])]})):
+            yield "messages, " + name, "/v1/messages", {"max_tokens": 64, **body}
+
+    def test_a_secret_split_over_two_texts_is_refused(self):
+        for halves in (("key AKIA", "IOSFODNN7EXAMPLE."), ("AKIA", "IOSFODNN7EXAMPLE"),  # the texts around it can end in a letter
+                       ("-----BEGIN RSA", "PRIVATE KEY-----"), ("secret_access_key =", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
+                       ("some words " * 50 + "AKIA", "IOSFODNN7EXAMPLE" + " and more" * 50)):
+            for name, route, body in self._requests(*halves):
+                with self.subTest(case=name, half=halves[0]):
+                    status, raw = self._post({"model": "coder", **body}, route)
+                    self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"), raw)
+                    self.assertEqual(len(self.svc.audit_events[-1]["dlp.findings"]), 1)
+        self.assertEqual(self.upstream.count, 0)
+
+    def test_a_secret_split_over_more_texts_is_refused(self):
+        for pieces in (("key:", "AKIA", "IOSF", "ODNN7", "EXAMPLE", "."), ("go", "-----BEGIN", "RSA", "PRIVATE", "KEY-----", "go")):
+            said = [{"role": "user", "content": text} for text in pieces]
+            for route in ("/v1/chat/completions", "/v1/messages"):
+                with self.subTest(route=route, first=pieces[1]):
+                    self.assertEqual(self._post({"model": "coder", "max_tokens": 64, "messages": said}, route)[0], 403)
+
+    def test_a_split_platform_key_is_removed_and_the_rest_is_sent(self):
+        for name, route, body in self._requests("env " + self.key[:12], self.key[12:] + " tail"):
+            with self.subTest(case=name):
+                status, raw = self._post({"model": "coder", **body}, route)
+                self.assertEqual(status, 200, raw)
+                sent = self.upstream.bodies[-1].decode("utf-8")
+                self.assertNotIn(self.key[:12], sent)
+                self.assertNotIn(self.key[12:], sent)
+                self.assertEqual(sent.count("[REDACTED]"), 2)
+
+    def test_texts_that_only_stand_next_to_each_other_are_no_secret(self):
+        """Labels such as the role do not separate two texts. Another text does, and a whole word at each end too."""
+        for halves in (("key AKIA.", "IOSFODNN7EXAMPLE"), ("the prefix is sk-sbx-", "short"), ("ASIA", "Total: 12")):
+            for name, route, body in self._requests(*halves):
+                with self.subTest(case=name, half=halves[0]):
+                    status, raw = self._post({"model": "coder", **body}, route)
+                    self.assertEqual(status, 200, raw)
+                    self.assertNotIn("[REDACTED]", self.upstream.bodies[-1].decode("utf-8"))
+
+
 class MessagesRouteTests(_RouteTestCase):
     """M3.8 step 1: DLP, accounting and refusals on /v1/messages (docs/results/claude-code-design-2026-12-22.md)."""
     route, sandbox = "/v1/messages", "sbx-msg"

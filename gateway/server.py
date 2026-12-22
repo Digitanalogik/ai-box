@@ -14,6 +14,7 @@ Single inference pipe for isolated sandboxes:
 Standard library only.
 """
 import argparse
+import bisect
 import collections
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -935,6 +936,27 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
     return out, max_out
 
 
+CONVERSATION = ("system", "instructions", "messages", "input")  # the fields of the three protocols, in reading order
+LABELS = frozenset(("type", "role", "id", "name", "tool_use_id", "tool_call_id", "call_id", "status"))  # they separate no texts
+
+
+def _texts(node, keys):
+    """(container, key) of every text below these keys, in order."""
+    for key in keys:
+        value = node[key]
+        if type(value) in (dict, list):
+            yield from _texts(value, value if type(value) is dict else range(len(value)))
+        elif type(value) is str and key not in LABELS:
+            yield node, key
+
+
+def _edges(text, words=4):
+    """The first and last words of a text. No secret of DLP_PATTERNS has more, so one that crosses the border to the
+    next text lies within them ("-----BEGIN RSA PRIVATE KEY-----"). A key or token is one word, however long."""
+    head, tail = text.split(None, words), text.rsplit(None, words)
+    return text if len(head) <= words else text[:len(text) - len(head[-1])] + text[len(tail[0]):]
+
+
 def scan_and_redact_body(
     obj,
     *,
@@ -942,44 +964,46 @@ def scan_and_redact_body(
     log_content: bool = False,
 ) -> tuple[object, list[dict], int]:
     """Recursively scan decoded strings (keys + values, defeating JSON escape & key smuggling)
-    and unconditionally redact sk-sbx-... platform keys."""
+    and unconditionally redact sk-sbx-... platform keys. Then scan the texts of the conversation as one."""
     findings: list[dict] = []
     redacted_count = 0
 
-    def redact_split_content(content, field):
-        """Re-scan joined multi-part text so split secrets cannot bypass I1/I6 (CBN-03)."""
+    def redact_split(slots):
+        """Join the texts at (container, key) and scan them again, so split secrets cannot bypass I1/I6 (CBN-03).
+
+        A pattern can ask for the end of a word on both sides. So each pair of neighbours is joined once with a space
+        around it, with nothing or a space in between, and only then all texts as one."""
         nonlocal redacted_count
-        idx = [i for i, p in enumerate(content)
-               if type(p) is dict and type(p.get(field)) is str]
-        if len(idx) < 2:
+        if len(slots) < 2:
             return
-        dirty = set()
-        for joiner in ("", " "):
-            live = [content[i][field] for i in idx]
-            joined = joiner.join(live)
+        live, dirty, seen = [_edges(box[key]) for box, key in slots], set(), set()
+        for glue in (("", " "), (" ", ""), ("", ""), (" ", " ")):
+            joined = "".join(part for k, text in enumerate(live) for part in (text, glue[k % 2]))
             spans = [(m.start(), m.end(), name)
                      for name, rx in DLP_PATTERNS for m in rx.finditer(joined)]
             pos = joined.find(active_key) if active_key else -1
             while pos != -1:
                 spans.append((pos, pos + len(active_key), "platform_key"))
                 pos = joined.find(active_key, pos + 1)
-            bounds, off = [], 0
-            for text in live:
-                bounds.append((off, off + len(text)))
-                off += len(text) + len(joiner)
+            begins, off = [], 0
+            for k, text in enumerate(live):
+                begins.append(off)
+                off += len(text) + len(glue[k % 2])
             for start, end, name in spans:
-                if any(lo <= start and end <= hi for lo, hi in bounds):
+                first = bisect.bisect_right(begins, start) - 1
+                if end <= begins[first] + len(live[first]):
                     continue  # single-part hit: already recorded by the per-part walk
-                for k, (lo, hi) in enumerate(bounds):
-                    if lo < end and start < hi:
-                        dirty.add(idx[k])
+                dirty.update(k for k in range(first, bisect.bisect_left(begins, end)) if live[k])
+                if (name, first, start - begins[first]) in seen:
+                    continue  # the same secret in another pass
+                seen.add((name, first, start - begins[first]))
                 item = {"type": name}
                 if log_content:
                     item["preview"] = joined[start:start + 6] + "…"
                 findings.append(item)
-        for i in sorted(dirty):
-            if content[i][field] != "[REDACTED]":
-                content[i][field] = "[REDACTED]"
+        for box, key in (slots[k] for k in sorted(dirty)):
+            if box[key] != "[REDACTED]":
+                box[key] = "[REDACTED]"
                 redacted_count += 1
 
     def walk(node):
@@ -1012,12 +1036,15 @@ def scan_and_redact_body(
             # The engine joins the thinking blocks of a message apart from its text.
             for parts in cleaned.values():
                 if type(parts) is list and len(parts) > 1:
-                    redact_split_content(parts, "text")
-                    redact_split_content(parts, "thinking")
+                    for field in ("text", "thinking"):
+                        redact_split([(p, field) for p in parts if type(p) is dict and type(p.get(field)) is str])
             return cleaned
         return node
 
-    return walk(obj), findings, redacted_count
+    cleaned_body = walk(obj)
+    if type(cleaned_body) is dict:
+        redact_split(list(_texts(cleaned_body, [key for key in CONVERSATION if key in cleaned_body])))
+    return cleaned_body, findings, redacted_count
 
 
 def _sanitize_audit_value(node, extra_secrets: tuple[str, ...] = ()):
