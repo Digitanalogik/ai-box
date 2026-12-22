@@ -682,6 +682,7 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
                     "--upstream-url", "http://127.0.0.1:8000/v1",
                     "--model", "local-coder",
                     "--max-tokens", "4096",
+                    "--memory-mib", "1024",
                     "--state-dir", os.path.join(tmp, "state"),
                     "--out-json", out_json,
                     "--out-html", out_html,
@@ -703,11 +704,14 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
                 self.assertEqual(cfg.data_class, "internal")
                 self.assertEqual(cfg.upstream_url, "http://127.0.0.1:8000/v1")
                 self.assertEqual(cfg.mode, "benign")
+                self.assertEqual(cfg.memory_mib, 1024)
                 self.assertIn("CODEX_TELEMETRY_DISABLED=1", cfg.extra_docker_args)
                 self.assertIn("DO_NOT_TRACK=1", cfg.extra_docker_args)
+            self.assertEqual(json.loads(Path(out_json).read_text())["claims"]["memory_limit_mib"], 1024)
 
 
 class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
+
     def test_br03_pending_and_none_approval_never_claim_released(self):
         """BR-03: Only confirmed approval_state='RELEASED' may emit export_decision='RELEASED'."""
         with tempfile.TemporaryDirectory() as tmp:

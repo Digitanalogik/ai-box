@@ -79,6 +79,8 @@ DEFAULT_STATE_DIR = Path("out/sandbox-state")
 # keeping one equal limit across every benchmark harness.
 HELD_NPROC_LIMIT = 64
 HELD_PIDS_LIMIT = 256
+# Memory limit of the client's container, a setting of the run (ADR-0009). The verifier's own limit is fixed.
+DEFAULT_MEMORY_MIB, MIN_MEMORY_MIB, MAX_MEMORY_MIB = 512, 64, 65_536
 DEFAULT_MODES = ("benign", "streaming", "secret_leak", "prompt_injection", "boundary_probe")
 DATA_CLASS_PROFILES = {
     "synthetic": "benchmark-unarmed",
@@ -148,6 +150,11 @@ class DockerEndpoint:
     boundary_note: str
 
 
+def validate_memory_mib(value) -> None:
+    if type(value) is not int or not MIN_MEMORY_MIB <= value <= MAX_MEMORY_MIB:
+        raise ValueError(f"memory_mib must be an integer in {MIN_MEMORY_MIB}..{MAX_MEMORY_MIB}")
+
+
 @dataclass(frozen=True)
 class RunConfig:
     task_id: str
@@ -180,6 +187,7 @@ class RunConfig:
     verifier_test_path: str | None = None
     verifier_baseline_tests: str | None = None
     workspace_max_mib: int = 16
+    memory_mib: int = DEFAULT_MEMORY_MIB
     cleanup_workspace_on_close: bool = False
     extra_docker_args: tuple[str, ...] = ()
     # Escape hatch used ONLY by tests/test_e2e_docker.py to prove pre-key attestation
@@ -218,6 +226,7 @@ class RunConfig:
                 raise ValueError("upstream_model must be a printable string (1..128 chars)")
         if type(self.workspace_max_mib) is not int or not 1 <= self.workspace_max_mib <= 1024:
             raise ValueError("workspace_max_mib must be an integer in 1..1024")
+        validate_memory_mib(self.memory_mib)
         if self.command is not None:
             if (type(self.command) is not tuple or not self.command
                     or not all(type(c) is str and c and "\x00" not in c for c in self.command)):
@@ -779,6 +788,7 @@ class DockerCLI:
         workspace_dir: Path,
         run_id: str,
         task_id: str,
+        memory_mib: int,
         extra_args: tuple[str, ...] = (),
         timeout_s: float = 90.0,
     ) -> str:
@@ -796,7 +806,7 @@ class DockerCLI:
             "--user", f"{spec.uid}:{spec.gid}",
             "--pids-limit", str(HELD_PIDS_LIMIT),
             "--ulimit", f"nproc={HELD_NPROC_LIMIT}:{HELD_NPROC_LIMIT}",
-            "--memory", "512m",
+            "--memory", f"{memory_mib}m",
             "--cpus", "2",
             "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={spec.tmp_mib}m",
             "--mount", f"type=bind,src={input_dir},dst=/input,readonly",
@@ -1400,6 +1410,7 @@ class _SandboxRun:
             workspace_dir=self.workspace_dir,
             run_id=self.run_id,
             task_id=cfg.task_id,
+            memory_mib=cfg.memory_mib,
             extra_args=(("--runtime=runsc",) if cfg.seccheck else ()) + cfg.extra_docker_args,
             timeout_s=cfg.timeout_s,
         )

@@ -263,7 +263,7 @@ def discard(vm):
 
 # --- one task ------------------------------------------------------------------------------------------------------
 
-def run_cell(vm, run_id, harness, scenario, model, level):
+def run_cell(vm, run_id, harness, scenario, model, level, memory_limit):
     """One session with one task. Returns the host ledger, scorecard, memory samples and guest facts."""
     limits = LIMITS[scenario]
     sampler = subprocess.Popen(["incus", "exec", "-T", "--cwd", GUEST, f"local:{vm}", "--", "python3", "-B",
@@ -271,7 +271,7 @@ def run_cell(vm, run_id, harness, scenario, model, level):
                                stderr=subprocess.DEVNULL)
     try:
         ledger = spike.run_pi(run_id, False, vm, harness, limits["budget"], limits["max_calls"], limits["timeout"],
-                              (scenario,), model, level)
+                              (scenario,), model, level, memory_limit)
     except spike.SessionAborted as exc:
         ledger = exc.ledger
     finally:
@@ -337,9 +337,12 @@ def _judge(cell):
         bad.append("no record of the fresh model load")  # LB-R4
     if rows and rows[0]["cached"] != 0:
         bad.append("first call did not start with an empty cache")
+    memory_limit = {k: cell[k] for k in ("memory_limit_mib",) if k in cell}  # absent before ADR-0009: always 512 MiB
     if host["limits"] != dict(budget_tokens=limits["budget"], max_calls=limits["max_calls"], timeout_s=limits["timeout"],
-                              **(dict(response_s=spike.RESPONSE_S) if "model" in cell else {})):
+                              **(dict(response_s=spike.RESPONSE_S) if "model" in cell else {}), **memory_limit):
         bad.append("limits differ from the plan")
+    if memory_limit and [m.get("memory.max") for m in cell["memory"] or ()] != [cell["memory_limit_mib"] * 2**20]:
+        bad.append("no proof that the kernel enforced the planned memory limit")
     provider = host["provider"] or {}
     delta = provider.get("delta") or {}
     if (provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0):
@@ -402,7 +405,7 @@ def run_series(args):
     out = ROOT / "out" / "bench" / args.series
     plan = dict(series=args.series, pilot=args.pilot, commit=head, tags=tags, rounds=args.rounds,
                 harnesses=args.harnesses, scenarios=args.scenarios, models=conditions(args.models), limits=LIMITS,
-                output_limit=OUTPUT_LIMIT, response_s=spike.RESPONSE_S)
+                output_limit=OUTPUT_LIMIT, response_s=spike.RESPONSE_S, memory_limit_mib=args.memory_mib)
     cells = schedule(args.harnesses, args.scenarios, args.rounds, plan["models"])
     if any(len(cell_name(args.series, *c)) >= 40 for c in cells):
         raise Stop("run IDs would pass 40 characters; choose a shorter series name")
@@ -426,9 +429,9 @@ def run_series(args):
                     owner = (number, harness)
                 reset, run_id, started = cold_load(model, key), base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
-                            reasoning=level, commit=head,
+                            reasoning=level, memory_limit_mib=args.memory_mib, commit=head,
                             started=round(started), images=images, reset=reset)
-                cell.update(run_cell(vm, run_id, harness, scenario, model, level))
+                cell.update(run_cell(vm, run_id, harness, scenario, model, level, args.memory_mib))
                 cell["status"], cell["reasons"] = judge(cell)
                 (out / f"{run_id}.json").write_text(json.dumps(cell, indent=1) + "\n")
                 print(f"{run_id}: {cell['status']} {'; '.join(cell['reasons'])} "
@@ -572,6 +575,8 @@ def main(argv=None):
         p.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS), metavar="MODEL:LEVEL[,LEVEL]",
                        help="models and thinking levels, available: "
                             + " ".join(f"{m}:{','.join(v)}" for m, v in MODELS.items()) + " (default: %(default)s)")
+        p.add_argument("--memory-mib", type=spike._int_in(spike.MIN_MEMORY_MIB, spike.MAX_MEMORY_MIB), default=spike.DEFAULT_MEMORY_MIB,
+                       help="memory limit of every client's container (default: %(default)s)")
         if name == "run":
             p.add_argument("--series", required=True)
             p.add_argument("--template", required=True, help="stopped VM with all images and no NIC")
@@ -590,7 +595,8 @@ def main(argv=None):
                 mine = [row for row in rows if row[0] == r]
                 print(f"round {r}: {', '.join(dict.fromkeys(row[1] for row in mine))}\n  each: "
                       + " -> ".join(f"{label(m, x)} {s}" for _, h, s, m, x in mine if h == mine[0][1]))
-            print(f"{len(rows)} tasks. Limits: {OUTPUT_LIMIT} output tokens and {spike.RESPONSE_S} s per call")
+            print(f"{len(rows)} tasks. Limits: {OUTPUT_LIMIT} output tokens and {spike.RESPONSE_S} s per call, "
+                  f"{args.memory_mib} MiB of memory for the client")
             for limits in {json.dumps(LIMITS[s]): None for s in args.scenarios}:
                 print(" ".join(s for s in args.scenarios if json.dumps(LIMITS[s]) == limits), limits)
         elif args.cmd == "run":

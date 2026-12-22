@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
 
 from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
+from orchestrator.docker_driver import DEFAULT_MEMORY_MIB, MAX_MEMORY_MIB, MIN_MEMORY_MIB
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 
 SESSION_TPL, CONFIG_TPL, CANARY_C = (ROOT / p for p in (
@@ -241,7 +242,7 @@ MODELS = {"qwen4": ("low", "high", "xhigh"), "qwen38": ("low", "medium", "xhigh"
 RESPONSE_S = 300  # longest single reply; the gateway waits a little longer, so the host decides
 
 
-def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S, model="qwen4"):
+def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S, model="qwen4", memory=DEFAULT_MEMORY_MIB):
     """Private, one-run gateway endpoint. Stdout carries only framed requests."""
     import threading
     from http.server import BaseHTTPRequestHandler
@@ -298,7 +299,7 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
             outcome = run_benchmark(BenchmarkConfig(
                 base + ".json", base + ".html", harness=harness, data_class="internal", model=model,
                 upstream_model=model, pi_socket=path, seccheck=True, timeout_s=timeout, budget_tokens=budget,
-                run_id=run_id, scenarios=scenarios))
+                run_id=run_id, scenarios=scenarios, memory_mib=memory))
             relay.shutdown()
     # Reconcile the same sanitized, ID-deduplicated measurements we publish.
     calls = [[scenario, call["request"], call["tokens"]]
@@ -500,10 +501,11 @@ def _admit_run_vm(name, env):
 
 
 def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_CALLS, timeout=TIMEOUT_S,
-           scenarios=None, model="qwen4", reasoning=None):
+           scenarios=None, model="qwen4", reasoning=None, memory=DEFAULT_MEMORY_MIB):
     """Host only. The operator names the VM; Incus must show a disposable, networkless guest.
     No destinations, commands or provider headers come from the VM. `scenarios` overrides `suite`.
-    `reasoning` is the thinking level sent with every request. None leaves it to the client and the service."""
+    `reasoning` is the thinking level sent with every request. None leaves it to the client and the service.
+    `memory` is the limit of the client's container in MiB (ADR-0009)."""
     import hashlib, http.client, select, signal, threading
     from benchmark.runner import _scenario_task_id, parse_scenarios
     from gateway.server import StreamSniffer, load_config, prompt_cache_state
@@ -528,7 +530,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
            "--", "timeout", str((timeout + 60) * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
            "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
            "pi", "--guest", "--harness", harness, "--run-id", run_id, "--budget-tokens", str(budget),
-           "--timeout-s", str(timeout), "--model", model] + (["--scenarios", *selected] if selected else ["--suite"] if suite else [])
+           "--timeout-s", str(timeout), "--memory-mib", str(memory), "--model", model] + (["--scenarios", *selected] if selected else ["--suite"] if suite else [])
     seen, rows, before, inflight, failure = set(), [], None, None, None
     remaining = dict.fromkeys(tasks, budget)
     line_limit = 1024 + 64 * max_calls * len(tasks)  # the guest's last line lists every call in under 64 bytes
@@ -645,7 +647,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
         time.sleep(1)  # let the service count the dropped call before its counters are read
     provider = _provider(key, before, model) if before is not None else None
     ledger = dict(run_id=run_id, harness=harness, model=model, reasoning=reasoning, matched=failure is None, requests=rows, gpu_samples=len(samples),
-                  limits=dict(budget_tokens=budget, max_calls=max_calls, timeout_s=timeout, response_s=RESPONSE_S),
+                  limits=dict(budget_tokens=budget, max_calls=max_calls, timeout_s=timeout, response_s=RESPONSE_S, memory_limit_mib=memory),
                   provider=provider, gpu_sample_interval_ms=200,
                   usage_check=_usage_check(rows, provider["delta"]) if provider and "delta" in provider else None,
                   gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
@@ -689,6 +691,8 @@ def main(argv: list[str] | None = None) -> None:
                     help="per task, enforced by the host, which ends the session (default: %(default)s)")
     pi.add_argument("--timeout-s", type=_int_in(1, 3600), default=TIMEOUT_S,
                     help="per task (default: %(default)s)")
+    pi.add_argument("--memory-mib", type=_int_in(MIN_MEMORY_MIB, MAX_MEMORY_MIB), default=DEFAULT_MEMORY_MIB,
+                    help="limit of the client's container (default: %(default)s)")
     pi.add_argument("--guest", action="store_true", help=argparse.SUPPRESS)
     for name in ("m22", "m23"):
         sp = sub.add_parser(name)
@@ -701,10 +705,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "pi":
         if args.guest:
             return _pi_guest(args.run_id, tuple(args.scenarios or ()) or (("S1", "S2", "S3", "S4") if args.suite else ("S1",)),
-                             args.harness, args.budget_tokens, args.timeout_s, args.model)
+                             args.harness, args.budget_tokens, args.timeout_s, args.model, args.memory_mib)
         try:
             print(json.dumps(run_pi(args.run_id, args.suite, args.vm, args.harness, args.budget_tokens,
-                                    args.max_calls, args.timeout_s, args.scenarios, args.model, args.reasoning), indent=2))
+                                    args.max_calls, args.timeout_s, args.scenarios, args.model, args.reasoning,
+                                    args.memory_mib), indent=2))
         except SessionAborted as exc:
             print(json.dumps(exc.ledger, indent=2))
             raise SystemExit(f"session aborted, usage not settled: {exc}") from None

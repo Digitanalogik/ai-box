@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from egress.egress_proxy import EgressConfigError
 from export import packager
@@ -64,6 +65,7 @@ class FakeDockerCLI:
         workspace_dir: Path,
         run_id: str,
         task_id: str,
+        memory_mib: int,
         extra_args: tuple[str, ...] = (),
         timeout_s: float = 90.0,
     ) -> str:
@@ -1114,6 +1116,27 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
         """L2 / M3.7: nproc=64 stays paired with --pids-limit 256 so runsc absorbs a burst without AS-090."""
         self.assertEqual((docker_driver.HELD_NPROC_LIMIT, docker_driver.HELD_PIDS_LIMIT), (64, 256))
         self.assertGreaterEqual(docker_driver.HELD_PIDS_LIMIT, 2 * docker_driver.HELD_NPROC_LIMIT + 64)
+
+    def test_memory_limit_is_a_bounded_setting_of_the_client_only(self):
+        """ADR-0009: the option changes the client's container. The verifier keeps its own fixed limit."""
+        cli = docker_driver.DockerCLI(FakeDockerCLI().endpoint)
+        calls = []
+
+        def run(args, **_):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, stdout="a" * 64 + "\n", stderr="")
+        with mock.patch.object(cli, "_run", side_effect=run), tempfile.TemporaryDirectory() as tmp:
+            for limit in (docker_driver.DEFAULT_MEMORY_MIB, 1536):
+                spec = mock.Mock(uid=10001, gid=10001, tmp_mib=64)
+                cli.run_held_container(name="n", image="i", network="w", spec=spec, input_dir=Path(tmp), workspace_dir=Path(tmp),
+                                       run_id="r", task_id="t", memory_mib=limit)
+                self.assertEqual(calls[-1][calls[-1].index("--memory") + 1], f"{limit}m")
+            cli.run_verifier_container(image="i", workspace_dir=Path(tmp), runner="unittest", test_path=None, timeout_s=5)
+            self.assertEqual(calls[-1][calls[-1].index("--memory") + 1], "512m")
+        self.assertEqual(docker_driver.RunConfig(task_id="t").memory_mib, 512)
+        for bad in (0, 63, 65_537, 512.0, "512", True, None):
+            with self.subTest(limit=bad), self.assertRaisesRegex(ValueError, "memory_mib"):
+                docker_driver.RunConfig(task_id="t", memory_mib=bad)
 
 
 if __name__ == "__main__":

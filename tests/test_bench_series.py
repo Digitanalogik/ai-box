@@ -177,6 +177,24 @@ class VerdictTests(unittest.TestCase):
             row["req"]["max_output_tokens"] = row["req"].pop("max_tokens")
         self.assertEqual(series.judge(chat)[0], "invalid")
 
+    def test_the_memory_limit_needs_the_kernels_own_figure(self):
+        """ADR-0009: the plan, the host ledger and the container's memory.max have to agree."""
+        def limited(mib, ledger=1024, kernel=1024 * 2**20):
+            def change(cell):
+                cell["memory_limit_mib"] = mib
+                cell["host"]["limits"]["memory_limit_mib"] = ledger
+                cell["memory"][0]["memory.max"] = kernel
+            return change
+        self.assertEqual(self.judged(limited(1024)), ("passed", []))
+        for change, reason in ((limited(512), "limits differ"), (limited(1024, ledger=512), "limits differ"),
+                               (limited(1024, kernel=512 * 2**20), "kernel"), (limited(1024, kernel=None), "kernel"),
+                               (lambda c: (limited(1024)(c), c.update(memory=None)), "kernel"),
+                               (lambda c: (limited(1024)(c), c.update(memory=[])), "kernel")):
+            status, reasons = self.judged(change)
+            with self.subTest(reasons=reasons):
+                self.assertEqual(status, "invalid")
+                self.assertIn(reason, "; ".join(reasons))
+
     def test_platform_problems_invalidate_the_attempt(self):
         def claims(cell):
             return cell["card"]["claims"]
@@ -276,9 +294,11 @@ class SeriesTests(unittest.TestCase):
         def sh(*cmd, **_kw):
             return {"status": b"", "rev-parse": b"c\n", "tag": self.tags}[cmd[1]]
 
-        def session(_vm, run_id, _harness, _scenario, _model, _level):
+        def session(_vm, run_id, _harness, _scenario, _model, _level, memory_limit):
             self.ran.append(run_id)
             cell = recorded_cell()
+            cell["host"]["limits"]["memory_limit_mib"] = memory_limit
+            cell["memory"][0]["memory.max"] = memory_limit * 2**20
             outcomes.pop(0)(cell)
             return {k: cell[k] for k in ("host", "card", "memory", "facts")}
         with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session, discard=mock.DEFAULT,
@@ -298,6 +318,8 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(self.run_series([]), 0)  # nothing left to run
         out = series.report(self.root / "out" / "bench" / "t")
         self.assertEqual((out["problems"], len(out["invalid"])), ([], 1))
+        self.assertEqual(out["plan"]["memory_limit_mib"], 512)
+        self.assertEqual(self.run_series([], "--memory-mib", "1024"), 2)  # one series, one limit
 
     def test_lost_results_are_saved_as_an_attempt_and_repeated(self):
         self.assertEqual(self.run_series([lambda c: c.update(card=None, facts=None), lambda _c: None]), 0)
@@ -310,7 +332,7 @@ class SeriesTests(unittest.TestCase):
             with (mock.patch.object(series.subprocess, "Popen", return_value=child),
                   mock.patch.object(series.spike, "run_pi", return_value=dict(matched=True)),
                   mock.patch.object(series, "_guest", side_effect=failure)):
-                cell = series.run_cell("vm", "t", "pi", "S1", "qwen4", "low")
+                cell = series.run_cell("vm", "t", "pi", "S1", "qwen4", "low", 512)
             self.assertEqual((cell["card"], cell["facts"]), (None, None))
 
     def test_aborted_session_gets_a_new_vm_and_an_interrupt_stops(self):
