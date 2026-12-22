@@ -21,7 +21,7 @@ One commit for each row, once Tatu has agreed to delete.
 | What goes | Lines | Why no run misses it | Change with it |
 |---|---|---|---|
 | **First receiver:** `observe/receiver.py`, `observe/queue.py` and ten test files | 1,093 + 1,753 | Live runs use `sensor/gvisor/seccheck_receiver.py` | `test_resolved_run` in `tests/test_observe_wal.py` |
-| **Phase-0 lab:** `lab/{matrix,linux,gvisor}.py`, `lab/probe.c`, `sensor/linux.py` and `LabScaffold` in `tests/test_gvisor.py` | 484 + 24 | Runs only through `make lab`, on the host's kernel | `make lab`, `make verify`, section 5 of `testing.md`, and `test_saved_sample_matches_policy_and_schema` with its two fixtures, which only the lab can renew. **Keep `lab/vm0/`:** live runs need it. |
+| **Phase-0 lab:** `lab/{matrix,linux,gvisor}.py`, `lab/probe.c`, `sensor/linux.py` and `LabScaffold` in `tests/test_gvisor.py` | 484 + 24 | Runs only through `make lab`, on the host's kernel | `make lab`, `make verify`, section 5 of `testing.md`, and `test_saved_sample_matches_policy_and_schema` with its two fixtures, which only the lab can renew. Four other test modules still notice any change of the policy. **Keep `lab/vm0/`:** live runs need it. |
 | **First drafts:** `gateway/contract.py`, `controller/review.py`, `ReviewModel` and `Wire` in `tests/test_control.py` | 93 + 72 | Only these tests import them | |
 | **The client `aimo`** | 39 | Not in the relay, the build script or any series | Its entries in `registry.py` and `launcher.py`. Many tests use the name as an example and need another client. |
 | **Functions without a caller:** `result_to_record`, `_copy_verified_artifact`, `build_runtime_env` with `_validate_api_key` and `_validate_model`, `all_specs`, `all_scenarios`, `classify_path`, `validate_output_paths`, the constant `PROBLEM_KINDS` and five imports | 79 | Only tests call them, and nothing at all calls the last three | `test_paths` in `tests/test_observe_wal.py` |
@@ -110,8 +110,12 @@ All corrected on this branch, except the first, which is in a code file:
 - **Read:** all guides, decisions, rules and skills, and the main modules, some of them in part. Of the studies: Codex, the live round, Pi against Hermes and the gVisor experiment, and parts of both Claude Code studies and of the VM rehearsal.
 - **Counted** with Python's `ast` module: a decision point is an `if`, loop, `except`, conditional expression, comprehension, `assert`, `case` or an extra `and`/`or`. Nested functions count on their own.
 - **Callers** come from a search for imports and names in all tracked files. Before anything in section 2 is deleted, run the Docker tests and one rehearsal.
-- **Coverage:** for each of the 723 tests we recorded which lines it runs, to find code that only the tests in section 2 reach. This shows lines, not meaning: a rule can lose its test although another test still runs the line. To compare before and after a deletion, use `python3 -B -m trace --count --missing --coverdir DIR --module unittest discover -s tests`. Leave out `--ignore-dir`. It goes by file name, and `gateway/server.py` would disappear without a word, because the library has a `server.py` too.
-- **Run:** `make check` (720 tests, 11 skipped, 7.8 s).
+- **Coverage:** for each of the 723 tests at `778f555` we recorded which lines it runs, to find code that only the tests in section 2 reach. This shows lines, not meaning: a rule can lose its test although another test still runs the line.
+- **To compare before and after a deletion,** use `python3 -B -m trace --count --missing --coverdir DIR --module unittest discover -s tests`. It has three traps:
+  - Leave out `--ignore-dir`. It goes by file name, and `gateway/server.py` would disappear without a word, because the library has a `server.py` too.
+  - `test_batch_and_restart` fails. It has a limit of one second, and under `trace` it takes about five times as long.
+  - The command ends with exit code 0 even when a test failed. Read its last lines.
+- **Run:** `make check` at `v1.2.0` (720 tests, 11 skipped, 7.8 s). With the new tests of this branch there are 725.
 - **Not run:** Docker tests, a VM, a model. No defect was searched for in the gateway: that is M3.8.
 
 ## 8. What the review changed
