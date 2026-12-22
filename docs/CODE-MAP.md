@@ -52,6 +52,12 @@ A refusal anywhere raises `Refused` and ends in `_refuse_call`.
 
 `orchestrator/cli.py` approves or rejects. `orchestrator/docker_driver.py::ApprovalRegistryHelper.approve` checks the copy and delivers it, `export/approval.py::ApprovalRegistry.approve` accepts exactly one digest, once.
 
+## Which folder may import which
+
+`tools` → `benchmark` → `orchestrator` → `enforcer`, `policy` → `observe`, `sensor` → `controller`, `egress`, `export`, `gateway`, `images`, `lab`, `mockllm`
+
+A folder imports only from folders further right, and the last group imports nothing of ours. A test compares this line with every import. Six older files break the rule, and `tests/test_traceability.py` names them. Five go with P2.5 and M3.26. The sixth, `policy/profiles/compiler.py`, takes one type from `orchestrator/attest.py`.
+
 ## Names that mislead
 
 | Name | What it is |

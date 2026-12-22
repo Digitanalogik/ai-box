@@ -11,40 +11,60 @@ header{background:#0b1220;color:#fff;padding:20px max(calc((100vw - 1080px)/2),5
 main{width:min(90%,1080px);margin:22px auto}h2{font-size:18px;margin:26px 0 8px}h2 small{color:#4e6679;font-weight:400}
 input{font:inherit;width:100%;border:1px solid #becdd6;border-radius:8px;padding:9px 14px}input:focus-visible,a:focus-visible{outline:3px solid #b67300;outline-offset:2px}
 article{background:#fff;border:1px solid #d5e0e5;border-radius:10px;padding:14px 18px;margin:8px 0;overflow-wrap:anywhere}article:target{border-color:#008372;box-shadow:0 0 0 2px #008372}
-a{color:#006454}h3{font-size:16px;margin:0 0 4px}h3 a{text-decoration:none;margin-right:8px}p{margin:0;max-width:80ch}
+a{color:#006454}h3{font-size:16px;margin:0 0 4px}h3 a:first-child{text-decoration:none;margin-right:4px}p{margin:0;max-width:80ch}code{font-size:.92em}
 .meta{color:#4e6679;font-size:14px;margin-top:6px}footer{color:#536979;font-size:13px;margin:24px 0}
 </style></head>
 <body><header><h1>AI Box · Open work</h1><p>From docs/ROADMAP.md. Inside each group the first row comes first.</p></header>
 <main><noscript>This view needs JavaScript. Read docs/ROADMAP.md instead.</noscript>
 <input type="search" id="query" aria-label="Search" placeholder="Search by ID or word">
 <div id="groups"></div>
+<p id="none" hidden>Nothing found.</p>
 <footer>Built by <code>make backlog</code>. Edit the table in docs/ROADMAP.md.</footer>
 </main>
 <script type="application/json" id="data">@@DATA@@</script>
 <script>
 "use strict";
 const items=JSON.parse(document.getElementById("data").textContent), ids=new Set(items.map(i=>i.id));
-const query=document.getElementById("query"), groups=document.getElementById("groups");
+const query=document.getElementById("query"), none=document.getElementById("none");
+const source="https://github.com/Digitanalogik/ai-box/blob/master/docs/ROADMAP.md";
 const make=(tag,...parts)=>{const el=document.createElement(tag);el.append(...parts);return el};
-const plain=text=>text.replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replaceAll("`","");
-// A row that the search has hidden is shown again before the page jumps to it.
-const reveal=id=>{if(ids.has(id)&&!document.getElementById(id)){query.value="";draw()}return document.getElementById(id)};
-const link=id=>{const a=make("a",id);a.href="#"+id;a.onclick=()=>{reveal(id)};return a};
-function card(item){
- const refs=item.refs.split(",").map(r=>plain(r.trim())).flatMap((r,n)=>[n?", ":"",ids.has(r)?link(r):r]);
- const meta=make("p","Size "+item.size+" · ",...refs);meta.className="meta";
- const el=make("article",make("h3",link(item.id),plain(item.title)),make("p","Done when: "+plain(item.done)),meta);
- el.id=item.id;return el;
-}
-function draw(){
- const words=query.value.trim().toLowerCase(), found=items.filter(i=>Object.values(i).join(" ").toLowerCase().includes(words));
- groups.replaceChildren();
- for(const when of new Set(found.map(i=>i.when))){
-  const some=found.filter(i=>i.when===when), count=make("small",String(some.length));
-  groups.append(make("h2",when+" ",count),...some.map(card));
+const link=(text,to)=>{const a=make("a",text);a.href=to;return a};
+// The Markdown of a cell: `code`, [text](target), and the ID of a row, which becomes a link to it.
+const show=text=>text.split(/(`[^`]+`|\[[^\]]+\]\([^)]+\)|\b[MPC]\d+(?:\.\d+)?\b)/).map((part,n)=>{
+ if(n%2===0)return part;
+ if(part[0]==="`")return make("code",part.slice(1,-1));
+ if(part[0]!=="[")return ids.has(part)?link(part,"#"+part):part;
+ const [,name,target]=part.match(/^\[(.+)\]\((.+)\)$/);
+ return link(name.replaceAll("`",""),new URL(target,source));
+});
+const rows=items.map(item=>{
+ const el=make("article",make("h3",link(item.id,"#"+item.id)," ",...show(item.title)),
+  make("p","Done when: ",...show(item.done)),make("p","Size "+item.size+" · ",...show(item.refs)));
+ el.id=item.id;el.lastChild.className="meta";
+ return {el,when:item.when,text:Object.values(item).join(" ").toLowerCase()};
+});
+const groups=[...new Set(items.map(i=>i.when))].map(when=>{
+ const mine=rows.filter(r=>r.when===when), count=make("small");
+ return {mine,count,el:make("section",make("h2",when+" ",count),...mine.map(r=>r.el))};
+});
+document.getElementById("groups").append(...groups.map(g=>g.el));
+// The search only hides rows. Every link keeps its target, and the row that was opened stays marked.
+function search(){
+ const words=query.value.trim().toLowerCase();
+ for(const {mine,count,el} of groups){
+  for(const row of mine)row.el.hidden=!row.text.includes(words);
+  const left=mine.filter(row=>!row.el.hidden).length;
+  count.textContent=left;el.hidden=!left;
  }
- if(!found.length)groups.append(make("p","Nothing found."));
+ none.hidden=rows.some(row=>!row.el.hidden);
 }
-const follow=()=>reveal(location.hash.slice(1))?.scrollIntoView();
-query.oninput=draw;window.onhashchange=follow;draw();follow();
+// Before the browser jumps to a hidden row, the search is cleared.
+function reveal(id){
+ const row=ids.has(id)?document.getElementById(id):null;
+ if(row?.hidden){query.value="";search()}
+ return row;
+}
+document.onclick=e=>{const a=e.target.closest("a");if(a&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)reveal(a.getAttribute("href").slice(1))};
+window.onhashchange=()=>reveal(location.hash.slice(1))?.scrollIntoView();
+query.oninput=search;search();window.onhashchange();
 </script></body></html>

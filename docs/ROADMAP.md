@@ -12,7 +12,7 @@ Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [st
 
 ## Waiting for Tatu
 
-Where Astra's review recommends something else, both are named.
+Claude, Astra and Gemini recommend the same, except where names are given.
 
 | Question | Recommendation |
 |---|---|
@@ -20,7 +20,7 @@ Where Astra's review recommends something else, both are named.
 | Harder tasks before the next benchmark (M3.20)? They were parked on 2026-12-19. | Yes, two or three tasks. Without them a rerun gives 100 % again. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
-| Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent. Decide before M3.25, which rebuilds the gateway under it. Claude: tag it `stage2-frozen` and delete it, after [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) have tests of their own. Astra: keep it frozen for now. |
+| Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
 | Where does raw evidence go? This repository holds 565 JSON files of it. | New series go to [ai-box-results](https://github.com/Digitanalogik/ai-box-results). Here we keep the study, the report and the checksums. Old files stay, because studies link to them. |
 
 One old question can be closed: the 12 held Claude Code results cannot be approved or rejected any more. The series deletes each VM when its client is done, and the exported files go with it.
@@ -37,10 +37,10 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | P2.7 | Now | Judge the tests outside the agent's interpreter | A workspace that patches `unittest` or exits early cannot produce a pass. S1–S5 keep their results. | M | I2, I10 |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
-| P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and no code that stays has lost its last test. | M | Decision |
+| P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |
 | M3.23 | Next | One record per client | Name, image, binary, arguments, API and tool names stand in one place. A test fails if another list appears. | S | M3.24 |
-| M3.26 | Next | Give the host relay its own file and name | `tools/relay.py` holds only what live runs use. The finished M2 experiments in `tools/m2_d1_spike.py` are gone. | S | P2.5 |
-| M3.32 | Next | A linter and a complexity limit in CI | CI fails on an unused import or name, and on a function that is more complex than its recorded limit. New functions stay at 20 decision points or below. | S | [Review](results/project-review-2026-12-22.md#3-what-is-hard-to-read) |
+| M3.26 | Next | Give the host relay its own file and name | `tools/relay.py` holds only what live runs use. The finished M2 experiments are gone from `tools/` and `lab/vm0/`, as [rehearsed](results/project-review-2026-12-22.md#not-in-the-scope-of-p25). | M | P2.5 |
+| M3.32 | Next | A linter and a complexity limit in CI | CI fails on an unused import or name, and on a function that is more complex than its recorded limit. Recorded limits only go down, and new functions stay at 20 decision points or below. | S | [Review](results/project-review-2026-12-22.md#3-what-is-hard-to-read) |
 | P2.2 | Next | Pause the container at a timeout, and forward every fact of a gateway event | The timeout path pauses first, like the storage limit does. A refused call that also proposed a risky command raises both rules. | S | I4 |
 | P2.3 | Next | Repair the delivery journal, and move it from the driver to `export/` | A release records its destination, a torn last line does not block the journal, and expiry is either used or removed. | M | I8, I9 |
 | M3.25 | Next | One file per API in the gateway | `gateway/server.py` no longer asks which API it handles. The recorded requests of all clients are rebuilt byte for byte as before. | M | M3.8 |
@@ -66,7 +66,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 1. **At most five rows under Now.** To add one, finish or move one.
 2. **One row, one result.** "Done when" names something that can be seen or run. Numbers and the story go into the study.
 3. **Finished means gone.** Delete the row, add a line to the [changelog](../CHANGELOG.md), link the study, and put anything the next slice needs into the [lessons](LESSONS.md).
-4. **A new idea is one line under Later.** It gets details when somebody starts it.
+4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 33. Count it up here when you take it.
 5. **One writer at a time** for the parts that every client shares: `images/harnesses/{registry,launcher}.py`, `benchmark/runner.py`, `gateway/server.py` and `tools/m2_d1_spike.py`.
 6. **Attack first, then restructure.** M3.8 comes before M3.25, so that every attack becomes a test that protects the change.
 7. **Tatu tags.** A measured series runs only from a published tag. A tag is never moved, and a fix needs a new tag and a new series.
