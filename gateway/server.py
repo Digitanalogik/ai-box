@@ -36,6 +36,7 @@ import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from gateway import gemini as gemini_proto
 from gateway.store import Refused, SQLiteStore, Store
 
 PLATFORM_KEY_RX = re.compile(r"sk-sbx-[A-Za-z0-9_\-]{20,}")
@@ -132,6 +133,8 @@ def _is_nonneg_int(val) -> bool:
 
 def _extract_complete_usage(api: str, body: dict, status: int) -> tuple[bool, int, int]:
     """Return (complete, input_tokens, output_tokens). Only complete, valid 200 usage may settle."""
+    if api == "gemini":
+        return gemini_proto.extract_gemini_usage(body, status)
     if status != 200 or type(body) is not dict:
         return False, 0, 0
     u = body.get("usage")
@@ -942,7 +945,7 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
     return out, max_out
 
 
-CONVERSATION = ("system", "instructions", "messages", "input")  # the fields of the three protocols, in reading order
+CONVERSATION = ("system", "instructions", "messages", "input", "systemInstruction", "contents")  # the fields of the four protocols, in reading order
 LABELS = frozenset(("type", "role", "id", "name", "tool_use_id", "tool_call_id", "call_id", "status"))  # they separate no texts
 
 
@@ -1328,6 +1331,8 @@ class StreamSniffer:
                 # Reasoning deltas (Radiance and OpenAI summary streams) count as first output.
                 if ev.get("delta"):
                     self.saw_first_token = True
+        elif self.api == "gemini":
+            gemini_proto.sniff_gemini_event(self, ev)
         else:
             kind = ev.get("type")
             if kind == "message_start":
@@ -1370,6 +1375,8 @@ def calls_from_body(api: str, body: dict) -> list[tuple[str, str]]:
     out = []
     if type(body) is not dict:
         return out
+    if api == "gemini":
+        return gemini_proto.gemini_calls_from_body(body)
     if api == "responses":
         for item in body.get("output") or []:
             if type(item) is dict and item.get("type") == "function_call":
@@ -1883,16 +1890,20 @@ def _extract_route(path: str) -> tuple[str | None, str | None, bool | None]:
     # Claude Code adds this one query to every call. No other query is accepted.
     if route.endswith(("/messages", "/messages?beta=true")):
         return "anthropic", None, None
-    return None, None, None
+    return gemini_proto.parse_route(path)
 
 
 def _upstream_path(api: str, base_path: str, real_model: str, stream: bool) -> str:
+    if api == "gemini":
+        return gemini_proto.upstream_path(base_path, real_model, stream)
     return base_path + {"openai": "/chat/completions", "responses": "/responses",
                         "anthropic": "/messages"}[api]
 
 
 def _reply_details(api: str, body: dict) -> dict:
     """Bounded provider metadata from a buffered JSON response."""
+    if api == "gemini":
+        return gemini_proto.gemini_reply_details(body)
     if api == "openai":
         return provider_details(body)
     if api == "responses":
@@ -1937,7 +1948,8 @@ class _DataPlane(BaseHTTPRequestHandler):
 
     def _auth(self, ctx: dict) -> dict:
         hdr = self.headers.get("Authorization", "")
-        key = hdr[7:].strip() if hdr.lower().startswith("bearer ") else self.headers.get("x-api-key", "").strip()
+        key = (hdr[7:].strip() if hdr.lower().startswith("bearer ")
+               else (self.headers.get("x-api-key") or self.headers.get("x-goog-api-key") or "").strip())
         st = self.svc.store.get_key(key) if key else None
         client_ip = _normalize_ip(self.client_address[0])
         ctx["client.address"] = client_ip
@@ -2028,8 +2040,8 @@ class _DataPlane(BaseHTTPRequestHandler):
             "replica": self.svc.replica, "http.route": self.path,
         })
         try:
-            api, st, req = self._read_request(call.ctx)
-            upstream, model = self._resolve_model(st, req, call.ctx)
+            api, st, req, path_model, path_stream = self._read_request(call.ctx)
+            upstream, model = self._resolve_model(st, req, call.ctx, path_model=path_model, path_stream=path_stream)
             body, reservation = self._prepare_body(api, req, model, st, call.ctx)
             self.svc.store.reserve(
                 st, call.call_id, reservation, call.started,
@@ -2061,7 +2073,7 @@ class _DataPlane(BaseHTTPRequestHandler):
         else:
             self._deny(err, ctx)
 
-    def _read_request(self, ctx: dict) -> tuple[str, dict, dict]:
+    def _read_request(self, ctx: dict) -> tuple[str, dict, dict, str | None, bool | None]:
         """Authenticate before reading a bounded body, closing on unread bytes."""
         api, path_model, path_stream = _extract_route(self.path)
         if api is None:
@@ -2076,17 +2088,16 @@ class _DataPlane(BaseHTTPRequestHandler):
             raise
         raw = self._read_exact(length)
         req = strict_json_loads(raw)
-        if path_model is not None:
-            req = dict(req, _path_model=path_model, _path_stream=path_stream)
-        elif type(req.get("model")) is not str or not req["model"]:
+        if path_model is None and (type(req.get("model")) is not str or not req["model"]):
             raise Refused(400, "invalid_model", "model must be a non-empty string")
         ctx.update({"request.sha256": sha16(raw), "request.bytes": len(raw)})
-        return api, st, req
+        return api, st, req, path_model, path_stream
 
-    def _resolve_model(self, st: dict, req: dict, ctx: dict) -> tuple[str, str]:
+    def _resolve_model(self, st: dict, req: dict, ctx: dict, *,
+                       path_model: str | None = None, path_stream: bool | None = None) -> tuple[str, str]:
         """Map the logical model through the approved data-class route."""
-        logical = req.get("_path_model") if "_path_model" in req else req.get("model")
-        is_stream = bool(req["_path_stream"]) if "_path_stream" in req else (req.get("stream") is True)
+        logical = path_model if path_model is not None else req.get("model")
+        is_stream = bool(path_stream) if path_stream is not None else (req.get("stream") is True)
         ctx.update({
             "gen_ai.operation.name": "chat",
             "stream": is_stream,
@@ -2110,21 +2121,40 @@ class _DataPlane(BaseHTTPRequestHandler):
 
     def _prepare_body(self, api: str, req: dict, real_model: str, st: dict, ctx: dict) -> tuple[bytes, int]:
         """Rebuild, scan and bound the exact bytes that will be sent upstream."""
-        rebuild = {"openai": rebuild_openai, "responses": rebuild_responses, "anthropic": rebuild_anthropic}[api]
+        rebuild = {
+            "openai": rebuild_openai,
+            "responses": rebuild_responses,
+            "anthropic": rebuild_anthropic,
+            "gemini": gemini_proto.rebuild_gemini,
+        }[api]
         body, max_out = rebuild(req, self.svc.limits)
-        if self.svc.config.get("benchmark_sampling"):
-            body.update(BENCHMARK_SAMPLING)
-        # L4 follow-up: record the effective sampling values actually sent upstream,
-        # pinning on or off; None means the server default applied.
-        ctx.update({"gen_ai.request." + k: body.get(k) for k in
-                    ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
-        if api == "responses":
-            body["max_output_tokens"] = max_out
+        if api == "gemini":
+            gen = body["generationConfig"]
+            if self.svc.config.get("benchmark_sampling"):
+                gen["temperature"] = BENCHMARK_SAMPLING["temperature"]
+                gen["topP"] = BENCHMARK_SAMPLING["top_p"]
+            ctx.update({
+                "gen_ai.request.temperature": gen.get("temperature"),
+                "gen_ai.request.top_p": gen.get("topP"),
+                "gen_ai.request.top_k": gen.get("topK"),
+                "gen_ai.request.frequency_penalty": None,
+                "gen_ai.request.presence_penalty": None,
+                "gen_ai.request.seed": None,
+            })
         else:
-            body["max_tokens"] = max_out
-        if api == "openai" and body.get("stream"):
-            body["stream_options"] = {"include_usage": True}
-        body["model"] = real_model
+            if self.svc.config.get("benchmark_sampling"):
+                body.update(BENCHMARK_SAMPLING)
+            # L4 follow-up: record the effective sampling values actually sent upstream,
+            # pinning on or off; None means the server default applied.
+            ctx.update({"gen_ai.request." + k: body.get(k) for k in
+                        ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
+            if api == "responses":
+                body["max_output_tokens"] = max_out
+            else:
+                body["max_tokens"] = max_out
+            if api == "openai" and body.get("stream"):
+                body["stream_options"] = {"include_usage": True}
+            body["model"] = real_model
 
         cleaned_body, findings, n_redacted = scan_and_redact_body(
             body, active_key=st["key"], log_content=self.svc.log_content
@@ -2139,7 +2169,7 @@ class _DataPlane(BaseHTTPRequestHandler):
                     and any(f["type"] != "platform_key" for f in findings)):
                 raise Refused(403, "dlp_blocked", "request contains secrets")
 
-        n_items = len(cleaned_body.get("input") or cleaned_body.get("messages") or [])
+        n_items = len(cleaned_body.get("input") or cleaned_body.get("messages") or cleaned_body.get("contents") or [])
         if self.svc.config.get("budget_mode", "hard") == "hard":
             in_bound = len(out_bytes) + 16 * n_items
         else:
