@@ -26,10 +26,15 @@ import re
 import urllib.parse
 
 BASE_IMAGE = "agent-sandbox/base:dev"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code")
+HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code",
+               "claude-bare", "claude-normal")
+# Claude Code is measured in two modes (ADR-0008). Each mode has an id of its own, so every result names it.
+# Both ids use one image, one wrapper directory and one binary.
+IMAGE_NAMES = {"claude-bare": "claude-code", "claude-normal": "claude-code"}
 MODEL_ALIAS = "coder"
 # Function names seen on the 0.179 Responses route, for redacted reports.
 CODEX_TOOL_NAMES = ("exec_command", "write_stdin", "request_user_input")
+CLAUDE_CODE_TOOL_NAMES = ("Bash", "Read", "Edit", "Write")
 ENV_REQUIRED = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 ENV_DEFAULTS = {"OPENAI_MODEL": MODEL_ALIAS}
 RUNTIME_DIR = "/opt/sandbox/harnesses"
@@ -50,8 +55,14 @@ HARNESS_BINARIES = {
     "qwen-code": "/usr/local/bin/qwen",
     "vibe": "/usr/local/bin/vibe",
     "cline": "/usr/local/bin/cline",
+    "claude-bare": "/usr/local/bin/claude",
+    "claude-normal": "/usr/local/bin/claude",
 }
 DEFAULT_TASK_PROMPT = "Read /input/TASK.md and complete the task in /workspace."
+# "--setting-sources user" leaves out the settings, hooks, MCP servers and CLAUDE.md of the workspace. Such files can
+# run commands and send the client to another endpoint. The option after a tool list ends that list.
+_CLAUDE_CODE_ARGS = ("--model", "coder", "--permission-mode", "bypassPermissions", "--setting-sources", "user",
+                     "--no-session-persistence", "-p", DEFAULT_TASK_PROMPT)
 HARNESS_TASK_ARGS = {
     "aimo": ("--task-file", "/input/TASK.md"),
     "hermes": ("chat", "-q", DEFAULT_TASK_PROMPT),
@@ -70,17 +81,21 @@ HARNESS_TASK_ARGS = {
              "--prompt", DEFAULT_TASK_PROMPT),
     "cline": ("-P", "openai-compatible", "-m", "coder",
               "--compaction", "off", DEFAULT_TASK_PROMPT),
+    # Bare mode has no Write tool, even if the list names it.
+    "claude-bare": ("--bare", "--tools", "Bash,Read,Edit", *_CLAUDE_CODE_ARGS),
+    "claude-normal": ("--tools", "Bash,Read,Edit,Write", *_CLAUDE_CODE_ARGS),
 }
 # The inference API each client speaks. The relay and the reports choose their
 # handling by this name, and results of different protocols stay apart.
-PROTOCOLS = ("chat", "responses")
+PROTOCOLS = ("chat", "responses", "messages")
 HARNESS_PROTOCOLS = {"aimo": "chat", "hermes": "chat", "pi": "chat", "codex": "responses", "opencode": "chat", "goose": "chat",
-                     "deepseek": "chat", "vibe": "chat", "cline": "chat", "qwen-code": "chat"}
+                     "deepseek": "chat", "vibe": "chat", "cline": "chat", "qwen-code": "chat",
+                     "claude-bare": "messages", "claude-normal": "messages"}
 
 
-def _static_env(harness_id):
+def _static_env(image_name):
     """Deterministic non-secret wrapper env (telemetry / auto-update / web off)."""
-    upper = harness_id.upper().replace("-", "_")
+    upper = image_name.upper().replace("-", "_")
     return {
         "DO_NOT_TRACK": "1",
         f"{upper}_TELEMETRY_DISABLED": "1",
@@ -90,17 +105,18 @@ def _static_env(harness_id):
 
 
 def _build_spec(harness_id):
+    image_name = IMAGE_NAMES.get(harness_id, harness_id)
     return {
         "harness": harness_id,
-        "image": f"agent-sandbox/harness-{harness_id}:dev",
+        "image": f"agent-sandbox/harness-{image_name}:dev",
         "base_image": BASE_IMAGE,
         "build_context": "images/harnesses",
-        "dockerfile": f"images/harnesses/{harness_id}/Dockerfile",
-        "launcher_script": f"images/harnesses/{harness_id}/run.sh",
-        "entrypoint": [f"{RUNTIME_DIR}/{harness_id}/run.sh"],
+        "dockerfile": f"images/harnesses/{image_name}/Dockerfile",
+        "launcher_script": f"images/harnesses/{image_name}/run.sh",
+        "entrypoint": [f"{RUNTIME_DIR}/{image_name}/run.sh"],
         "task_args": list(HARNESS_TASK_ARGS[harness_id]),
         "binary": HARNESS_BINARIES[harness_id],
-        "env": _static_env(harness_id),
+        "env": _static_env(image_name),
         "env_required": list(ENV_REQUIRED),
         "env_defaults": dict(ENV_DEFAULTS),
         "protocol": HARNESS_PROTOCOLS[harness_id],

@@ -44,7 +44,7 @@ TOOLS = frozenset("""read edit write bash shell terminal patch search_files read
     apply_patch create_goal get_goal update_goal glob grep job_kill job_list job_output list_agents read_image
     send_message subagent subagent_fork todo_write wait_agent workflow
     view_image message_user list_agent_models multi_agent_v1 goals spawn_agent
-    send_input resume_agent close_agent tool_search""".split()).union(registry.CODEX_TOOL_NAMES)
+    send_input resume_agent close_agent tool_search""".split()).union(registry.CODEX_TOOL_NAMES, registry.CLAUDE_CODE_TOOL_NAMES)
 
 
 class Stop(RuntimeError):
@@ -251,7 +251,7 @@ def launch(template, vm, harness):
     images = json.loads(_guest(vm, "cat", "/root/bench-images.json"))
     if images["images_tree"] != _sh("git", "rev-parse", "HEAD:images").decode().strip():
         raise Stop(f"template {template} was built from another images/ tree; rebuild it")
-    for image in (f"agent-sandbox/harness-{harness}:dev", "agent-sandbox/verifier:dev"):
+    for image in (registry.get(harness)["image"], "agent-sandbox/verifier:dev"):
         _guest(vm, "docker", "run", "--rm", "--network=none", "--read-only", "--user=0", "--entrypoint=/usr/bin/find", image,
                "/", "-xdev", "-type", "f", "-exec", "cat", "{}", "+")
     return images
@@ -467,7 +467,8 @@ def measure(cell):
                slowest_reply_s=max((r["elapsed_ms"] for r in rows), default=0) / 1000,
                truncated=sum("length" in (r["finish"] or ()) for r in rows))
     out["uncached"] = None if out["cached"] is None else out["prompt"] - out["cached"]
-    memory = [m for m in cell["memory"] or () if m["harness"] == cell["harness"] and m["samples"]]
+    image_name = registry.IMAGE_NAMES.get(cell["harness"], cell["harness"])  # the sampler only sees the image
+    memory = [m for m in cell["memory"] or () if m["harness"] == image_name and m["samples"]]
     out["memory_mib"] = max((round(m["in_use_peak"] / 2**20, 1) for m in memory), default=None)
     out["oom_kills"] = sum(m.get("oom_kill", 0) for m in memory) if memory else None
     if card:

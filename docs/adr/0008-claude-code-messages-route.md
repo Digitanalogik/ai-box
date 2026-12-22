@@ -15,7 +15,7 @@ LB1 compared eight Chat clients. Codex CLI followed on the Responses API. Claude
 4. Anthropic [does not support](https://code.claude.com/docs/en/llm-gateway) routing Claude Code to non-Claude models. That is acceptable here. Results count as client compatibility evidence. They are opt-in, reported by protocol and never mixed with LB1.
 5. If an older design decision blocks Claude Code, change that decision. The study records every such change, before and after. I1–I10 stay in force.
 6. If a documented switch in Claude Code removes something that the gateway refuses, use the switch. The gateway accepts a new field only when recorded requests show that the pinned version needs it.
-7. Bare mode is the default. The mode is a setting of the run, so normal mode can be measured or chosen later without a redesign. Every result names its mode.
+7. Bare mode comes first. Each mode is a benchmark subject of its own on the same image, `claude-bare` and `claude-normal`. One series can compare them, the other mode can be chosen later without a redesign, and every result names its mode.
 8. Every client keeps the same limits. The memory limit becomes a setting ([ADR-0009](0009-configurable-memory-limit.md)).
 
 ## Consequences

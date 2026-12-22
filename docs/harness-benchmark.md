@@ -101,6 +101,7 @@ See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode
 | `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | Chat |
 | `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | Chat |
 | `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | Chat |
+| `claude-bare`, `claude-normal` | `agent-sandbox/harness-claude-code:dev` | `/usr/local/bin/claude` | Messages *([M3.8–M3.9](ROADMAP.md#56-tagged-harness-benchmark), one image in two modes, opt-in)* |
 | `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | Responses *([M3.6–M3.7](ROADMAP.md#56-tagged-harness-benchmark), piloted S1–S5 on `qwen4`, opt-in)* |
 
 ### Pi on the offline VM
