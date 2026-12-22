@@ -6,7 +6,7 @@ Tatu asked for a review of the whole project: code, documents and way of working
 
 - **The core is sound.** One run is a readable sequence of nine steps, [mapped here](../CODE-MAP.md). The only package that the product needs is `jsonschema`. 720 tests take 8 seconds.
 - **The weight is beside the core.** About 4,500 lines, code and its tests, are used by no run and no series, and another 2,900 belong to the frozen Stage 2. Together that is one line of code in six. Some tests among them have to be moved first, because nothing else checks the live code behind them.
-- **The five pages that every agent starts with were 104 KB long.** Most of it was history. Now they have 35 KB.
+- **The five pages that every agent starts with were 104 KB long.** Most of it was history. Now they have 36 KB.
 - **Claude Code never got our rules by itself,** and it did not find the skills. Both are fixed. The other three tools had both.
 - **The largest gaps are in what is proven.** The newest part of the gateway has had no independent attack, the pass of a test is decided next to the agent's own code, and the tasks have become too easy to separate the clients.
 
@@ -168,6 +168,7 @@ Gemini 4 Neon checked the branch at `4afc85a`. It recorded for each test which l
 - This page said that Cline did not find the skills. That came from its [documentation](https://docs.cline.bot/customization/skills), which names three folders. The installed version reads a fourth one, `.agents/skills/`.
 - `images/harnesses/README.md` described a function as the check before each run, although no run calls it.
 - The demo on the front page ends with no passed task and three alerts, as it should. The page did not say so, and it looked like a broken installation.
+- Three tests of the outbound proxy failed by chance on a busy machine, once in 350 runs. The proxy was right: it had already answered and closed. The helper of these tests accepts that now.
 
 **Its recommendations,** and where they are now:
 

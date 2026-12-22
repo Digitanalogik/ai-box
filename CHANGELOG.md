@@ -6,7 +6,7 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 
 [Project review](docs/results/project-review-2026-12-22.md). No product code changes.
 
-- The [roadmap](docs/ROADMAP.md) holds open work only. The pages that every agent starts with shrink from 104 to 35 KB.
+- The [roadmap](docs/ROADMAP.md) holds open work only. The pages that every agent starts with shrink from 104 to 36 KB.
 - New pages: a [map of the code](docs/CODE-MAP.md), [lessons](docs/LESSONS.md), a [glossary](docs/GLOSSARY.md), this changelog, and indexes of the [studies](docs/results/README.md), [decisions](docs/adr/README.md) and [scripts](reviews/README.md). The [documentation map](docs/README.md) says what to read for which change.
 - Claude Code now loads the rules in `AGENTS.md` and finds the project's skills. The skill for reviews is now called `ai-box-review`, because Claude Code has a built-in `/security-review`.
 - `make check` also tests anchors in links, the names in the map of the code, which folder may import which, the rules of the roadmap, the size of the first pages, that every tool loads the same rules and skills, and that all evidence has a checksum that matches.
