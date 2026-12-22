@@ -3,6 +3,7 @@
 Loopback-only and unarmed: the resolver and dialer are injected, so no real
 DNS, no real endpoints and no credentials are ever touched.
 """
+import contextlib
 import ipaddress
 import os
 import socket
@@ -100,7 +101,8 @@ class _FakeNet:
 def _raw_exchange(port: int, payload: bytes, timeout: float = 3.0) -> bytes:
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as sock:
         sock.sendall(payload)
-        sock.shutdown(socket.SHUT_WR)
+        with contextlib.suppress(OSError):  # the proxy may have answered and closed already
+            sock.shutdown(socket.SHUT_WR)
         chunks = []
         while True:
             data = sock.recv(65536)
