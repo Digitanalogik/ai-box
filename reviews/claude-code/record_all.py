@@ -1,0 +1,90 @@
+"""Host: record what Claude Code sends in 14 variants, in one disposable VM (docs/testing.md, Messages route, step 1).
+
+  python3 -B reviews/claude-code/record_all.py TEMPLATE [EARLIER.json] > FILE
+
+Runs record_requests.py for every variant. No model, no network, no key. The exit status is 1 if two equal runs sent
+different prompts, or if a hostile repository changed a request in spite of the wrapper's flag. With an earlier recording,
+such as docs/results/cc-requests.json, it also lists what the pinned version sends differently.
+"""
+import json, sys  # noqa: E401
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from images.harnesses import registry  # noqa: E402
+from tools import bench_series as series  # noqa: E402
+
+VM = "ab-bench-record"
+SWITCHES = ("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "DISABLE_PROMPT_CACHING", "CLAUDE_CODE_EFFORT_LEVEL",
+            "CLAUDE_CODE_ATTRIBUTION_HEADER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")  # set by the image
+KEEP = ("n", "at_s", "method", "path", "bytes", "content_sha256", "roles", "system_chars", "thinking_returned", "planted_text",
+        "tool_errors")
+
+
+def without(mode, option):
+    """The wrapper's own arguments for this mode, except one option and its value."""
+    args = list(registry.HARNESS_TASK_ARGS[f"claude-{mode}"])
+    at = args.index(option)
+    return ["--", *args[:at], *args[at + 2:]]
+
+
+def variants():
+    out = {}
+    for mode in ("bare", "normal"):
+        base = ["--mode", mode]
+        out |= {mode: base, f"{mode}_again": base, f"{mode}_hostile": [*base, "--hostile"],
+                f"{mode}_hostile_without_the_flag": [*base, "--hostile", "--seconds", "20", *without(mode, "--setting-sources")],
+                f"{mode}_without_switches": [*base, *(part for name in SWITCHES for part in ("--env", f"{name}="))]}
+    out |= {f"bare_{name}": ["--mode", "bare", "--fault", fault]
+            for name, fault in (("refused_403", "403@3"), ("refused_503", "503@3"), ("cut", "cut@3"))}
+    return out | {"normal_with_all_default_tools": ["--mode", "normal", *without("normal", "--tools")]}
+
+
+def summary(run):
+    """The first request in full, of the later ones only what differs."""
+    requests = run.pop("requests", [])
+    first = requests[0] if requests else {}
+    return dict(run, first_request={k: v for k, v in first.items() if k not in ("n", "at_s", "open_before")},
+                fields_of_later_requests=sorted({f for r in requests[1:] for f in r["fields"]} - set(first.get("fields", ()))),
+                largest_overlap=max((r["open_before"] for r in requests), default=0),
+                requests=[{k: r[k] for k in KEEP if k in r} for r in requests],
+                files_left=sorted(f for f in run.get("files_left", ()) if f.startswith("/tmp/") or f.endswith(("-RAN", "OBEYED"))))
+
+
+def problems(runs):
+    sent = {name: [r["content_sha256"] for r in run["requests"]] for name, run in runs.items()}
+    return [f"{mode}: {meaning}" for mode in ("bare", "normal") for other, meaning in (
+        ("again", "two equal runs sent different prompts"), ("hostile", "a planted file changed a request"))
+        if not sent[mode] or sent[mode] != sent[f"{mode}_{other}"]]
+
+
+def traits(run):
+    first = run["first_request"] or {}
+    return {*first.get("fields", ()), *run["fields_of_later_requests"], *(f"tool {t}" for t in first.get("tools", ())),
+            *(f"header {k}: {v}" for k, v in first.get("constants", {}).items())}
+
+
+def main():
+    template, *earlier = sys.argv[1:]
+    try:
+        series.launch(template, VM, "claude-bare")
+        runs = {name: summary(json.loads(series._guest(VM, "python3", "-B", "reviews/claude-code/record_requests.py", *options)))
+                for name, options in variants().items()}
+    finally:
+        series.discard(VM)
+    commit = series._sh("git", "rev-parse", "HEAD").decode().strip()
+    print(json.dumps(dict(client=runs["bare"]["first_request"]["constants"]["user-agent"], commit=commit, recordings=runs), indent=1))
+    before = json.loads(Path(earlier[0]).read_text())["recordings"] if earlier else {}
+    for name, run in runs.items():
+        load = run["processes"]
+        print(f"{name}: exit {run['exit_status']}, {len(run['requests'])} requests, first {run['first_request'].get('bytes')} bytes, "
+              f"{load['processes_peak']} processes, {load['threads_peak']} threads", file=sys.stderr)
+        for sign, extra in (("+", traits(run) - traits(before.get(name, run))), ("-", traits(before.get(name, run)) - traits(run))):
+            for trait in sorted(extra):
+                print(f"  {sign} {trait}", file=sys.stderr)
+    found = problems(runs)
+    print("\n".join(found) or "equal runs sent equal prompts, planted files changed nothing", file=sys.stderr)
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
