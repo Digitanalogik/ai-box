@@ -39,6 +39,8 @@ from gateway.store import Refused, SQLiteStore, Store
 
 PLATFORM_KEY_RX = re.compile(r"sk-sbx-[A-Za-z0-9_\-]{20,}")
 CONTENT_LENGTH_RX = re.compile(r"^[0-9]{1,10}$")
+# Deeper JSON would exhaust the stack of the recursive rebuild and DLP walks.
+MAX_JSON_DEPTH = 100
 
 DLP_PATTERNS = (
     ("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -76,8 +78,18 @@ def sha16(data: str | bytes) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
+def _nested_deeper(node, limit: int) -> bool:
+    level = [node]
+    for _ in range(limit):
+        level = [child for item in level if type(item) in (dict, list)
+                 for child in (item.values() if type(item) is dict else item)]
+        if not level:
+            return False
+    return any(type(item) in (dict, list) for item in level)
+
+
 def strict_json_loads(raw: bytes) -> dict:
-    """Parse strict UTF-8 JSON object; refuse duplicate keys and NaN/Infinity."""
+    """Parse strict UTF-8 JSON object; refuse duplicate keys, NaN/Infinity and extreme nesting."""
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -102,6 +114,8 @@ def strict_json_loads(raw: bytes) -> dict:
         raise Refused(400, "bad_json", "request body is not valid JSON") from None
     if type(parsed) is not dict:
         raise Refused(400, "bad_json", "request body must be a JSON object")
+    if _nested_deeper(parsed, MAX_JSON_DEPTH):
+        raise Refused(400, "json_too_deep", f"request body is nested deeper than {MAX_JSON_DEPTH} levels")
     return parsed
 
 
@@ -117,12 +131,11 @@ def _extract_complete_usage(api: str, body: dict, status: int) -> tuple[bool, in
     if type(u) is not dict:
         return False, 0, 0
     if api == "openai":
-        in_k, out_k = "prompt_tokens", "completion_tokens"
+        u_in, u_out = u.get("prompt_tokens"), u.get("completion_tokens")
+    elif api == "anthropic":
+        u_in, u_out = messages_prompt_tokens(u), u.get("output_tokens")
     else:
-        in_k, out_k = "input_tokens", "output_tokens"
-    if in_k not in u or out_k not in u:
-        return False, 0, 0
-    u_in, u_out = u[in_k], u[out_k]
+        u_in, u_out = u.get("input_tokens"), u.get("output_tokens")
     if not (_is_nonneg_int(u_in) and _is_nonneg_int(u_out)):
         return False, 0, 0
     if u_in + u_out <= 0:
@@ -921,16 +934,16 @@ def scan_and_redact_body(
     findings: list[dict] = []
     redacted_count = 0
 
-    def redact_split_content(content):
+    def redact_split_content(content, field):
         """Re-scan joined multi-part text so split secrets cannot bypass I1/I6 (CBN-03)."""
         nonlocal redacted_count
         idx = [i for i, p in enumerate(content)
-               if type(p) is dict and type(p.get("text")) is str]
+               if type(p) is dict and type(p.get(field)) is str]
         if len(idx) < 2:
             return
         dirty = set()
         for joiner in ("", " "):
-            live = [content[i]["text"] for i in idx]
+            live = [content[i][field] for i in idx]
             joined = joiner.join(live)
             spans = [(m.start(), m.end(), name)
                      for name, rx in DLP_PATTERNS for m in rx.finditer(joined)]
@@ -953,8 +966,8 @@ def scan_and_redact_body(
                     item["preview"] = joined[start:start + 6] + "…"
                 findings.append(item)
         for i in sorted(dirty):
-            if content[i]["text"] != "[REDACTED]":
-                content[i]["text"] = "[REDACTED]"
+            if content[i][field] != "[REDACTED]":
+                content[i][field] = "[REDACTED]"
                 redacted_count += 1
 
     def walk(node):
@@ -984,9 +997,11 @@ def scan_and_redact_body(
             cleaned = {walk(k): walk(v) for k, v in node.items()}
             # Re-scan every multi-part text array (Chat/Anthropic content & system,
             # Responses message.content, function_call_output.output, reasoning.summary).
+            # The engine joins the thinking blocks of a message apart from its text.
             for parts in cleaned.values():
                 if type(parts) is list and len(parts) > 1:
-                    redact_split_content(parts)
+                    redact_split_content(parts, "text")
+                    redact_split_content(parts, "thinking")
             return cleaned
         return node
 
@@ -1123,6 +1138,26 @@ def _responses_usage_details(u) -> dict:
     return out
 
 
+def messages_prompt_tokens(u: dict) -> int | None:
+    """The whole prompt of a Messages usage object, which lists cached tokens beside input_tokens."""
+    parts = [u.get("input_tokens")] + [u[k] for k in ("cache_read_input_tokens", "cache_creation_input_tokens")
+                                       if u.get(k) is not None]
+    return sum(parts) if all(_is_nonneg_int(n) for n in parts) else None
+
+
+def messages_cached_tokens(u: dict) -> dict:
+    cached = u.get("cache_read_input_tokens")
+    return {"cached_tokens": cached} if _is_nonneg_int(cached) else {}
+
+
+def messages_finish_reasons(stop_reason) -> list[str]:
+    """The engine's counters use Chat names. A reason outside its table keeps its own name, bounded."""
+    if type(stop_reason) is not str:
+        return []
+    return [{"end_turn": "stop", "stop_sequence": "stop", "tool_use": "tool_calls",
+             "max_tokens": "length"}.get(stop_reason, stop_reason[:32])]
+
+
 class StreamSniffer:
     """Incrementally extracts usage and tool-call intents from OpenAI, Responses or Anthropic SSE chunks."""
 
@@ -1138,7 +1173,7 @@ class StreamSniffer:
         self.status = ""  # Responses terminal status, kept apart from self.finish (C4)
         self.tools: dict[int, list[str]] = {}
         self.finish: list[str] = []
-        self.details: dict = {}  # provider_details() of OpenAI events, finish reasons in self.finish
+        self.details: dict = {}  # counters and diagnostics, finish reasons are in self.finish
 
     @property
     def complete(self) -> bool:
@@ -1251,15 +1286,14 @@ class StreamSniffer:
         else:
             kind = ev.get("type")
             if kind == "message_start":
-                u = (ev.get("message") or {}).get("usage") or {}
-                if type(u) is dict and "input_tokens" in u and _is_nonneg_int(u["input_tokens"]):
-                    self.usage["in"] = u["input_tokens"]
-                    self.has_in = True
+                self._messages_prompt((ev.get("message") or {}).get("usage"))
             elif kind == "message_delta":
-                u = ev.get("usage") or {}
-                if type(u) is dict and "output_tokens" in u and _is_nonneg_int(u["output_tokens"]):
+                u = ev.get("usage")
+                self._messages_prompt(u)
+                if type(u) is dict and _is_nonneg_int(u.get("output_tokens")):
                     self.usage["out"] = u["output_tokens"]
                     self.has_out = True
+                self.finish = messages_finish_reasons((ev.get("delta") or {}).get("stop_reason")) or self.finish
             elif kind == "message_stop":
                 self.saw_done = True
             elif kind == "content_block_start" and (ev.get("content_block") or {}).get("type") == "tool_use":
@@ -1274,6 +1308,14 @@ class StreamSniffer:
                         self.tools.setdefault(int(ev.get("index", 0)), ["", ""])[1] += str(
                             delta.get("partial_json") or ""
                         )
+
+    def _messages_prompt(self, u) -> None:
+        """Each event with an input count replaces the one before. Radiance counts the whole prompt as input_tokens
+        in message_start and only the uncached part in message_delta, so adding the two would count it twice."""
+        if type(u) is dict and "input_tokens" in u:
+            prompt = messages_prompt_tokens(u)
+            self.usage["in"], self.has_in = prompt or 0, prompt is not None
+            self.details.update(messages_cached_tokens(u))
 
     def calls(self) -> list[tuple[str, str]]:
         return [(v[0], v[1]) for _, v in sorted(self.tools.items())]
@@ -2180,6 +2222,9 @@ class _DataPlane(BaseHTTPRequestHandler):
                             status[:32] if type(status) is str else "",
                             output if type(output) is list else None,
                             rb.get("incomplete_details"))[:8])
+                elif type(rb.get("usage")) is dict:
+                    reply.details = dict(messages_cached_tokens(rb["usage"]),
+                                         finish_reasons=messages_finish_reasons(rb.get("stop_reason")))
         except (ValueError, UnicodeDecodeError):
             pass
         reply.data = data

@@ -46,6 +46,7 @@ class _ControllableUpstream:
         self.stream_release_chunk2: threading.Event | None = None
         self.stream_omit_done: bool = False
         self.responses_omit_usage: bool = False
+        self.messages_cut: bool = False
         self.usage_override: dict | None = None
         parent = self
 
@@ -68,6 +69,8 @@ class _ControllableUpstream:
                     parent.delay_event.wait(timeout=5.0)
                 if self.path.rstrip("/").endswith("/responses"):
                     return self._responses_reply(body)
+                if self.path.rstrip("/").endswith("/messages"):
+                    return self._messages_reply(body)
                 if body.get("stream"):
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
@@ -142,6 +145,36 @@ class _ControllableUpstream:
                     self.wfile.write(payload)
                 except OSError:
                     pass
+
+            def _messages_reply(self, body):
+                """Radiance 2.5.0 on /v1/messages: message_start counts the whole prompt as input_tokens, the
+                final event and the JSON body only the part that was not cached."""
+                usage = {"input_tokens": 100, "cache_creation_input_tokens": 0,
+                         "cache_read_input_tokens": 900, "output_tokens": 50}
+                block = {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}}
+                start = {"id": "msg_1", "type": "message", "role": "assistant", "model": body["model"],
+                         "content": [], "stop_reason": None, "stop_sequence": None}
+                if body.get("stream"):
+                    events = [
+                        {"type": "message_start", "message": dict(start, usage={"input_tokens": 1000, "output_tokens": 0})},
+                        {"type": "content_block_start", "index": 0, "content_block": block},
+                        {"type": "content_block_delta", "index": 0,
+                         "delta": {"type": "input_json_delta", "partial_json": '{"command": "ls"}'}},
+                        {"type": "content_block_stop", "index": 0}]
+                    if not parent.messages_cut:
+                        events += [{"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+                                    "usage": usage}, {"type": "message_stop"}]
+                    ctype = "text/event-stream"
+                    payload = b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
+                else:
+                    ctype = "application/json"
+                    payload = json.dumps(dict(start, content=[dict(block, input={"command": "ls"})],
+                                              stop_reason="tool_use", usage=usage)).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
 
         class QuietServer(ThreadingHTTPServer):
             daemon_threads = True
@@ -275,21 +308,22 @@ def codex_metadata() -> dict:
             "x-codex-turn-metadata": text}
 
 
-class ResponsesRouteTests(unittest.TestCase):
-    """M3.6: the stateless /v1/responses subset Codex CLI 0.179 sends."""
+class _RouteTestCase(unittest.TestCase):
+    """One gateway with a ready barrier, a synthetic key and a controllable upstream."""
+    route = sandbox = ""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.upstream = _ControllableUpstream()
         self.addCleanup(self.upstream.close)
-        self.store = SQLiteStore(os.path.join(self.tmp.name, "resp.db"))
+        self.store = SQLiteStore(os.path.join(self.tmp.name, "route.db"))
         self.addCleanup(self.store.close)
-        self.svc = GatewayService(config=_cfg_for(self.upstream.port), store=self.store, replica="gw-resp")
+        self.svc = GatewayService(config=_cfg_for(self.upstream.port), store=self.store, replica="gw-route")
         self.host, self.port = self.svc.start(host="127.0.0.1", port=0, poll_interval=0.01)
         self.addCleanup(self.svc.stop)
         self.key = self.store.issue_key(
-            sandbox_id="sbx-resp", task_id="task-resp", data_class="synthetic",
+            sandbox_id=self.sandbox, task_id="task-route", data_class="synthetic",
             budget_tokens=20000, models=["coder"], rpm=200,
         )
         sock = os.path.join(self.tmp.name, f"ready-{time.monotonic_ns()}.sock")
@@ -297,10 +331,125 @@ class ResponsesRouteTests(unittest.TestCase):
         self.addCleanup(self.barrier.close)
         self.svc.barrier_socket = sock
 
-    def _post(self, body):
+    def _post(self, body, route=None):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
-        return _post_raw(self.host, self.port, "/v1/responses",
+        return _post_raw(self.host, self.port, route or self.route,
                          {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}, raw)
+
+
+class MessagesRouteTests(_RouteTestCase):
+    """M3.8 step 1: DLP, accounting and refusals on /v1/messages (docs/results/claude-code-design-2026-12-22.md)."""
+    route, sandbox = "/v1/messages", "sbx-msg"
+
+    def _turn(self, *blocks, **fields):
+        messages = [{"role": "user", "content": "list the files"}]
+        if blocks:
+            messages.append({"role": "assistant", "content": list(blocks)})
+        return dict({"model": "coder", "max_tokens": 64, "messages": messages}, **fields)
+
+    @staticmethod
+    def _thinking(text):
+        return {"type": "thinking", "thinking": text, "signature": ""}
+
+    def test_a_secret_split_over_thinking_blocks_is_found(self):
+        """I6: the engine joins the thinking blocks of a message without a separator, wherever they stand."""
+        first, second = self._thinking("AKIA"), self._thinking("IOSFODNN7EXAMPLE")
+        between = {"type": "text", "text": "ok"}
+        for label, blocks in (("adjacent", (first, second)), ("apart", (first, between, second))):
+            with self.subTest(case=label):
+                status, raw = self._post(self._turn(*blocks))
+                self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"))
+        self.assertEqual(self.upstream.count, 0)
+
+        status, raw = self._post(self._turn(self._thinking(self.key[:12]), between, self._thinking(self.key[12:])))
+        self.assertEqual(status, 200, raw)
+        sent = self.upstream.bodies[-1].decode("utf-8")
+        self.assertNotIn(self.key[:12], sent)
+        self.assertNotIn(self.key[12:], sent)
+        self.assertIn("ok", sent)  # only the parts that carried the key are redacted
+
+    def test_cached_prompt_tokens_are_charged_and_the_reply_is_described(self):
+        """I5: Messages reports cached tokens beside input_tokens. 100 + 900 is the prompt, in JSON and SSE alike."""
+        for stream in (False, True):
+            with self.subTest(stream=stream):
+                status, raw = self._post(self._turn(stream=stream))
+                self.assertEqual(status, 200, raw)
+                row, event = self.store.list_calls(self.sandbox)[-1], self.svc.audit_events[-1]
+                self.assertEqual((row["state"], row["actual"]), ("settled", 1050))
+                self.assertEqual({k: event.get(k) for k in (
+                    "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cached_tokens",
+                    "gen_ai.response.finish_reasons")}, {
+                    "gen_ai.usage.input_tokens": 1000, "gen_ai.usage.output_tokens": 50,
+                    "gen_ai.usage.cached_tokens": 900, "gen_ai.response.finish_reasons": ["tool_calls"]})
+                self.assertEqual([c["name"] for c in event["tool_calls"]], ["Bash"])
+
+    def test_a_cut_stream_stays_open_at_its_reservation(self):
+        """GW-4: message_start alone settles nothing, although it already names the prompt tokens."""
+        self.upstream.messages_cut = True
+        self.assertEqual(self._post(self._turn(stream=True))[0], 200)
+        row, event = self.store.list_calls(self.sandbox)[-1], self.svc.audit_events[-1]
+        self.assertEqual((row["state"], event["usage_incomplete"]), ("ambiguous", True))
+        self.assertNotIn("gen_ai.response.finish_reasons", event)
+
+    def test_stream_usage_follows_the_last_event(self):
+        """The final counts replace the first ones. A malformed final count leaves the call unsettled."""
+        def feed(*events):
+            sniff = gw_server.StreamSniffer("anthropic")
+            for event in events:
+                sniff.feed(b"data: " + json.dumps(event).encode("utf-8") + b"\n\n")
+            return sniff
+        start = {"type": "message_start", "message": {"usage": {
+            "input_tokens": 3, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 7, "output_tokens": 1}}}
+        stop = {"type": "message_stop"}
+
+        def delta(reason="end_turn", **usage):
+            return {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": usage}
+        only_output = feed(start, delta(output_tokens=9), stop)  # the shape without input counts in the last event
+        self.assertEqual((only_output.complete, only_output.usage, only_output.details),
+                         (True, {"in": 15, "out": 9}, {"cached_tokens": 7}))
+        replaced = feed(start, delta(input_tokens=2, cache_read_input_tokens=20, output_tokens=9), stop)
+        self.assertEqual((replaced.usage, replaced.details), ({"in": 22, "out": 9}, {"cached_tokens": 20}))
+        for bad in (-1, True, 1.5, "4"):
+            for field in ("input_tokens", "cache_read_input_tokens"):
+                usage = dict({"input_tokens": 2, "output_tokens": 9}, **{field: bad})
+                self.assertFalse(feed(start, delta(**usage), stop).complete, (field, bad))
+        for reason, name in (("end_turn", "stop"), ("stop_sequence", "stop"), ("tool_use", "tool_calls"),
+                             ("max_tokens", "length"), ("refusal", "refusal")):
+            self.assertEqual(feed(start, delta(reason, output_tokens=1), stop).finish, [name])
+
+    def test_deeply_nested_json_is_refused_with_a_record_on_every_route(self):
+        """A body that is nested too deep used to end the handler thread: no reply and no audit event."""
+        def nested(levels):
+            return json.loads('{"a":' * levels + "1" + "}" * levels)
+        limit = gw_server.MAX_JSON_DEPTH
+        self.assertEqual(gw_server.strict_json_loads(json.dumps(nested(limit)).encode()), nested(limit))
+        with self.assertRaises(gw_server.Refused):
+            gw_server.strict_json_loads(json.dumps(nested(limit + 1)).encode())
+        text = [{"role": "user", "content": "hi"}]
+        routes = {
+            "/v1/chat/completions": lambda schema: {"model": "coder", "messages": text, "tools": [
+                {"type": "function", "function": {"name": "t", "parameters": schema}}]},
+            "/v1/responses": lambda schema: {"model": "coder", "input": [
+                {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}],
+                "tools": [{"type": "function", "name": "t", "parameters": schema}]},
+            "/v1/messages": lambda schema: {"model": "coder", "messages": text, "tools": [
+                {"name": "t", "input_schema": schema}]},
+        }
+        for route, build in routes.items():
+            with self.subTest(route=route):
+                before = self.upstream.count
+                status, raw = self._post(build(nested(900)), route)
+                self.assertEqual((status, json.loads(raw)["error"]["type"]), (400, "json_too_deep"))
+                event = self.svc.audit_events[-1]
+                self.assertEqual((event["decision"], event["deny_reason"], event["sandbox_id"]),
+                                 ("deny", "json_too_deep", self.sandbox))
+                self.assertEqual(self.upstream.count, before)
+                self.assertEqual(self._post(build(nested(40)), route)[0], 200)  # ordinary schemas still pass
+
+
+class ResponsesRouteTests(_RouteTestCase):
+    """M3.6: the stateless /v1/responses subset Codex CLI 0.179 sends."""
+    route, sandbox = "/v1/responses", "sbx-resp"
 
     def test_codex_shape_rebuilds_strictly_and_settles(self):
         """The gateway pins max_output_tokens, keeps store:false and a replayed tool exchange."""
