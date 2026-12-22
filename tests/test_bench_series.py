@@ -623,7 +623,8 @@ class ReportTests(unittest.TestCase):
         both = out["comparison"]["tasks"]["hermes S1"]
         self.assertEqual([both[m]["tests_passed"] for m in ("qwen4-low", "qwen38-low")], [1, 0])
         self.assertEqual(out["comparison"]["order_by_protocol"],
-                         dict.fromkeys(("qwen4-low", "qwen38-low"), {"chat": ["hermes"], "responses": [], "messages": []}))
+                         dict.fromkeys(("qwen4-low", "qwen38-low"),
+                                       {"chat": ["hermes"], "responses": [], "messages": [], "gemini": []}))
         self.assertNotIn("prompt", both["qwen4-low"])
 
     def test_responses_and_chat_rankings_stay_separate(self):
@@ -652,7 +653,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(out["protocols"], {"hermes": "chat", "codex": "responses"})
         for model in ("qwen4-low", "qwen38-low"):
             self.assertEqual(out["comparison"]["order_by_protocol"][model],
-                             {"chat": ["hermes"], "responses": ["codex"], "messages": []})
+                             {"chat": ["hermes"], "responses": ["codex"], "messages": [], "gemini": []})
         self.assertEqual(sorted(out["comparison"]["tasks"]), ["codex S1", "hermes S1"])
 
     def test_committed_pilot_without_model_fields_still_reports(self):
