@@ -224,7 +224,7 @@ The security rules I1–I10 ([SECURITY.md](../../SECURITY.md)) stay as they were
 
 **What did not have to change:** the sandbox and its other limits, the network rules, the sensor, the export check, the handling of keys, and the rule that each run has one model request at a time.
 
-**Size.** The product code grew by 311 lines net (550 added, 239 removed), the tests by 818 and the measuring scripts by 682. Older results are unaffected. We computed the reports of all nine committed series with the code before and after the change: every value is the same. Three of them gained one empty list, the ranking of Messages clients.
+**Size.** The product code grew by 311 lines net (550 added, 239 removed), the tests by 836 and the measuring scripts by 682. Older results are unaffected. We computed the reports of all nine committed series with the code before and after the change: every value is the same. Three of them gained one empty list, the ranking of Messages clients.
 
 ### How a request travels
 
@@ -509,7 +509,7 @@ The [runbook](../testing.md#messages-route-m38-m39) explains each command. The s
 
 ## 12. What is proven, and what is open
 
-All files are listed with their checksums in [cc-evidence.sha256](cc-evidence.sha256). They hold counts, sizes, times and digests, never a prompt or an answer.
+All files are listed with their checksums in [cc-evidence.sha256](cc-evidence.sha256). They hold counts, sizes, times and digests, never a prompt or an answer. The [repeats of the held tasks](cc-holds.json) also hold the few characters that a rule matched.
 
 ### 12.1 What was run
 
