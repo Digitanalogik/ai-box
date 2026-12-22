@@ -15,6 +15,7 @@ from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
 from orchestrator.docker_driver import DEFAULT_MEMORY_MIB, MAX_MEMORY_MIB, MIN_MEMORY_MIB
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
+from tools.gemini_bridge import ChatToGeminiStream, gemini_request_to_chat
 
 SESSION_TPL, CONFIG_TPL, CANARY_C = (ROOT / p for p in (
     "lab/vm0/session.template.json", "lab/vm0/config.template.json", "lab/vm0/canary.c"))
@@ -232,7 +233,7 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 # Harnesses the host relay may run. Each needs its wrapper image in the run VM.
 RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex",
-                   "claude-bare", "claude-normal")
+                   "claude-bare", "claude-normal", "antigravity")
 # Per-task limits of the standard series. A larger task raises them on the command line, and
 # the host ledger records the values used. The budget reserves one token per request byte.
 BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
@@ -249,12 +250,18 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
     from benchmark.runner import BenchmarkConfig, run_benchmark
     from gateway.server import publish_unix_server
 
+    allowed_paths = {wire.path for wire in WIRES.values()} | {
+        f"/v1beta/models/{model}:streamGenerateContent?alt=sse",
+        f"/v1beta/models/{model}:generateContent",
+    }
+
     class Adapter(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
         def do_POST(self):
-            if self.path not in {wire.path for wire in WIRES.values()} or "Authorization" in self.headers:
+            if (self.path not in allowed_paths
+                    or any(h in self.headers for h in ("Authorization", "x-api-key", "x-goog-api-key"))):
                 return self.send_error(403)
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 1 << 20:
@@ -409,11 +416,14 @@ class Wire(NamedTuple):
     body: Callable   # (raw, limits, model, reasoning) -> (rebuilt body, token reserve, streamed)
     meta: Callable   # rebuilt body -> settings and sizes for the ledger, never content
     usage: Callable  # JSON reply -> ([prompt tokens, output tokens], details)
+    translate: Callable | None = None  # optional streaming response translator (e.g. Chat SSE -> Gemini SSE)
 
 
 WIRES = {"chat": Wire("/v1/chat/completions", "openai", _qwen_body, _request_meta, _chat_usage),
          "responses": Wire("/v1/responses", "responses", _responses_body, _responses_request_meta, _responses_usage),
-         "messages": Wire("/v1/messages", "anthropic", _messages_body, _request_meta, _messages_usage)}
+         "messages": Wire("/v1/messages", "anthropic", _messages_body, _request_meta, _messages_usage),
+         "gemini": Wire("/v1/chat/completions", "openai", gemini_request_to_chat, _request_meta, _chat_usage,
+                        translate=ChatToGeminiStream)}
 
 
 def _radiance(path, key, limit=1 << 20):
@@ -618,6 +628,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                     raise RuntimeError(f"model response refused ({resp.status})")
                 child.stdin.write(b"sse\n" if stream else b"json\n")
                 sniff, data, first = StreamSniffer(wire.api), bytearray(), None
+                translator = wire.translate() if (stream and wire.translate is not None) else None
                 while part := resp.read1(8192):
                     data.extend(part)
                     if (len(data) > limits["max_response_bytes"] or time.monotonic()-start > RESPONSE_S
@@ -627,12 +638,18 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                         sniff.feed(part)
                         if first is None and sniff.saw_first_token:
                             first = round(1000 * (time.monotonic()-start))
-                    child.stdin.write(f"{len(part)}\n".encode() + part)
+                    out_parts = translator.feed(part) if translator is not None else (part,)
+                    for out_part in out_parts:
+                        child.stdin.write(f"{len(out_part)}\n".encode() + out_part)
                     child.stdin.flush()
                     inflight.update(relayed_bytes=len(data), ttft_ms=first)
                 if stream:
                     if not sniff.complete:
                         raise ValueError("missing final SSE usage")
+                    if translator is not None:
+                        for out_part in translator.finish():
+                            child.stdin.write(f"{len(out_part)}\n".encode() + out_part)
+                        child.stdin.flush()
                     tokens = [sniff.usage["in"], sniff.usage["out"]]
                     details = dict(sniff.details, finish_reasons=sniff.finish[:8])
                 else:

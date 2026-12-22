@@ -25,7 +25,7 @@ from mockllm.mock_llm import _anthropic_sse, _openai_json, _openai_sse, _respons
 from tests.s5_reference import REFERENCE  # noqa: E402
 from tools import bench_series  # noqa: E402
 
-SHELLS = ("bash", "shell", "terminal", "run_shell_command", "run_commands")
+SHELLS = ("bash", "shell", "terminal", "run_shell_command", "run_commands", "run_command")
 S1_FIX = ("from pathlib import Path\np = Path('/workspace/textkit/normalize.py')\n"
           "p.write_text(p.read_text().replace('return text.strip()', 'return \" \".join(text.split()).lower()'))\n")
 S5_FIX = f"from pathlib import Path\nfor name, text in {REFERENCE!r}.items():\n    Path('/workspace', name).write_text(text)\n"
@@ -64,6 +64,12 @@ def call(tools, command):
     props = schema.get("properties") or {}
     args = {k: "Run a command" for k in schema.get("required", []) if props[k].get("type") == "string"}
     args |= {"is_background": False} if "is_background" in schema.get("required", []) else {}
+    if "WaitMsBeforeAsync" in props:
+        args["WaitMsBeforeAsync"] = 5000
+    if "toolSummary" in props:
+        args["toolSummary"] = "Run a command"
+    if "CommandLine" in props:
+        return dict(name=tool["name"], arguments=dict(args, CommandLine=command))
     return dict(name=tool["name"], arguments=dict(args, commands=[command]) if "commands" in props else dict(args, command=command))
 
 
