@@ -194,6 +194,10 @@ def watch(interval=0.1):
                 entry["oom_kill"] = int(events["oom_kill"])
             except (OSError, ValueError, KeyError):  # the container ended
                 continue
+    kernel_log = subprocess.run(["dmesg"], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
+    for path, entry in seen.items():  # a kill that ends the container is newer than its last sample
+        kills = kernel_log.count(f"/{Path(path).name},task_memcg=")
+        entry["oom_kill"] = max(entry.get("oom_kill", 0), kills)
     print(json.dumps(list(seen.values())))
 
 
@@ -345,9 +349,10 @@ def _judge(cell):
         bad.append("no proof that the kernel enforced the planned memory limit")
     provider = host["provider"] or {}
     delta = provider.get("delta") or {}
-    if (provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0):
-        bad.append("the model may have been reloaded during the task")
     killed = any(m.get("oom_kill") for m in cell["memory"] or ())  # by the kernel, at the memory limit
+    if ((provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0)
+            and (rows or not killed)):  # a client that dies at its start leaves no record of the model
+        bad.append("the model may have been reloaded during the task")
     if not host["matched"]:
         error = host.get("error") or ""
         hit = ("memory limit" if killed else

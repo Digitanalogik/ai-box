@@ -138,6 +138,30 @@ class RehearsalTests(unittest.TestCase):
                     dict(body, input=body["input"][:-1] + [body["input"][-1] | change])))
 
 
+class SamplerTests(unittest.TestCase):
+    def test_a_kill_that_ends_the_container_is_counted_from_the_kernel_log(self):
+        """The last sample is older than the kill, and the container's own counter is gone with it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            group = Path(tmp, "docker-abc.scope")
+            group.mkdir()
+            for name, text in (("memory.stat", "anon 5\nshmem 1\n"), ("memory.max", "64"), ("memory.peak", "64"), ("pids.peak", "9"),
+                               ("memory.events", "oom_kill 0\n")):
+                (group / name).write_text(text)
+            log = "".join(f"[25.6] oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset={name}.scope,mems_allowed=0,"
+                          f"oom_memcg=/system.slice/{name}.scope,task_memcg=/system.slice/{name}.scope,task=gvisor_sentry,"
+                          "pid=1461,uid=0\n" for name in ("docker-abc", "docker-other"))
+
+            def run(cmd, **_kwargs):
+                return mock.Mock(stdout=log if cmd[0] == "dmesg" else "agent-sandbox/harness-cline:dev\n")
+            for kernel_log, expected in ((log, 1), ("", 0)):
+                log = kernel_log
+                with (mock.patch.object(series.glob, "glob", return_value=[str(group)]), mock.patch.object(series.subprocess, "run", run),
+                      mock.patch("select.select", side_effect=[([], [], []), ([1], [], [])]), mock.patch("builtins.print") as printed):
+                    series.watch()
+                entry, = json.loads(printed.call_args[0][0])
+                self.assertEqual((entry["harness"], entry["samples"], entry["in_use_peak"], entry["oom_kill"]), ("cline", 1, 6, expected))
+
+
 class VerdictTests(unittest.TestCase):
     def judged(self, change):
         cell = recorded_cell()
@@ -280,10 +304,16 @@ class VerdictTests(unittest.TestCase):
         def lost_reply(cell):
             killed(cell)
             cell["host"].update(matched=False, error="ConnectionResetError: gone")
-        for change in (killed, sandbox_died, lost_reply):
+
+        def never_started(cell, kills=1):  # it died before its first request, so there is no record of the model either
+            killed(cell, kills)
+            cell["host"].update(matched=False, error="RuntimeError: guest and host audit mismatch", requests=[], provider=None)
+            cell.update(card=None, facts=None)
+        for change in (killed, sandbox_died, lost_reply, never_started):
             with self.subTest(change.__name__):
                 self.assertEqual(self.judged(change), ("limit", ["memory limit"]))
-        self.assertEqual(self.judged(lambda c: sandbox_died(c, kills=0))[0], "invalid")  # nothing explains the gap
+        for change in (sandbox_died, never_started):
+            self.assertEqual(self.judged(lambda c: change(c, kills=0))[0], "invalid")  # nothing explains the gap
         for unfair in (lambda c: c["reset"].pop("loads_total"), lambda c: c["card"]["records"][0].update(attestation_ok=False),
                        lambda c: c["card"]["claims"]["execution_host"].update(nic_devices=["eth0"])):
             self.assertEqual(self.judged(lambda c: (sandbox_died(c), unfair(c)))[0], "invalid")
