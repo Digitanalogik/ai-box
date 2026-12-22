@@ -528,8 +528,8 @@ The image sets:
 
 [record_requests.py](../../reviews/claude-code/record_requests.py) shows which fields, headers and
 tools the pinned version sends. Repeat it for every new version, compare the output and then run
-S1 and S5. Details and measurements are in the
-[design study](../../docs/results/claude-code-design-2026-12-22.md).
+S1 and S5. The [study](../../docs/results/claude-code-study-2026-12-22.md) has the measurements,
+explains both modes and lists what it took.
 
 ## 4. Verification Scope (`I10`)
 

@@ -127,8 +127,8 @@ overridden.
    `qwen4-35b-a3b-iq4r-v4.rad` (`35/35` calls). By contrast, `qwen3.8-27b-iq4r-v4.rad`'s
    Jinja chat template refuses Codex's `instructions` + `role: "developer"` wire shape
    with HTTP 400 (`System message must be at the beginning`), because Radiance maps both
-   to `system` messages without merging. Live injected DLP, sensor-outage and cut-stream
-   controls on `/v1/responses` remain open (`I10`).
+   to `system` messages without merging. The live DLP, sensor-outage and cut-stream
+   controls on `/v1/responses` held on 2026-12-22 ([data](results/cc-controls.json)).
 2. **Relay.** `tools/m2_d1_spike.py` selects `api="responses"` for `--harness codex`
    and rebuilds the request through the same strict `rebuild_responses` and multi-part
    DLP scanner (`content`/`output`/`summary`) the gateway uses. Its ledger row records
@@ -148,6 +148,65 @@ overridden.
    (`9/9` VM `make test-docker` pass, `pids.peak` 51–53 across Codex S1–S5). Check that
    automatic compaction never fires mid-task and that no workspace `AGENTS.md` or
    `.rules` file was loaded.
+
+#### Messages route (M3.8, M3.9)
+
+Claude Code is the only client on `/v1/messages`. `claude-bare` and `claude-normal` are two
+subjects on one image. The [study](results/claude-code-study-2026-12-22.md) explains the modes and
+has all measurements. Run steps 1 to 3 for every new version, before a live model is involved.
+`TEMPLATE` is the stopped template VM of the [live series](#live-series).
+
+1. **Record what the client sends.** [record_all.py](../reviews/claude-code/record_all.py) starts a VM
+   and runs [record_requests.py](../reviews/claude-code/record_requests.py) in 14 variants: each mode
+   twice, with a hostile workspace, without the wrapper's switches, with refused requests and a cut
+   reply. It needs no model and no network. The output holds field names, sizes, tools, processes and
+   memory, never a prompt. Compared with the last recording, it lists what a new version sends
+   differently. It fails if two equal runs send different prompts, because then something random
+   reaches the model, or if a planted file changes a request or runs a command.
+
+   ```bash
+   python3 -B reviews/claude-code/record_all.py TEMPLATE docs/results/cc-requests.json > /tmp/new.json
+   ```
+
+2. **Accept as little as possible.** A documented switch in the client comes first. Add a field to
+   `rebuild_anthropic` only if the recording shows it, with a test that refuses a wrong value.
+3. **Rehearse** S1 and S5 with scripted replies in the complete sandbox:
+
+   ```bash
+   python3 -B reviews/live-benchmark/rehearse.py run --series ccdry --pilot --template TEMPLATE \
+       --harnesses claude-bare claude-normal --scenarios S1 S5 --rounds 1 --models qwen4:low
+   ```
+
+4. **Compare the protocols** on the live service.
+   [compare_protocols.py](../reviews/claude-code/compare_protocols.py) sends the same conversation over
+   Chat and Messages at every level. Prompt tokens, output tokens and answers must be equal.
+5. **Run the live pilot** with `bench_series.py run` and `--harnesses claude-bare claude-normal`.
+6. **Break it on purpose.** [live_controls.py](../reviews/claude-code/live_controls.py) runs four
+   controls, each in a fresh VM: synthetic keys in the source file that the client has to repair (403,
+   never sent on), a lost sensor (503, no further call), a reply cut in the middle (usage stays
+   unsettled) and a workspace that tries to take control (nothing planted runs). `held` is true only if
+   the damage happened and the protection worked. Otherwise the script ends with status 1. It takes any
+   harness: the controls of the Responses route ran with `codex qwen4:low secret sensor cut`.
+
+   ```bash
+   python3 -B reviews/claude-code/live_controls.py TEMPLATE claude-bare qwen4:low
+   ```
+
+**Reading the numbers.** On this API `input_tokens` leaves out cached tokens. The ledger adds them, so
+its prompt tokens mean the same as on the other routes. Radiance reports no reasoning tokens here, and
+the ledger leaves them empty. Tool names start with a capital letter (`Bash`, `Read`, `Edit`, `Write`).
+A passed task can hide a broken conversation: check that the number of messages grows with every call.
+
+**How much N clients need.** [capacity.py](../reviews/claude-code/capacity.py) runs N complete
+sessions at once in one VM with 16 CPUs and 24 GiB, scripted or with a live model.
+
+```bash
+python3 -B reviews/claude-code/capacity.py TEMPLATE claude-normal 1 5 10
+python3 -B reviews/claude-code/capacity.py TEMPLATE claude-normal 1 5 --live qwen4:low
+```
+
+Radiance makes `max-num-seqs` replies at a time and admits eight requests for each of them. With the
+setting 1, a ninth live session gets status 429 and the relay ends it.
 
 #### Live series
 
@@ -170,7 +229,7 @@ python3 -B tools/bench_series.py run --series NEW --template agent-sandbox-bench
 python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.json
 ```
 
-- **Choosing runs.** `--models qwen4:low qwen38:low,medium` picks models and levels, `--harnesses`, `--scenarios` and `--rounds` the rest. `plan` takes the same options and prints the order. A series keeps the plan it started with.
+- **Choosing runs.** `--models qwen4:low qwen38:low,medium` picks models and levels, `--harnesses`, `--scenarios` and `--rounds` the rest. `--memory-mib` sets the memory limit of every client's container ([ADR-0009](adr/0009-configurable-memory-limit.md)). An attempt counts only if the kernel enforced that limit. A task that the kernel ends at the limit counts as failed, with the reason `memory limit`. `plan` takes the same options and prints the order. A series keeps the plan it started with.
 - **GPU.** The series loads `qwen4` and `qwen38` in turn. It stops if it finds any other model in memory between tasks. Starting one during a task evicts the model in use, which invalidates that attempt.
 - **Own checkout.** The series reads the committed files again for every VM. An edit or commit in its checkout stops it. Let no other benchmark, rehearsal or heavy job run meanwhile, since it would slow the clients down.
 - **Stopping.** Press Ctrl+C. The same command resumes after the last finished task. It removes its own VM, `ab-bench-SERIES`.

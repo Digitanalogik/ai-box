@@ -1,7 +1,7 @@
 # Claude Code and the Messages route: design study and implementation plan (M3.8, M3.9)
 
 **Date:** 2026-12-22 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-claude` · **Base:** `5f40dd7`
-**Status:** the plan as Tatu approved it. It describes the code at `5f40dd7`, before any change, and predicts what the work will find. Step 1 is done (`bbf8fd9`). `runtime_verified=false`, `release_gate_opened=false`.
+**Status:** the plan as Tatu approved it. It describes the code at `5f40dd7`, before any change, and predicts what the work will find. The [study](claude-code-study-2026-12-22.md) has the outcome. `runtime_verified=false`, `release_gate_opened=false`.
 
 Tatu reopened Claude Code as a benchmark subject on 2026-12-22 ([ADR-0008](../adr/0008-claude-code-messages-route.md)). This study lists what has to change before it can run inside AI Box, in which order, and what proves each step.
 

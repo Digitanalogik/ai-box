@@ -1,7 +1,7 @@
 # ADR-0009 — Make the client's memory limit a setting
 
 - **Date** 2026-12-22
-- **Status** Accepted by Tatu. The default stays at 512 MiB until M3.9 has measured Claude Code.
+- **Status** Accepted by Tatu. The default stays at 512 MiB, because Claude Code needs much less.
 
 ## Context
 
@@ -21,4 +21,4 @@ LB1 and the Codex matrix ran with 512 MiB and stay valid. Their files have no fi
 
 A task that the kernel ends at this limit is a failed task with the reason `memory limit`, like the call and token limits. It is not repeated. Otherwise a series could repeat it until one attempt passes, and the report would hide that the limit is too small.
 
-A limit is not a requirement. A forecast needs the memory that a client really uses, plus what the sandbox around it costs ([study](../results/claude-code-design-2026-12-22.md)).
+A limit is not a requirement. A forecast needs the memory that a client really uses, plus what the sandbox around it costs. Claude Code used 55 to 67 MiB. Ten sessions at once added 1.1 GiB to an idle VM ([study](../results/claude-code-study-2026-12-22.md#4-what-claude-code-needs)).
