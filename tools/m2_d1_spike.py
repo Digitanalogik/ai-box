@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse, json, os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -251,7 +253,7 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
             pass
 
         def do_POST(self):
-            if self.path not in ("/v1/chat/completions", "/v1/responses") or "Authorization" in self.headers:
+            if self.path not in {wire.path for wire in WIRES.values()} or "Authorization" in self.headers:
                 return self.send_error(403)
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 1 << 20:
@@ -361,6 +363,32 @@ def _responses_request_meta(body):
                 max_output_tokens=req["max_output_tokens"], stream=bool(req.get("stream")),
                 **{k: req.get(k) for k in ("temperature", "top_p")},
                 reasoning_effort=(req.get("reasoning") or {}).get("effort"))
+
+
+def _chat_usage(reply):
+    from gateway.server import provider_details
+    return [reply["usage"]["prompt_tokens"], reply["usage"]["completion_tokens"]], provider_details(reply)
+
+
+def _responses_usage(reply):
+    """A non-streamed reply still has to report the finish reason the engine counts, or the call never reconciles (C4)."""
+    from gateway.server import _responses_usage_details, responses_finish_reasons
+    usage = reply["usage"]
+    reasons = responses_finish_reasons(reply.get("status"), reply.get("output"), reply.get("incomplete_details"))
+    return [usage["input_tokens"], usage["output_tokens"]], dict(_responses_usage_details(usage), finish_reasons=reasons)
+
+
+class Wire(NamedTuple):
+    """How the host relay handles one inference protocol."""
+    path: str
+    api: str         # the gateway's name for it
+    body: Callable   # (raw, limits, model, reasoning) -> (rebuilt body, token reserve, streamed)
+    meta: Callable   # rebuilt body -> settings and sizes for the ledger, never content
+    usage: Callable  # JSON reply -> ([prompt tokens, output tokens], details)
+
+
+WIRES = {"chat": Wire("/v1/chat/completions", "openai", _qwen_body, _request_meta, _chat_usage),
+         "responses": Wire("/v1/responses", "responses", _responses_body, _responses_request_meta, _responses_usage)}
 
 
 def _radiance(path, key, limit=1 << 20):
@@ -478,13 +506,12 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     `reasoning` is the thinking level sent with every request. None leaves it to the client and the service."""
     import hashlib, http.client, select, signal, threading
     from benchmark.runner import _scenario_task_id, parse_scenarios
-    from gateway.server import (StreamSniffer, _responses_usage_details, load_config,
-                                prompt_cache_state, provider_details, responses_finish_reasons)
+    from gateway.server import StreamSniffer, load_config, prompt_cache_state
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
         raise ValueError("invalid run ID")
     if harness not in RELAY_HARNESSES:
         raise ValueError("invalid harness")
-    api = "responses" if registry.REQUIRES_RESPONSES_API[harness] else "openai"
+    wire = WIRES[registry.HARNESS_PROTOCOLS[harness]]
     if model not in MODELS or reasoning not in (None, *MODELS[model]):
         raise ValueError("invalid model or reasoning level")
     selected = parse_scenarios(scenarios) if scenarios else None
@@ -547,28 +574,24 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
             raw = child.stdout.read(int(size))
             if len(raw) != int(size):
                 raise EOFError("short request")
-            body, reserve, stream = (_responses_body(raw, limits, model, reasoning) if api == "responses"
-                                     else _qwen_body(raw, limits, model, reasoning))
+            body, reserve, stream = wire.body(raw, limits, model, reasoning)
             if reserve > remaining[task]:
                 raise ValueError("host token limit")
             if before is None:  # first admitted call: the service's state before any dispatch
                 before = _fleet(key, model)
             start = time.monotonic()
             inflight = dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
-                            relayed_bytes=0, ttft_ms=None,
-                            req=(_responses_request_meta(body) if api == "responses" else _request_meta(body)),
-                            cache_state="unknown")
+                            relayed_bytes=0, ttft_ms=None, req=wire.meta(body), cache_state="unknown")
             conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=RESPONSE_S)
             try:
-                conn.request("POST", "/v1/responses" if api == "responses" else "/v1/chat/completions",
-                             body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                conn.request("POST", wire.path, body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
                 resp = conn.getresponse()
                 headers_ms = round(1000 * (time.monotonic() - start))
                 mime = "text/event-stream" if stream else "application/json"
                 if resp.status != 200 or resp.getheader("Content-Type", "").split(";")[0] != mime:
                     raise RuntimeError(f"model response refused ({resp.status})")
                 child.stdin.write(b"sse\n" if stream else b"json\n")
-                sniff, data, first = StreamSniffer(api), bytearray(), None
+                sniff, data, first = StreamSniffer(wire.api), bytearray(), None
                 while part := resp.read1(8192):
                     data.extend(part)
                     if (len(data) > limits["max_response_bytes"] or time.monotonic()-start > RESPONSE_S
@@ -587,18 +610,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                     tokens = [sniff.usage["in"], sniff.usage["out"]]
                     details = dict(sniff.details, finish_reasons=sniff.finish[:8])
                 else:
-                    parsed = json.loads(data)
-                    usage = parsed["usage"]
-                    if api == "responses":
-                        details = _responses_usage_details(usage)
-                        # A non-streamed reply still has to report the finish reason
-                        # the engine counts, or the call never reconciles (C4).
-                        details["finish_reasons"] = responses_finish_reasons(
-                            parsed.get("status"), parsed.get("output"), parsed.get("incomplete_details"))
-                        tokens = [usage["input_tokens"], usage["output_tokens"]]
-                    else:
-                        details = provider_details(parsed)
-                        tokens = [usage["prompt_tokens"], usage["completion_tokens"]]
+                    tokens, details = wire.usage(json.loads(data))
                 if not all(type(t) is int and t >= 0 for t in tokens) or sum(tokens) > reserve:
                     raise ValueError("invalid model usage")
                 remaining[task] -= sum(tokens)

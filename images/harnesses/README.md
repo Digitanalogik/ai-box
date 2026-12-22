@@ -19,17 +19,17 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. Every Chat wrapper below requests it, as the [rehearsal](../../docs/results/lb-setup-2026-12-19.md) checked on every call. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all eight.
 
-| Harness | Image | Binary | `requires_responses_api` |
+| Harness | Image | Binary | API |
 |---|---|---|---|
-| `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
-| `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
-| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` |
-| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
-| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
-| `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
-| `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | `false` |
-| `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | `false` |
-| `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | `false` |
+| `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | Chat |
+| `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | Chat |
+| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | Responses |
+| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | Chat |
+| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | Chat |
+| `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | Chat |
+| `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | Chat |
+| `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | Chat |
+| `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | Chat |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -41,7 +41,7 @@ convention. Check each CLI's actual controls and observed connections (`D10`).
 
 `registry.py` is the single source of truth: `get(harness_id)` / `all_specs()`
 return deep-copied deterministic launch specs (image, entrypoint, env,
-`requires_responses_api`, `runtime_verified=False` per `I10`), and
+`protocol`, `runtime_verified=False` per `I10`), and
 `build_runtime_env(...)` validates the runtime env fail-closed (`I5`):
 http/https base URL without credentials/query/fragment, platform virtual key
 shape, and the exact `coder` model alias. Harness ids double as fixed
@@ -400,7 +400,7 @@ and `agent-sandbox/harness-codex:dev`, then run the same host pilot command with
 `--harness codex` and a fresh run ID.
 
 **Codex 0.179 speaks only `/v1/responses`**, so the registry sets
-`requires_responses_api=true` and `run.sh` writes a per-run `config.toml` into a
+`protocol` to `responses` and `run.sh` writes a per-run `config.toml` into a
 private `mktemp -d` `CODEX_HOME`:
 
 - `model_provider = "sandbox"` with `wire_api = "responses"`, `base_url` taken from

@@ -636,7 +636,7 @@ class HarnessPlan:
     mock_scenario: str
     static_env: tuple[tuple[str, str], ...]
     extra_docker_args: tuple[str, ...]
-    requires_responses_api: bool
+    protocol: str
     runtime_verified: bool = False
 
 
@@ -755,7 +755,7 @@ class BenchmarkOutcome:
     model: str
     data_class: str
     scenarios: tuple[str, ...]
-    requires_responses_api: bool
+    protocol: str
     cost_complete: bool
     usage_incomplete_requests: int
     gateway_charged_tokens: int
@@ -796,7 +796,7 @@ def resolve_harness(
             mock_scenario=mock_scenario_override or REFERENCE_SCENARIO_MOCK[scenario_id],
             static_env=(),
             extra_docker_args=(),
-            requires_responses_api=False,
+            protocol="chat",
             runtime_verified=False,
         )
 
@@ -838,7 +838,7 @@ def resolve_harness(
         mock_scenario=mock_scenario_override or "benign",
         static_env=tuple(static_items),
         extra_docker_args=tuple(extra_args),
-        requires_responses_api=bool(spec.get("requires_responses_api", False)),
+        protocol=spec["protocol"],
         runtime_verified=False,
     )
 
@@ -2113,7 +2113,6 @@ def run_benchmark(
     records: list[dict] = []
     results: list[RunResult] = []
     calls = {}
-    requires_responses_api = False
     usage_incomplete_total = 0
     gateway_charged_total = 0
     unsplit_charged_total = 0
@@ -2130,7 +2129,6 @@ def run_benchmark(
                 mock_scenario_override=cfg.mock_scenario,
                 harness_args=cfg.harness_args,
             )
-            requires_responses_api = requires_responses_api or plan.requires_responses_api
 
             baseline_tests = os.path.join(staged.workspace_dir, "tests")
             run_cfg = RunConfig(
@@ -2260,7 +2258,7 @@ def run_benchmark(
         model=cfg.model,
         data_class=cfg.data_class,
         scenarios=cfg.scenarios,
-        requires_responses_api=requires_responses_api,
+        protocol=plan.protocol,
         cost_complete=cost_complete,
         usage_incomplete_requests=usage_incomplete_total,
         gateway_charged_tokens=gateway_charged_total,
@@ -2503,7 +2501,7 @@ def main(
             "model": outcome.model,
             "data_class": outcome.data_class,
             "scenarios": list(outcome.scenarios),
-            "requires_responses_api": outcome.requires_responses_api,
+            "protocol": outcome.protocol,
             "cost_complete": outcome.cost_complete,
             "usage_incomplete_requests": outcome.usage_incomplete_requests,
             "gateway_charged_tokens": outcome.gateway_charged_tokens,

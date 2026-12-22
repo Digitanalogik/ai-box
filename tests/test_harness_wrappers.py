@@ -576,7 +576,7 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertNotIn("OPENAI_API_KEY=", run_sh)
         # Registry side: non-interactive invocation and the Responses route (I2, no approver).
         self.assertEqual(registry.HARNESS_TASK_ARGS["codex"][:3], ("exec", "--skip-git-repo-check", "--ephemeral"))
-        self.assertTrue(registry.REQUIRES_RESPONSES_API["codex"])
+        self.assertEqual(registry.HARNESS_PROTOCOLS["codex"], "responses")
 
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.
@@ -626,7 +626,7 @@ class RegistrySpecTests(unittest.TestCase):
                 self.assertEqual(tuple(spec["env_required"]),
                                  ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"))
                 self.assertEqual(spec["env_defaults"], {"OPENAI_MODEL": "coder"})
-                self.assertIs(spec["requires_responses_api"], harness_id == "codex")
+                self.assertEqual(spec["protocol"], "responses" if harness_id == "codex" else "chat")
                 self.assertIs(spec["runtime_verified"], False)
 
     def test_all_specs_are_ordered_deep_copies_and_isolated(self):

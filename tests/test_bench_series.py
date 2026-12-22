@@ -54,7 +54,7 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(set(series.ROSTER), set(series.spike.RELAY_HARNESSES) - {"codex"})
         self.assertNotIn("codex", series.ROSTER)
         self.assertIn("codex", series.spike.RELAY_HARNESSES)
-        self.assertTrue(series.registry.REQUIRES_RESPONSES_API["codex"])
+        self.assertEqual(series.registry.HARNESS_PROTOCOLS["codex"], "responses")
         self.assertEqual(len({json.dumps(limits) for limits in series.LIMITS.values()}), 1)
 
     def test_models_and_levels_are_lists(self):

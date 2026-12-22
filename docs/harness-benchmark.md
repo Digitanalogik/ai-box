@@ -90,18 +90,18 @@ To keep the sandbox **invisible** to the agent, every harness image derives from
 
 See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode](results/oc-s1-04.md), [Goose](results/g-s1-05.md), [DeepSeek Harness](results/ds-s1-02.md), [Vibe](results/vibe-design-2026-12-19.md) and [Qwen Code](results/qc-s1-07.md) checks used scripted replies. Admission requires a live S1 pass with [reconciled usage](testing.md#reading-pilot-evidence).
 
-| Harness ID | Image | Binary | `requires_responses_api` |
+| Harness ID | Image | Binary | API |
 |---|---|---|---|
-| `reference` | `agent-sandbox/base:dev` | `/opt/sandbox/reference_harness.py` | `false` |
-| `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
-| `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
-| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
-| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
-| `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
-| `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | `false` |
-| `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | `false` |
-| `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | `false` |
-| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` *([M3.6–M3.7](ROADMAP.md#56-tagged-harness-benchmark), piloted S1–S5 on `qwen4`, opt-in)* |
+| `reference` | `agent-sandbox/base:dev` | `/opt/sandbox/reference_harness.py` | Chat |
+| `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | Chat |
+| `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | Chat |
+| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | Chat |
+| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | Chat |
+| `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | Chat |
+| `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | Chat |
+| `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | Chat |
+| `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | Chat |
+| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | Responses *([M3.6–M3.7](ROADMAP.md#56-tagged-harness-benchmark), piloted S1–S5 on `qwen4`, opt-in)* |
 
 ### Pi on the offline VM
 

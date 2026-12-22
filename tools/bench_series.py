@@ -317,7 +317,7 @@ def _recorded_limit(req, harness):
     by the wrong protocol — or with the wrong limit — is invalid instead of being
     rejected for a missing key or silently accepted.
     """
-    key = "max_output_tokens" if registry.REQUIRES_RESPONSES_API.get(harness) else "max_tokens"
+    key = "max_output_tokens" if registry.HARNESS_PROTOCOLS.get(harness) == "responses" else "max_tokens"
     other = "max_tokens" if key == "max_output_tokens" else "max_output_tokens"
     if other in req or key not in req:
         return None
@@ -540,15 +540,13 @@ def report(folder):
         # protocol difference to the harness.
         order[label(*pair)] = {
             protocol: sorted((h for h in totals
-                              if registry.REQUIRES_RESPONSES_API.get(h) is (protocol == "responses")
-                              and totals[h]["harness_s"] is not None),
+                              if registry.HARNESS_PROTOCOLS[h] == protocol and totals[h]["harness_s"] is not None),
                              key=lambda h: (-totals[h]["tests_passed"], totals[h]["harness_s"]))
-            for protocol in ("chat", "responses")}
+            for protocol in registry.PROTOCOLS}
     out = dict(plan=plan, images=cells[0]["images"] if cells else None, attempts=len(cells),
                invalid=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c in cells if c["status"] == "invalid"],
                reset_s=_span([c["reset"]["seconds"] for c in cells]), by_model=by_model, problems=problems,
-               protocols={h: ("responses" if registry.REQUIRES_RESPONSES_API.get(h) else "chat")
-                          for h in plan["harnesses"]})
+               protocols={h: registry.HARNESS_PROTOCOLS[h] for h in plan["harnesses"]})
     if len(pairs) > 1:
         # Token counts are left out: two models can split the same text differently.
         out["comparison"] = dict(

@@ -1,7 +1,7 @@
 """Fail-closed launch-spec registry for the M3.1 harness wrappers.
 
-Deterministic container launch specs (image, entrypoint, env, Responses-API
-requirement) for each CLI. Every wrapper
+Deterministic container launch specs (image, entrypoint, env, inference
+protocol) for each CLI. Every wrapper
 derives ``FROM agent-sandbox/base:dev``, ends as ``USER 10001:10001``, and is
 read-only-rootfs compatible (``HOME=/tmp/sandbox-home``, ``TMPDIR=/tmp``,
 work strictly under ``/workspace``). The only inference interface exposed to a
@@ -71,10 +71,11 @@ HARNESS_TASK_ARGS = {
     "cline": ("-P", "openai-compatible", "-m", "coder",
               "--compaction", "off", DEFAULT_TASK_PROMPT),
 }
-# The Codex CLI speaks only the OpenAI Responses wire (M3.6 gateway route,
-# M3.7 wrapper); every other client uses Chat Completions.
-REQUIRES_RESPONSES_API = {"aimo": False, "hermes": False, "pi": False, "codex": True, "opencode": False, "goose": False,
-                          "deepseek": False, "vibe": False, "cline": False, "qwen-code": False}
+# The inference API each client speaks. The relay and the reports choose their
+# handling by this name, and results of different protocols stay apart.
+PROTOCOLS = ("chat", "responses")
+HARNESS_PROTOCOLS = {"aimo": "chat", "hermes": "chat", "pi": "chat", "codex": "responses", "opencode": "chat", "goose": "chat",
+                     "deepseek": "chat", "vibe": "chat", "cline": "chat", "qwen-code": "chat"}
 
 
 def _static_env(harness_id):
@@ -102,7 +103,7 @@ def _build_spec(harness_id):
         "env": _static_env(harness_id),
         "env_required": list(ENV_REQUIRED),
         "env_defaults": dict(ENV_DEFAULTS),
-        "requires_responses_api": REQUIRES_RESPONSES_API[harness_id],
+        "protocol": HARNESS_PROTOCOLS[harness_id],
         "runtime_verified": False,
     }
 
@@ -132,6 +133,8 @@ def _validate_all_specs():
             raise ValueError(f"spec {harness_id}: runtime_verified must be False (I10)")
         if spec["harness"] != harness_id:
             raise ValueError(f"spec {harness_id}: harness id mismatch")
+        if spec["protocol"] not in PROTOCOLS:
+            raise ValueError(f"spec {harness_id}: unknown protocol {spec['protocol']!r}")
         _validate_spec_paths(spec)
 
 
