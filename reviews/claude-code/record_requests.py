@@ -172,6 +172,10 @@ def inside(fault, seconds, command):
 
 # --- in the VM -----------------------------------------------------------------------------------------------------
 
+def contents(folder):
+    return {str(p.relative_to(folder)): p.read_bytes() for p in Path(folder).rglob("*") if p.is_file() and not p.is_symlink()}
+
+
 def outside(args):
     sys.path.insert(0, os.getcwd())
     from benchmark.runner import stage_scenario
@@ -186,6 +190,7 @@ def outside(args):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         subprocess.run(["chown", "-R", "10001:10001", staged.workspace_dir], check=True)
+        before = contents(staged.workspace_dir)
         watch = subprocess.Popen(["python3", "-B", "tools/bench_series.py", "watch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         env = [part for pair in args.env for part in ("-e", pair)]
         run = subprocess.run([
@@ -197,7 +202,7 @@ def outside(args):
             spec["image"], "-B", "/opt/record.py", "--inside", "--seconds", str(args.seconds),
             *(["--fault", args.fault] if args.fault else []), "--", *spec["entrypoint"], *client], capture_output=True, text=True)
         memory = json.loads(watch.communicate(b"")[0])
-        changed = subprocess.run(["find", staged.workspace_dir, "-newer", staged.input_dir, "-type", "f", "-printf", "%P\n"], capture_output=True, text=True).stdout.split()
+        changed = sorted(name for name, data in contents(staged.workspace_dir).items() if before.get(name) != data)
     try:
         result = json.loads(run.stdout)
     except ValueError:
