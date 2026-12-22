@@ -30,6 +30,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 | Cline | [Protocol study](cline-design-2026-12-19.md), [scripted run](cl-s1-18.md) |
 | Codex CLI over Responses | [Study](codex-responses-2026-12-21.md) |
 | Claude Code over Messages | [Study](claude-code-study-2026-12-22.md), [design before the work](claude-code-design-2026-12-22.md) |
+| Antigravity (`agy`) over Gemini | [Design before the work](antigravity-design-2026-12-22.md) |
 | **Can we trust the benchmark?** | |
 | Do sampling and usage agree on every call? | [Live confirmation](l4-live-2026-12-18.md) |
 | What ends a large task too early? | [Large-context check](ctx-131072-2026-12-19.md) |
