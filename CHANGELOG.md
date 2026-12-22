@@ -2,16 +2,25 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
-## Unreleased
+## v1.2.1 · 2026-12-22 · A repository that is easy to find your way in
 
-[Project review](docs/results/project-review-2026-12-22.md). No product code changes.
+[Project review](docs/results/project-review-2026-12-22.md), checked by two other models. The product code is the same as in `v1.2.0`.
 
+**New pages**
+- A [map of the code](docs/CODE-MAP.md): one run from start to end, which folder may import which, and names that mislead.
+- [Lessons](docs/LESSONS.md), a [glossary](docs/GLOSSARY.md), this changelog, and indexes of the [studies](docs/results/README.md), [decisions](docs/adr/README.md) and [scripts](reviews/README.md).
+
+**Changed**
 - The [roadmap](docs/ROADMAP.md) holds open work only. The pages that every agent starts with shrink from 104 to 36 KB.
-- New pages: a [map of the code](docs/CODE-MAP.md), [lessons](docs/LESSONS.md), a [glossary](docs/GLOSSARY.md), this changelog, and indexes of the [studies](docs/results/README.md), [decisions](docs/adr/README.md) and [scripts](reviews/README.md). The [documentation map](docs/README.md) says what to read for which change.
+- The [documentation map](docs/README.md) names for each kind of change what to read, the code and the test to run first.
 - Claude Code now loads the rules in `AGENTS.md` and finds the project's skills. The skill for reviews is now called `ai-box-review`, because Claude Code has a built-in `/security-review`.
+- Two new rules: security code of the host is shared and never copied, and a brief says whether the review is a check or an attack.
+- The front page shows how a live run works, instead of the design picture.
+
+**Tests and tools**
 - `make check` also tests anchors in links, the names in the map of the code, which folder may import which, the rules of the roadmap, the size of the first pages, that every tool loads the same rules and skills, and that all evidence has a checksum that matches.
 - `python3 -B -m tools.covered master` names the lines that have lost their last test since that commit. It needs Python 3.12.
-- The front page shows how a live run works, instead of the design picture.
+- Three tests of the outbound proxy no longer fail by chance.
 
 ## v1.2.0 · 2026-12-22 · Claude Code over the Messages API
 

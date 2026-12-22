@@ -1,6 +1,6 @@
 # What we have learned
 
-The lessons that hold beyond one task, from all studies up to `v1.2.0`. Each one cost us an error, a failed run or a review. The links lead to the evidence.
+The lessons that hold beyond one task, from all studies up to `v1.2.1`. Each one cost us an error, a failed run or a review. The links lead to the evidence.
 
 **Use it like this.** Read the part that matches your change before you start. When a slice teaches something that the next one needs, add it here in two sentences, or sharpen the lesson that is already there. Leave out how we got to it.
 
