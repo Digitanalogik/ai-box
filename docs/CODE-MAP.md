@@ -8,7 +8,7 @@ Which function does what, in the order in which it happens. A test checks that e
 |---|---|---|
 | 1 | `tools/bench_series.py::run_series` | Takes the next task of the plan and empties the prompt cache with `cold_load` |
 | 2 | `tools/bench_series.py::run_vm` | Copies the VM template, starts the copy and installs the committed files |
-| 3 | `tools/m2_d1_spike.py::run_pi` | The relay, for every client. Checks the VM with `_admit_run_vm`, then carries each request from the VM to the model service, with the real key. |
+| 3 | `tools/m2_d1_spike.py::run_pi` | The relay, for every client. Checks the VM with `_admit_run_vm`, then carries each request from the VM to the model service, with the real key. For Gemini clients, `tools/gemini_bridge.py::gemini_request_to_chat` and `tools/gemini_bridge.py::ChatToGeminiStream` bridge to Chat Completions. |
 | 4 | `tools/m2_d1_spike.py::_usage_check` | Compares the used tokens with the model service's own counters |
 | 5 | `tools/bench_series.py::judge` | Decides whether the attempt counts. `report` decides again from the stored evidence. |
 
@@ -40,7 +40,7 @@ While the agent runs, `bridge_evidence` passes gateway events to the collector (
 |---|---|
 | `_read_request` | Which API, whose key, valid JSON |
 | `_resolve_model` | Alias and data class give one approved model service, without a fallback |
-| `_prepare_body` | Rebuilds the request (`rebuild_openai`, `rebuild_responses`, `rebuild_anthropic`), sets the sampling, looks for secrets (`scan_and_redact_body`) and estimates the tokens |
+| `_prepare_body` | Rebuilds the request (`rebuild_openai`, `rebuild_responses`, `rebuild_anthropic`, `gateway/gemini.py::rebuild_gemini`), sets the sampling, looks for secrets (`scan_and_redact_body`) and estimates the tokens |
 | `reserve` | Reserves them, or refuses |
 | `_forward` | Asks the collector (`_enforce_barrier_and_revocation`), and only then connects and sends |
 | `_relay_stream` or `_buffer_json` | Reads the answer. `StreamSniffer` counts tokens and collects tool calls. |

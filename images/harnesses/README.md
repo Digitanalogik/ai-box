@@ -2,7 +2,7 @@
 
 `images/harnesses/` packages the standardized container wrappers for
 **Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose**, **DeepSeek Harness**,
-**Vibe**, **Cline**, **Qwen Code** and **Claude Code**, plus the fail-closed launch-spec registry (`registry.py`)
+**Vibe**, **Cline**, **Qwen Code**, **Claude Code** and **Antigravity**, plus the fail-closed launch-spec registry (`registry.py`)
 and the shared hardened launcher (`launcher.py`) used as the container
 entrypoint chain.
 
@@ -17,7 +17,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 ## 1. Wrapper Contract
 
-[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. Every Chat wrapper below requests it, as the [rehearsal](../../docs/results/lb-setup-2026-12-19.md) checked on every call. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all ten.
+[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. Every Chat wrapper below requests it, as the [rehearsal](../../docs/results/lb-setup-2026-12-19.md) checked on every call. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all eleven.
 
 | Harness | Image | Binary | API |
 |---|---|---|---|
@@ -31,6 +31,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | Chat |
 | `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | Chat |
 | `claude-bare`, `claude-normal` | `agent-sandbox/harness-claude-code:dev` | `/usr/local/bin/claude` | Messages |
+| `antigravity` | `agent-sandbox/harness-antigravity:dev` | `/usr/local/bin/agy` | Gemini (bridged) |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -530,6 +531,61 @@ The image sets:
 tools the pinned version sends. Repeat it for every new version, compare the output and then run
 S1 and S5. The [study](../../docs/results/claude-code-study-2026-12-22.md) has the measurements,
 explains both modes and lists what it took.
+
+### Antigravity CLI (ADR-0010)
+
+Antigravity (`agy`) is the first client on the Gemini `generateContent` / `streamGenerateContent`
+route ([ADR-0010](../../docs/adr/0010-antigravity-gemini-route.md)). Google publishes the compiled
+Linux binary (`cli_linux_x64.tar.gz`) via its official auto-updater manifest, not as source. By
+owner decision (2026-12-22), the image stages the official `1.6.2` release offline with dual
+SHA-512 (manifest) and SHA-256 (archive + contained binary) verification.
+
+1. Download the official Linux x64 manifest and archive on the host, outside the checkout, and
+   verify the manifest's SHA-512 checksum:
+
+   ```bash
+   # Official manifest: https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
+   # Version 1.6.2 -> antigravity-cli-linux-x64-1.6.2.tar.gz (132,330,982 bytes)
+   sha512sum antigravity-cli-linux-x64-1.6.2.tar.gz
+   sha256sum antigravity-cli-linux-x64-1.6.2.tar.gz
+   ```
+
+2. Stage `antigravity-cli-linux-x64-1.6.2.tar.gz` in the preparation VM's `images/harnesses/`
+   directory and build offline:
+
+   ```bash
+   docker build --network=none --build-arg ANTIGRAVITY_VERSION=1.6.2 \
+       -t agent-sandbox/harness-antigravity:dev \
+       -f images/harnesses/antigravity/Dockerfile images/harnesses
+   ```
+
+The build checks three digests before installing `/usr/local/bin/agy` as a root-owned `0555`
+regular file and verifying `agy --version` == `1.6.2` as UID `10001`:
+
+- Manifest SHA-512: `97ce6d696c04f8cc871a92097c043e0f9d092298963a7ec2af8d9b5f72d83dc2b62ebb067fbf2ab8d4d06bbabb91408504dbfd24f93f557fd39d40088cdae971`
+- Archive SHA-256: `5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a`
+- Binary SHA-256 (`antigravity`, 374,969,320 bytes): `d44ab3fb5911bb0d5cf11ec64b53c6bb5f53d2958b01431c99ab3c3750052fab`
+
+**Wrapper contract and workspace guard.** The registry launches headless `agy --mode=yolo -p <task>`
+on protocol `gemini`. `run.sh` creates an ephemeral `HOME` under `/tmp`, strips `/v1` from
+`OPENAI_BASE_URL` into `GOOGLE_GEMINI_BASE_URL`, passes the virtual key only through `GEMINI_API_KEY`
+(never written to disk, `I1`), writes minimal `settings.json` (`modelProvider: "gemini"`,
+`modelName: "gemini-api://coder"`, telemetry and auto-update disabled), and refuses fail-closed
+(`exit 4`) if `/workspace` contains `.agents`, `.gemini`, `.mcp.json`, `.env`, `AGENTS.md`, or
+`GEMINI.md`. Without that guard, empirical recording proved `agy 1.6.2` loads workspace instruction
+files and executes planted `.agents/mcp_config.json` commands; with the guard, zero requests or
+planted commands run.
+
+**Wire profile and bridged local inference.** With `gemini-api://coder`, `agy 1.6.2` sends
+`POST /v1beta/models/coder:streamGenerateContent?alt=sse` with `x-goog-api-key` header auth only,
+15 built-in client `functionDeclarations`, `maxOutputTokens: 65536` (which `gateway/gemini.py`
+clamps to the common 32,000-token profile cap per [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md)),
+and `functionResponse` parts under `role: "model"`. Because local Radiance 2.5.0 does not serve the
+Gemini API, the host relay translates validated Gemini requests and SSE streams to and from
+`/v1/chat/completions` in [tools/gemini_bridge.py](../../tools/gemini_bridge.py) with exact
+`/metrics` usage reconciliation. Keep `runtime_verified=False` and report results separately as
+bridged compatibility evidence. Repeat [record_requests.py](../../reviews/antigravity/record_requests.py)
+on every version upgrade. See the [design study](../../docs/results/antigravity-design-2026-12-22.md).
 
 ## 4. Verification Scope (`I10`)
 
