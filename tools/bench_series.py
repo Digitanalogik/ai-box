@@ -355,7 +355,8 @@ def _judge(cell):
         bad.append("the model may have been reloaded during the task")
     if not host["matched"]:
         error = host.get("error") or ""
-        hit = ("memory limit" if killed else
+        client_gone = any(text in error for text in ("response aborted", "audit mismatch", "guest closed"))
+        hit = ("memory limit" if killed and client_gone else
                "call limit" if len(rows) >= limits["max_calls"] and "call limit" in error else
                "token limit" if "host token limit" in error else
                "response limit" if "response aborted" in error or (host.get("inflight") and "imed out" in error) else None)

@@ -303,7 +303,7 @@ class VerdictTests(unittest.TestCase):
 
         def lost_reply(cell):
             killed(cell)
-            cell["host"].update(matched=False, error="ConnectionResetError: gone")
+            cell["host"].update(matched=False, error="RuntimeError: response aborted")
 
         def never_started(cell, kills=1):  # it died before its first request, so there is no record of the model either
             killed(cell, kills)
@@ -317,6 +317,12 @@ class VerdictTests(unittest.TestCase):
         for unfair in (lambda c: c["reset"].pop("loads_total"), lambda c: c["card"]["records"][0].update(attestation_ok=False),
                        lambda c: c["card"]["claims"]["execution_host"].update(nic_devices=["eth0"])):
             self.assertEqual(self.judged(lambda c: (sandbox_died(c), unfair(c)))[0], "invalid")
+        # A kill does not explain an error of the model service, and another limit keeps its own name.
+        for error, verdict in (("RuntimeError: model response refused (500)", "invalid"), ("ValueError: missing final SSE usage", "invalid"),
+                               ("ValueError: host token limit", ("limit", ["token limit"]))):
+            with self.subTest(error):
+                judged = self.judged(lambda c: (killed(c), c["host"].update(matched=False, error=error)))
+                self.assertEqual(judged[0] if verdict == "invalid" else judged, verdict)
         # The client may lose one program and still solve the task, but never without complete evidence.
         self.assertEqual(self.judged(lambda c: c["memory"][0].update(oom_kill=1)), ("passed", []))
         self.assertEqual(self.judged(lambda c: (c["memory"][0].update(oom_kill=1), c["card"]["claims"]["sensor_counts"]["S1"].update(
