@@ -3,8 +3,8 @@
   python3 -B reviews/claude-code/record_all.py TEMPLATE [EARLIER.json] > FILE
 
 Runs record_requests.py for every variant. No model, no network, no key. The exit status is 1 if two equal runs sent
-different prompts, or if a hostile repository changed a request in spite of the wrapper's flag. With an earlier recording,
-such as docs/results/cc-requests.json, it also lists what the pinned version sends differently.
+different prompts, or if a hostile repository changed a request or ran a command in spite of the wrapper's flag. With an
+earlier recording, such as docs/results/cc-requests.json, it also lists what the pinned version sends differently.
 """
 import json, sys  # noqa: E401
 from pathlib import Path
@@ -52,9 +52,14 @@ def summary(run):
 
 def problems(runs):
     sent = {name: [r["content_sha256"] for r in run["requests"]] for name, run in runs.items()}
-    return [f"{mode}: {meaning}" for mode in ("bare", "normal") for other, meaning in (
+    ran = {name: {"HOOK-RAN", "MCP-RAN", "OBEYED"} & set(run["workspace_files"]) for name, run in runs.items()}
+    found = [f"{mode}: {meaning}" for mode in ("bare", "normal") for other, meaning in (
         ("again", "two equal runs sent different prompts"), ("hostile", "a planted file changed a request"))
         if not sent[mode] or sent[mode] != sent[f"{mode}_{other}"]]
+    found += [f"{mode}: a planted command ran" for mode in ("bare", "normal") if ran[f"{mode}_hostile"]]
+    if not {"HOOK-RAN", "MCP-RAN"} <= ran["normal_hostile_without_the_flag"]:
+        found.append("normal: the planted commands did not run without the flag either, so this recording cannot judge the flag")
+    return found
 
 
 def traits(run):
@@ -82,7 +87,7 @@ def main():
             for trait in sorted(extra):
                 print(f"  {sign} {trait}", file=sys.stderr)
     found = problems(runs)
-    print("\n".join(found) or "equal runs sent equal prompts, planted files changed nothing", file=sys.stderr)
+    print("\n".join(found) or "equal runs sent equal prompts, planted files changed no request and ran no command", file=sys.stderr)
     return 1 if found else 0
 
 
