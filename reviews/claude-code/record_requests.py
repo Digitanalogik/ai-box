@@ -10,9 +10,9 @@ It starts the pinned image under gVisor with the benchmark's container limits. I
 /v1/messages on the loopback device, answers in the shape of Radiance 2.5.0 and solves S1 with the client's own tools.
 The printed JSON holds field names, value types, protocol constants, tool names, sizes, processes and memory. It never
 holds a prompt, a tool argument, a tool result or the key, except where the client itself repeats one in the last lines
-of its own output.
+of its own output. `content_sha256` leaves out the client's own IDs: two runs that send the same prompts have the same values.
 """
-import argparse, glob, json, os, subprocess, sys, tempfile, threading, time
+import argparse, glob, hashlib, json, os, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -70,11 +70,12 @@ def serve(fault, log):
         def note(self, body, raw):
             headers = {k.lower(): v for k, v in self.headers.items()}
             blocks = [b for m in body.get("messages", ()) for b in (m["content"] if isinstance(m["content"], list) else ())]
+            content = json.dumps({k: v for k, v in body.items() if k != "metadata"}, sort_keys=True).encode()
             with lock:
                 state["count"] += 1
                 log.append(dict(
                     n=state["count"], at_s=round(time.monotonic() - started, 2), open_before=state["open"], method=self.command,
-                    path=self.path, bytes=len(raw), headers=sorted(headers), constants={k: headers[k] for k in sorted(CONSTANT_HEADERS & set(headers))},
+                    path=self.path, bytes=len(raw), content_sha256=hashlib.sha256(content).hexdigest()[:16], headers=sorted(headers), constants={k: headers[k] for k in sorted(CONSTANT_HEADERS & set(headers))},
                     key_sent_as=sorted(k for k, v in headers.items() if KEY in v), fields=sorted(set(fields(body))),
                     tools=[t.get("name") for t in body.get("tools", ())], roles="".join(m["role"][0] for m in body.get("messages", ())),
                     system_chars=sum(len(s["text"]) for s in body["system"]) if isinstance(body.get("system"), list) else len(body.get("system") or ""),
