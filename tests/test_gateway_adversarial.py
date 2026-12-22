@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import random
 import re
 import socket
 import tempfile
@@ -335,6 +336,56 @@ class _RouteTestCase(unittest.TestCase):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
         return _post_raw(self.host, self.port, route or self.route,
                          {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}, raw)
+
+
+class ChangedRequestTests(unittest.TestCase):
+    """I5: whatever a client sends, the gateway builds a request that can be sent on or refuses it with a reason. Any
+    other exception would end the handler thread without a reply and without an audit event."""
+    ODD = ("null", '""', "0", "-1", "9" * 30, "1.5", "true", "[]", "{}", "[[]]", "[{}]", r'"\ud800"', r'"\u0000"', '"system"',
+           '"tool_result"', r'{"type": "text", "text": "\udfff"}', '{"type": "document", "source": {}}',
+           '{"cache_control": {"type": "ephemeral"}}', "[" * 900 + "]" * 900)  # JSON
+
+    @staticmethod
+    def _requests():
+        """One conversation with a tool call for each of the three routes."""
+        schema = {"type": "object", "properties": {}}
+        yield gw_server.rebuild_openai, {"model": "coder", "max_tokens": 64, "stream": True, "messages": [
+            {"role": "system", "content": "be brief"}, {"role": "user", "content": [{"type": "text", "text": "go"}]},
+            {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "bash", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "ok"}],
+            "tools": [{"type": "function", "function": {"name": "bash", "description": "run", "parameters": schema}}]}
+        yield gw_server.rebuild_responses, {"model": "coder", "stream": True, "store": False, "instructions": "be brief",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]},
+                      {"type": "function_call", "call_id": "c1", "name": "exec", "arguments": "{}"},
+                      {"type": "function_call_output", "call_id": "c1", "output": "ok"}],
+            "tools": [{"type": "function", "name": "exec", "description": "run", "parameters": schema}]}
+        yield gw_server.rebuild_anthropic, MessagesRouteTests._claude_code(MessagesRouteTests)
+
+    def test_a_changed_request_is_built_or_refused(self):
+        def places(node):
+            for key, value in node.items() if type(node) is dict else enumerate(node):
+                yield node, key
+                if type(value) in (dict, list):
+                    yield from places(value)
+        limits, rng = load_config()["limits"], random.Random(1)
+        for rebuild, request in self._requests():
+            with self.subTest(route=rebuild.__name__):
+                rebuild(copy.deepcopy(request), limits)  # unchanged it is accepted
+                built = 0
+                for _ in range(1500):
+                    changed = copy.deepcopy(request)
+                    for box, key in rng.sample(list(places(changed)), rng.choice((1, 1, 2))):
+                        if type(box) is dict and rng.random() < .3:
+                            key = rng.choice(("extra", "type", "content", "text", "system"))
+                        box[key] = json.loads(rng.choice(self.ODD))
+                    try:
+                        body, _ = rebuild(gw_server.strict_json_loads(json.dumps(changed).encode()), limits)
+                    except gw_server.Refused:
+                        continue
+                    json.dumps(gw_server.scan_and_redact_body(body)[0], ensure_ascii=False).encode("utf-8")
+                    built += 1
+                self.assertGreater(built, 50)  # otherwise the test only shows that everything is refused
 
 
 class SplitSecretTests(_RouteTestCase):
