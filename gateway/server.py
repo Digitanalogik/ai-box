@@ -1873,6 +1873,44 @@ class _Reply:
         return self.usage_in + self.usage_out if self.usage_complete else None
 
 
+def _extract_route(path: str) -> tuple[str | None, str | None, bool | None]:
+    """Identify the API family (and optional URL-carried model/stream) for a POST path."""
+    route = path.rstrip("/")
+    if route.endswith("/chat/completions"):
+        return "openai", None, None
+    if route.endswith("/responses"):
+        return "responses", None, None
+    # Claude Code adds this one query to every call. No other query is accepted.
+    if route.endswith(("/messages", "/messages?beta=true")):
+        return "anthropic", None, None
+    return None, None, None
+
+
+def _upstream_path(api: str, base_path: str, real_model: str, stream: bool) -> str:
+    return base_path + {"openai": "/chat/completions", "responses": "/responses",
+                        "anthropic": "/messages"}[api]
+
+
+def _reply_details(api: str, body: dict) -> dict:
+    """Bounded provider metadata from a buffered JSON response."""
+    if api == "openai":
+        return provider_details(body)
+    if api == "responses":
+        status = body.get("status")
+        output = body.get("output")
+        return dict(
+            _responses_usage_details(body.get("usage")),
+            finish_reasons=responses_finish_reasons(
+                status[:32] if type(status) is str else "",
+                output if type(output) is list else None,
+                body.get("incomplete_details"))[:8],
+        )
+    if type(body.get("usage")) is dict:
+        return dict(messages_cached_tokens(body["usage"]),
+                    finish_reasons=messages_finish_reasons(body.get("stop_reason")))
+    return {}
+
+
 class _DataPlane(BaseHTTPRequestHandler):
     """Serve inference requests on the isolated bridge."""
 
@@ -2025,11 +2063,7 @@ class _DataPlane(BaseHTTPRequestHandler):
 
     def _read_request(self, ctx: dict) -> tuple[str, dict, dict]:
         """Authenticate before reading a bounded body, closing on unread bytes."""
-        route = self.path.rstrip("/")
-        api = ("openai" if route.endswith("/chat/completions") else
-               "responses" if route.endswith("/responses") else
-               # Claude Code adds this one query to every call. No other query is accepted.
-               "anthropic" if route.endswith(("/messages", "/messages?beta=true")) else None)
+        api, path_model, path_stream = _extract_route(self.path)
         if api is None:
             self.close_connection = True
             raise Refused(404, "not_found", "unknown route")
@@ -2042,17 +2076,20 @@ class _DataPlane(BaseHTTPRequestHandler):
             raise
         raw = self._read_exact(length)
         req = strict_json_loads(raw)
-        if type(req.get("model")) is not str or not req["model"]:
+        if path_model is not None:
+            req = dict(req, _path_model=path_model, _path_stream=path_stream)
+        elif type(req.get("model")) is not str or not req["model"]:
             raise Refused(400, "invalid_model", "model must be a non-empty string")
         ctx.update({"request.sha256": sha16(raw), "request.bytes": len(raw)})
         return api, st, req
 
     def _resolve_model(self, st: dict, req: dict, ctx: dict) -> tuple[str, str]:
         """Map the logical model through the approved data-class route."""
-        logical = req.get("model")
+        logical = req.get("_path_model") if "_path_model" in req else req.get("model")
+        is_stream = bool(req["_path_stream"]) if "_path_stream" in req else (req.get("stream") is True)
         ctx.update({
             "gen_ai.operation.name": "chat",
-            "stream": req.get("stream") is True,
+            "stream": is_stream,
         })
         if logical not in st["models"]:
             ctx["gen_ai.request.model"] = "<rejected>"
@@ -2184,8 +2221,7 @@ class _DataPlane(BaseHTTPRequestHandler):
         """After a send attempt, transport failures leave usage ambiguous."""
         try:
             call.sent = True
-            path = base_path + {"openai": "/chat/completions", "responses": "/responses",
-                                "anthropic": "/messages"}[api]
+            path = _upstream_path(api, base_path, call.ctx.get("gen_ai.response.model", ""), bool(call.ctx.get("stream")))
             conn.request("POST", path, body=body, headers=headers)
             call.ctx["upstream_dispatched"] = True
             resp = conn.getresponse()
@@ -2253,23 +2289,7 @@ class _DataPlane(BaseHTTPRequestHandler):
                     api, rb, reply.status
                 )
                 reply.calls = calls_from_body(api, rb)
-                if api == "openai":
-                    reply.details = provider_details(rb)
-                elif api == "responses":
-                    # A buffered JSON reply must record the same finish reasons the
-                    # SSE path derives, or the guest audit and the engine counters
-                    # disagree (review C4-R: JSON rows omitted them entirely).
-                    status = rb.get("status")
-                    output = rb.get("output")
-                    reply.details = dict(
-                        _responses_usage_details(rb.get("usage")),
-                        finish_reasons=responses_finish_reasons(
-                            status[:32] if type(status) is str else "",
-                            output if type(output) is list else None,
-                            rb.get("incomplete_details"))[:8])
-                elif type(rb.get("usage")) is dict:
-                    reply.details = dict(messages_cached_tokens(rb["usage"]),
-                                         finish_reasons=messages_finish_reasons(rb.get("stop_reason")))
+                reply.details = _reply_details(api, rb)
         except (ValueError, UnicodeDecodeError):
             pass
         reply.data = data
