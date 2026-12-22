@@ -26,9 +26,8 @@ from tools import m2_d1_spike as spike  # noqa: E402
 
 MODELS = spike.MODELS
 DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS.items())  # the full matrix
-# The qualified comparison roster (LB1 unchanged). Codex (M3.7) is relay-supported but stays
-# opt-in through `--harnesses codex` until a scripted S1 qualifies it (review C5): it runs the
-# Responses wire, so its cells are recorded and reported separately from the Chat protocols.
+# LB1's eight Chat clients. Codex CLI (Responses) and Claude Code (Messages) are measured too, but only when named with
+# --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 OUTPUT_LIMIT = 32_000
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
@@ -615,8 +614,8 @@ def main(argv=None):
         p = sub.add_parser(name)
         p.add_argument("--rounds", type=spike._int_in(1, 16), default=3)
         p.add_argument("--harnesses", nargs="+", choices=spike.RELAY_HARNESSES, default=list(ROSTER),
-                       help="harnesses to schedule; the default roster excludes clients that are "
-                            "relay-supported but not yet qualified (for example codex on Responses)")
+                       help="clients to run; the default is LB1's eight Chat clients. codex (Responses), claude-bare and "
+                            "claude-normal (Messages) run only when named")
         p.add_argument("--scenarios", nargs="+", choices=fixtures.ALL_SCENARIO_IDS, default=list(fixtures.ALL_SCENARIO_IDS))
         p.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS), metavar="MODEL:LEVEL[,LEVEL]",
                        help="models and thinking levels, available: "

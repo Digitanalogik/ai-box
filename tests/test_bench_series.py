@@ -48,13 +48,11 @@ class ScheduleTests(unittest.TestCase):
         repeats = sum(a[3] == b[3] for a, b in zip(rows, rows[1:]))
         self.assertLessEqual(repeats, 2)  # only where a round starts can a model follow itself
         self.assertTrue(all(len(series.cell_name("bench12", *row)) < 40 for row in rows))
-        # C5: the default roster is the qualified Chat clients. Codex is relay-supported
-        # but stays opt-in (`--harnesses codex`) until a scripted S1 qualifies it, so the
-        # LB1 comparison size and its protocols are unchanged.
+        # C5: the default roster is LB1's Chat clients. Clients on another protocol run only when named, so the size
+        # of the comparison and its protocol stay the same.
         self.assertEqual(set(series.ROSTER), {h for h in series.spike.RELAY_HARNESSES
                                               if series.registry.HARNESS_PROTOCOLS[h] == "chat"})
-        self.assertNotIn("codex", series.ROSTER)
-        self.assertIn("codex", series.spike.RELAY_HARNESSES)
+        self.assertLessEqual({"codex", "claude-bare", "claude-normal"}, set(series.spike.RELAY_HARNESSES) - set(series.ROSTER))
         self.assertEqual(series.registry.HARNESS_PROTOCOLS["codex"], "responses")
         self.assertEqual(len({json.dumps(limits) for limits in series.LIMITS.values()}), 1)
 
