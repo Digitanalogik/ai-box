@@ -46,7 +46,7 @@ Other potential clients include [Aider](https://aider.chat/docs/config/options.h
 
 **Background: balancing without a reset.** The [Pi and Hermes study](results/harness-compare-2026-12-18.md) saw Hermes reuse its prompt prefix across intervening Pi runs. Rotating the starting client balances positions but keeps the same neighbors. A [Williams design](https://cran.auckland.ac.nz/web/packages/crossdes/crossdes.pdf#page=15) balances immediate predecessors too. Freeze the roster and order before tagging. Keep pilots and deliberate control failures outside the timed series.
 
-The planned roster has eight clients: Pi, Hermes, OpenCode, DeepSeek Harness, Goose, Mistral Vibe, Qwen Code and Cline CLI. The table shows the method with four.
+LB1 had eight clients: Pi, Hermes, OpenCode, DeepSeek Harness, Goose, Mistral Vibe, Qwen Code and Cline CLI. The table shows the method with four.
 
 | Round | First | Second | Third | Fourth |
 |---|---|---|---|---|
@@ -55,7 +55,7 @@ The planned roster has eight clients: Pi, Hermes, OpenCode, DeepSeek Harness, Go
 | 3 | OpenCode | DeepSeek Harness | Hermes | Pi |
 | 4 | DeepSeek Harness | Pi | OpenCode | Hermes |
 
-For N clients number them from zero. Start with offsets 0, +1, −1, +2, −2 and continue until N distinct positions modulo N. Add the round index modulo N to each entry for N rows. For odd N append the reversal of each row. Check every position and every ordered pair of distinct neighbors within rows occurs once for even N or twice for odd N. With one S5 task per cell, four clients require 80 tasks, five require 250, six require 180 and the planned eight require 320. The extra rows for odd rosters explain the jump. Record round boundaries and cache reuse across them, since the balancing only applies within rows. Preserve failures, exclusions, interruptions and reruns with unique IDs.
+For N clients number them from zero. Start with offsets 0, +1, −1, +2, −2 and continue until N distinct positions modulo N. Add the round index modulo N to each entry for N rows. For odd N append the reversal of each row. Check every position and every ordered pair of distinct neighbors within rows occurs once for even N or twice for odd N. With one S5 task per cell, four clients require 80 tasks, five require 250, six require 180 and eight require 320. The extra rows for odd rosters explain the jump. Record round boundaries and cache reuse across them, since the balancing only applies within rows. Preserve failures, exclusions, interruptions and reruns with unique IDs.
 
 ### Larger task (S5)
 
@@ -101,8 +101,8 @@ See the [wrapper guide](../images/harnesses/README.md) for builds. The [OpenCode
 | `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | Chat |
 | `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | Chat |
 | `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | Chat |
-| `claude-bare`, `claude-normal` | `agent-sandbox/harness-claude-code:dev` | `/usr/local/bin/claude` | Messages *([M3.8–M3.9](ROADMAP.md#56-tagged-harness-benchmark), one image in two modes, opt-in)* |
-| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | Responses *([M3.6–M3.7](ROADMAP.md#56-tagged-harness-benchmark), piloted S1–S5 on `qwen4`, opt-in)* |
+| `claude-bare`, `claude-normal` | `agent-sandbox/harness-claude-code:dev` | `/usr/local/bin/claude` | Messages *([study](results/claude-code-study-2026-12-22.md), one image in two modes, opt-in)* |
+| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | Responses *([study](results/codex-responses-2026-12-21.md), opt-in)* |
 
 ### Pi on the offline VM
 

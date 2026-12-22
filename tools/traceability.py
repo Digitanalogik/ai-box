@@ -1,9 +1,10 @@
-"""Read the roadmap tables from docs/."""
+"""Read the work items of docs/ROADMAP.md."""
 from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
+WORK_ITEM = r"[MP]\d+\.\d+|C\d+"
 
 
 def rows(name, pattern, width, *, base=DOCS):
