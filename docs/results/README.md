@@ -41,6 +41,6 @@ For the short version, read [what we have learned](../LESSONS.md).
 
 - `*-report.json` is the recomputed report of a series. The folder with the same prefix holds one file for each attempt: `cc-` Claude Code, `cdx-` Codex, `lb-` the pilots before LB1.
 - In these files `failed` can also mean a task that ran out of time or a result on hold ([M3.30](../ROADMAP.md#open-work)). `independent_tests_passed` says whether the tests passed.
-- `*.sha256` lists checksums. Run `sha256sum -c FILE` in this folder.
+- `*.sha256` lists checksums, and `make check` compares them all. By hand, use `sha256sum -c FILE` in this folder. If the paths in the file start with `docs/results/`, use it in the root of the repository instead.
 - The files hold counts, sizes, times and digests, never a prompt or an answer. `cc-holds.json` also has the few characters that a rule matched.
 - The scripts that made them are in [reviews/](../../reviews/README.md).

@@ -19,7 +19,7 @@ The words and IDs you meet in the code, the tests and the studies.
 | **Scorecard** | The report of one run: tests, cost, alerts and a verdict on trust. |
 | **Settled** | The tokens of a session agree exactly with the model service's own counters. |
 | **Series, cell, attempt** | A series is one benchmark under one commit. A cell is one client, task, model and thinking level in one round. An attempt is one try at a cell. |
-| **Pilot, rehearsal** | A pilot runs live but does not count. A rehearsal uses scripted replies and no model. |
+| **Pilot, rehearsal** | A pilot runs live from a commit without a benchmark tag. It is evidence, but not part of a benchmark. The Codex and Claude Code series are pilots. A rehearsal uses scripted replies and no model. |
 | **Tier 1, 2, 3** | Tests without privileges, tests with Docker, and live runs in a VM. |
 
 ## IDs in use

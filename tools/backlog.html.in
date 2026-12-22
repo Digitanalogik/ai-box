@@ -27,7 +27,9 @@ const items=JSON.parse(document.getElementById("data").textContent), ids=new Set
 const query=document.getElementById("query"), groups=document.getElementById("groups");
 const make=(tag,...parts)=>{const el=document.createElement(tag);el.append(...parts);return el};
 const plain=text=>text.replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replaceAll("`","");
-const link=id=>{const a=make("a",id);a.href="#"+id;return a};
+// A row that the search has hidden is shown again before the page jumps to it.
+const reveal=id=>{if(ids.has(id)&&!document.getElementById(id)){query.value="";draw()}return document.getElementById(id)};
+const link=id=>{const a=make("a",id);a.href="#"+id;a.onclick=()=>{reveal(id)};return a};
 function card(item){
  const refs=item.refs.split(",").map(r=>plain(r.trim())).flatMap((r,n)=>[n?", ":"",ids.has(r)?link(r):r]);
  const meta=make("p","Size "+item.size+" · ",...refs);meta.className="meta";
@@ -43,5 +45,6 @@ function draw(){
  }
  if(!found.length)groups.append(make("p","Nothing found."));
 }
-query.oninput=draw;draw();if(location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView();
+const follow=()=>reveal(location.hash.slice(1))?.scrollIntoView();
+query.oninput=draw;window.onhashchange=follow;draw();follow();
 </script></body></html>

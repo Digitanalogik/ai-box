@@ -35,6 +35,7 @@ Stop if `master` has tracked modifications, the branch is not linear, or `merge-
 
 ```bash
 git merge --no-ff -m "[<row>] Merge <short summary>" feat/<slice>
+MERGE_SHA="$(git rev-parse HEAD)"
 python3 -B tools/wt.py remove <slice>
 python3 -B tools/wt.py list
 ```
@@ -43,7 +44,7 @@ Never use `git merge --squash`, a fast-forward, `git reset --hard` or `tools/wt.
 
 ## 3. Update the documents
 
-1. [Roadmap](../../../docs/ROADMAP.md): delete the row if its "done when" is met. Otherwise reduce it to what is still open. Move the next row up if there is room under Now.
+1. [Roadmap](../../../docs/ROADMAP.md): delete the row if its "done when" is met. Otherwise reduce it to what is still open. Move the next row up if there is room under Now. `make check` then names every place in the roadmap and in `SECURITY.md` that still mentions a deleted row.
 2. [Changelog](../../../CHANGELOG.md): one line under "Unreleased", with a link to the study.
 3. [Lessons](../../../docs/LESSONS.md) and the guides that the change affects, if the slice has not done it.
 
@@ -62,6 +63,6 @@ git status -sb
 git log -n 4 --oneline
 ```
 
-After the push, look up the CI run of `master` at `$PUSH_SHA` ([Offline contracts](../../../AGENTS.md#offline-contracts)), even if the last commit only changes documents. The integration is finished when that run is green.
+Commit and push only if `make check` passes. After the push, look up the CI run of `master` at `$PUSH_SHA` ([Offline contracts](../../../AGENTS.md#offline-contracts)), even if the last commit only changes documents. The integration is finished when that run is green.
 
 Report the merge SHA, the documents SHA, the pushed `origin/master` SHA, the number of tests, the CI run with status and conclusion, and the worktrees that remain.

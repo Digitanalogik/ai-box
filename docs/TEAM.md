@@ -34,7 +34,7 @@ Edit only the paths in the brief. Run `make check`, the tests of the part, and o
 
 ### 3. Review
 
-One other model reads the worktree without changing it and follows the [rubric](../.agents/skills/security-review/SKILL.md). It says what it covered and what it did not, and shows its own unmocked proof. Only `CRITICAL` and `HIGH` findings block.
+One other model reads the worktree without changing it and follows the [rubric](../.agents/skills/ai-box-review/SKILL.md). It says what it covered and what it did not, and shows its own unmocked proof. Only `CRITICAL` and `HIGH` findings block.
 
 ### 4. Fix once
 

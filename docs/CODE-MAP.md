@@ -63,4 +63,4 @@ A refusal anywhere raises `Refused` and ends in `_refuse_call`.
 | `reviews/live-benchmark/`, `reviews/claude-code/` | Not only reviews. The first builds the images and rehearses every series, the second qualifies a client. |
 | `gateway/contract.py`, `contracts/harness.md` | A first draft with other limits than the real gateway |
 | `mock_llm`, `reference` harness | Scripted model and test program. No real model or agent is involved. |
-| `coder` | The only model name an agent sees. The gateway maps it. |
+| `coder` | The model name that every client asks for. The gateway maps it to the real one, which the agent can still read in the replies. |

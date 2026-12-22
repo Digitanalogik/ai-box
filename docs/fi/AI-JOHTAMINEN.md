@@ -14,7 +14,7 @@ Projektissa roolit jaettiin todennetun vahvuuden mukaan:
 |---|---|---|---|
 | **AI Lead & Julkaisuvalta** | **Tatu (Ihminen)** (`master`) | Arkkitehtuuripäätökset, viipaleiden jako, diffien tarkastus, `--no-ff`-yhdistämiset ja riitojen ratkaisu | Ei koskaan delegoi `master`-haaran merge-oikeutta tai tuotantopäätöstä sokkona agentille |
 | **Pääarkkitehti & Integraattori** | **Gemini 4 Neon** (Antigravity) | Järjestelmäintegraatio, ydinmoduulit, dokumentaatio, arkkitehtuurikaaviot ja kokonaiskuva | Kaikki tietoturvakriittinen koodi menee silti toisen mallin hyökkäävään katselmukseen |
-| **Järjestelmä- ja turvatoteuttaja** | **Claude Opus 5.5** (Claude Code) | Vaativat ydinrakenteet (yhdyskäytävä, `/proc`-attestaatio, `runsc`-kokeet) | Säästetään kovan vivun ydinkoodiin — ei tuhlata rutiinitesteihin tai toistokierroksiin |
+| **Järjestelmä- ja turvatoteuttaja** | **Claude Opus 5.6** (Claude Code) | Vaativat ydinrakenteet (yhdyskäytävä, `/proc`-attestaatio, `runsc`-kokeet) | Säästetään kovan vivun ydinkoodiin — ei tuhlata rutiinitesteihin tai toistokierroksiin |
 | **Hyökkäävä tietoturvatarkastaja** | **ChatGPT 6.3 Astra** (OpenAI Codex) | Armoton PR-tietoturvakatselmointi, raja-arvo-/kilpailutilannehyökkäykset ja JSON-sopimukset | Sidottu *Anti-Yak-Shaving*-sääntöön: max 2 kierrosta, pakollinen `<= 150 LOC` toistokoodi |
 | **Rajattujen moduulien toteuttaja** | **Qwen4-35B-A3B** (VSCode / Cline) | Selkeästi speksatut kokonaisuudet (Export Gate, CLI, benchmark-kalusteet, yksikkötestit) | Aina tarkka tehtäväkortti, rajatut kirjoituspolut ja pakollinen vertaiskatselmointi |
 
@@ -26,7 +26,7 @@ Projektissa roolit jaettiin todennetun vahvuuden mukaan:
 Pitkiä ohjekehotteita ei kopioida käsin istunnosta toiseen. Jokainen työkalu lataa samat projektisäännöt ja 10 turvainvarianttia (`I1–I10`) automaattisesti:
 - `AGENTS.md` — kanoninen perustuslaki (Codex ja Antigravity lukevat suoraan).
 - `CLAUDE.md` ja `.clinerules/01-project.md` — ohuet osoittimet `AGENTS.md`-tiedostoon.
-- `.agents/skills/` — vakioidut taidot luovutukselle (`slice-handoff`), ristiinkatselmoinnille (`security-review`) ja integroinnille (`slice-integrate`).
+- `.agents/skills/` — vakioidut taidot luovutukselle (`slice-handoff`), ristiinkatselmoinnille (`ai-box-review`) ja integroinnille (`slice-integrate`).
 
 ### 2.2 Rinnakkaiset Git-worktreet ja tiukka tiedosto-omistus
 Ennen rinnakkaista toteutusta yhteiset tietosopimukset (`contracts/*.schema.json`) jäädytetään `master`-haarassa. Sen jälkeen jokainen tehtäväviipale saa oman sisarhakemistonsa (`tools/wt.py create <viipale>`) ja **omat eksklusiiviset kirjoituspolkunsa**:

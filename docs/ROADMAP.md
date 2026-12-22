@@ -6,19 +6,21 @@ Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [st
 
 **The three largest gaps**
 
-1. **Nobody independent has tried to get around the gateway** (M3.8). Everything else we claim about secrets rests on it.
+1. **The newest part of the gateway has had no independent attack** (M3.8). [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
 2. **"Passed" is decided in a process that the agent's code shares** (P2.7). It is the headline number of every publication.
-3. **Every measured run passed its tests**: 720 of 720, 45 of 45 and 180 of 180. The five tasks show what a client costs. They no longer show which one is better (M3.20).
+3. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs. They no longer show which one is better (M3.20).
 
 ## Waiting for Tatu
 
+Where Astra's review recommends something else, both are named.
+
 | Question | Recommendation |
 |---|---|
-| Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings. One day, then stop. |
+| Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings, and a person signs off. Two rounds, then stop. |
 | Harder tasks before the next benchmark (M3.20)? They were parked on 2026-12-19. | Yes, two or three tasks. Without them a rerun gives 100 % again. |
-| Which verdict counts for old series (M3.21)? | Today's rules, with the stored verdict shown beside it. |
-| Legacy code: move it to `lab/` or delete it (P2.5)? | Delete. The tag `v1.2.0` keeps it. |
-| Frozen Stage 2: keep it on `master`? | Tag it `stage2-frozen` and delete it. Then no rule has to protect it. |
+| Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
+| Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
+| Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent. Decide before M3.25, which rebuilds the gateway under it. Claude: tag it `stage2-frozen` and delete it, after [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) have tests of their own. Astra: keep it frozen for now. |
 | Where does raw evidence go? This repository holds 565 JSON files of it. | New series go to [ai-box-results](https://github.com/Digitanalogik/ai-box-results). Here we keep the study, the report and the checksums. Old files stay, because studies link to them. |
 
 One old question can be closed: the 12 held Claude Code results cannot be approved or rejected any more. The series deletes each VM when its client is done, and the exported files go with it.
@@ -31,11 +33,11 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
-| M3.8 | Now | Attack the gateway: secret scan and Evidence Barrier on all three routes | A model that did not write the code, or a person, has tried to get a planted secret, a platform key and a call after a stop past it. Each success is a failing test first, then a fix. | M | I1, I4, I6 |
+| M3.8 | Now | Independent attack on the newest parts of the gateway: the Messages route, and the secret scan over whole conversations on all three routes | A model that did not write the code, or a person, has tried to get a planted secret, a platform key and a call after a stop past it. Each success is a failing test first, then a fix. Tatu signs off. | M | I1, I4, I6 |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | P2.7 | Now | Judge the tests outside the agent's interpreter | A workspace that patches `unittest` or exits early cannot produce a pass. S1–S5 keep their results. | M | I2, I10 |
-| M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. | S | Decision |
-| P2.5 | Now | Remove code that nothing uses | The [list of the project review](results/project-review-2026-12-22.md#2-what-can-go) is empty and `make check` passes. | S | Decision |
+| M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
+| P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and no code that stays has lost its last test. | M | Decision |
 | M3.23 | Next | One record per client | Name, image, binary, arguments, API and tool names stand in one place. A test fails if another list appears. | S | M3.24 |
 | M3.26 | Next | Give the host relay its own file and name | `tools/relay.py` holds only what live runs use. The finished M2 experiments in `tools/m2_d1_spike.py` are gone. | S | P2.5 |
 | M3.32 | Next | A linter and a complexity limit in CI | CI fails on an unused import or name, and on a function that is more complex than its recorded limit. New functions stay at 20 decision points or below. | S | [Review](results/project-review-2026-12-22.md#3-what-is-hard-to-read) |
@@ -55,7 +57,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it. | S | I9 |
 | M3.31 | Later | One large prompt on the live model | A prompt above 100,000 tokens is settled, with its time to first token. | S | M3.20 |
 | M3.20 | Parked | Harder tasks S6–S10 | Each has a specification, a failing baseline and a reference repair like [S5](harness-benchmark.md#larger-task-s5). | L | Decision |
-| M4.3 | Parked | Stage 2 on Kubernetes | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: the three series ran in 33 fresh VMs without a repeated task. | L | Frozen |
+| M4.3 | Parked | Stage 2 on Kubernetes, and the [ideas parked with it](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md#54-p3--parked--frozen-future-vision-0-effort-until-unlock-triggers-met) | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: the three series ran in 33 fresh VMs without a repeated task. | L | Frozen |
 
 **Outside our control.** `qwen38` refuses the prompts that Codex sends (HTTP 400 from its chat template). Try again after a Radiance update.
 

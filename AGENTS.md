@@ -16,7 +16,7 @@ The single source of truth for people and for all AI developers. Codex, Antigrav
 | **ChatGPT 6.3 Astra** (Codex) | Adversarial auditor: threat-model review, contracts, short reproducers (`<=150 LOC`) against real code |
 | **Qwen4-35B-A3B** (Cline) | Scoped modules with clear file boundaries: export, command line, fixtures, tooling |
 
-**No model approves its own security-critical code.** A routine slice has one builder and one adversarial reviewer, who is another model and uses the [review rubric](.agents/skills/security-review/SKILL.md). All four models together only at major milestones. [docs/TEAM.md](docs/TEAM.md) shows the way of a slice from start to merge.
+**No model approves its own security-critical code.** A routine slice has one builder and one adversarial reviewer, who is another model and uses the [review rubric](.agents/skills/ai-box-review/SKILL.md). All four models together only at major milestones. [docs/TEAM.md](docs/TEAM.md) shows the way of a slice from start to merge.
 
 ---
 
@@ -43,7 +43,7 @@ python3 -B tools/wt.py remove my-slice   # after the merge
 
 Report the local `make check`, the cross-model review and GitHub Actions separately. Local commits can go to review before they are published. CI is pending until the push, and while it runs. None of this gives the right to push or merge.
 
-After a push, look up the branch's own `push` run of `.github/workflows/ci.yml` for the exact branch and full SHA ([how](docs/testing.md#offline-contracts)). After an authorized integration, do the same for the final `master` SHA, even if its last commit only changes documents. A `pull_request` run checks another commit and does not count.
+After a push, look up the branch's own `push` run of `.github/workflows/ci.yml` for the exact branch and full SHA ([how](docs/testing.md#offline-contracts)). After an authorized integration, do the same for the final `master` SHA, even if its last commit only changes documents. A `pull_request` run checks another commit and does not count. If a pull request has a merge commit, check that one separately.
 
 Report the full SHA, run URL, `status` and `conclusion`. Say so if a run is missing, inaccessible or cancelled. Work is complete only when the required run is `completed` and `success` and the other gates pass.
 
@@ -67,8 +67,8 @@ Report the full SHA, run URL, `status` and `conclusion`. Say so if a run is miss
 ## 4. How we work
 
 1. **Stage 1 is active, Stage 2 is frozen.**
-   Never relax isolation, telemetry, DLP, budgets or human export approval to admit a client. Run third-party clients only in disposable VM copies without a network device, with synthetic fixtures and no provider credentials. Tatu owns release tags. Keep series apart: Codex and Claude Code are opt-in and reported by protocol, and new measurements are never mixed with LB1.
-   **Frozen paths:** `k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py` and `tests/test_k8s_manifests.py`. Do not edit them. Do not hold up Stage 1 with enterprise hypotheticals.
+   Never relax isolation, telemetry, DLP, budgets or human export approval to admit a client. Run third-party clients only in disposable Incus KVM copies without a network device, with synthetic fixtures and no provider credentials. Tatu owns release tags. A tagged series follows the [protocol](docs/harness-benchmark.md#tagged-comparison). Keep series apart: Codex and Claude Code are opt-in and reported by protocol, and new measurements are never mixed with LB1.
+   **Frozen paths:** `k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py` and `tests/test_k8s_manifests.py`. Do not edit them, and do not build the enterprise ideas parked with them (P3). Do not hold up Stage 1 with enterprise hypotheticals.
 2. **Small slices with a purpose.**
    A slice fits into one review sitting. There is no hard limit, but explain the scope in the handoff above 500 net lines of product code. The brief names the roadmap row or the observed live failure, the paths, and the exact run the slice enables. Pilot S1 before a suite. Keep pilots apart from tagged evidence. Delete or reuse before you add, and do not copy another `dirfd`/`O_NOFOLLOW` walker.
 3. **Two agents, two rounds.**
@@ -76,7 +76,7 @@ Report the full SHA, run URL, `status` and `conclusion`. Say so if a run is miss
 4. **Check at real boundaries, once.**
    Validate untrusted data where it enters: HTTP, command line, container files. No type checks for trusted internal calls, such as `type(x) is not bool`. A finding is `CRITICAL` or `HIGH` only if an untrusted repository, prompt or client in the sandbox can (a) reach or harm the host or the home network, (b) get real or planted secrets or `sk-sbx-*` keys past the gateway, (c) smuggle files, symlinks or sleeping hooks past `attest`, `diff_gate`, `packager` or `verifier`, (d) get around token or time budgets or crash and quarantine recovery, or (e) fake `runtime_verified` or `TRUSTWORTHY_CLEAN`.
 5. **No unmocked proof, no merge.**
-   Mocked unit tests are necessary and never sufficient. Every handoff and every `APPROVE` on runtime, gateway, export or runner code contains the output of a short (`<=50 LOC`) unmocked test across modules, of `make test-docker` or of a live VM command. Write "confirmed" only for commands you ran, otherwise "not run".
+   Mocked unit tests are necessary and never sufficient. Every handoff and every `APPROVE` on runtime, gateway, export or runner code contains the output of a short (`<=50 LOC`) unmocked test across modules, of `make test-docker` or of a live VM command. Write "confirmed" only for commands you ran, otherwise "not run". Report passed tests, readiness for review and human approval separately.
 6. **One tracker, one home for each fact.**
    Open work stands only in [docs/ROADMAP.md](docs/ROADMAP.md). [docs/README.md](docs/README.md#where-a-fact-belongs) says where everything else belongs. Skip `docs/fi/` and frozen documents unless Tatu asks for them. Update the guides that your change affects. Publish evidence without secrets or prompts in `docs/results/` and never overwrite an earlier study. New decisions are English ADRs of 40 lines at most in `docs/adr/`.
 7. **Stop and ask Tatu one concrete question** if the change handles a failure nobody has observed, serves several users, nodes or clusters, simulates something that could run in the VM, is mostly ceremony around code that never ran live, exceeds the slice, or hardens the same function for the third time. When a live run fails, fix the smallest thing and run it again.

@@ -1,12 +1,13 @@
 # Where to find what
 
-You need the rules, your row in the roadmap, and one line of the table below. Not more.
+You need the rules, the security page, your row in the roadmap, and one line of the second table. Not more.
 
 ## Start here
 
 | Page | It answers |
 |---|---|
 | [AGENTS.md](../AGENTS.md) | What are the rules? |
+| [SECURITY.md](../SECURITY.md) | What do we protect against, what may run where, and what is proven? |
 | [ROADMAP.md](ROADMAP.md) | What is open, and what comes first? |
 | [LESSONS.md](LESSONS.md) | What have we already learned the hard way? Read the part that matches your change. |
 | [CODE-MAP.md](CODE-MAP.md) | Which function does what in one run, and which names mislead? |
@@ -31,7 +32,6 @@ Run one test file with `python3 -B -m unittest tests.test_export_gate`, everythi
 
 ## The other pages
 
-- [SECURITY.md](../SECURITY.md): what we protect against, what may run where, what is proven and what is not.
 - [architecture.md](architecture.md): how the parts work together. [testing.md](testing.md): the three test tiers and every live procedure. [harness-benchmark.md](harness-benchmark.md): how clients are compared.
 - [Studies](results/README.md): what we measured, by question. [Decisions](adr/README.md): what Tatu decided, one page each. [Scripts](../reviews/README.md) behind the studies.
 - [TEAM.md](TEAM.md): who does what, from a slice to a merge. [CHANGELOG.md](../CHANGELOG.md): what each version added.

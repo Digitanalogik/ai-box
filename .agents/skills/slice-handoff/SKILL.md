@@ -35,7 +35,7 @@ git diff --check master..HEAD
 
 Short, without raw logs or secrets. After a push, look up the CI run for this commit as described in [Offline contracts](../../../AGENTS.md#offline-contracts) and update the report when it ends.
 
-- **Slice:** roadmap row and branch
+- **Slice:** roadmap row and branch, and the findings it closes
 - **Author:** tool and model
 - **Commit:** full SHA
 - **What it does, and which live run it makes possible.** Keep observed and planned apart.

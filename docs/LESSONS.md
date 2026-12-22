@@ -8,7 +8,7 @@ The lessons that hold beyond one task, from all studies up to `v1.2.0`. Each one
 
 1. **A run that passed still has to be read.** Seven of the first fourteen problems with Claude Code were found while every test passed. Three of them stood in the numbers of runs that had ended well. [Study](results/claude-code-study-2026-12-22.md#81-what-was-difficult-and-what-solved-it)
 2. **Settle against a counter you do not control.** The host's token counts became trustworthy when they had to equal the model service's own counters, for cut calls too. [Live round](results/live-round-2026-12-18.md#usage-settled-against-the-providers-own-counters)
-3. **Zero lost events does not mean that everything was seen.** Do known actions and check that each one appears. Our probe has 19 such actions and one known blind spot. [Live round](results/live-round-2026-12-18.md#how-precise-the-sensor-is)
+3. **Zero lost events does not mean that everything was seen.** In an [early audit](https://github.com/Digitanalogik/ai-box-dev/blob/8975225bb4f107b97813dbc71b392e0d0d1067a6/docs/audit/EXTERNAL-AUDIT-FABLE.md) the gateway blocked every planted key, the collector missed some of them, and the runs still counted as complete. Do known actions and check that each one appears. Our probe has 19 such actions and one known blind spot. [Live round](results/live-round-2026-12-18.md#how-precise-the-sensor-is)
 4. **A control must prove that it was triggered.** One of ours asked the model to print a secret. The model did not do it, and the control "passed" without testing anything. [Study](results/claude-code-study-2026-12-22.md#7-breaking-it-on-purpose)
 5. **Say what each piece of evidence does not show.** The sensor sees that a program was started, not that it succeeded. A verdict that forgets this blames the wrong side. [Sensor limits](architecture.md#what-the-live-trace-can-establish)
 6. **Without a network is not yet independent.** The verifier runs the agent's code in the same Python process that decides on the result. Guards make cheating harder. Only a separate process settles it (P2.7 in the [roadmap](ROADMAP.md)).
@@ -16,7 +16,7 @@ The lessons that hold beyond one task, from all studies up to `v1.2.0`. Each one
 
 ## Isolation
 
-8. **Remove the network device instead of filtering it.** Rules can be wrong or incomplete. A missing device cannot. It has to be masked before the first boot. [Live round](results/live-round-2026-12-18.md#setup)
+8. **Remove the network device instead of filtering it.** Rules can be wrong or incomplete. A missing device cannot. Mask it before the first boot. The VM still has a channel to Incus on the host, which only root in the VM can use. [Live round](results/live-round-2026-12-18.md#setup)
 9. **gVisor is affordable, and its sensor almost free.** A `git` and `pytest` workload took 1.75 times as long as with `runc`. The sensor added 5 % to plain gVisor. [D1 experiment](results/d1-gvisor-spike-2026-12-16.md)
 10. **Limits count differently under gVisor.** `--pids-limit` also counts gVisor's own tasks, and reaching it kills the whole sandbox. Set `nproc` lower, so that the client gets an ordinary error first. [Codex study](results/codex-responses-2026-12-21.md#3-empirical-l2-process-ceiling-study-under-runsc)
 11. **Lost monitoring has to stop the work.** Without the sensor the container does not start, and if the sensor dies later, no further call leaves the box. [Live round](results/live-round-2026-12-18.md#failure-handling)
@@ -48,19 +48,21 @@ The lessons that hold beyond one task, from all studies up to `v1.2.0`. Each one
 28. **Separate the model's time from the client's.** Hermes took twice as long as Pi. The model's share differed by about a second. The client itself needed 6 s instead of 1 s. [Comparison](results/harness-compare-2026-12-18.md#results)
 29. **Change a limit for everyone or for no one.** Codex needed more processes. The new limit applies to all clients, and older results are no longer comparable.
 30. **Ask of every retry what it could hide.** Runs that the kernel had killed counted as platform errors, and the tool repeated them until one passed. [Study, row 12](results/claude-code-study-2026-12-22.md#81-what-was-difficult-and-what-solved-it)
-31. **When everybody passes, the tasks only measure cost.** All 945 measured runs passed their tests. Harder tasks have to come before the next ranking.
+31. **When everybody passes, the tasks only measure cost.** All 945 measured runs passed their tests, 720 in LB1 and 225 in pilots. Harder tasks have to come before the next ranking.
 32. **A rule that matches text raises false alarms.** `AS-050` cannot tell a command from a text that looks like one. It held 25 of 720 and 12 of 180 results, and the 12 cannot be explained for certain, because only the name of the rule was stored. [Study](results/claude-code-study-2026-12-22.md#63-the-12-results-on-hold)
 
 ## Working together
 
 33. **Run the real thing early.** About 19,500 lines of offline simulators ended in an archive. The findings that shaped the design came from real VMs. If something can run in the VM, do not simulate it.
 34. **The author does not approve.** A model from another family found four errors that 704 tests and two live rounds had not shown. [Study](results/claude-code-study-2026-12-22.md#84-working-with-an-ai-developer)
-35. **Several reviewers can share one wrong assumption.** The first outside audits found what our own reviews had missed. Follow one real task from the command line to the score, and check what each part received.
+35. **Several reviewers can share one wrong assumption.** An [outside audit](https://github.com/Digitanalogik/ai-box-dev/blob/8975225bb4f107b97813dbc71b392e0d0d1067a6/docs/audit/EXTERNAL-AUDIT-CARBON.md) showed this for our own reviews. Follow one real task from the command line to the score, and check what each part received.
 36. **Know what a review covered.** Astra confirmed that the code does what it says. It could not search for ways around it, and said so. A good review is no security approval.
 37. **Review the measuring tools like the product.** All four of those errors were in tools that measure or publish. Such errors fail no test. They change what you believe.
 38. **Reproduce a finding, then look for its relatives.** After the first review the same mistake turned up in places that it had not named.
 39. **An open item in a shared part belongs to the next one who builds on it.** The secret split over two messages was known, written down, and passed on. [Study, row 19](results/claude-code-study-2026-12-22.md#81-what-was-difficult-and-what-solved-it)
 40. **Two agents and two rounds are enough.** One builds, one from another family reviews. What they cannot settle, Tatu decides.
 41. **Restructure and add in separate commits.** Then the first one can prove that nothing changed.
-42. **A rule that is not loaded does not exist.** `CLAUDE.md` asked in words to read `AGENTS.md`, and the skills lay where Claude Code does not look. Check in the tool's documentation what a new session really gets. [Project review](results/project-review-2026-12-22.md#4-what-agents-get-to-see)
+42. **A rule that is not loaded does not exist.** `CLAUDE.md` asked in words to read `AGENTS.md`, and the skills lay where Claude Code does not look. Check what a new session really gets. In Claude Code, `/context` lists it. [Project review](results/project-review-2026-12-22.md#4-what-agents-get-to-see)
 43. **Write down decisions and results, not the way to them.** A session forgets. What the repository holds is all that the next one knows.
+44. **A check has to refuse what it cannot read.** Our test of the roadmap skipped a row with a bold ID, so a sixth active row passed. Break a new guard also with input that it does not expect. [Project review](results/project-review-2026-12-22.md#8-what-the-review-changed)
+45. **Unused code can carry the only test of code that is in use.** Before you delete a test, measure what no other test reaches. Tests of the first receiver, the lab and the frozen Stage 2 were such cases. [Project review](results/project-review-2026-12-22.md#the-scope-of-p25)

@@ -1,5 +1,5 @@
 ---
-name: security-review
+name: ai-box-review
 description: >-
   Adversarial cybersecurity review rubric for AI Agent Sandbox pull requests and
   feature slices. Use when reviewing another developer's worktree branch before

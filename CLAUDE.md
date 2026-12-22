@@ -20,4 +20,4 @@ The rules for all AI developers, loaded with this page:
 - **Stay on real ground.** Respect the Stage 2 freeze, keep slices small, build no offline simulator without an open row in the roadmap, and show unmocked proof before the handoff (AGENTS.md §4).
 - **Report** checks, review and CI separately, as in [Offline contracts](AGENTS.md#offline-contracts).
 
-The project skills `slice-handoff`, `slice-integrate` and `security-review` are in `.claude/skills/` and point to `.agents/skills/`. In this repository `/security-review` runs our own rubric instead of the built-in one.
+The project skills `slice-handoff`, `ai-box-review` and `slice-integrate` are in `.claude/skills/` and point to `.agents/skills/`. Review a slice with `/ai-box-review`, our own rubric. The built-in `/security-review` does not know our rules.

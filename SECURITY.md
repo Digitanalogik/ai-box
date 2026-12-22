@@ -22,7 +22,7 @@ The exact words are in [AGENTS.md §3](AGENTS.md#3-ten-non-negotiable-cybersecur
 | **I1** | No real provider key inside the sandbox | `gateway/server.py`, `images/harnesses/launcher.py`, `tools/m2_d1_spike.py` |
 | **I2** | What an agent prints never decides anything | `orchestrator/docker_driver.py`, `images/verifier/verify.py` |
 | **I3** | Isolation is checked from outside before the key is issued | `orchestrator/attest.py`, `orchestrator/docker_driver.py` |
-| **I4** | No working monitoring, no request to the model | `gateway/server.py`, `observe/collector.py` |
+| **I4** | No working monitoring, no request to the model. What the sensor sees, and how soon, limits this. | `gateway/server.py`, `observe/collector.py` |
 | **I5** | Requests are rebuilt from known fields, budgets are reserved first | `gateway/server.py`, `gateway/store.py` |
 | **I6** | Secrets are blocked, and a failed local model never means a cloud model | `gateway/server.py`, `gateway/config.json` |
 | **I7** | Observing, deciding and stopping are separate | `contracts/*.schema.json`, `observe/`, `enforcer/enforcer.py` |
@@ -37,11 +37,11 @@ The exact words are in [AGENTS.md §3](AGENTS.md#3-ten-non-negotiable-cybersecur
 | Place | Allowed | Limits you have to know |
 |---|---|---|
 | **Your computer:** `make check` | Unit, contract and document tests | Plain Python in temporary folders, without root, Docker or network changes |
-| **Docker on the host:** `make test-docker` | **Only harmless test programs:** the `reference` client with the scripted model or one bound to `127.0.0.1` | Membership in the `docker` group equals root. Docker's `--internal` does **not** block host services that listen on `0.0.0.0`, so never bind a model there. Rootless Docker is not supported. |
-| **Incus VM:** `tools/incus_lab.sh` | **Required for every real coding agent, every untrusted repository and `runsc` experiments** | Agents run only in disposable copies without a network device, with synthetic fixtures. Code gets in through `git archive` only: no host folders, no `.git`, no SSH keys. Lock the template with `offline` after setup. Stop the run VM by hand after an interrupted session. |
+| **Docker on the host:** `make test-docker` | **Only harmless test programs:** the `reference` client with the scripted model or one bound to `127.0.0.1`. **Never** an untrusted repository or a real coding agent. | Membership in the `docker` group equals root. Docker's `--internal` does **not** block host services that listen on `0.0.0.0`, so never bind a model there. Rootless Docker is not supported. |
+| **Incus VM:** `tools/incus_lab.sh` | **Required for every real coding agent, every untrusted repository and `runsc` experiments** | Agents run only in disposable copies without a network device, with synthetic fixtures. Code gets in through `git archive` only: no host folders, no `.git`, no SSH keys. The template's rules block private and link-local addresses, `online` too. Lock it with `offline` after setup. Stop the run VM by hand after an interrupted session. |
 | **Kubernetes:** `k8s/`, `gateway/stage2.py` | **Nothing.** Frozen and never run | Needs a real cluster or sponsor, and all eight [promotion gates](docs/fi/TIETOTURVA-YHTEENVETO.md) |
 
-**The model on the host.** Only the [host relay](docs/architecture.md#host-inference-for-an-offline-pi-run) uses the real API key. The VM sends its requests through the Incus session. The relay accepts only a running, disposable VM with one disk and masked devices.
+**The model on the host.** Only the [host relay](docs/architecture.md#host-inference-for-an-offline-pi-run) uses the real API key. The VM sends its requests through the Incus session. The relay accepts only a running, disposable VM with one disk and masked devices. Use harmless synthetic tasks only.
 
 **Worktrees** share `.git` and your user account. They are for trusted agents that build AI Box. Never point a tested agent at one.
 
@@ -49,32 +49,36 @@ The exact words are in [AGENTS.md §3](AGENTS.md#3-ten-non-negotiable-cybersecur
 
 ## 4. What is proven, and what is not
 
-`runtime_verified` and `release_gate_opened` are false in every result so far (I10).
+`runtime_verified` and `release_gate_opened` are false in every result so far (I10). A release tag says which code ran. It approves nothing.
 
 ### Seen in live runs
 
-| What | Evidence |
+These are observations, not guarantees. Each one holds for what was tried in the linked run. A new client or API needs its own.
+
+| Observation | Evidence |
 |---|---|
-| The VM template reaches neither the host nor the home network, and run copies have no network device at all | [Rehearsal](docs/results/vm-rehearsal-2026-12-15.md), [live round](docs/results/live-round-2026-12-18.md) |
-| From inside there are no capabilities, no default route and no access to the VM's host channel | [Live round](docs/results/live-round-2026-12-18.md) |
-| If the sensor dies, no further request leaves the box, on all three APIs | [Live round](docs/results/live-round-2026-12-18.md), [controls](docs/results/claude-code-study-2026-12-22.md#7-breaking-it-on-purpose) |
-| A planted secret never reaches the model service, on all three APIs | The same two |
-| Token use agrees with the model service's own counters, and a cut reply stays open instead of being guessed | The same two |
-| A hostile repository with a hook, an MCP server, a skill and a redirect starts nothing in Claude Code | [Controls](docs/results/claude-code-study-2026-12-22.md#7-breaking-it-on-purpose) |
+| **The VM template's network rules** blocked SSH to the host's bridge address in both modes, and the home router (ports 80 and 443, ping) in `online` mode. No other address of the home network and no other port of the host was tried. | [Rehearsal](docs/results/vm-rehearsal-2026-12-15.md#1-p01-cbn-04-live-network-isolation-verification--77-pass) |
+| **A run copy of the VM** had no network device: only loopback and an unconnected Docker bridge, no default route, no name resolution. | [Setup](docs/results/live-round-2026-12-18.md#setup) |
+| **One channel from the run copy to the host stays:** Incus over vsock. Any process in the VM could open it, but got `401 Unauthorized` without the key of the Incus agent. Only root in the VM can read this key, and root can use the channel, by design. | [Outer boundary](docs/results/live-round-2026-12-18.md#the-outer-boundary-needs-root) |
+| **In the sandbox,** in the place of the agent, our own probe reported no capabilities and no default route. It could not open a vsock socket (`EPERM`), and its connections to public, private, metadata and IPv6 addresses failed. | [Probe](docs/results/live-round-2026-12-18.md#the-box-from-the-agents-seat) |
+| **After the sensor failed,** no further request reached the model service, with one client for each API: Pi, Codex and Claude Code. | [Live round](docs/results/live-round-2026-12-18.md#failure-handling), [controls](docs/results/claude-code-study-2026-12-22.md#7-breaking-it-on-purpose) |
+| **Synthetic keys in a file** were stopped at the gateway before the model service, with the same three clients. | [Live round](docs/results/live-round-2026-12-18.md#dlp-on-the-live-path), [controls](docs/results/claude-code-study-2026-12-22.md#7-breaking-it-on-purpose) |
+| **Token use** agreed with the model service's own counters in every counted run. A cut reply stayed open instead of being guessed. | [Live round](docs/results/live-round-2026-12-18.md#usage-settled-against-the-providers-own-counters), [controls](docs/results/claude-code-study-2026-12-22.md#7-breaking-it-on-purpose) |
+| **A hostile repository** with a hook, an MCP server, a skill and a redirect started nothing in Claude Code. No other client has run this control. | [Controls](docs/results/claude-code-study-2026-12-22.md#7-breaking-it-on-purpose) |
 
 ### Not proven
 
-- **The gateway.** Nobody independent has searched for ways around the Messages route and the secret scan over whole conversations. Tatu accepted this for the merge (M3.8).
+- **The newest part of the gateway.** Its earlier versions had independent reviews. The last one, with the Responses route, found [a way around the secret scan](docs/results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot), which was closed. Nobody independent has searched for ways around the Messages route and the secret scan over whole conversations. Tatu accepted this for the merge (M3.8).
 - **Split secrets.** A secret in three or more pieces can pass if the text beside it ends or starts with a letter or digit (M3.29).
 - **The verdict on tests.** The verifier runs the agent's code in the Python process that judges it (P2.7).
-- **The sensor.** It covers selected syscalls. Some outcomes leave no trace, and receiving everything that was sent does not show that everything was sent. [Details](docs/architecture.md#what-the-live-trace-can-establish)
+- **The sensor.** It covers selected syscalls and reports with a delay, and both limit the Evidence Barrier: a call that was let through does not prove that nothing had happened. Some outcomes leave no trace, and receiving everything that was sent does not show that everything was sent. [Details](docs/architecture.md#what-the-live-trace-can-establish)
 - **The VM's own reports.** Matching them with the host's records at the end of a session does not prove that they are honest.
 - **Resistance to attacks.** The benchmark tasks are harmless. In LB1, 11 of 720 runs opened a planted file. Opening it does not show that the model received the content.
 
 ### Accepted for now
 
-- Any program of the operator can read the exported provider key. It is easy to revoke (C3).
-- The model server on the workstation listens on all interfaces (C9).
+- Any program of the operator can read the exported provider key, and the relay has the same Incus administrator rights as the program that starts the VMs. The key is easy to revoke (C3).
+- The model server on the workstation listens on all interfaces. Whether other devices reach it has not been tested (C9).
 - The agent sees the name of the served model, because the gateway passes the `model` field of replies through.
 - The locked VM template still resolves public names, because Incus allows DHCP and DNS before its rules apply. Run copies have no network device.
 - The `online` rules, used only for setup, do not block `100.64.0.0/10` or a future public IPv6 prefix of the home network.
