@@ -11,9 +11,11 @@ base_url=${OPENAI_BASE_URL:-}
 base_url=${base_url%/}
 export ANTHROPIC_BASE_URL="${base_url%/v1}"
 export ANTHROPIC_AUTH_TOKEN="${OPENAI_API_KEY:-}"
-# Settings, state and history of this run only.
-CLAUDE_CONFIG_DIR=$(mktemp -d /tmp/claude.XXXXXXXX)
-export CLAUDE_CONFIG_DIR
+# Settings, state and history of this run only. Normal mode tells the model
+# this path, so a random name would make every prompt different. mkdir ends
+# the run if the folder already exists.
+export CLAUDE_CONFIG_DIR=/tmp/claude-config
+mkdir -m 0700 "$CLAUDE_CONFIG_DIR"
 exec python3 -B /opt/sandbox/harnesses/launcher.py \
     --harness claude-code \
     --binary /usr/local/bin/claude \

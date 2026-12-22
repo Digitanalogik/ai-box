@@ -600,6 +600,7 @@ class DockerfileSecurityTests(unittest.TestCase):
             "DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
             "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1", "CLAUDE_CODE_ATTRIBUTION_HEADER": "0",
             "CLAUDE_CODE_EFFORT_LEVEL": "auto", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "coder"})
+        self.assertEqual(env["CLAUDE_CODE_MAX_RETRIES"], "2")  # a refusal lasts for the whole run, so do not go on asking
         # The host ends a silent reply after 300 s and the gateway after 330 s. The client must not give up earlier.
         self.assertGreater(int(env["CLAUDE_STREAM_IDLE_TIMEOUT_MS"]), 330_000)
         # Two checksums: the npm archive, and the program as Anthropic's signed manifest names it. No Node, no installer.
@@ -625,15 +626,22 @@ class DockerfileSecurityTests(unittest.TestCase):
             stub, copy = Path(tmp, "python3"), Path(tmp, "run.sh")
             stub.write_text('#!/bin/sh\nprintf "%s\\n" "$ANTHROPIC_BASE_URL" "$ANTHROPIC_AUTH_TOKEN" "$CLAUDE_CONFIG_DIR" "$@"\n')
             stub.chmod(0o755)
-            copy.write_text(script.replace("/tmp/claude.", tmp + "/claude."))
-            for url in ("http://10.0.0.5:8080/v1", "http://10.0.0.5:8080/v1/"):
-                proc = subprocess.run(["sh", str(copy), "--bare", "a b"], capture_output=True, text=True, check=True, timeout=10,
+            copy.write_text(script.replace("/tmp/claude-config", tmp + "/claude-config"))
+
+            def launch(url):
+                return subprocess.run(["sh", str(copy), "--bare", "a b"], capture_output=True, text=True, timeout=10,
                                       env={"PATH": tmp + ":" + os.environ["PATH"], "OPENAI_BASE_URL": url, "OPENAI_API_KEY": TEST_KEY})
-                base, token, config, *args = proc.stdout.splitlines()
+            for url in ("http://10.0.0.5:8080/v1", "http://10.0.0.5:8080/v1/"):
+                base, token, config, *args = launch(url).stdout.splitlines()
                 self.assertEqual((base, token), ("http://10.0.0.5:8080", TEST_KEY))
+                # Normal mode tells the model this path. A name that changes would change every prompt.
+                self.assertEqual(config, tmp + "/claude-config")
                 self.assertEqual((Path(config).stat().st_mode & 0o777, list(Path(config).iterdir())), (0o700, []))
                 self.assertEqual(args, ["-B", "/opt/sandbox/harnesses/launcher.py", "--harness", "claude-code", "--binary",
                                         "/usr/local/bin/claude", "--workspace", "/workspace", "--", "--bare", "a b"])
+                refused = launch(url)  # the folder of an earlier run, or one that somebody planted
+                self.assertEqual((refused.returncode != 0, refused.stdout), (True, ""))
+                Path(config).rmdir()
 
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.

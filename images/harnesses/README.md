@@ -513,14 +513,18 @@ client to another endpoint in both modes, and in normal mode it also ran a plant
 
 `run.sh` translates the platform's variables. Claude Code appends `/v1/messages` itself, so the
 base URL loses its `/v1`. The virtual key stays in the environment as `ANTHROPIC_AUTH_TOKEN` and is
-never written to disk (`I1`). State lives in a private `mktemp -d` folder. The image sets:
+never written to disk (`I1`). State lives in `/tmp/claude-config`, private and new for every run. The
+name is fixed because normal mode tells it to the model: a random one made every prompt different.
+The image sets:
 
 - the common limits: 32,000 output tokens, a context of 131,072 tokens and no automatic summaries;
 - documented switches that turn off updates, telemetry and other background traffic;
 - documented switches that keep a request small and stable: no experimental fields, no cache
   markers, no attribution text, no non-streaming retry;
 - `ANTHROPIC_DEFAULT_HAIKU_MODEL=coder`, so that helper calls use the only model there is;
-- a stream timeout of 600 s, longer than the host's limit of 300 s per reply, so the host decides.
+- a stream timeout of 600 s, longer than the host's limit of 300 s per reply, so the host decides;
+- two retries instead of ten. A refusal by the gateway lasts for the rest of the run, and the host ends
+  the session at the first failed reply. With ten, the client went on for three minutes.
 
 [record_requests.py](../../reviews/claude-code/record_requests.py) shows which fields, headers and
 tools the pinned version sends. Repeat it for every new version, compare the output and then run
