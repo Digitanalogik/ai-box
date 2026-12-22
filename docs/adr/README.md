@@ -1,0 +1,17 @@
+# Decisions
+
+What Tatu decided, and why. Each page has 40 lines at most and is not rewritten: a newer decision replaces an older one and says so.
+
+| ADR | Decision | Today |
+|---|---|---|
+| [0001](0001-runtime-d1-decision.md) | Use gVisor with its syscall sensor, inside a VM | In force |
+| [0002](0002-adopt-nothing-new-lock-stack.md) | Adopt no other product. Freeze Stage 2. | In force, except for the end of development |
+| [0003](0003-reopen-stage1-benchmark.md) | Continue with a tagged benchmark of coding agents | Carried out as LB1. Development stays open. |
+| [0004](0004-require-qwen-code-and-cline.md) | Qwen Code and Cline have to be in it | Carried out |
+| [0005](0005-common-chat-output-limit.md) | 32,000 output tokens for each call, for all Chat clients | In force |
+| [0006](0006-cold-cache-series.md) | Empty the prompt cache before every task | In force |
+| [0007](0007-models-and-reasoning-levels.md) | Two models, every thinking level, one set of limits | In force |
+| [0008](0008-claude-code-messages-route.md) | Measure Claude Code over the Messages API, reported separately | Carried out |
+| [0009](0009-configurable-memory-limit.md) | The memory limit is a setting, the same for all clients | In force |
+
+A new decision gets the next number. It names what was decided, why, and what follows from it.

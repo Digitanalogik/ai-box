@@ -1,0 +1,50 @@
+# Changelog
+
+What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
+
+## Unreleased
+
+[Project review](docs/results/project-review-2026-12-22.md). No product code changes.
+
+- The [roadmap](docs/ROADMAP.md) holds open work only. The pages that every agent starts with shrink from 104 to 31 KB.
+- New pages: a [map of the code](docs/CODE-MAP.md), [lessons](docs/LESSONS.md), a [glossary](docs/GLOSSARY.md), this changelog, and indexes of the [studies](docs/results/README.md), [decisions](docs/adr/README.md) and [scripts](reviews/README.md). The [documentation map](docs/README.md) says what to read for which change.
+- Claude Code now loads the rules in `AGENTS.md`, and Claude Code and Cline find the project's skills.
+- `make check` also tests anchors in links, the names in the map of the code, the rules of the roadmap, and the size of the first pages.
+
+## v1.2.0 · 2026-12-22 · Claude Code over the Messages API
+
+[Study and post-mortem](docs/results/claude-code-study-2026-12-22.md) · [ADR-0008](docs/adr/0008-claude-code-messages-route.md) · [ADR-0009](docs/adr/0009-configurable-memory-limit.md)
+
+**Added**
+- Claude Code 2.1.355 runs unmodified, in bare and in normal mode. It is the tenth agent and the first on `/v1/messages`. 180 of 180 live tasks passed, and 12 of them were held because of a text match. Two gateway fixes came after this measurement. With them, 30 of 30 live tasks and 11 of 11 failure controls passed.
+- The memory limit is a setting for all clients: `--memory-mib`, default 512.
+
+**Fixed, for every client**
+- A secret that is split across two messages is blocked.
+- A task that runs out of memory counts as failed and is not repeated.
+- Runs that start at the same moment no longer collide.
+- The series tool deletes only the VMs it created.
+
+**Changed output**
+- The summary of `benchmark/runner.py` has `protocol` instead of `requires_responses_api`.
+
+## v1.1.0 · 2026-12-21 · Codex CLI over the Responses API
+
+[Study](docs/results/codex-responses-2026-12-21.md) · tagged on 2026-12-22
+
+**Added**
+- Codex CLI 0.179.0 runs unmodified. It is the ninth agent and the first on `/v1/responses`. 45 of 45 live tasks passed on `qwen4`. `qwen38` refuses its prompts.
+
+**Changed, for every client**
+- Higher process limits: `nproc` from 32 to 64, `pids` from 128 to 256. Results from this version on are not directly comparable with LB1.
+
+**Fixed**
+- A secret that is split across the parts of a tool result or a reasoning summary is blocked.
+
+## v1.0.0 · 2026-12-20 · First published version
+
+[LB1 report](https://git.viest.in/lb1-v1/) · [LB1 data](https://github.com/Digitanalogik/ai-box-results) · [ADR-0003](docs/adr/0003-reopen-stage1-benchmark.md)
+
+- The sandbox: a disposable VM without a network device, gVisor with a syscall sensor, checks before the key is issued, a gateway that rebuilds every request, and an export that a person has to approve.
+- LB1, the first tagged benchmark: eight agents, two local models, 720 runs.
+- A fresh Git history. Everything before it is in [ai-box-dev](https://github.com/Digitanalogik/ai-box-dev).

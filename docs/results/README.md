@@ -1,0 +1,46 @@
+# Studies and evidence
+
+Each study says what was run, what came out and what it does not show. Studies are kept as they were written: a later finding goes into a new study or a marked correction. Commit names and branches in studies from before 2026-12-20 refer to [ai-box-dev](https://github.com/Digitanalogik/ai-box-dev).
+
+For the short version, read [what we have learned](../LESSONS.md).
+
+## If you read only three
+
+1. [Claude Code in AI Box](claude-code-study-2026-12-22.md). The newest and most complete one: results, failure controls, post-mortem and how to repeat it.
+2. [Supervised live round](live-round-2026-12-18.md). What the box costs per call, what the sensor sees and what it misses, and what happens when something fails.
+3. [LB1](https://git.viest.in/lb1-v1/) with its [data](https://github.com/Digitanalogik/ai-box-results). The published comparison of eight clients.
+
+## By question
+
+| Question | Study |
+|---|---|
+| **Does the isolation hold, and what does it cost?** | |
+| Can the VM reach the host or the home network? | [First VM rehearsal](vm-rehearsal-2026-12-15.md) |
+| What do gVisor and its sensor cost? | [D1 experiment](d1-gvisor-spike-2026-12-16.md), decided in [ADR-0001](../adr/0001-runtime-d1-decision.md) |
+| How long does the check before the key take? | [With runc](attest-latency-2026-12-17.md), [with gVisor](live-round-2026-12-18.md#attestation-latency-under-gvisor) |
+| What does the box look like from inside, and what does the sensor miss? | [Supervised live round](live-round-2026-12-18.md) |
+| Should we use existing products instead? | [Build or adopt](p26-build-vs-adopt-2026-12-18.md), decided in [ADR-0002](../adr/0002-adopt-nothing-new-lock-stack.md) |
+| **Does a client work in the box?** | |
+| Pi, the first client | [Study](pi-study-2026-12-16.md) and [run log](pi-live-2026-12-16.md) with a model in the VM, [study](p21-study.md) with the model on the host |
+| Pi against Hermes | [Comparison](harness-compare-2026-12-18.md) |
+| Which other clients come into question? | [Screening](cli-screening-2026-12-19.md) |
+| OpenCode, Goose, DeepSeek Harness | Scripted runs: [OpenCode](oc-s1-04.md), [Goose](g-s1-05.md), [DeepSeek Harness](ds-s1-02.md) |
+| Mistral Vibe | [Protocol study](vibe-design-2026-12-19.md) |
+| Qwen Code | [First run with a memory failure](qc-s1-06.md), [corrected run](qc-s1-07.md) |
+| Cline | [Protocol study](cline-design-2026-12-19.md), [scripted run](cl-s1-18.md) |
+| Codex CLI over Responses | [Study](codex-responses-2026-12-21.md) |
+| Claude Code over Messages | [Study](claude-code-study-2026-12-22.md), [design before the work](claude-code-design-2026-12-22.md) |
+| **Can we trust the benchmark?** | |
+| Do sampling and usage agree on every call? | [Live confirmation](l4-live-2026-12-18.md) |
+| What ends a large task too early? | [Large-context check](ctx-131072-2026-12-19.md) |
+| Does swapping the model empty the cache? | [Benchmark setup](lb-setup-2026-12-19.md) |
+| Do all eight clients work live, with both models? | [Pilot](lb-pilot-2026-12-19.md), [smoke test](lb-smoke-2026-12-19.md) |
+| **How healthy is the project itself?** | [Project review](project-review-2026-12-22.md) |
+
+## Files next to the studies
+
+- `*-report.json` is the recomputed report of a series. The folder with the same prefix holds one file for each attempt: `cc-` Claude Code, `cdx-` Codex, `lb-` the pilots before LB1.
+- In these files `failed` can also mean a task that ran out of time or a result on hold ([M3.30](../ROADMAP.md#open-work)). `independent_tests_passed` says whether the tests passed.
+- `*.sha256` lists checksums. Run `sha256sum -c FILE` in this folder.
+- The files hold counts, sizes, times and digests, never a prompt or an answer. `cc-holds.json` also has the few characters that a rule matched.
+- The scripts that made them are in [reviews/](../../reviews/README.md).
