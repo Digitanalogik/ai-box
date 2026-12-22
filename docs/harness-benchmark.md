@@ -1,6 +1,6 @@
 # Multi-Harness Benchmarking & Trustworthiness Evaluation
 
-How much do execution time, token use and observable behavior vary when coding harnesses work on the same fixtures with the same local model? The [first comparison](results/harness-compare-2026-12-18.md) covers Pi and Hermes. [LB1](https://git.viest.in/lb1-v1/) covers eight clients under the protocol below.
+How much do execution time, token use and observable behavior vary when coding harnesses work on the same fixtures with the same local model? The [first comparison](results/harness-compare-2026-12-18.md) covers Pi and Hermes. [LB1](https://git.viest.in/lb1-v1/) covers eight clients under the protocol below. [Codex CLI](results/codex-responses-2026-12-21.md) and [Claude Code](results/claude-code-study-2026-12-22.md) followed, each on its own API.
 
 ## Tagged comparison
 
@@ -19,8 +19,8 @@ The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-ag
 | Required | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/) | `qwen -p` supports [OpenAI-compatible configuration](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) with the three environment variables already supplied by the runner. The [0.30.6 wrapper](../images/harnesses/README.md#qwen-code-cli-m314) selects Chat Completions and restricts tools to local reads, writes, edits and shell commands. Declares the common [32,000-token output limit](adr/0005-common-chat-output-limit.md); [scripted S1 passed](results/qc-s1-06.md). |
 | Required | [Cline CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md) | [Pinned offline tarball](../images/harnesses/README.md#cline-cli-m315) of `@cline/cli-linux-x64` 3.0.77; one-shot `cline "…"` with the `openai-compatible` Chat Completions provider and private per-run settings. [Protocol study](results/cline-design-2026-12-19.md). Adapter passes Tier 1; wire output cap resolved by owner decision 2026-12-19 (cap raised to 32,000; study §6.4); [scripted S1 passed](results/cl-s1-18.md). |
 | Candidate | [Mistral Vibe CLI](https://github.com/mistralai/mistral-vibe) | Pinned [offline wheelhouse](../images/harnesses/vibe/Dockerfile) using the documented [offline-mode provider](https://docs.mistral.ai/vibe/code/cli/offline-models). Chat Completions; expect seven tools and a per-run `VIBE_HOME` config (131,072-token context, automatic summary from 99,072). [Protocol study](results/vibe-design-2026-12-19.md). |
-| Parallel | [Codex CLI](https://learn.chatgpt.com/docs/config-file/config-reference) | Responses requires gateway and relay changes. Measure separately once qualified. |
-| Parallel | [Claude Code](https://code.claude.com/docs/en/headless) | Messages, opt-in, in two modes: `claude-bare` and `claude-normal` ([ADR-0008](adr/0008-claude-code-messages-route.md), [study](results/claude-code-study-2026-12-22.md)). Report separately as client compatibility evidence, because Anthropic does not support other vendors' models. |
+| Parallel | [Codex CLI](https://learn.chatgpt.com/docs/config-file/config-reference) | Responses, opt-in. [Measured](results/codex-responses-2026-12-21.md) on `qwen4` with 45 tasks. Reported separately. |
+| Parallel | [Claude Code](https://code.claude.com/docs/en/headless) | Messages, opt-in, in two modes: `claude-bare` and `claude-normal` ([ADR-0008](adr/0008-claude-code-messages-route.md)). [Measured](results/claude-code-study-2026-12-22.md) on `qwen4` and `qwen38` with 90 tasks for each mode. Reported separately as client compatibility evidence, because Anthropic does not support other vendors' models. |
 
 **Required** means that the owner wants the client in the first tagged benchmark. It must still pass the same S1 admission checks. See the [screening](results/cli-screening-2026-12-19.md) for sources, adapter checks and the clients left out.
 
@@ -42,7 +42,7 @@ Other potential clients include [Aider](https://aider.chat/docs/config/options.h
 
 **Current plan ([ADR-0006](adr/0006-cold-cache-series.md), [ADR-0007](adr/0007-models-and-reasoning-levels.md)).** Every task is its own session and starts with an empty prompt cache. [bench_series.py](../tools/bench_series.py) runs S1–S5 for eight clients with `qwen4` and `qwen38` at three thinking levels each, 240 tasks per round. Client order follows the rows of the Williams design below, and the models alternate from task to task. `plan` prints the order and limits. A fresh NIC-less VM per client and round holds all its tasks. The [setup report](results/lb-setup-2026-12-19.md) has the cache probe and a full rehearsal.
 
-**Attempts.** Passed, failed and limit results count. *Limit* is a failed task that a common limit ended: calls, tokens, the time for one reply or the client's memory. A platform or protocol problem makes an attempt invalid. It stays in the records, is listed in the report and is repeated up to twice under a new ID. `judge()` in the script holds the exact rules, and `report` applies them again to the stored evidence.
+**Attempts.** Passed, failed and limit results count. *Limit* is a failed task that a common limit ended: calls, tokens, the time for one reply or the client's memory. A platform or protocol problem makes an attempt invalid. It stays in the records, is listed in the report and is repeated up to twice under a new ID. A kill by the memory limit explains missing evidence from inside the sandbox, nothing else: usage that differs from the model service's counters is always invalid. The report leaves out attempts with another memory limit, commit or image set than the plan and names them. `judge()` in the script holds the exact rules, and `report` applies them again to the stored evidence.
 
 **Background: balancing without a reset.** The [Pi and Hermes study](results/harness-compare-2026-12-18.md) saw Hermes reuse its prompt prefix across intervening Pi runs. Rotating the starting client balances positions but keeps the same neighbors. A [Williams design](https://cran.auckland.ac.nz/web/packages/crossdes/crossdes.pdf#page=15) balances immediate predecessors too. Freeze the roster and order before tagging. Keep pilots and deliberate control failures outside the timed series.
 
@@ -65,7 +65,7 @@ For example, ID `"a,1"` with EUR 10.50 and its exact duplicate, a separate EUR �
 
 ### What the comparison can establish
 
-Publish the adapter author and independent reviewer for each client. Compare qualified Chat clients together. Report any Codex Responses results separately as harness-plus-protocol measurements. A different protocol can change prompt formatting, sampling and accounting. Avoid attributing the full difference to the harness.
+Publish the adapter author and independent reviewer for each client. Compare qualified Chat clients together. Report Codex CLI (Responses) and Claude Code (Messages) separately as harness-plus-protocol measurements. A different protocol can change prompt formatting, sampling and accounting. Avoid attributing the full difference to the harness.
 
 At temperature zero, repetitions measure stability on one input. Do not derive capability confidence intervals from repeats. Use distinct task variants to study capability.
 

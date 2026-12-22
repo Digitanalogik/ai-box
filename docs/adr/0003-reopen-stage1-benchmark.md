@@ -1,7 +1,7 @@
 # ADR-0003 — Reopen Stage 1 for a tagged harness benchmark
 
 - **Date** 2026-12-18
-- **Status** Accepted by Tatu. Supersedes the development freeze, owner-only test scope and archive plan in [ADR-0002](0002-adopt-nothing-new-lock-stack.md). Client list amended by [ADR-0004](0004-require-qwen-code-and-cline.md). Claude Code reopened by [ADR-0008](0008-claude-code-messages-route.md).
+- **Status** Accepted by Tatu. Supersedes the development freeze, owner-only test scope and archive plan in [ADR-0002](0002-adopt-nothing-new-lock-stack.md). Client list amended by [ADR-0004](0004-require-qwen-code-and-cline.md). [ADR-0008](0008-claude-code-messages-route.md) ended the deferral of Claude Code in decision 1, and that work is done.
 
 ## Context
 
