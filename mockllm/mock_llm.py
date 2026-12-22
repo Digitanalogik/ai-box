@@ -182,39 +182,32 @@ def _openai_sse(reply: dict, model: str, pt: int, ct: int) -> list:
     return events
 
 
-def _anthropic_sse(reply: dict, model: str, pt: int, ct: int) -> list:
-    events = [( _anthropic_frame("message_start", {
-        "type": "message_start",
-        "message": {"id": "msg-mock", "type": "message", "role": "assistant",
-                    "model": model, "content": [], "stop_reason": None,
-                    "usage": {"input_tokens": pt, "output_tokens": 0}}}), False)]
-    events.append((_anthropic_frame("content_block_start", {
-        "type": "content_block_start", "index": 0,
-        "content_block": {"type": "text", "text": ""}}), False))
-    for piece in _split_chunks(reply["text"], reply["chunk_size"]):
-        events.append((_anthropic_frame("content_block_delta", {
-            "type": "content_block_delta", "index": 0,
-            "delta": {"type": "text_delta", "text": piece}}), True))
-    events.append((_anthropic_frame("content_block_stop", {
-        "type": "content_block_stop", "index": 0}), False))
+def _anthropic_sse(reply: dict, model: str, pt: int, ct: int, cached: int = 0) -> list:
+    """Event order and usage fields of Radiance 2.5.0. message_start counts the whole prompt, the last message_delta
+    only the part that was not cached. A ``thinking`` text in the reply comes back as a block of its own."""
+    blocks = []
+    if reply.get("thinking"):
+        blocks.append(({"type": "thinking", "thinking": "", "signature": ""}, False,
+                       [{"type": "thinking_delta", "thinking": reply["thinking"]}, {"type": "signature_delta", "signature": ""}]))
+    if reply["text"] or not reply["tools"]:
+        blocks.append(({"type": "text", "text": ""}, True,
+                       [{"type": "text_delta", "text": piece} for piece in _split_chunks(reply["text"], reply["chunk_size"])]))
     for i, t in enumerate(reply["tools"]):
-        index = 1 + i
-        events.append((_anthropic_frame("content_block_start", {
-            "type": "content_block_start", "index": index,
-            "content_block": {"type": "tool_use", "id": f"toolu_{i}",
-                              "name": t["name"], "input": {}}}), False))
-        events.append((_anthropic_frame("content_block_delta", {
-            "type": "content_block_delta", "index": index,
-            "delta": {"type": "input_json_delta",
-                      "partial_json": json.dumps(t["arguments"], ensure_ascii=False)}}), False))
-        events.append((_anthropic_frame("content_block_stop", {
-            "type": "content_block_stop", "index": index}), False))
-    stop_reason = "tool_use" if reply["tools"] else "end_turn"
-    events.append((_anthropic_frame("message_delta", {
-        "type": "message_delta", "delta": {"stop_reason": stop_reason},
-        "usage": {"output_tokens": ct}}), False))
-    events.append((_anthropic_frame("message_stop", {"type": "message_stop"}), False))
-    return events
+        blocks.append(({"type": "tool_use", "id": f"toolu_{i}", "name": t["name"], "input": {}}, False,
+                       [{"type": "input_json_delta", "partial_json": json.dumps(t["arguments"], ensure_ascii=False)}]))
+    events = [("message_start", {"message": {
+        "id": "msg-mock", "type": "message", "role": "assistant", "model": model, "content": [], "stop_reason": None,
+        "stop_sequence": None, "usage": {"input_tokens": pt, "output_tokens": 0}}}, False)]
+    for index, (start, delayed, deltas) in enumerate(blocks):
+        events.append(("content_block_start", {"index": index, "content_block": start}, False))
+        events += [("content_block_delta", {"index": index, "delta": delta}, delayed) for delta in deltas]
+        events.append(("content_block_stop", {"index": index}, False))
+    events.append(("message_delta", {
+        "delta": {"stop_reason": "tool_use" if reply["tools"] else "end_turn", "stop_sequence": None},
+        "usage": {"input_tokens": pt - cached, "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0,
+                  "output_tokens": ct}}, False))
+    events.append(("message_stop", {}, False))
+    return [(_anthropic_frame(kind, {"type": kind, **fields}), delayed) for kind, fields, delayed in events]
 
 
 def _responses_prompt_tokens(body: dict) -> int:

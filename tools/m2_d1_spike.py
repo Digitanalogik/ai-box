@@ -230,9 +230,9 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
     }
 
 
-# Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
-# Codex (M3.6) speaks the /v1/responses wire; the rest use /v1/chat/completions.
-RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex")
+# Harnesses the host relay may run. Each needs its wrapper image in the run VM.
+RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex",
+                   "claude-bare", "claude-normal")
 # Per-task limits of the standard series. A larger task raises them on the command line, and
 # the host ledger records the values used. The budget reserves one token per request byte.
 BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
@@ -308,50 +308,66 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
     print("done " + json.dumps(calls), flush=True)
 
 
-def _qwen_body(raw, limits, model="qwen4", reasoning=None):
-    """Rebuild the request for the model the operator chose. A reasoning level overrides the client's, like sampling."""
-    from gateway.server import BENCHMARK_SAMPLING, strict_json_loads, rebuild_openai, scan_and_redact_body
+def _host_body(raw, limits, model, rebuild, settings):
+    """Rebuild one guest request for the model the operator chose. Check its content again and bound its cost.
+    `settings(body, cap)` adds the protocol's own names for the output limit and the thinking level."""
+    from gateway.server import BENCHMARK_SAMPLING, scan_and_redact_body, strict_json_loads
     request = strict_json_loads(raw)
     if request.get("model") != model:
         raise ValueError("unexpected model")
-    body, cap = rebuild_openai(request, limits)
-    body.update(model=model, max_tokens=cap, **BENCHMARK_SAMPLING)
-    if reasoning is not None:
-        body["reasoning_effort"] = reasoning
-    if body.get("stream"):
-        body["stream_options"] = {"include_usage": True}
+    body, cap = rebuild(request, limits)
+    body.update(model=model, **BENCHMARK_SAMPLING)
+    settings(body, cap)
     body, findings, _ = scan_and_redact_body(body)
     if findings:
         raise ValueError("host content check failed")
     encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
-    return encoded, len(encoded) + 16 * len(body["messages"]) + cap, bool(body.get("stream"))
+    items = body["input"] if "input" in body else body["messages"]
+    return encoded, len(encoded) + 16 * len(items) + cap, bool(body.get("stream"))
+
+
+def _qwen_body(raw, limits, model="qwen4", reasoning=None):
+    """Chat. A reasoning level overrides the client's, like sampling. The same holds for the other protocols."""
+    from gateway.server import rebuild_openai
+
+    def settings(body, cap):
+        body["max_tokens"] = cap
+        if reasoning is not None:
+            body["reasoning_effort"] = reasoning
+        if body.get("stream"):
+            body["stream_options"] = {"include_usage": True}
+    return _host_body(raw, limits, model, rebuild_openai, settings)
 
 
 def _request_meta(body):
-    """Sampling and size of the host-built request. None means the server default applied."""
+    """Sampling and size of the host-built Chat or Messages request. None means the server default applied."""
     req = json.loads(body)
+    level = req.get("reasoning_effort") or (req.get("output_config") or {}).get("effort")
     return dict(bytes=len(body), messages=len(req["messages"]), tools=len(req.get("tools") or ()),
                 max_tokens=req["max_tokens"], stream=bool(req.get("stream")),
-                **{k: req.get(k) for k in ("temperature", "top_p", "seed", "reasoning_effort",
-                                           "frequency_penalty", "presence_penalty", "top_k")})
+                reasoning_effort=level,
+                **{k: req.get(k) for k in ("temperature", "top_p", "seed", "frequency_penalty", "presence_penalty", "top_k")})
 
 
 def _responses_body(raw, limits, model="qwen4", reasoning=None):
-    """Rebuild a /v1/responses request for the host model. A reasoning level overrides the client's."""
-    from gateway.server import (BENCHMARK_SAMPLING, rebuild_responses, scan_and_redact_body,
-                                strict_json_loads)
-    request = strict_json_loads(raw)
-    if request.get("model") != model:
-        raise ValueError("unexpected model")
-    body, cap = rebuild_responses(request, limits)
-    body.update(model=model, max_output_tokens=cap, **BENCHMARK_SAMPLING)
-    if reasoning is not None:
-        body["reasoning"] = dict(body.get("reasoning") or {}, effort=reasoning)
-    body, findings, _ = scan_and_redact_body(body)
-    if findings:
-        raise ValueError("host content check failed")
-    encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
-    return encoded, len(encoded) + 16 * len(body["input"]) + cap, bool(body.get("stream"))
+    from gateway.server import rebuild_responses
+
+    def settings(body, cap):
+        body["max_output_tokens"] = cap
+        if reasoning is not None:
+            body["reasoning"] = dict(body.get("reasoning") or {}, effort=reasoning)
+    return _host_body(raw, limits, model, rebuild_responses, settings)
+
+
+def _messages_body(raw, limits, model="qwen4", reasoning=None):
+    from gateway.server import rebuild_anthropic
+
+    def settings(body, cap):
+        body["max_tokens"] = cap
+        if reasoning is not None:
+            body.pop("thinking", None)  # the level alone decides, as in a Chat request
+            body["output_config"] = {"effort": reasoning}
+    return _host_body(raw, limits, model, rebuild_anthropic, settings)
 
 
 def _responses_request_meta(body):
@@ -379,6 +395,13 @@ def _responses_usage(reply):
     return [usage["input_tokens"], usage["output_tokens"]], dict(_responses_usage_details(usage), finish_reasons=reasons)
 
 
+def _messages_usage(reply):
+    from gateway.server import messages_cached_tokens, messages_finish_reasons, messages_prompt_tokens
+    usage = reply["usage"]
+    return ([messages_prompt_tokens(usage), usage["output_tokens"]],
+            dict(messages_cached_tokens(usage), finish_reasons=messages_finish_reasons(reply.get("stop_reason"))))
+
+
 class Wire(NamedTuple):
     """How the host relay handles one inference protocol."""
     path: str
@@ -389,7 +412,8 @@ class Wire(NamedTuple):
 
 
 WIRES = {"chat": Wire("/v1/chat/completions", "openai", _qwen_body, _request_meta, _chat_usage),
-         "responses": Wire("/v1/responses", "responses", _responses_body, _responses_request_meta, _responses_usage)}
+         "responses": Wire("/v1/responses", "responses", _responses_body, _responses_request_meta, _responses_usage),
+         "messages": Wire("/v1/messages", "anthropic", _messages_body, _request_meta, _messages_usage)}
 
 
 def _radiance(path, key, limit=1 << 20):
@@ -674,7 +698,7 @@ def _int_in(low, high):
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    pi = sub.add_parser("pi", help="Chat or Responses harness with seccheck and a host model in the offline lab")
+    pi = sub.add_parser("pi", help="one harness with seccheck and a host model in the offline lab")
     pi.add_argument("--run-id", required=True)
     pick = pi.add_mutually_exclusive_group()
     pick.add_argument("--suite", action="store_true", help="S1-S4 in one session (default: S1 alone)")

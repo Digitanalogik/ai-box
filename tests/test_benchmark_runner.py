@@ -711,7 +711,6 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
 
 
 class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):
-
     def test_br03_pending_and_none_approval_never_claim_released(self):
         """BR-03: Only confirmed approval_state='RELEASED' may emit export_decision='RELEASED'."""
         with tempfile.TemporaryDirectory() as tmp:
