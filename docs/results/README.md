@@ -35,7 +35,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 | What ends a large task too early? | [Large-context check](ctx-131072-2026-12-19.md) |
 | Does swapping the model empty the cache? | [Benchmark setup](lb-setup-2026-12-19.md) |
 | Do all eight clients work live, with both models? | [Pilot](lb-pilot-2026-12-19.md), [smoke test](lb-smoke-2026-12-19.md) |
-| **How healthy is the project itself?** | [Project review](project-review-2026-12-22.md) |
+| **How healthy is the project itself?** | [Project review](project-review-2026-12-22.md), checked by Astra and by [Gemini](project-review-2026-12-22-gemini.md) |
 
 ## Files next to the studies
 

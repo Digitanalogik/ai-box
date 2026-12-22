@@ -8,8 +8,10 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 
 - The [roadmap](docs/ROADMAP.md) holds open work only. The pages that every agent starts with shrink from 104 to 35 KB.
 - New pages: a [map of the code](docs/CODE-MAP.md), [lessons](docs/LESSONS.md), a [glossary](docs/GLOSSARY.md), this changelog, and indexes of the [studies](docs/results/README.md), [decisions](docs/adr/README.md) and [scripts](reviews/README.md). The [documentation map](docs/README.md) says what to read for which change.
-- Claude Code now loads the rules in `AGENTS.md`, and Claude Code and Cline find the project's skills. The skill for reviews is now called `ai-box-review`, because Claude Code has a built-in `/security-review`.
-- `make check` also tests anchors in links, the names in the map of the code, the rules of the roadmap, the size of the first pages, that every tool loads the same rules and skills, and the checksums of all evidence.
+- Claude Code now loads the rules in `AGENTS.md` and finds the project's skills. The skill for reviews is now called `ai-box-review`, because Claude Code has a built-in `/security-review`.
+- `make check` also tests anchors in links, the names in the map of the code, which folder may import which, the rules of the roadmap, the size of the first pages, that every tool loads the same rules and skills, and that all evidence has a checksum that matches.
+- `python3 -B -m tools.covered master` names the lines that have lost their last test since that commit. It needs Python 3.12.
+- The front page shows how a live run works, instead of the design picture.
 
 ## v1.2.0 · 2026-12-22 · Claude Code over the Messages API
 

@@ -10,6 +10,8 @@ description: >-
 
 For reviews by another model than the author. The aim is to find what is really exploitable, not to collect remarks.
 
+The brief says which kind of review is needed. A **check** asks whether the change does what it says. An **attack** asks whether something can get around it, so it stands or falls with "Try to break it" below.
+
 ## 1. Look
 
 1. Read the whole change:
@@ -44,7 +46,7 @@ For reviews by another model than the author. The aim is to find what is really 
 
 ## 4. Report
 
-1. **Verdict:** `APPROVE`, `REQUEST_CHANGES` or `ESCALATE_TO_OWNER`
+1. **Verdict:** `APPROVE`, `REQUEST_CHANGES` or `ESCALATE_TO_OWNER`, and the kind: `check` or `attack`. If you tried no way around the protection, it was a check, and the verdict is no security approval.
 2. **Covered:** what you read, ran and tried to break
 3. **Not covered:** what you could not or did not check. An empty line here is almost never true.
 4. **Checks:** exact commands and results

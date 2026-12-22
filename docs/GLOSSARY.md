@@ -11,6 +11,9 @@ The words and IDs you meet in the code, the tests and the studies.
 | **Wrapper** | The image and start script that configure a client for the box without patching it. |
 | **Gateway** | The only way from the sandbox to a model. It rebuilds each request, looks for secrets and counts tokens. |
 | **Relay** | The program on the host that carries requests between a VM without a network and the model service. It holds the real key. Today it is `tools/m2_d1_spike.py pi`, for every client. |
+| **Radiance** | The model service on the workstation, at port 8000. It runs one model at a time and keeps the token counters that we compare with. |
+| **`qwen4`, `qwen38`** | The two local models we measure with, and their names at Radiance. [ADR-0007](adr/0007-models-and-reasoning-levels.md) lists their thinking levels. |
+| **LibreChat** | A chat program in Docker on the same workstation, at port 3080. It is not part of AI Box. It is the reason why Radiance listens on all interfaces. |
 | **Evidence Barrier** | The gateway sends a call on only if the collector confirms that monitoring works and nothing has been stopped. |
 | **Attestation** | The check from outside that the container is isolated as planned. It comes before the key is issued. |
 | **Seccheck** | The gVisor interface that reports syscalls to our sensor. |
@@ -18,7 +21,7 @@ The words and IDs you meet in the code, the tests and the studies.
 | **Verifier** | A second container without a network that runs the tests on the frozen output. |
 | **Scorecard** | The report of one run: tests, cost, alerts and a verdict on trust. |
 | **Settled** | The tokens of a session agree exactly with the model service's own counters. |
-| **Series, cell, attempt** | A series is one benchmark under one commit. A cell is one client, task, model and thinking level in one round. An attempt is one try at a cell. |
+| **Series, cell, attempt** | A series is one benchmark under one commit. A cell is one client, task, model and thinking level in one round. An attempt is one try at a cell. Every series has a name: `lb-dry4` is the fourth rehearsal before LB1. |
 | **Pilot, rehearsal** | A pilot runs live from a commit without a benchmark tag. It is evidence, but not part of a benchmark. The Codex and Claude Code series are pilots. A rehearsal uses scripted replies and no model. |
 | **Tier 1, 2, 3** | Tests without privileges, tests with Docker, and live runs in a VM. |
 

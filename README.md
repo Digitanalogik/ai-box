@@ -8,7 +8,7 @@ AI Box runs coding agents in disposable virtual machines against a local languag
 
 Ten agents have run unmodified, with local models on one workstation:
 
-| Series | Agents | API | Passed the tests | Held for a person |
+| Series | Agents | API | Passed the tests | Held by an alert |
 |---|---|---|---|---|
 | **[LB1](https://git.viest.in/lb1-v1/)**, 20 December 2026 | Pi, Hermes, OpenCode, DeepSeek Harness, Goose, Mistral Vibe, Qwen Code, Cline CLI | Chat Completions | 720 of 720 | 25 |
 | **[Codex CLI](docs/results/codex-responses-2026-12-21.md)**, 21 December 2026 | Codex CLI 0.179.0 | Responses | 45 of 45 | 0 |
@@ -28,9 +28,28 @@ Because every run passed, these five small tasks show what an agent costs, not w
 
 Real agents run in a disposable [Incus](https://linuxcontainers.org/incus/) VM without a network device, inside Docker with [gVisor](https://gvisor.dev/). What is proven about this, and what is not, stands in [SECURITY.md](SECURITY.md#4-what-is-proven-and-what-is-not).
 
-![AI Box architecture](docs/images/01-invisible-box-architecture.jpg)
+```mermaid
+flowchart LR
+    accTitle: How a live run works
+    accDescr: A coding agent works in a sandbox inside a virtual machine without a network device. Its requests pass a gateway and a relay on the workstation to a local model. A sensor watches it, and if the sensor fails, the gateway sends nothing. A second container tests the frozen files. A person decides about the result.
+    subgraph vm["Disposable VM without a network device"]
+        subgraph box["Docker with gVisor"]
+            agent["Coding agent<br/>with a key for<br/>this run only"]
+        end
+        gateway["Gateway<br/>rebuilds requests, blocks<br/>secrets, counts tokens"]
+        sensor["Sensor<br/>watches system calls.<br/>If it fails, the gateway<br/>sends nothing."]
+        verifier["Verifier<br/>runs the tests in a<br/>second container"]
+    end
+    relay["Workstation<br/>relay with the real key,<br/>and the local model"]
+    person(["A person<br/>approves or<br/>rejects"])
+    agent <-->|requests| gateway
+    gateway <--> relay
+    agent -.->|system calls| sensor
+    agent ==>|frozen files| verifier
+    verifier ==>|scorecard| person
+```
 
-*Design picture, AI-generated. It also shows parts that were never built or are frozen, such as PostgreSQL, the Kubernetes sidecar and OTel/SIEM, and two figures that were not measured: `0.4ms` for the check before the key and `<100ms` for revocation. Measured, the check takes about 1 ms with runc and about 45 ms with gVisor ([data](docs/results/attest-latency-2026-12-17.md)).*
+*A live run. The [map of the code](docs/CODE-MAP.md) names the function behind each step.*
 
 ## Try it
 
@@ -42,7 +61,7 @@ You need Linux, Python 3.11 or newer, `jsonschema` (`requirements.txt`), `git` a
 make check
 ```
 
-**2. One sandboxed run** with a harmless test program instead of an agent, and scripted replies instead of a model:
+**2. Four sandboxed tasks** with a harmless test program instead of an agent, and scripted replies instead of a model. The program repairs nothing, so no task passes. It sets off three alerts on purpose, with a Git hook, a fake secret and a risky command, and the scorecard shows that each one was caught.
 
 ```bash
 export DOCKER_HOST=unix:///var/run/docker.sock

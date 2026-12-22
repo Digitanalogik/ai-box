@@ -4,6 +4,8 @@
 
 ![AI Agent Sandbox — The Invisible Box Architecture](images/01-invisible-box-architecture.jpg)
 
+*Design picture, AI-generated. It also shows parts that were never built or are frozen, such as PostgreSQL, the Kubernetes sidecar and OTel/SIEM, and two figures that were not measured: `0.4ms` for the check before the key and `<100ms` for revocation. Measured, the check takes about 1 ms with runc and about 45 ms with gVisor ([data](results/attest-latency-2026-12-17.md)).*
+
 ---
 
 ## 1. Core Architectural Invariants

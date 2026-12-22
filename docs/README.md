@@ -1,14 +1,16 @@
 # Where to find what
 
-You need the rules, the security page, your row in the roadmap, and one line of the second table. Not more.
+For a change you need the first three pages and one line of the second table. Everything else is for looking things up.
 
 ## Start here
 
 | Page | It answers |
 |---|---|
+| **Read first** | |
 | [AGENTS.md](../AGENTS.md) | What are the rules? |
 | [SECURITY.md](../SECURITY.md) | What do we protect against, what may run where, and what is proven? |
-| [ROADMAP.md](ROADMAP.md) | What is open, and what comes first? |
+| [ROADMAP.md](ROADMAP.md) | What is open, and what comes first? Your row is enough. |
+| **Look things up** | |
 | [LESSONS.md](LESSONS.md) | What have we already learned the hard way? Read the part that matches your change. |
 | [CODE-MAP.md](CODE-MAP.md) | Which function does what in one run, and which names mislead? |
 | [GLOSSARY.md](GLOSSARY.md) | What does this word or ID mean? |
@@ -27,8 +29,10 @@ You need the rules, the security page, your row in the roadmap, and one line of 
 | **Benchmark**: series and report | [Protocol](harness-benchmark.md#tagged-comparison) · [Live series](testing.md#live-series) | `tools/bench_series.py`, `benchmark/runner.py` | `test_bench_series`, `test_benchmark_runner` |
 | **Host side of a live run** | [Host inference](architecture.md#host-inference-for-an-offline-pi-run) | `tools/m2_d1_spike.py` | `test_p1_live_runner` |
 | **The VM** | [VM lifecycle](testing.md#3-disposable-lab-vm-lifecycle-toolsincus_labsh) | `tools/incus_lab.sh` | None. Try it in a throwaway VM. |
+| **Documents, rules, skills** | [Where a fact belongs](#where-a-fact-belongs) · [How we use the roadmap](ROADMAP.md#how-we-use-this-page) | `tools/traceability.py`, `tools/backlog.py` | `test_traceability` |
+| **Our own tools**: worktrees, lost tests | [Worktrees](../AGENTS.md#2-worktrees) | `tools/wt.py`, `tools/covered.py` | `test_wt`, `test_covered` |
 
-Run one test file with `python3 -B -m unittest tests.test_export_gate`, everything with `make check`. Changes to the gateway, isolation, sensor, export or verifier also need `make test-docker`.
+Run one test file with `python3 -B -m unittest tests.test_export_gate`, everything with `make check`. Changes to the gateway, isolation, sensor, export or verifier also need `make test-docker`. After a deletion, `python3 -B -m tools.covered master` names every remaining line that has lost its last test.
 
 ## The other pages
 

@@ -11,18 +11,22 @@ Tatu leads, and four AI developers build and review. The rules are in [AGENTS.md
 | **ChatGPT 6.3 Astra** (Codex) | Threat-model review, contracts, short reproducers | It checks well whether the code does what it says. In the last two reviews it could not search for ways around the protection, and said so. |
 | **Qwen4-35B-A3B** (Cline) | One well-described module with exact paths | Needs concrete tests in the brief, and a review |
 
-**Every tool has to load the same rules.** All four get `AGENTS.md`: Claude Code through the import in `CLAUDE.md`, the others directly. Codex and Antigravity find the skills in `.agents/skills/`. Claude Code and Cline look in `.claude/skills/`, where small files point to the same source.
+**Every tool has to load the same rules.** All four get `AGENTS.md`: Claude Code through the import in `CLAUDE.md`, the others directly. The skills are in `.agents/skills/`, where Codex, Antigravity and Cline find them. Claude Code looks only in `.claude/skills/`, where small files point to the same source.
 
 ## A slice in five steps
 
 ### 1. Brief
 
-Three lines are enough: the roadmap row, the paths, and the run that the slice makes possible. Tatu assigns it.
+Three lines are enough: the roadmap row with the paths, the run that the slice makes possible, and the kind of review it needs. Tatu assigns it.
 
 ```text
 M3.21 · tools/bench_series.py, tests/test_bench_series.py
 Run: the report of lb-dry4 gives one verdict for each attempt.
+Review: check
 ```
+
+- **Check:** does it do what it says? The reviewer runs it, recomputes the numbers and compares the documents.
+- **Attack:** can something get around it? The reviewer tries, and writes down every way they tried. Changes to the gateway, the isolation, the sensor, the export or the verifier need this one. A clean check does not replace it.
 
 ### 2. Build
 
@@ -34,7 +38,7 @@ Edit only the paths in the brief. Run `make check`, the tests of the part, and o
 
 ### 3. Review
 
-One other model reads the worktree without changing it and follows the [rubric](../.agents/skills/ai-box-review/SKILL.md). It says what it covered and what it did not, and shows its own unmocked proof. Only `CRITICAL` and `HIGH` findings block.
+One other model reads the worktree without changing it and follows the [rubric](../.agents/skills/ai-box-review/SKILL.md). It says whether it was a check or an attack, what it covered and what it did not, and shows its own unmocked proof. Only `CRITICAL` and `HIGH` findings block.
 
 ### 4. Fix once
 
