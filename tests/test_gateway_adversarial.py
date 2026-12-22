@@ -602,6 +602,29 @@ class MessagesRouteTests(_RouteTestCase):
         self.assertEqual(self._post(self._claude_code())[0], 503)
         self.assertEqual((len(seen), self.upstream.count), (1, 0))
 
+    def test_half_a_character_is_refused_with_a_record_on_every_route(self):
+        """A client that cuts a text inside an emoji sends an unpaired surrogate. It ended the handler thread: no reply
+        and no audit event."""
+        def body(route, text, model="coder"):
+            content = [{"type": "input_text", "text": text}] if route == "/v1/responses" else text
+            message = {"role": "user", "content": content}
+            return {"model": model, "input": [{"type": "message", **message}]} if route == "/v1/responses" else {
+                "model": model, "max_tokens": 64, "messages": [message]}
+        for route in ("/v1/chat/completions", "/v1/responses", "/v1/messages"):
+            for request in (body(route, "cut \ud83d"), body(route, "\ude00 cut"), body(route, "ok", model="coder\ud83d")):
+                with self.subTest(route=route, request=str(request).encode("ascii", "backslashreplace")):
+                    before = self.upstream.count
+                    status, raw = self._post(request, route)
+                    self.assertEqual((status, json.loads(raw)["error"]["type"], self.upstream.count), (400, "bad_json", before))
+                    self.assertEqual(self.svc.audit_events[-1]["deny_reason"], "bad_json")
+            status, raw = self._post(body(route, "whole \U0001f600"), route)
+            self.assertEqual(status, 200, raw)
+            self.assertIn("whole \U0001f600", self.upstream.bodies[-1].decode("utf-8"))
+
+    def test_half_a_character_in_a_reply_does_not_cost_the_record(self):
+        record, = gw_server.describe_calls([("Bash", '{"command": "curl \ud83d"}')])
+        self.assertEqual((record["intent"], record["args_bytes"]), (["network_tool"], 23))
+
     def test_deeply_nested_json_is_refused_with_a_record_on_every_route(self):
         """A body that is nested too deep used to end the handler thread: no reply and no audit event."""
         def nested(levels):

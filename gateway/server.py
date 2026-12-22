@@ -42,6 +42,7 @@ PLATFORM_KEY_RX = re.compile(r"sk-sbx-[A-Za-z0-9_\-]{20,}")
 CONTENT_LENGTH_RX = re.compile(r"^[0-9]{1,10}$")
 # Deeper JSON would exhaust the stack of the recursive rebuild and DLP walks.
 MAX_JSON_DEPTH = 100
+SURROGATE_RX = re.compile(r"\\u[dD][89a-fA-F]")  # JSON's escape for one half of a character such as an emoji
 
 DLP_PATTERNS = (
     ("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -75,7 +76,7 @@ def now_iso() -> str:
 
 
 def sha16(data: str | bytes) -> str:
-    raw = data.encode("utf-8") if isinstance(data, str) else data
+    raw = data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
@@ -117,6 +118,11 @@ def strict_json_loads(raw: bytes) -> dict:
         raise Refused(400, "bad_json", "request body must be a JSON object")
     if _nested_deeper(parsed, MAX_JSON_DEPTH):
         raise Refused(400, "json_too_deep", f"request body is nested deeper than {MAX_JSON_DEPTH} levels")
+    if SURROGATE_RX.search(text):
+        try:
+            json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:  # a half without its other half cannot be sent on
+            raise Refused(400, "bad_json", "a string holds half of a character (unpaired surrogate)") from None
     return parsed
 
 
@@ -1094,7 +1100,7 @@ def describe_calls(calls: list[tuple[str, str]], *, log_content: bool = False) -
         rec = {
             "name": name,
             "args_sha256": sha16(text),
-            "args_bytes": len(text.encode("utf-8")),
+            "args_bytes": len(text.encode("utf-8", "surrogatepass")),
             "intent": intent_flags(_argument_text(text)),
         }
         if log_content:
