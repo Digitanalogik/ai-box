@@ -1,0 +1,198 @@
+{
+ "qwen4-low": {
+  "chat": {
+   "status": 200,
+   "tokens": [
+    64,
+    69
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "messages": {
+   "status": 200,
+   "tokens": [
+    64,
+    69
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "characters": [
+   144,
+   144
+  ],
+  "equal_from_start": 144
+ },
+ "qwen4-high": {
+  "chat": {
+   "status": 200,
+   "tokens": [
+    64,
+    113
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "messages": {
+   "status": 200,
+   "tokens": [
+    64,
+    113
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "characters": [
+   230,
+   230
+  ],
+  "equal_from_start": 230
+ },
+ "qwen4-xhigh": {
+  "chat": {
+   "status": 200,
+   "tokens": [
+    65,
+    113
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "messages": {
+   "status": 200,
+   "tokens": [
+    65,
+    113
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "characters": [
+   230,
+   230
+  ],
+  "equal_from_start": 230
+ },
+ "qwen4 normal mode shape": {
+  "status": 200,
+  "tokens": [
+   235,
+   37
+  ],
+  "cached": 0,
+  "finish": [
+   "tool_calls"
+  ]
+ },
+ "qwen38-low": {
+  "chat": {
+   "status": 200,
+   "tokens": [
+    78,
+    154
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "messages": {
+   "status": 200,
+   "tokens": [
+    78,
+    154
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "characters": [
+   339,
+   339
+  ],
+  "equal_from_start": 339
+ },
+ "qwen38-medium": {
+  "chat": {
+   "status": 200,
+   "tokens": [
+    52,
+    121
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "messages": {
+   "status": 200,
+   "tokens": [
+    52,
+    121
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "characters": [
+   280,
+   280
+  ],
+  "equal_from_start": 280
+ },
+ "qwen38-xhigh": {
+  "chat": {
+   "status": 200,
+   "tokens": [
+    90,
+    92
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "messages": {
+   "status": 200,
+   "tokens": [
+    90,
+    92
+   ],
+   "cached": 0,
+   "finish": [
+    "stop"
+   ]
+  },
+  "characters": [
+   272,
+   272
+  ],
+  "equal_from_start": 272
+ },
+ "qwen38 normal mode shape": {
+  "status": 200,
+  "tokens": [
+   365,
+   36
+  ],
+  "cached": 0,
+  "finish": [
+   "stop"
+  ]
+ }
+}

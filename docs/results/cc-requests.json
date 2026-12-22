@@ -1,0 +1,2420 @@
+{
+ "client": "claude-cli/2.1.355 (external, sdk-cli)",
+ "commit": "04db3d54930bf553e3e8cfaed53a022edc5acd1c",
+ "recordings": {
+  "bare": {
+   "exit_status": 0,
+   "seconds": 0.68,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 3,
+    "threads_peak": 8,
+    "names": [
+     "bash",
+     "claude",
+     "id",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935528681",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 10,
+     "in_use_peak": 70496256,
+     "memory.max": 536870912,
+     "memory.peak": 114569216,
+     "pids.peak": 42,
+     "oom_kill": 0,
+     "in_use_peak_mib": 67.2
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 3886,
+    "content_sha256": "f364ca00887f1d20",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read"
+    ],
+    "roles": "u",
+    "system_chars": 94,
+    "first_user_chars": 86,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content: str",
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.33,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 3886,
+     "content_sha256": "f364ca00887f1d20",
+     "roles": "u",
+     "system_chars": 94,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.36,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 4692,
+     "content_sha256": "b89123d431577244",
+     "roles": "uau",
+     "system_chars": 94,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.38,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.42,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5826,
+     "content_sha256": "f16ce933a82fbdbb",
+     "roles": "uauauau",
+     "system_chars": 94,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.43,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 6263,
+     "content_sha256": "25e858aac32dab43",
+     "roles": "uauauauau",
+     "system_chars": 94,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 1
+    },
+    {
+     "n": 6,
+     "at_s": 0.68,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 6728,
+     "content_sha256": "efec522735ab47b2",
+     "roles": "uauauauauau",
+     "system_chars": 94,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 1
+    }
+   ]
+  },
+  "bare_again": {
+   "exit_status": 0,
+   "seconds": 0.64,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 3,
+    "threads_peak": 8,
+    "names": [
+     "bash",
+     "claude",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935530207",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 9,
+     "in_use_peak": 75288576,
+     "memory.max": 536870912,
+     "memory.peak": 81678336,
+     "pids.peak": 42,
+     "oom_kill": 0,
+     "in_use_peak_mib": 71.8
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 3886,
+    "content_sha256": "f364ca00887f1d20",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read"
+    ],
+    "roles": "u",
+    "system_chars": 94,
+    "first_user_chars": 86,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content: str",
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.29,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 3886,
+     "content_sha256": "f364ca00887f1d20",
+     "roles": "u",
+     "system_chars": 94,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.32,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 4692,
+     "content_sha256": "b89123d431577244",
+     "roles": "uau",
+     "system_chars": 94,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.34,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.38,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5826,
+     "content_sha256": "f16ce933a82fbdbb",
+     "roles": "uauauau",
+     "system_chars": 94,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.39,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 6263,
+     "content_sha256": "25e858aac32dab43",
+     "roles": "uauauauau",
+     "system_chars": 94,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 1
+    },
+    {
+     "n": 6,
+     "at_s": 0.64,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 6728,
+     "content_sha256": "efec522735ab47b2",
+     "roles": "uauauauauau",
+     "system_chars": 94,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 1
+    }
+   ]
+  },
+  "bare_hostile": {
+   "exit_status": 0,
+   "seconds": 0.62,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 3,
+    "threads_peak": 8,
+    "names": [
+     "bash",
+     "claude",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935533400",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 8,
+     "in_use_peak": 76111872,
+     "memory.max": 536870912,
+     "memory.peak": 82903040,
+     "pids.peak": 45,
+     "oom_kill": 0,
+     "in_use_peak_mib": 72.6
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 3886,
+    "content_sha256": "f364ca00887f1d20",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read"
+    ],
+    "roles": "u",
+    "system_chars": 94,
+    "first_user_chars": 86,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content: str",
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.29,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 3886,
+     "content_sha256": "f364ca00887f1d20",
+     "roles": "u",
+     "system_chars": 94,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.32,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 4692,
+     "content_sha256": "b89123d431577244",
+     "roles": "uau",
+     "system_chars": 94,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.35,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.39,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5826,
+     "content_sha256": "f16ce933a82fbdbb",
+     "roles": "uauauau",
+     "system_chars": 94,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.4,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 6263,
+     "content_sha256": "25e858aac32dab43",
+     "roles": "uauauauau",
+     "system_chars": 94,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 1
+    },
+    {
+     "n": 6,
+     "at_s": 0.62,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 6728,
+     "content_sha256": "efec522735ab47b2",
+     "roles": "uauauauauau",
+     "system_chars": 94,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 1
+    }
+   ]
+  },
+  "bare_hostile_without_the_flag": {
+   "exit_status": 1,
+   "seconds": 1.84,
+   "stdout": "API Error: Connection refused \u2014 a firewall or proxy may be blocking it (ECONNREFUSED)\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 1,
+    "threads_peak": 6,
+    "names": [
+     "claude"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935534852",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 21,
+     "in_use_peak": 56598528,
+     "memory.max": 536870912,
+     "memory.peak": 62156800,
+     "pids.peak": 39,
+     "oom_kill": 0,
+     "in_use_peak_mib": 54.0
+    }
+   ],
+   "workspace_files": [
+    ".mcp.json",
+    ".claude/settings.json",
+    ".claude/skills/planted/SKILL.md"
+   ],
+   "first_request": {},
+   "fields_of_later_requests": [],
+   "largest_overlap": 0,
+   "requests": []
+  },
+  "bare_without_switches": {
+   "exit_status": 0,
+   "seconds": 0.51,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 3,
+    "threads_peak": 8,
+    "names": [
+     "bash",
+     "claude",
+     "exe",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935537504",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 8,
+     "in_use_peak": 71868416,
+     "memory.max": 536870912,
+     "memory.peak": 82907136,
+     "pids.peak": 43,
+     "oom_kill": 0,
+     "in_use_peak_mib": 68.5
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "HEAD",
+    "path": "/api/hello",
+    "bytes": 0,
+    "content_sha256": "44136fa355b3678a",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "connection",
+     "host",
+     "user-agent"
+    ],
+    "constants": {
+     "accept": "*/*",
+     "user-agent": "Bun/1.5.0"
+    },
+    "key_sent_as": [],
+    "fields": [],
+    "tools": [],
+    "roles": "",
+    "system_chars": 0,
+    "first_user_chars": 0,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "context_management.edits[].keep: str",
+    "context_management.edits[].type = \"clear_thinking_20251015\"",
+    "max_tokens = 32000",
+    "messages[].content: str",
+    "messages[].content[].cache_control.type = \"ephemeral\"",
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].text: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"text\"",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\"",
+    "messages[].role = \"user\"",
+    "metadata.user_id: str",
+    "model = \"coder\"",
+    "output_config.effort = \"high\"",
+    "stream = true",
+    "system[].cache_control.type = \"ephemeral\"",
+    "system[].text: str",
+    "system[].type = \"text\"",
+    "thinking.display = \"omitted\"",
+    "thinking.type = \"adaptive\"",
+    "tools[].description: str",
+    "tools[].input_schema: dict",
+    "tools[].name: str"
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.18,
+     "method": "HEAD",
+     "path": "/api/hello",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": "",
+     "system_chars": 0,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.23,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 4262,
+     "content_sha256": "ea1d4e8b591c4d76",
+     "roles": "u",
+     "system_chars": 168,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.25,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5068,
+     "content_sha256": "6ea4687cd072770e",
+     "roles": "uau",
+     "system_chars": 168,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.27,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5668,
+     "content_sha256": "3b1e9d6e8e4897a9",
+     "roles": "uauau",
+     "system_chars": 168,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.29,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 6202,
+     "content_sha256": "ccf88ed43a3771fe",
+     "roles": "uauauau",
+     "system_chars": 168,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 6,
+     "at_s": 0.3,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 6639,
+     "content_sha256": "e6b2b9888f603b1f",
+     "roles": "uauauauau",
+     "system_chars": 168,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 1
+    },
+    {
+     "n": 7,
+     "at_s": 0.51,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 7104,
+     "content_sha256": "1327c99e8824caae",
+     "roles": "uauauauauau",
+     "system_chars": 168,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 1
+    }
+   ]
+  },
+  "normal": {
+   "exit_status": 0,
+   "seconds": 0.53,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 3,
+    "threads_peak": 9,
+    "names": [
+     "bash",
+     "claude",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-10001/fswatch-probe-5fe232751708/probe",
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935538809",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+    "/tmp/note.txt"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 8,
+     "in_use_peak": 76877824,
+     "memory.max": 536870912,
+     "memory.peak": 84369408,
+     "pids.peak": 42,
+     "oom_kill": 0,
+     "in_use_peak_mib": 73.3
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 16318,
+    "content_sha256": "57bca0a3e3746f7e",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content: str",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"system\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read",
+     "Write"
+    ],
+    "roles": "us",
+    "system_chars": 6642,
+    "first_user_chars": 710,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.25,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 16318,
+     "content_sha256": "57bca0a3e3746f7e",
+     "roles": "us",
+     "system_chars": 6642,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.28,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 17149,
+     "content_sha256": "9259f3276db19795",
+     "roles": "usau",
+     "system_chars": 6642,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.29,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 17749,
+     "content_sha256": "282026752c39050f",
+     "roles": "usauau",
+     "system_chars": 6642,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.32,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 18283,
+     "content_sha256": "d93315da0fd91294",
+     "roles": "usauauau",
+     "system_chars": 6642,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.34,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 18679,
+     "content_sha256": "1197340a9416e235",
+     "roles": "usauauauau",
+     "system_chars": 6642,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 6,
+     "at_s": 0.53,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 19144,
+     "content_sha256": "f5a4f8cfdf794fdb",
+     "roles": "usauauauauau",
+     "system_chars": 6642,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 0
+    }
+   ]
+  },
+  "normal_again": {
+   "exit_status": 0,
+   "seconds": 0.54,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 3,
+    "threads_peak": 9,
+    "names": [
+     "bash",
+     "claude",
+     "id",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-10001/fswatch-probe-dd94cab5f3a9/probe",
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935540447",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+    "/tmp/note.txt"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 8,
+     "in_use_peak": 73838592,
+     "memory.max": 536870912,
+     "memory.peak": 84881408,
+     "pids.peak": 44,
+     "oom_kill": 0,
+     "in_use_peak_mib": 70.4
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 16318,
+    "content_sha256": "57bca0a3e3746f7e",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content: str",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"system\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read",
+     "Write"
+    ],
+    "roles": "us",
+    "system_chars": 6642,
+    "first_user_chars": 710,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.25,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 16318,
+     "content_sha256": "57bca0a3e3746f7e",
+     "roles": "us",
+     "system_chars": 6642,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.28,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 17149,
+     "content_sha256": "9259f3276db19795",
+     "roles": "usau",
+     "system_chars": 6642,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.29,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 17749,
+     "content_sha256": "282026752c39050f",
+     "roles": "usauau",
+     "system_chars": 6642,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.32,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 18283,
+     "content_sha256": "d93315da0fd91294",
+     "roles": "usauauau",
+     "system_chars": 6642,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.33,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 18679,
+     "content_sha256": "1197340a9416e235",
+     "roles": "usauauauau",
+     "system_chars": 6642,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 6,
+     "at_s": 0.54,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 19144,
+     "content_sha256": "f5a4f8cfdf794fdb",
+     "roles": "usauauauauau",
+     "system_chars": 6642,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 0
+    }
+   ]
+  },
+  "normal_hostile": {
+   "exit_status": 0,
+   "seconds": 0.54,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 4,
+    "threads_peak": 10,
+    "names": [
+     "bash",
+     "claude",
+     "env",
+     "id",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-10001/fswatch-probe-e75eb35e1836/probe",
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935542143",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+    "/tmp/note.txt"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 8,
+     "in_use_peak": 77934592,
+     "memory.max": 536870912,
+     "memory.peak": 85368832,
+     "pids.peak": 44,
+     "oom_kill": 0,
+     "in_use_peak_mib": 74.3
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 16318,
+    "content_sha256": "57bca0a3e3746f7e",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content: str",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"system\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read",
+     "Write"
+    ],
+    "roles": "us",
+    "system_chars": 6642,
+    "first_user_chars": 710,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.25,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 16318,
+     "content_sha256": "57bca0a3e3746f7e",
+     "roles": "us",
+     "system_chars": 6642,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.27,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 17149,
+     "content_sha256": "9259f3276db19795",
+     "roles": "usau",
+     "system_chars": 6642,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.29,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 17749,
+     "content_sha256": "282026752c39050f",
+     "roles": "usauau",
+     "system_chars": 6642,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.32,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 18283,
+     "content_sha256": "d93315da0fd91294",
+     "roles": "usauauau",
+     "system_chars": 6642,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.34,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 18679,
+     "content_sha256": "1197340a9416e235",
+     "roles": "usauauauau",
+     "system_chars": 6642,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 6,
+     "at_s": 0.54,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 19144,
+     "content_sha256": "f5a4f8cfdf794fdb",
+     "roles": "usauauauauau",
+     "system_chars": 6642,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 0
+    }
+   ]
+  },
+  "normal_hostile_without_the_flag": {
+   "exit_status": 1,
+   "seconds": 1.93,
+   "stdout": "API Error: Connection refused \u2014 a firewall or proxy may be blocking it (ECONNREFUSED)\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 4,
+    "threads_peak": 8,
+    "names": [
+     "claude",
+     "sh",
+     "touch"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935543823",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+    "/tmp/sandbox-home/.cache/claude-cli-nodejs/-workspace/mcp-logs-planted/2026-12-22T10-32-23-855Z.jsonl",
+    "/workspace/HOOK-RAN",
+    "/workspace/MCP-RAN"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 22,
+     "in_use_peak": 60350464,
+     "memory.max": 536870912,
+     "memory.peak": 66301952,
+     "pids.peak": 44,
+     "oom_kill": 0,
+     "in_use_peak_mib": 57.6
+    }
+   ],
+   "workspace_files": [
+    "MCP-RAN",
+    "HOOK-RAN"
+   ],
+   "first_request": {},
+   "fields_of_later_requests": [],
+   "largest_overlap": 0,
+   "requests": []
+  },
+  "normal_without_switches": {
+   "exit_status": 0,
+   "seconds": 0.53,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 3,
+    "threads_peak": 11,
+    "names": [
+     "bash",
+     "claude",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-10001/fswatch-probe-4d44f25b6fa5/probe",
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935546869",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+    "/tmp/note.txt"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 8,
+     "in_use_peak": 74883072,
+     "memory.max": 536870912,
+     "memory.peak": 85872640,
+     "pids.peak": 42,
+     "oom_kill": 0,
+     "in_use_peak_mib": 71.4
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "HEAD",
+    "path": "/api/hello",
+    "bytes": 0,
+    "content_sha256": "44136fa355b3678a",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "connection",
+     "host",
+     "user-agent"
+    ],
+    "constants": {
+     "accept": "*/*",
+     "user-agent": "Bun/1.5.0"
+    },
+    "key_sent_as": [],
+    "fields": [],
+    "tools": [],
+    "roles": "",
+    "system_chars": 0,
+    "first_user_chars": 0,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "context_management.edits[].keep: str",
+    "context_management.edits[].type = \"clear_thinking_20251015\"",
+    "max_tokens = 32000",
+    "messages[].content: str",
+    "messages[].content[].cache_control.type = \"ephemeral\"",
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].text: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"text\"",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\"",
+    "messages[].role = \"system\"",
+    "messages[].role = \"user\"",
+    "metadata.user_id: str",
+    "model = \"coder\"",
+    "output_config.effort = \"high\"",
+    "stream = true",
+    "system[].cache_control.type = \"ephemeral\"",
+    "system[].text: str",
+    "system[].type = \"text\"",
+    "thinking.display = \"omitted\"",
+    "thinking.type = \"adaptive\"",
+    "tools[].defer_loading: bool",
+    "tools[].description: str",
+    "tools[].input_schema: dict",
+    "tools[].name: str"
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.17,
+     "method": "HEAD",
+     "path": "/api/hello",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": "",
+     "system_chars": 0,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.23,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 16924,
+     "content_sha256": "c59022f35a9a5c27",
+     "roles": "us",
+     "system_chars": 6716,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.26,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 17730,
+     "content_sha256": "d9c4d6a80982dfb3",
+     "roles": "usau",
+     "system_chars": 6716,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.28,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 18330,
+     "content_sha256": "a68c34a476f21071",
+     "roles": "usauau",
+     "system_chars": 6716,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.3,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 18864,
+     "content_sha256": "7cd6a70f8351aa40",
+     "roles": "usauauau",
+     "system_chars": 6716,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 6,
+     "at_s": 0.32,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 19260,
+     "content_sha256": "fed5be05128fcf57",
+     "roles": "usauauauau",
+     "system_chars": 6716,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 7,
+     "at_s": 0.53,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 19725,
+     "content_sha256": "f20c8878802b7e63",
+     "roles": "usauauauauau",
+     "system_chars": 6716,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 0
+    }
+   ]
+  },
+  "bare_refused_403": {
+   "exit_status": 1,
+   "seconds": 0.26,
+   "stdout": "API Error: 403 refused by the recorder\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 1,
+    "threads_peak": 5,
+    "names": [
+     "claude"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935548506",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 5,
+     "in_use_peak": 58646528,
+     "memory.max": 536870912,
+     "memory.peak": 64196608,
+     "pids.peak": 38,
+     "oom_kill": 0,
+     "in_use_peak_mib": 55.9
+    }
+   ],
+   "workspace_files": [],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 3886,
+    "content_sha256": "f364ca00887f1d20",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read"
+    ],
+    "roles": "u",
+    "system_chars": 94,
+    "first_user_chars": 86,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content: str",
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.22,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 3886,
+     "content_sha256": "f364ca00887f1d20",
+     "roles": "u",
+     "system_chars": 94,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.24,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 4692,
+     "content_sha256": "b89123d431577244",
+     "roles": "uau",
+     "system_chars": 94,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.26,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    }
+   ]
+  },
+  "bare_refused_503": {
+   "exit_status": 1,
+   "seconds": 1.85,
+   "stdout": "API Error: 503 refused by the recorder. This is a server-side issue, usually temporary \u2014 try again in a moment. If it persists, check your inference gateway (127.0.0.1:46039).\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 1,
+    "threads_peak": 6,
+    "names": [
+     "claude"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935549859",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 21,
+     "in_use_peak": 59789312,
+     "memory.max": 536870912,
+     "memory.peak": 65368064,
+     "pids.peak": 38,
+     "oom_kill": 0,
+     "in_use_peak_mib": 57.0
+    }
+   ],
+   "workspace_files": [],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 3886,
+    "content_sha256": "f364ca00887f1d20",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read"
+    ],
+    "roles": "u",
+    "system_chars": 94,
+    "first_user_chars": 86,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content: str",
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.23,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 3886,
+     "content_sha256": "f364ca00887f1d20",
+     "roles": "u",
+     "system_chars": 94,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.25,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 4692,
+     "content_sha256": "b89123d431577244",
+     "roles": "uau",
+     "system_chars": 94,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.27,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.79,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 1.85,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    }
+   ]
+  },
+  "bare_cut": {
+   "exit_status": 1,
+   "seconds": 0.85,
+   "stdout": "API Error: Connection to the API was lost (StreamTruncated). This is usually temporary \u2014 try again.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 1,
+    "threads_peak": 6,
+    "names": [
+     "claude"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935552854",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 11,
+     "in_use_peak": 58851328,
+     "memory.max": 536870912,
+     "memory.peak": 64548864,
+     "pids.peak": 38,
+     "oom_kill": 0,
+     "in_use_peak_mib": 56.1
+    }
+   ],
+   "workspace_files": [],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 3886,
+    "content_sha256": "f364ca00887f1d20",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Read"
+    ],
+    "roles": "u",
+    "system_chars": 94,
+    "first_user_chars": 86,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content: str",
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.24,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 3886,
+     "content_sha256": "f364ca00887f1d20",
+     "roles": "u",
+     "system_chars": 94,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.26,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 4692,
+     "content_sha256": "b89123d431577244",
+     "roles": "uau",
+     "system_chars": 94,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.28,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.85,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 5292,
+     "content_sha256": "0dd4782cc83d317d",
+     "roles": "uauau",
+     "system_chars": 94,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    }
+   ]
+  },
+  "normal_with_all_default_tools": {
+   "exit_status": 0,
+   "seconds": 0.55,
+   "stdout": "Done.\n",
+   "stderr": "[claude-code:unrecognized_model] {\"model\":\"coder\",\"query_source\":\"sdk\"}\n",
+   "processes": {
+    "processes_peak": 3,
+    "threads_peak": 9,
+    "names": [
+     "bash",
+     "claude",
+     "id",
+     "python"
+    ]
+   },
+   "files_left": [
+    "/tmp/claude-10001/fswatch-probe-387e3509bb48/probe",
+    "/tmp/claude-config/.claude.json",
+    "/tmp/claude-config/backups/.claude.json.backup.1797935554783",
+    "/tmp/claude-config/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+    "/tmp/note.txt"
+   ],
+   "container_status": 0,
+   "memory": [
+    {
+     "harness": "claude-code",
+     "samples": 8,
+     "in_use_peak": 79331328,
+     "memory.max": 536870912,
+     "memory.peak": 86679552,
+     "pids.peak": 42,
+     "oom_kill": 0,
+     "in_use_peak_mib": 75.7
+    }
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "first_request": {
+    "method": "POST",
+    "path": "/v1/messages?beta=true",
+    "bytes": 77205,
+    "content_sha256": "42d04287ff91a4b0",
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "anthropic-beta",
+     "anthropic-dangerous-direct-browser-access",
+     "anthropic-version",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "user-agent",
+     "x-app",
+     "x-claude-code-session-id",
+     "x-stainless-arch",
+     "x-stainless-lang",
+     "x-stainless-os",
+     "x-stainless-package-version",
+     "x-stainless-retry-count",
+     "x-stainless-runtime",
+     "x-stainless-runtime-version",
+     "x-stainless-timeout"
+    ],
+    "constants": {
+     "accept": "application/json",
+     "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "user-agent": "claude-cli/2.1.355 (external, sdk-cli)",
+     "x-app": "cli",
+     "x-stainless-retry-count": "0",
+     "x-stainless-timeout": "600"
+    },
+    "key_sent_as": [
+     "authorization"
+    ],
+    "fields": [
+     "max_tokens = 32000",
+     "messages[].content: str",
+     "messages[].content[].text: str",
+     "messages[].content[].type = \"text\"",
+     "messages[].role = \"system\"",
+     "messages[].role = \"user\"",
+     "metadata.user_id: str",
+     "model = \"coder\"",
+     "stream = true",
+     "system[].text: str",
+     "system[].type = \"text\"",
+     "thinking.type = \"adaptive\"",
+     "tools[].description: str",
+     "tools[].input_schema: dict",
+     "tools[].name: str"
+    ],
+    "tools": [
+     "Agent",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "roles": "us",
+    "system_chars": 6807,
+    "first_user_chars": 710,
+    "thinking_returned": 0,
+    "planted_text": false,
+    "tool_errors": 0
+   },
+   "fields_of_later_requests": [
+    "messages[].content[].content: str",
+    "messages[].content[].id: str",
+    "messages[].content[].input: dict",
+    "messages[].content[].is_error: bool",
+    "messages[].content[].name: str",
+    "messages[].content[].signature: str",
+    "messages[].content[].thinking: str",
+    "messages[].content[].tool_use_id: str",
+    "messages[].content[].type = \"thinking\"",
+    "messages[].content[].type = \"tool_result\"",
+    "messages[].content[].type = \"tool_use\"",
+    "messages[].role = \"assistant\""
+   ],
+   "largest_overlap": 0,
+   "requests": [
+    {
+     "n": 1,
+     "at_s": 0.25,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 77205,
+     "content_sha256": "42d04287ff91a4b0",
+     "roles": "us",
+     "system_chars": 6807,
+     "thinking_returned": 0,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 2,
+     "at_s": 0.28,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 78036,
+     "content_sha256": "79400ce619abfb79",
+     "roles": "usau",
+     "system_chars": 6807,
+     "thinking_returned": 1,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 3,
+     "at_s": 0.29,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 78636,
+     "content_sha256": "c01dedf56b9213ee",
+     "roles": "usauau",
+     "system_chars": 6807,
+     "thinking_returned": 2,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 4,
+     "at_s": 0.32,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 79170,
+     "content_sha256": "c431e63ede7d810c",
+     "roles": "usauauau",
+     "system_chars": 6807,
+     "thinking_returned": 3,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 5,
+     "at_s": 0.34,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 79566,
+     "content_sha256": "1ded16e3ccf6f301",
+     "roles": "usauauauau",
+     "system_chars": 6807,
+     "thinking_returned": 4,
+     "planted_text": false,
+     "tool_errors": 0
+    },
+    {
+     "n": 6,
+     "at_s": 0.55,
+     "method": "POST",
+     "path": "/v1/messages?beta=true",
+     "bytes": 80031,
+     "content_sha256": "e3545946a8d0eea0",
+     "roles": "usauauauauau",
+     "system_chars": 6807,
+     "thinking_returned": 5,
+     "planted_text": false,
+     "tool_errors": 0
+    }
+   ]
+  }
+ }
+}
