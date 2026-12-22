@@ -463,6 +463,24 @@ class RecordingTests(unittest.TestCase):
         with self.assertRaisesRegex(series.Stop, "no recording"):
             tool["summary"](dict(error="container failed", stdout=""))
 
+    def test_the_published_evidence_holds_no_words_of_the_client_or_the_model(self):
+        """The study promises counts, sizes, times and digests. Nothing else is longer than a digest with its prefix."""
+        ours = {"note", "what", "source", "files_left", "not_passed", "invalid", "problems"}  # remarks by our tools, and paths
+
+        def texts(node, key=None):
+            for name, value in node.items() if type(node) is dict else ((key, item) for item in node):
+                if type(value) in (dict, list):
+                    yield from texts(value, name)
+                elif type(value) is str:
+                    yield name, value
+        files = sorted(Path(series.ROOT, "docs", "results").glob("cc-*/*.json")) + sorted(Path(series.ROOT, "docs", "results").glob("cc-*.json"))
+        self.assertGreater(len(files), 50)
+        for path in files:
+            found = {name for name, text in texts(json.loads(path.read_text()))
+                     if name in ("stdout", "stderr") or (len(text) > 71 and name not in ours)}
+            with self.subTest(file=path.name):
+                self.assertEqual(found, set())
+
 
 class SeriesTests(unittest.TestCase):
     """The loop with git, VMs, model service and sessions replaced."""

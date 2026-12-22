@@ -1,7 +1,7 @@
 # Claude Code and the Messages route: design study and implementation plan (M3.8, M3.9)
 
 **Date:** 2026-12-22 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-claude` · **Base:** `5f40dd7`
-**Status:** the plan as Tatu approved it. It describes the code at `5f40dd7`, before any change, and predicts what the work will find. The [study](claude-code-study-2026-12-22.md) has the outcome. `runtime_verified=false`, `release_gate_opened=false`.
+**Status:** carried out. The [study](claude-code-study-2026-12-22.md) has the results, the answers to all questions and the state of the review. This document keeps the plan as Tatu approved it: it describes the code at `5f40dd7`, before any change, and what we expected to find. `runtime_verified=false`, `release_gate_opened=false`.
 
 Tatu reopened Claude Code as a benchmark subject on 2026-12-22 ([ADR-0008](../adr/0008-claude-code-messages-route.md)). This study lists what has to change before it can run inside AI Box, in which order, and what proves each step.
 
@@ -44,6 +44,8 @@ steps 2 and 5    steps 1, 3   step 4          step 4                       step 
 | 7 | M3.9 | Live pilot S1–S5 and three failure controls | VM, GPU | The [admission checks](../testing.md#tagged-benchmark-preparation) pass with settled usage. |
 | 8 | M3.9 | Review and publish, then the matrix if Tatu wants it | VM, GPU | A reviewer from another model family approves. |
 
+**Outcome:** step 1 is `bbf8fd9`, step 2 `6038073` (go: the client needs far less than 512 MiB), step 3 `be4f66b`, step 4 `c6c4c97` and `730206b`, step 6 `729fe14`. The [study](claude-code-study-2026-12-22.md#121-what-was-run) lists what was run for steps 5 to 8, and what the review found.
+
 Steps 1 and 2 do not depend on each other. The rest follow in order. For scale, the Codex change touched 19 files outside `docs/` (+1,777/−118 lines). Hand over each step separately and justify any step above 500 product lines ([AGENTS.md](../../AGENTS.md) §4).
 
 The author of this study is a Claude model and the client is Anthropic's. An independent reviewer and published author names matter more here than usual.
@@ -66,7 +68,7 @@ Files: `images/harnesses/claude-code/{Dockerfile,run.sh}`, `images/harnesses/{re
 - Build offline like the [Codex image](../../images/harnesses/codex/Dockerfile): fixed version, `sha256sum -c`, root-owned file with mode `0555`, version check as UID 10001. The program itself stays outside Git.
 - Start it in a copy of the VM without network, with the benchmark's container limits, against a scripted server on the container's loopback. The [Cline study](cline-design-2026-12-19.md#61-discovery-matrix-real-binary-3077-in-container-loopback-logger) used the same method. `mockllm/mock_llm.py` already answers this route as JSON and as a stream, so start from there.
 - Record field names, value types, header names and tool names. Never record prompts or the key.
-- Answer the questions in [section 9](#9-open-questions). Stop and report to Tatu if memory does not fit or a request stays unexplained.
+- Answer the questions in [section 9](#9-questions-before-the-work). Stop and report to Tatu if memory does not fit or a request stays unexplained.
 
 ### Step 3 · Accept the recorded requests
 
@@ -257,7 +259,9 @@ Lessons that hold beyond this adapter:
 6. **A refusal needs a record too.** Error 4 is safe but leaves nothing to investigate.
 7. **Restructure first, then add.** A third protocol is a table entry if the first two already are.
 
-## 9. Open questions
+## 9. Questions before the work
+
+The work answered all eight. The answers are in [section 9 of the study](claude-code-study-2026-12-22.md#9-plan-and-outcome).
 
 | Question | Step | If the answer is bad |
 |---|---|---|
@@ -282,4 +286,4 @@ Lessons that hold beyond this adapter:
 
 **Read:** Radiance 2.5.0 source at tag `v2.5.0` (`core/server/oai_anthropic.cpp` and the thinking logic in `oai.cpp`), and Anthropic's Claude Code documentation as published on 2026-12-22.
 
-**Not run for this plan:** the Claude Code release to be tested, any image build, any VM, `make test-docker`, any live model call. The settings in section 6 come from documentation and are unconfirmed for the pinned version.
+**Not run for this plan:** the Claude Code release to be tested, any image build, any VM, `make test-docker`, any live model call. The settings in section 6 come from documentation. The [recordings](cc-requests.json) of the pinned version later confirmed or corrected them.
