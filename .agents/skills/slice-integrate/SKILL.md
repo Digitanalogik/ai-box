@@ -8,76 +8,60 @@ description: >-
   git push origin master.
 ---
 
-# Slice Integration Procedure (`GO!`)
+# Integration of a slice (`GO!`)
 
-Activate this skill ONLY when **both** conditions hold:
-1. A sibling worktree slice (`feat/<slice>`) has received a cross-model **`APPROVE`** sign-off (Reviewer != Author) **or** an explicit owner tie-breaker acceptance following `ESCALATE_TO_OWNER`.
-2. The repository owner (Tatu) explicitly authorizes integration with **`GO!`** (or **`GO! <slice>`**).
+Use this skill ONLY when **both** are true:
+1. The slice (`feat/<slice>`) has an **`APPROVE`** from a reviewer who is not the author, **or** Tatu accepted it after `ESCALATE_TO_OWNER`.
+2. Tatu says **`GO!`** or **`GO! <slice>`**.
 
-If the target slice is ambiguous (e.g., multiple approved worktrees exist and no `<slice>` was named), stop and ask the owner to specify `<slice>`.
+If it is not clear which slice is meant, stop and ask.
 
----
-
-## 1. Pre-Merge Safety Checks (On `master` Only)
+## 1. Check, on `master`
 
 ```bash
 git rev-parse --show-toplevel
 git branch --show-current        # MUST be master
 git status --short --branch      # MUST have no tracked modifications
-```
-
-Verify the slice worktree is clean, linear, whitespace-clean, and conflict-free against `master`:
-
-```bash
 BASE="$(git merge-base master feat/<slice>)"
 python3 -B tools/wt.py check <slice> --base "$BASE"
 git merge-tree --write-tree master feat/<slice> >/dev/null
 ```
 
-Check the handoff for the published feature tip's push result per [Offline contracts](../../../AGENTS.md#offline-contracts). Record unpublished work as pending.
+Look in the handoff for the CI result of the pushed branch ([Offline contracts](../../../AGENTS.md#offline-contracts)). Record unpublished work as pending.
 
-Stop immediately if `master` has tracked modifications, the branch is not linear, or `merge-tree` reports conflicts. Leave any unrelated untracked files untouched.
+Stop if `master` has tracked modifications, the branch is not linear, or `merge-tree` reports conflicts. Leave untracked files alone.
 
----
-
-## 2. Merge & Worktree Cleanup
+## 2. Merge and clean up
 
 ```bash
-git merge --no-ff -m "[<Milestone>] Merge <concise slice summary>" feat/<slice>
-MERGE_SHA="$(git rev-parse --short HEAD)"
+git merge --no-ff -m "[<row>] Merge <short summary>" feat/<slice>
 python3 -B tools/wt.py remove <slice>
 python3 -B tools/wt.py list
 ```
 
-Never use `git merge --squash`, fast-forward, `git reset --hard`, or `tools/wt.py remove --allow-unmerged`.
+Never use `git merge --squash`, a fast-forward, `git reset --hard` or `tools/wt.py remove --allow-unmerged`.
 
----
+## 3. Update the documents
 
-## 3. Update `docs/ROADMAP.md` & Affected Active Documentation
+1. [Roadmap](../../../docs/ROADMAP.md): delete the row if its "done when" is met. Otherwise reduce it to what is still open. Move the next row up if there is room under Now.
+2. [Changelog](../../../CHANGELOG.md): one line under "Unreleased", with a link to the study.
+3. [Lessons](../../../docs/LESSONS.md) and the guides that the change affects, if the slice has not done it.
 
-1. Update `docs/ROADMAP.md` (single active English tracker per `AGENTS.md` §4 #6):
-   - Update the status, §4 next step and corresponding M3 row in §5.6. Preserve §5.5 as history.
-   - Record the merge SHA and actual evidence level (Tier 1, Docker or live VM). Keep adapter implementation, pilot results and tagged runs distinct. Only mark a row done once its acceptance gate is met.
-   - Record remaining blockers in §5.6. Integration does not publish a benchmark tag. Tatu owns that release step.
-   - Update any closed flaw row (`F01`–`F12`) if applicable.
-2. Sync any affected `ACTIVE` docs (`docs/harness-benchmark.md`, `docs/testing.md`, `docs/fi/QUICKSTART-LIVE.md`, etc.) so status notes and flags stay accurate.
-3. Only link to existing files inside the repository (`tests/test_traceability.py` enforces link validity).
+Say at which level the evidence was gathered: unit tests, Docker or live VM. Keep adapter work, pilots and tagged runs apart. A merge publishes no benchmark tag. Tatu does that.
 
----
-
-## 4. Verify, Commit Documentation & Push `master` to `origin`
+## 4. Verify and push
 
 ```bash
 make check
-git add -- docs/ROADMAP.md <any other updated active docs>
+git add -- docs/ROADMAP.md CHANGELOG.md <other updated documents>
 git diff --cached --check
-git commit -m "[<Milestone> docs] Record <slice/milestone> integration and sync docs"
+git commit -m "[<row> docs] Record the integration of <slice>"
 PUSH_SHA="$(git rev-parse master)"
 git push origin master
 git status -sb
 git log -n 4 --oneline
 ```
 
-Confirm `make check` exits `0` (including `tools.backlog` regenerating `out/AI-Agent-Sandbox-roadmap.html`), `git push origin master` succeeds, and report merge SHA, docs commit SHA, pushed `origin/master` SHA, test count, and remaining active worktrees.
+After the push, look up the CI run of `master` at `$PUSH_SHA` ([Offline contracts](../../../AGENTS.md#offline-contracts)), even if the last commit only changes documents. The integration is finished when that run is green.
 
-After the authorized push, verify [Offline contracts](../../../AGENTS.md#offline-contracts) for `master` at `$PUSH_SHA`, even when the docs commit follows the merge. Report the full SHA, run URL, status and conclusion. Keep integration open until that push is green.
+Report the merge SHA, the documents SHA, the pushed `origin/master` SHA, the number of tests, the CI run with status and conclusion, and the worktrees that remain.

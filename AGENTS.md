@@ -1,62 +1,55 @@
-# AI Agent Sandbox — Canonical Engineering & Multi-Agent Rules
+# AI Box: rules for everyone who works here
 
-This file is the **single source of truth** for all human contributors and all four AI developers on this repository:
-- **ChatGPT 6.3 Astra** (OpenAI Codex — auto-reads `AGENTS.md`)
-- **Claude Opus 5.5** (Claude Code — auto-reads [CLAUDE.md](CLAUDE.md) → `AGENTS.md`)
-- **Gemini 4 Neon** (Google Antigravity — auto-reads `AGENTS.md` + `.agents/skills/`)
-- **Qwen4-35B-A3B** (VSCode / Cline — auto-reads `.clinerules/01-project.md` → `AGENTS.md`)
+The single source of truth for people and for all AI developers. Codex, Antigravity and Cline load this file themselves, Claude Code through the import in [CLAUDE.md](CLAUDE.md).
+
+**Before you start,** read this page, [SECURITY.md](SECURITY.md), your row in the [roadmap](docs/ROADMAP.md), and the line for your change in the [documentation map](docs/README.md). The map names the code and the test, too.
 
 ---
 
-## 1. Team Topology & Cross-Model Security Review
+## 1. Team and review
 
-Full operating playbook: [docs/TEAM.md](docs/TEAM.md) · Active tracker: [docs/ROADMAP.md](docs/ROADMAP.md) · Docs routing map: [docs/README.md](docs/README.md) (historical sprint archive: [SPRINT.md](https://github.com/Digitanalogik/ai-box-dev/blob/8975225bb4f107b97813dbc71b392e0d0d1067a6/docs/archive/m1-sprint/SPRINT.md)).
+| Who | Role |
+|---|---|
+| **Tatu** (owner) | Decides architecture and priorities, assigns slices, merges to `master` (`--no-ff`), signs off security, tags releases, settles disagreements |
+| **Gemini 4 Neon** (Antigravity) | Architect and integrator: cross-cutting slices, integration checks, documents, pictures |
+| **Claude Opus 5.6** (Claude Code) | Systems and security: gateway, attestation, sensor, runtime debugging, deep review |
+| **ChatGPT 6.3 Astra** (Codex) | Adversarial auditor: threat-model review, contracts, short reproducers (`<=150 LOC`) against real code |
+| **Qwen4-35B-A3B** (Cline) | Scoped modules with clear file boundaries: export, command line, fixtures, tooling |
 
-| Role | Developer | Primary Strengths |
-|---|---|---|
-| **AI Lead / Release Authority** | **Tatu (Owner)** | Owns `master`, architecture decisions, task assignment, merges (`--no-ff`), security sign-off, and review tie-breakers. |
-| **Principal Architect & Integrator** | **Gemini 4 Neon (Antigravity)** | System architecture, cross-cutting slices, integration checks, documentation, Nano Banana visuals, sprint coordination. |
-| **Systems & Security Implementer** | **Claude Opus 5.5 (Claude Code)** | High-leverage core implementation (gateway, attestation, `seccheck` receiver, runtime debugging) and deep peer review. |
-| **Adversarial Security Auditor & Verifier** | **ChatGPT 6.3 Astra (Codex)** | Ruthless threat-model code review, strict contracts/schemas, concise exploit reproducer tests (`<=150 LOC`) against real code. |
-| **Scoped Feature & Tooling Developer** | **Qwen4-35B-A3B (VSCode / Cline)** | Well-scoped modules with explicit file boundaries, export/CLI tooling, benchmark fixtures, fast zero-cloud-cost local iteration. |
-
-**Mandatory Cross-Model Review Rule (2-Agent Default Loop):** No model approves its own security-critical code. Routine slices use **1 Builder + 1 Adversarial Reviewer** (`Author != Reviewer`) auditing with `.agents/skills/security-review/SKILL.md`; reserve full 4-model fan-out strictly for major milestone gates.
+**No model approves its own security-critical code.** A routine slice has one builder and one adversarial reviewer, who is another model and uses the [review rubric](.agents/skills/security-review/SKILL.md). All four models together only at major milestones. [docs/TEAM.md](docs/TEAM.md) shows the way of a slice from start to merge.
 
 ---
 
-## 2. Local Git Worktree Protocol (No `.bundle` / `.zip` Sneaker-Net)
+## 2. Worktrees
 
-All four developers work locally against **one shared Git repository** via sibling worktrees created from a green `master`:
+Everybody works in one local Git repository, each slice in its own worktree next to it, created from a green `master`:
 
 ```bash
-python3 -B tools/wt.py create m1-gateway        # -> ../ai-box-m1-gateway (feat/m1-gateway)
+python3 -B tools/wt.py create my-slice   # -> ../ai-box-my-slice on feat/my-slice
 python3 -B tools/wt.py list
-python3 -B tools/wt.py check m1-gateway         # verify clean, linear, whitespace-clean slice
-python3 -B tools/wt.py remove m1-gateway        # safe cleanup after merge to master
+python3 -B tools/wt.py check my-slice    # clean, linear, no whitespace errors
+python3 -B tools/wt.py remove my-slice   # after the merge
 ```
 
-### Per-Session Rules
-1. Verify your worktree & branch before editing: `git rev-parse --show-toplevel`, `git branch --show-current`, `git status --short --branch`.
-2. Edit **only** the file paths assigned for your slice ([docs/ROADMAP.md](docs/ROADMAP.md#56-tagged-harness-benchmark) §5.6 or an explicit slice brief). Never edit `master`, sibling worktrees, `.git/config`, hooks, or unrelated modules.
-3. If a shared contract (`contracts/`, `policy/`) needs a change, stop and propose a minimal prerequisite commit on `master` to the owner first.
-4. Run `make check` locally before handoff (plus Tier-2 Docker tests when touching runtime slices).
-5. Stage files explicitly by name (`git add -- <files>`), verify `git diff --cached --check`, commit with milestone prefix (e.g. `[M1 gateway] ...`), and follow `.agents/skills/slice-handoff/SKILL.md`.
+1. Check where you are before you edit: `git rev-parse --show-toplevel`, `git branch --show-current`, `git status --short --branch`.
+2. Edit **only** the paths named in the [brief](docs/TEAM.md#1-brief) of your slice. Never edit `master`, other worktrees, `.git/config`, hooks or unrelated modules.
+3. If a shared contract (`contracts/`, `policy/`) has to change, stop and propose a minimal commit on `master` to Tatu first.
+4. Run `make check` before the handoff, and the Docker tests when you touched runtime code.
+5. Stage files by name (`git add -- <files>`), run `git diff --cached --check`, commit with a prefix such as `[M3.21]`, and follow the [handoff checklist](.agents/skills/slice-handoff/SKILL.md).
+
+> **Trust boundary.** Worktrees share `.git` and your user account. They are for trusted agents that build the sandbox. Never point an untrusted or benchmarked agent at one. Those run only inside the sandbox.
 
 ### Offline contracts
 
-Report local `make check`, cross-model review and GitHub Actions separately. Local commits can go to review before publication. Mark CI pending until published and while running. This check grants no push or merge authority.
+Report the local `make check`, the cross-model review and GitHub Actions separately. Local commits can go to review before they are published. CI is pending until the push, and while it runs. None of this gives the right to push or merge.
 
-After publication, verify the feature branch's own `push` run of `.github/workflows/ci.yml` for the exact branch and full pushed SHA. After authorized integration, repeat for the final published `master` SHA, including a docs-only tip. Check any PR merge commit separately. Its `pull_request` run cannot satisfy a push check.
+After a push, look up the branch's own `push` run of `.github/workflows/ci.yml` for the exact branch and full SHA ([how](docs/testing.md#offline-contracts)). After an authorized integration, do the same for the final `master` SHA, even if its last commit only changes documents. A `pull_request` run checks another commit and does not count.
 
-Report full SHA, run URL, `status` and `conclusion` for each check. State explicitly if missing, inaccessible or cancelled. Only report the corresponding work complete when the required run is `completed` + `success` and other gates pass. See [lookup instructions](docs/testing.md#offline-contracts).
-
-> **Trust boundary:** Local Git worktrees share `.git` and your OS UID. They are strictly for **trusted coding agents building the sandbox**. Never point an untrusted or benchmarked target agent at a Git worktree — target agents always run inside the isolated sandbox container.
+Report the full SHA, run URL, `status` and `conclusion`. Say so if a run is missing, inaccessible or cancelled. Work is complete only when the required run is `completed` and `success` and the other gates pass.
 
 ---
 
 ## 3. Ten Non-Negotiable Cybersecurity Invariants
-
-Maintain state-of-the-art agentic security rigor across every slice:
 
 1. **I1 · Zero real provider keys inside the sandbox:** Stage 1 uses single-run revocable virtual keys (`sk-sbx-...`) unconditionally redacted by the gateway; Stage 2 supports UID-isolated Auth Sidecars (`JWT` outside agent container).
 2. **I2 · Untrusted output never drives security decisions:** Agent `stdout` (`trust: "self-reported"`) is diagnostic only.
@@ -71,54 +64,29 @@ Maintain state-of-the-art agentic security rigor across every slice:
 
 ---
 
-## 4. Stage 1 harness benchmark and engineering rules
+## 4. How we work
 
-> **Status — the first tagged comparison is done.** [LB1](https://git.viest.in/lb1-v1/) measured eight Chat clients on two local models from tag `benchmark-v1.0.0` (720 runs, [data](https://github.com/Digitanalogik/ai-box-results)). [ADR-0003](docs/adr/0003-reopen-stage1-benchmark.md) keeps Stage 1 open. Take new work from the open rows of the [M3 queue](docs/ROADMAP.md#56-tagged-harness-benchmark) and follow the [experiment protocol](docs/harness-benchmark.md#tagged-comparison). Keep Codex CLI on the Responses track (M3.6–M3.7) and Claude Code on the Messages track (M3.8–M3.9, [ADR-0008](docs/adr/0008-claude-code-messages-route.md)). Both are measured, opt-in and reported by protocol. Do not mix new measurements with LB1.
+1. **Stage 1 is active, Stage 2 is frozen.**
+   Never relax isolation, telemetry, DLP, budgets or human export approval to admit a client. Run third-party clients only in disposable VM copies without a network device, with synthetic fixtures and no provider credentials. Tatu owns release tags. Keep series apart: Codex and Claude Code are opt-in and reported by protocol, and new measurements are never mixed with LB1.
+   **Frozen paths:** `k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py` and `tests/test_k8s_manifests.py`. Do not edit them. Do not hold up Stage 1 with enterprise hypotheticals.
+2. **Small slices with a purpose.**
+   A slice fits into one review sitting. There is no hard limit, but explain the scope in the handoff above 500 net lines of product code. The brief names the roadmap row or the observed live failure, the paths, and the exact run the slice enables. Pilot S1 before a suite. Keep pilots apart from tagged evidence. Delete or reuse before you add, and do not copy another `dirfd`/`O_NOFOLLOW` walker.
+3. **Two agents, two rounds.**
+   Only `CRITICAL` and `HIGH` findings block a merge. After one fix commit, whatever is still disputed goes to Tatu. Never write code to appease a reviewer.
+4. **Check at real boundaries, once.**
+   Validate untrusted data where it enters: HTTP, command line, container files. No type checks for trusted internal calls, such as `type(x) is not bool`. A finding is `CRITICAL` or `HIGH` only if an untrusted repository, prompt or client in the sandbox can (a) reach or harm the host or the home network, (b) get real or planted secrets or `sk-sbx-*` keys past the gateway, (c) smuggle files, symlinks or sleeping hooks past `attest`, `diff_gate`, `packager` or `verifier`, (d) get around token or time budgets or crash and quarantine recovery, or (e) fake `runtime_verified` or `TRUSTWORTHY_CLEAN`.
+5. **No unmocked proof, no merge.**
+   Mocked unit tests are necessary and never sufficient. Every handoff and every `APPROVE` on runtime, gateway, export or runner code contains the output of a short (`<=50 LOC`) unmocked test across modules, of `make test-docker` or of a live VM command. Write "confirmed" only for commands you ran, otherwise "not run".
+6. **One tracker, one home for each fact.**
+   Open work stands only in [docs/ROADMAP.md](docs/ROADMAP.md). [docs/README.md](docs/README.md#where-a-fact-belongs) says where everything else belongs. Skip `docs/fi/` and frozen documents unless Tatu asks for them. Update the guides that your change affects. Publish evidence without secrets or prompts in `docs/results/` and never overwrite an earlier study. New decisions are English ADRs of 40 lines at most in `docs/adr/`.
+7. **Stop and ask Tatu one concrete question** if the change handles a failure nobody has observed, serves several users, nodes or clusters, simulates something that could run in the VM, is mostly ceremony around code that never ran live, exceeds the slice, or hardens the same function for the third time. When a live run fails, fix the smallest thing and run it again.
 
-1. **Active Stage 1 and frozen Stage 2.**
-   Build the adapters, native API support, larger fixture and measurement tooling needed for M3. Keep the existing shared-contract rule (§2). Never relax isolation, telemetry, DLP, budgets or human export approval to admit a client. Only run third-party harnesses in disposable, NIC-less Incus KVM run copies, with synthetic fixtures and no provider credentials. Tatu owns release tags. Rerun Pi and Hermes from the same tag as the new clients.
-   Stage 2 and P3 remain **FROZEN** under [ROADMAP §5.4](docs/ROADMAP.md). Do not edit `k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py` or `tests/test_k8s_manifests.py`. Reviewers must not block Stage 1 on enterprise hypotheticals.
-2. **Focused Slices (`> 500 LOC` Justification Guideline) & Live-Run Justification:**
-   Keep each slice (`feat/<slice>`) focused and reviewable in one sitting — no mechanical LOC block, but briefly justify the scope in the handoff report if net product code exceeds `500 LOC`. Each slice must name its M3 task or observed live failure, assigned paths and the exact run it enables. Pilot S1 before a suite. Keep tagged evidence separate from pilots. Prefer deleting or reusing helpers over adding lines (no copy-pasting `dirfd`/`O_NOFOLLOW` walkers).
-3. **2-Agent Default Loop & Fast Escalation:**
-   Routine slices run with **1 Builder + 1 Adversarial Reviewer** (no routine 4-model fan-out). Only `CRITICAL` and `HIGH` findings block merge. After **1 fix commit** (max 2 review rounds), escalate any remaining disagreement immediately to Tatu for a binding decision — never write appeasement code.
-4. **Solo-PoC Proportionality Filter (`security-review` Gate):**
-   Validate untrusted data **once at real trust boundaries** (HTTP wire, CLI argv, container filesystem). Reviewers MUST NOT demand internal type-check golf (e.g., `type(x) is not bool`) on trusted internal Python calls. A finding is `CRITICAL`/`HIGH` **only** if an untrusted repo, prompt, or harness inside the sandbox can: (a) reach/harm Tatu's host OS or home LAN, (b) leak real/canary secrets or `sk-sbx-*` keys past the gateway, (c) smuggle unflagged files/symlinks/sleeper hooks past `attest`/`diff_gate`/`packager`/`verifier`, (d) bypass hard token/time budgets or crash/quarantine recovery, or (e) fake `runtime_verified`/`TRUSTWORTHY_CLEAN`.
-5. **No Unmocked Proof, No Merge (Honest Execution Claims):**
-   Tier-1 `make check` takes about 5 seconds. Avoid offline runtime mock spirals (`tools/incus_lab.sh`, [docs/testing.md](docs/testing.md)). Passing mocked unit tests is necessary but never sufficient: every handoff and `APPROVE` on runtime/gateway/export/runner code MUST execute and paste output from a concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command). Write `"confirmed"` only for commands actually run; otherwise write `"not run"`.
-6. **Single Active English Tracker (`docs/ROADMAP.md` Only) & Documentation Routing:**
-   Always check [docs/README.md](docs/README.md) before scanning `docs/`. Read **ONLY** `ACTIVE` files for the current slice; skip `FROZEN` files unless explicitly asked by the Lead. Track work only in [docs/ROADMAP.md](docs/ROADMAP.md) §5.6. Sync affected active guides and publish redacted evidence in `docs/results/`. Never overwrite earlier studies. The closed M1 sprint log and the Finnish Phase-0 baselines (`D1`–`D56`) are kept in [ai-box-dev](https://github.com/Digitanalogik/ai-box-dev), the read-only development history. Record new decisions as `<= 40-line` English ADRs under `docs/adr/`.
-7. **Self-Check for Over-Engineering (Stop & Ask Owner):**
-   Stop and ask Tatu one concrete question if the diff handles a failure never observed, serves multiple users, nodes or clusters, adds a simulator for something runnable in the VM, is mostly ceremony for code that has never run live, exceeds the assigned benchmark scope or needs a third hardening pass on the same function. When a live run fails, fix the smallest thing and re-run.
-
-### 4.1 Astra (Codex) — Lessons from Fable and Carbon
-
-The [Fable 5.2 review](https://github.com/Digitanalogik/ai-box-dev/blob/8975225bb4f107b97813dbc71b392e0d0d1067a6/docs/audit/EXTERNAL-AUDIT-FABLE.md) (`FBL-01`–`FBL-10`) and
-[Carbon review](https://github.com/Digitanalogik/ai-box-dev/blob/8975225bb4f107b97813dbc71b392e0d0d1067a6/docs/audit/EXTERNAL-AUDIT-CARBON.md) (`CBN-01`–`CBN-14`) examined `6d0b449` on 2026-12-15.
-The team adopted the reset in `ce6fa27`. Check the current branch and [roadmap](docs/ROADMAP.md) §5
-before treating an old finding as open. Treat the rehearsal guides as drafts until exercised.
-
-- **Separate prevention from evidence.** Fable saw the gateway block a request that the collector missed.
-  Stage 1 generated its own sensor readiness signals. Compare expected events with recorded events by class,
-  even when the drop count is zero. State exactly what the gateway, kernel, verifier and export log each observed.
-- **Follow a real task across components.** Carbon showed why multiple reviewers can share a mistaken assumption.
-  Trace the task from CLI to harness and local model, then through independent verification and scoring.
-  Check what each consumer received and whether the expected score is reachable. Report task success,
-  readiness for review and human approval separately.
-- **Keep evidence in context.** At audit time, the 548-test run (8 skipped) and six Docker passes with
-  the reference harness left the real coding agent untested. Distinguish prior reports, code inspection,
-  hypotheses and personal observations. Include commands, redacted results, limitations and what was not run.
-- **Protect Tatu's time.** Name the live run each fix enables. Start with S1, then cover S1–S4.
-  Report harness version, native API, effective sampling, actual cache reuse, limits and failure stage.
-  Keep differences in model service time separate from other harness time.
-- **Keep the review small.** Apply §4 to the current diff. Reuse existing code, fix the observed failure
-  and repeat the same workload. Preserve the strict gateway, external isolation check, frozen workspace
-  inspection and human approval bound to the reviewed digest. Evaluate replacement tools after live proof.
+What earlier slices and audits taught us is in [docs/LESSONS.md](docs/LESSONS.md).
 
 ---
 
-## 5. Forbidden Git & Hygiene Actions
+## 5. Forbidden
 
-- Never run `git add .`, `git reset --hard`, `git clean -fd`, or force-push.
-- Never commit real API keys, corporate credentials, raw prompts/transcripts, `.sqlite`/`.db` files, `.bundle`/`.zip` archives, or personal host paths.
-- Development history before `v1.0.0` lives in [ai-box-dev](https://github.com/Digitanalogik/ai-box-dev). Treat it as read-only and do not revive its W02 offline probe tracks.
+- Never run `git add .`, `git reset --hard`, `git clean -fd` or a force-push.
+- Never commit real API keys, corporate credentials, raw prompts or transcripts, `.sqlite`/`.db` files, `.bundle`/`.zip` archives or personal host paths.
+- Never change [ai-box-dev](https://github.com/Digitanalogik/ai-box-dev), the history from before `v1.0.0`, and do not revive its W02 offline probes.

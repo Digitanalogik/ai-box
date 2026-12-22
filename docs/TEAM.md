@@ -1,72 +1,52 @@
-# AI Lead Developer Playbook — 4-Developer Multi-Agent Operating Model
+# How we work together
 
-This playbook defines the engineering workflow used to coordinate **four specialized AI developers** under one human **AI Lead / Release Authority (Tatu)**, incorporating the post-audit **Reality-Reset guardrails** (`AGENTS.md` §4).
+Tatu leads, and four AI developers build and review. The rules are in [AGENTS.md](../AGENTS.md). This page shows the way of a slice from start to merge.
 
----
+## Who does what best
 
-## 1. The 5-Person Team (1 Human Lead + 4 Specialized AI Developers)
+| Developer | Give them | Keep in mind |
+|---|---|---|
+| **Gemini 4 Neon** (Antigravity) | Changes across several parts, integration, documents, pictures | Its security-critical work needs review like any other |
+| **Claude Opus 5.6** (Claude Code) | Gateway, isolation, sensor, hard debugging, deep review | Save its credits for this. Claude Code is also a benchmark subject, so another family reviews that adapter. |
+| **ChatGPT 6.3 Astra** (Codex) | Threat-model review, contracts, short reproducers | It checks well whether the code does what it says. In the last two reviews it could not search for ways around the protection, and said so. |
+| **Qwen4-35B-A3B** (Cline) | One well-described module with exact paths | Needs concrete tests in the brief, and a review |
 
-Assign work by verified strength rather than treating frontier models as interchangeable generalists:
+**Every tool has to load the same rules.** All four get `AGENTS.md`: Claude Code through the import in `CLAUDE.md`, the others directly. Codex and Antigravity find the skills in `.agents/skills/`. Claude Code and Cline look in `.claude/skills/`, where small files point to the same source.
 
-| Team Member | Tooling & Rule Auto-Load | Assigned Role | Best Used For | Guardrail |
-|---|---|---|---|---|
-| **Tatu (Human)** | Terminal / IDE / `master` | **AI Lead & Release Authority** | Architecture sign-off, slice assignment, diff review, `--no-ff` merges (`GO!`), ADR tie-breakers, live VM runs | Never delegates `master` merge authority or security sign-off blindly |
-| **Gemini 4 Neon** | Google Antigravity (`AGENTS.md` + `.agents/skills/`) | **Principal Architect & Integrator** | Cross-subsystem architecture, integration glue, core Python modules, docs, Nano Banana visuals, `GO!` integration | Security-critical PRs still require cross-model review |
-| **Claude Opus 5.5** | Claude Code (`CLAUDE.md` → `AGENTS.md`) | **Systems & Security Implementer** | High-leverage core implementation (Gateway, Attestation, `seccheck` receiver, runtime debugging) & deep peer review | Preserve credits for high-leverage systems code — never mock spirals |
-| **ChatGPT 6.3 Astra** | OpenAI Codex (`AGENTS.md` + `.agents/skills/`) | **Adversarial Security Auditor & Contract Engineer** | Threat-model PR reviews, boundary/race/SSRF/budget exploits, JSON Schemas, concise `<=150 LOC` reproducers | Solo-PoC proportionality filter; max 2 review rounds |
-| **Qwen4-35B-A3B** | VSCode / Cline (`.clinerules/01-project.md` → `AGENTS.md`) | **Scoped Feature & Tooling Developer** | Well-specified modules with strict file ownership (Export Gate, CLI, benchmark fixtures, unit tests) | Explicit target paths in `ROADMAP.md` §5.6, concrete tests, mandatory peer review |
+## A slice in five steps
 
----
+### 1. Brief
 
-## 2. Zero-Boilerplate Rule & Skill Auto-Discovery
-
-Every AI tool automatically loads the same project constitution and skills:
+Three lines are enough: the roadmap row, the paths, and the run that the slice makes possible. Tatu assigns it.
 
 ```text
-AGENTS.md                            # Canonical rules, I1–I10 invariants & §4 Reality-Reset (Codex & Antigravity)
-├── CLAUDE.md                        # Thin pointer -> AGENTS.md + docs/README.md (Claude Code)
-├── .clinerules/01-project.md        # Thin pointer -> AGENTS.md + docs/README.md (VSCode / Cline)
-└── .agents/skills/
-    ├── security-review/SKILL.md     # Cross-model adversarial cybersecurity review rubric
-    ├── slice-handoff/SKILL.md       # Pre-handoff checklist & structured report format
-    └── slice-integrate/SKILL.md     # Owner-authorized "GO!" merge, cleanup & ROADMAP update
+M3.21 · tools/bench_series.py, tests/test_bench_series.py
+Run: the report of lb-dry4 gives one verdict for each attempt.
 ```
 
-Always check [README.md](README.md) (`docs/README.md`) first and read **only** `ACTIVE` docs needed for the assigned slice.
+### 2. Build
 
----
-
-## 3. Reality-Reset Cadence (2-Agent Default Loop)
-
-Post-audit Standing Orders (`AGENTS.md` §4) replace 4-model fan-out with a lean, high-velocity loop:
-
-### Step 1 · Scope One Focused Slice (Justify if `> 500 LOC`)
-The first tagged CLI benchmark (LB1) is published and Stage 1 stays open for follow-up work. Claude remains a developer and reviewer. Claude Code is also a benchmark subject (M3.9), so a model from another family reviews that work. Every slice must address an M3 task in [ROADMAP.md](ROADMAP.md#56-tagged-harness-benchmark) §5.6 or fix a bug observed in a live VM run, and name the exact live run it unblocks. Frozen Stage-2 paths (`k8s/`, `gateway/{stage2,postgres_store,auth_sidecar,token_review}.py`) are strictly off-limits.
-
-### Step 2 · Create Sibling Worktree Off Green `master`
 ```bash
-python3 -B tools/wt.py create <slice>   # -> ../ai-box-<slice> (feat/<slice>)
-python3 -B tools/wt.py list
+python3 -B tools/wt.py create <slice>   # ../ai-box-<slice> on feat/<slice>
 ```
 
-### Step 3 · Implement & Produce Unmocked Proof (Builder)
-- Edit only assigned paths inside `../ai-box-<slice>`.
-- Run `make check` (about 5 seconds), targeted tests, and at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command).
-- Stage files explicitly (`git add -- <files>`), check `git diff --cached --check`, commit cleanly, and hand off per `.agents/skills/slice-handoff/SKILL.md`.
-- Review may start locally with CI pending. After publication the builder reports the branch run per [Offline contracts](../AGENTS.md#offline-contracts).
+Edit only the paths in the brief. Run `make check`, the tests of the part, and one short unmocked test, `make test-docker` or a live command. Commit, and write the [handoff](../.agents/skills/slice-handoff/SKILL.md).
 
-### Step 4 · Single Cross-Model Adversarial Review (`Author != Reviewer`)
-Point one different model at the worktree in read-only audit mode using `.agents/skills/security-review/SKILL.md`:
-- Only `CRITICAL` and `HIGH` findings matching the **Solo-PoC Proportionality Filter** block merge.
-- Reviewer executes and pastes its own unmocked proof / reproducer (`<=150 LOC` for blocking findings).
-- Maximum **1 fix commit (2 review rounds)**; escalate any remaining disagreement directly to Tatu for a binding decision.
+### 3. Review
 
-### Step 5 · Owner-Authorized Integration (`GO!`)
-After `APPROVE` (or owner decision on `ESCALATE_TO_OWNER`) and Tatu's `GO!`, run `.agents/skills/slice-integrate/SKILL.md` on `master`:
-```bash
-BASE="$(git merge-base master feat/<slice>)"
-python3 -B tools/wt.py check <slice> --base "$BASE"
-git merge --no-ff -m "[<Scope>] Merge <summary>" feat/<slice>
-python3 -B tools/wt.py remove <slice>
-```
-Update [ROADMAP.md](ROADMAP.md) (plus any affected active docs and recorded M3 follow-ups — historical [SPRINT.md](https://github.com/Digitanalogik/ai-box-dev/blob/8975225bb4f107b97813dbc71b392e0d0d1067a6/docs/archive/m1-sprint/SPRINT.md) stays frozen), run `make check`, commit cleanly, and run the authorized `git push origin master`. The integrator verifies [Offline contracts](../AGENTS.md#offline-contracts) on the final pushed commit before reporting completion.
+One other model reads the worktree without changing it and follows the [rubric](../.agents/skills/security-review/SKILL.md). It says what it covered and what it did not, and shows its own unmocked proof. Only `CRITICAL` and `HIGH` findings block.
+
+### 4. Fix once
+
+One commit answers the findings. What is still disputed goes to Tatu.
+
+### 5. `GO!`
+
+After an `APPROVE` or a decision by Tatu, and only when Tatu says `GO!`, the [integration skill](../.agents/skills/slice-integrate/SKILL.md) merges with `--no-ff`, removes the worktree, updates the roadmap and the changelog, and pushes. The slice is finished when CI is green for that commit on `master`.
+
+## A release
+
+1. The changelog has a heading for the version, and the roadmap names it under "Where we are".
+2. `make check` and CI are green for the commit, and the Docker tests ran if runtime code changed.
+3. Tatu creates the tag. A tag is never moved.
+4. A measured series runs from the published tag, in its own checkout.
