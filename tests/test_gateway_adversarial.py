@@ -417,6 +417,110 @@ class MessagesRouteTests(_RouteTestCase):
                              ("max_tokens", "length"), ("refusal", "refusal")):
             self.assertEqual(feed(start, delta(reason, output_tokens=1), stop).finish, [name])
 
+    def _claude_code(self, **fields):
+        """A second request of Claude Code 2.1.355 as recorded with its switches on (reviews/claude-code)."""
+        return dict({"model": "coder", "max_tokens": 64, "stream": True, "thinking": {"type": "adaptive"},
+                     "metadata": {"user_id": '{"device_id":"d3v1ce","account_uuid":"","session_id":"s3ss10n"}'},
+                     "system": [{"type": "text", "text": "You are an agent."}],
+                     "messages": [
+                         {"role": "user", "content": [{"type": "text", "text": "fix it"}]},
+                         {"role": "system", "content": "The date is today."},
+                         {"role": "assistant", "content": [
+                             self._thinking("look first"),
+                             {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "ls"}}]},
+                         {"role": "user", "content": [
+                             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "a.py", "is_error": False}]}],
+                     "tools": [{"name": "Bash", "description": "run", "input_schema": {"type": "object"}}]}, **fields)
+
+    def test_the_recorded_claude_code_request_passes_without_its_identifiers(self):
+        """M3.8 step 3: the client's own IDs stay out of the forwarded body and the audit log."""
+        request = self._claude_code()
+        status, raw = self._post(request, "/v1/messages?beta=true")
+        self.assertEqual(status, 200, raw)
+        sent = json.loads(self.upstream.bodies[-1])
+        self.assertNotIn("metadata", sent)
+        self.assertEqual({k: sent[k] for k in ("messages", "system", "thinking", "tools")},
+                         {k: request[k] for k in ("messages", "system", "thinking", "tools")})
+        for leak in ("d3v1ce", "s3ss10n"):
+            self.assertNotIn(leak, json.dumps(sent) + json.dumps(list(self.svc.audit_events)))
+
+    def test_only_the_recorded_additions_are_accepted(self):
+        """The three additions stay as narrow as the recording. Everything beside them is still refused."""
+        for route in ("/v1/messages?beta=false", "/v1/messages?beta=true&x=1", "/v1/messages?x=1&beta=true",
+                      "/v1/messages?", "/v1/messages/count_tokens?beta=true", "/v1/chat/completions?beta=true",
+                      "/v1/responses?beta=true"):
+            with self.subTest(route=route):
+                self.assertEqual(self._post(self._claude_code(), route)[0], 404)
+
+        def reminder(content, **fields):
+            return {"messages": [{"role": "user", "content": "hi"}, dict({"role": "system", "content": content}, **fields)]}
+        text = [{"type": "text", "text": "note"}]
+        for change in (
+                {"metadata": {"user_id": "x" * 513}}, {"metadata": {"user_id": 7}}, {"metadata": {}},
+                {"metadata": {"user_id": "a", "task": "b"}}, {"metadata": "a"}, {"metadata": None},
+                {"thinking": {"type": "adaptive", "budget_tokens": 9}}, {"thinking": {"type": "adaptive", "display": "omitted"}},
+                {"thinking": {"type": "between_tools"}}, {"output_config": {"effort": "high"}}, {"context_management": {}},
+                reminder(""), reminder([]), reminder(None), reminder([self._thinking("note")]),
+                reminder([{"type": "tool_result", "tool_use_id": "t", "content": "note"}]),
+                reminder([dict(text[0], cache_control={"type": "ephemeral"})]),
+                reminder(text, output_config={"effort": "max"}), reminder(text, clear_at="next_user_message"),
+                {"messages": [{"role": "developer", "content": "note"}]}):
+            with self.subTest(change=change):
+                self.assertEqual(self._post(self._claude_code(**change))[0], 400)
+        self.assertEqual(self.upstream.count, 0)
+
+    def test_secrets_in_system_reminders_are_found(self):
+        """I6 covers the reminders the client writes between turns, whole or split over text parts."""
+        for content in ("key AKIAIOSFODNN7EXAMPLE", [{"type": "text", "text": "AKIA"}, {"type": "text", "text": "IOSFODNN7EXAMPLE"}]):
+            with self.subTest(content=content):
+                request = self._claude_code()
+                request["messages"][1]["content"] = content
+                status, raw = self._post(request)
+                self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"))
+        self.assertEqual(self.upstream.count, 0)
+
+    def test_lab_messages_use_the_private_socket_and_never_the_cloud_route(self):
+        """ADR-0008: on the lab route Messages changes the protocol, not the destination or the credentials."""
+        seen = []
+
+        class Relay(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                seen.append((self.path, dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                reply = json.dumps({"type": "message", "role": "assistant", "content": [{"type": "text", "text": "ok"}],
+                                    "stop_reason": "end_turn", "usage": {"input_tokens": 3, "output_tokens": 1}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+
+        path = os.path.join(self.tmp.name, "model.sock")
+        relay = publish_unix_server(path, Relay)
+        self.addCleanup(relay.server_close)
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        self.addCleanup(relay.shutdown)
+        self.svc.config["upstreams"]["local"] = {"provider": "local-openai", "pi_socket": path,
+                                                 "base_url": f"http://127.0.0.1:{self.upstream.port}/v1"}
+        self.key = self.store.issue_key(sandbox_id="sbx-lab", task_id="task-lab", data_class="internal",
+                                        budget_tokens=20000, models=["coder"], rpm=200)
+        self.assertEqual(self._post(self._claude_code(stream=False), "/v1/messages?beta=true")[0], 200)
+        (route, headers, _), = seen
+        self.assertEqual((route, headers["X-Task-ID"]), ("/v1/messages", "task-lab"))
+        self.assertFalse({"authorization", "x-api-key", "anthropic-beta"} & {name.lower() for name in headers})
+
+        # A credential on the socket route, or the socket on any other route, stops before the socket.
+        self.svc.config["upstreams"]["local"]["api_key_env"] = "LAB_TEST_KEY"
+        with patch.dict(os.environ, {"LAB_TEST_KEY": "never-sent"}):
+            self.assertEqual(self._post(self._claude_code())[0], 503)
+        self.svc.config["upstreams"]["anthropic"]["pi_socket"] = path
+        self.key = self.store.issue_key(sandbox_id="sbx-cloud", task_id="task-cloud", data_class="cloud",
+                                        budget_tokens=20000, models=["coder"], rpm=200)
+        self.assertEqual(self._post(self._claude_code())[0], 503)
+        self.assertEqual((len(seen), self.upstream.count), (1, 0))
+
     def test_deeply_nested_json_is_refused_with_a_record_on_every_route(self):
         """A body that is nested too deep used to end the handler thread: no reply and no audit event."""
         def nested(levels):

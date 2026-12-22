@@ -279,12 +279,12 @@ def _rebuild_thinking(v, limits: dict) -> dict:
         raise Refused(400, "invalid_value", "thinking must be an object")
     _check_unknown(v, {"type", "budget_tokens"}, "thinking")
     kind = v.get("type")
-    if kind == "disabled":
+    if kind in ("adaptive", "disabled"):
         if "budget_tokens" in v:
-            raise Refused(400, "invalid_value", "thinking.budget_tokens not allowed when disabled")
-        return {"type": "disabled"}
+            raise Refused(400, "invalid_value", f"thinking.budget_tokens not allowed when {kind}")
+        return {"type": kind}
     if kind != "enabled":
-        raise Refused(400, "invalid_value", "thinking.type must be 'enabled' or 'disabled'")
+        raise Refused(400, "invalid_value", "thinking.type must be 'adaptive', 'enabled' or 'disabled'")
     bt = v.get("budget_tokens")
     cap = limits["max_tokens_cap"]
     if type(bt) is not int or not 1 <= bt <= cap:
@@ -830,10 +830,16 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
         req,
         {
             "model", "messages", "system", "max_tokens", "tools", "tool_choice",
-            "temperature", "top_p", "top_k", "stop_sequences", "stream", "thinking",
+            "temperature", "top_p", "top_k", "stop_sequences", "stream", "thinking", "metadata",
         },
         "request",
     )
+    if "metadata" in req:
+        # The client's own device and session IDs. Checked, then left out of the rebuilt body.
+        _check_unknown(req["metadata"], {"user_id"}, "metadata")
+        user_id = req["metadata"].get("user_id")
+        if type(user_id) is not str or len(user_id) > 512:
+            raise Refused(400, "invalid_value", "metadata.user_id must be a string <= 512 chars")
     if "max_tokens" in req and req["max_tokens"] is None:
         raise Refused(400, "invalid_max_tokens", "max_tokens must not be null")
     max_out = _validate_max_tokens(req.get("max_tokens"), limits)
@@ -845,9 +851,15 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
     for i, m in enumerate(raw_msgs):
         where = f"messages[{i}]"
         _check_unknown(m, {"role", "content"}, where)
-        if m.get("role") not in ("user", "assistant"):
+        if m.get("role") not in ("user", "assistant", "system"):
             raise Refused(400, "invalid_role", f"{where}: role not accepted")
         content = m.get("content")
+        if m["role"] == "system":
+            # Reminders that Claude Code writes between the turns for a model it does not know.
+            if not content:
+                raise Refused(400, "invalid_content", f"{where}: content must not be empty")
+            msgs.append({"role": "system", "content": _text_parts(content, where)})
+            continue
         if type(content) is str:
             msgs.append({"role": m["role"], "content": content})
             continue
@@ -1983,7 +1995,8 @@ class _DataPlane(BaseHTTPRequestHandler):
         route = self.path.rstrip("/")
         api = ("openai" if route.endswith("/chat/completions") else
                "responses" if route.endswith("/responses") else
-               "anthropic" if route.endswith("/messages") else None)
+               # Claude Code adds this one query to every call. No other query is accepted.
+               "anthropic" if route.endswith(("/messages", "/messages?beta=true")) else None)
         if api is None:
             self.close_connection = True
             raise Refused(404, "not_found", "unknown route")
@@ -2106,8 +2119,7 @@ class _DataPlane(BaseHTTPRequestHandler):
                  st: dict) -> tuple[http.client.HTTPConnection, str]:
         """Connect to the approved route with no fallback."""
         if "pi_socket" in up:
-            if (api not in ("openai", "responses") or upstream_name != "local"
-                    or "Authorization" in hdrs or "x-api-key" in hdrs):
+            if upstream_name != "local" or "Authorization" in hdrs or "x-api-key" in hdrs:
                 raise Refused(503, "upstream_unavailable", "invalid lab route")
             conn = _UnixHTTPConnection(up["pi_socket"], self.svc.limits["upstream_timeout_s"])
             base_path = "/v1"
