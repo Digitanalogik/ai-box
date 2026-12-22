@@ -155,10 +155,11 @@ class FakeDockerCLI:
 
 
 class _LoopbackOrchestrator(docker_driver.DockerOrchestrator):
-    """Subclass overriding only subnet allocation to loopback for Tier-1 tests."""
+    """Subclass that puts the run's network on loopback for Tier-1 tests."""
 
-    def _allocate_subnet(self) -> tuple[str, str]:
-        return "10.89.99.0/24", "127.0.0.1"
+    def _create_network(self, name: str, run_id: str) -> str:
+        self.docker.create_internal_network(name, "10.89.99.0/24", "127.0.0.1", run_id)
+        return "127.0.0.1"
 
 
 def _pass_attest(_pid: int, _spec: attest.AttestationSpec, *, mode_resolver=None) -> attest.AttestationResult:
@@ -1116,6 +1117,34 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
         """L2 / M3.7: nproc=64 stays paired with --pids-limit 256 so runsc absorbs a burst without AS-090."""
         self.assertEqual((docker_driver.HELD_NPROC_LIMIT, docker_driver.HELD_PIDS_LIMIT), (64, 256))
         self.assertGreaterEqual(docker_driver.HELD_PIDS_LIMIT, 2 * docker_driver.HELD_NPROC_LIMIT + 64)
+
+    def test_runs_that_start_together_get_different_networks(self):
+        """Docker refuses a range that another run took after this one had looked. Any other failure ends the run."""
+        fake = FakeDockerCLI()
+        cli = docker_driver.DockerCLI(fake.endpoint)
+        orchestrator = docker_driver.DockerOrchestrator(docker=cli)
+        overlap = "docker network create --driver failed (rc=1): invalid pool request: Pool overlaps with other one on this address space"
+        asked = []
+
+        def run(answers):
+            def reply(args, **_):
+                if args[1] != "create":
+                    return subprocess.CompletedProcess(args, 0, stdout="10.89.10.0/24\n", stderr="")
+                asked.append(args[args.index("--subnet") + 1])
+                if message := next(answers, None):
+                    raise docker_driver.OrchestratorError(message)
+                self.assertIn("--internal", args)
+            return mock.patch.object(cli, "_run", side_effect=reply)
+        with run(iter([overlap, overlap])):
+            self.assertEqual(orchestrator._create_network("n", "r"), "10.89.13.1")
+        self.assertEqual(asked, ["10.89.11.0/24", "10.89.12.0/24", "10.89.13.0/24"])
+        asked.clear()
+        with run(iter(["docker network create failed (rc=1): permission denied"])), self.assertRaisesRegex(
+                docker_driver.OrchestratorError, "permission denied"):
+            orchestrator._create_network("n", "r")
+        self.assertEqual(asked, ["10.89.11.0/24"])
+        with run(iter([overlap] * 300)), self.assertRaisesRegex(docker_driver.OrchestratorError, "no free"):
+            orchestrator._create_network("n", "r")
 
     def test_memory_limit_is_a_bounded_setting_of_the_client_only(self):
         """ADR-0009: the option changes the client's container. The verifier keeps its own fixed limit."""

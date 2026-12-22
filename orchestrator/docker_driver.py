@@ -138,6 +138,10 @@ class OrchestratorError(RuntimeError):
     """Raised on configuration, staging, or Docker lifecycle failures."""
 
 
+class SubnetTaken(OrchestratorError):
+    """Another network already uses the requested address range."""
+
+
 class _ArtifactDigestMismatch(OrchestratorError):
     """Raised when copied artifact bytes do not match the expected SHA-256."""
 
@@ -763,16 +767,21 @@ class DockerCLI:
         return used
 
     def create_internal_network(self, name: str, subnet: str, gateway: str, run_id: str) -> None:
-        self._run([
-            "network", "create",
-            "--driver", "bridge",
-            "--internal",
-            "--subnet", subnet,
-            "--gateway", gateway,
-            "--label", "sandbox.managed=true",
-            "--label", f"sandbox.run_id={run_id}",
-            name,
-        ], timeout=15.0)
+        try:
+            self._run([
+                "network", "create",
+                "--driver", "bridge",
+                "--internal",
+                "--subnet", subnet,
+                "--gateway", gateway,
+                "--label", "sandbox.managed=true",
+                "--label", f"sandbox.run_id={run_id}",
+                name,
+            ], timeout=15.0)
+        except OrchestratorError as exc:
+            if "Pool overlaps with other one" in str(exc):
+                raise SubnetTaken(str(exc)) from None
+            raise
 
     def remove_network(self, name: str) -> None:
         self._run(["network", "rm", name], timeout=15.0, check=False)
@@ -979,11 +988,20 @@ class DockerOrchestrator:
         self._attest_fn = attest_fn or attest.attest_pid
         self.clock = clock
 
-    def _allocate_subnet(self) -> tuple[str, str]:
+    def _create_network(self, name: str, run_id: str) -> str:
+        """Create the run's network on a free address range and return its gateway address.
+
+        Runs that start together find the same range free. Docker gives it to one of them, the others take the next.
+        """
         used = self.docker.list_network_subnets()
         for octet in range(10, 250):
-            if octet not in used:
-                return f"10.89.{octet}.0/24", f"10.89.{octet}.1"
+            if octet in used:
+                continue
+            try:
+                self.docker.create_internal_network(name, f"10.89.{octet}.0/24", f"10.89.{octet}.1", run_id)
+                return f"10.89.{octet}.1"
+            except SubnetTaken:
+                continue
         raise OrchestratorError("no free 10.89.<n>.0/24 subnet available")
 
     def _compile_run_profile(self, cfg: RunConfig) -> tuple[str, Artifact, dict]:
@@ -1286,7 +1304,6 @@ class _SandboxRun:
 
         self.net_name = f"sbx-net-{self.run_id[:12]}"
         self.container_name = f"sbx-{self.run_id[:12]}"
-        self.subnet, self.bridge_ip = owner._allocate_subnet()
         self.egress_addr: tuple[str, int] | None = None
         self.mock_srv: MockLLMServer | None = None
         self.rx: SeccheckReceiver | None = None
@@ -1307,7 +1324,7 @@ class _SandboxRun:
         sockets = tempfile.TemporaryDirectory(prefix=f"sbx-{self.run_id[:8]}-")
         self.sock_dir = Path(resources.enter_context(sockets))
         os.chmod(self.sock_dir, 0o700)
-        self.docker.create_internal_network(self.net_name, self.subnet, self.bridge_ip, self.run_id)
+        self.bridge_ip = self.owner._create_network(self.net_name, self.run_id)
         resources.callback(self.docker.remove_network, self.net_name)
 
         # Optional egress proxy (disabled by default per D8/S14; fail closed if misconfigured).
