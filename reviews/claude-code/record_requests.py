@@ -116,7 +116,7 @@ def serve(fault, log):
             blocks = [({"type": "thinking", "thinking": "", "signature": ""}, {"type": "thinking_delta", "thinking": "Next step."})]
             blocks.append(({"type": "tool_use", "id": f"toolu_{done}", "name": step[0], "input": {}}, {"type": "input_json_delta", "partial_json": json.dumps(step[1])})
                           if step else ({"type": "text", "text": ""}, {"type": "text_delta", "text": "Done."}))
-            events = [{"type": "message_start", "message": dict(id="msg_scripted", type="message", role="assistant", model=body["model"], content=[],
+            events = [{"type": "message_start", "message": dict(id=f"msg_scripted{done}", type="message", role="assistant", model=body["model"], content=[],
                        stop_reason=None, stop_sequence=None, usage=dict(input_tokens=usage["input_tokens"], output_tokens=0))}]
             for index, (start, delta) in enumerate(blocks):
                 events += [{"type": "content_block_start", "index": index, "content_block": start}, {"type": "content_block_delta", "index": index, "delta": delta},

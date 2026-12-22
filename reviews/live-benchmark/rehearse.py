@@ -134,7 +134,8 @@ class Service:
             raise RuntimeError("unexpected Claude Code request")
         blocks = [b for m in body["messages"] if isinstance(m["content"], list) for b in m["content"]]
         replies, step = [b for b in blocks if b["type"] == "tool_result"], sum(b["type"] == "thinking" for b in blocks)
-        if step != len(replies) or step > len(PLAN) or any(
+        turns = [m["role"] for m in body["messages"] if m["role"] != "system"]  # reminders stand between the turns
+        if step != len(replies) or step > len(PLAN) or turns != ["user", *["assistant", "user"] * step] or any(
                 r["tool_use_id"] != f"toolu_0-{n}" or r["is_error"] or PLAN[n][1] not in json.dumps(r["content"])
                 for n, r in enumerate(replies)):
             raise RuntimeError("unexpected Claude Code history")
@@ -144,7 +145,8 @@ class Service:
         self.mime = "text/event-stream"
         prompt, output, cached, reply = self.account(body, body["messages"], chosen, "" if chosen else "Done.", step)
         data = b"".join(chunk for chunk, _ in _anthropic_sse(dict(reply, thinking="Checking."), model, prompt, output, cached))
-        return data.replace(b"toolu_0", b"toolu_0-%d" % step)
+        # Claude Code merges replies that share a message ID, so every reply needs its own, as from Radiance.
+        return data.replace(b"toolu_0", b"toolu_0-%d" % step).replace(b"msg-mock", b"msg-mock-%d" % step)
 
     def chat(self, body):
         cls, model = type(self), body["model"]
