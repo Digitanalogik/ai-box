@@ -5,8 +5,9 @@
 Runs record_requests.py for every variant. No model, no network, no key. The exit status is 1 if two equal runs sent
 different prompts, or if a hostile repository changed a request or ran a command in spite of the wrapper's flag. With an
 earlier recording, such as docs/results/cc-requests.json, it also lists what the pinned version sends differently.
+FILE is made to be published: of the client's own output it keeps the length, the codes and the names of its notices.
 """
-import json, sys  # noqa: E401
+import json, re, sys  # noqa: E401
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -39,9 +40,19 @@ def variants():
     return out | {"normal_with_all_default_tools": ["--mode", "normal", *without("normal", "--tools")]}
 
 
+def output(run):
+    """What the client printed, without its words. It can repeat an answer there, or a part of a file."""
+    said, notices = run.pop("stdout"), run.pop("stderr")
+    error = re.match(r"API Error: .*?\b(\d{3}|E[A-Z]{5,}|StreamTruncated)\b", said)
+    return dict(answer_chars=len(said), notice_chars=len(notices), api_error=error and error[1],
+                notices=sorted(set(re.findall(r"(?m)^\[(claude-code:[a-z_]{1,40})\]", notices))))
+
+
 def summary(run):
     """The first request in full, of the later ones only what differs."""
-    requests = run.pop("requests", [])
+    if "error" in run:
+        raise series.Stop(f"no recording: {run['error']}")
+    run["output"], requests = output(run), run.pop("requests", [])
     first = requests[0] if requests else {}
     return dict(run, first_request={k: v for k, v in first.items() if k not in ("n", "at_s", "open_before")},
                 fields_of_later_requests=sorted({f for r in requests[1:] for f in r["fields"]} - set(first.get("fields", ()))),
@@ -70,12 +81,9 @@ def traits(run):
 
 def main():
     template, *earlier = sys.argv[1:]
-    try:
-        series.launch(template, VM, "claude-bare")
+    with series.run_vm(template, VM, "claude-bare"):
         runs = {name: summary(json.loads(series._guest(VM, "python3", "-B", "reviews/claude-code/record_requests.py", *options)))
                 for name, options in variants().items()}
-    finally:
-        series.discard(VM)
     commit = series._sh("git", "rev-parse", "HEAD").decode().strip()
     print(json.dumps(dict(client=runs["bare"]["first_request"]["constants"]["user-agent"], commit=commit, recordings=runs), indent=1))
     before = json.loads(Path(earlier[0]).read_text())["recordings"] if earlier else {}

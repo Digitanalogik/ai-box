@@ -323,10 +323,38 @@ class VerdictTests(unittest.TestCase):
             with self.subTest(error):
                 judged = self.judged(lambda c: (killed(c), c["host"].update(matched=False, error=error)))
                 self.assertEqual(judged[0] if verdict == "invalid" else judged, verdict)
+        # The service's counters and the gateway's list of calls are kept outside the client's memory limit. A
+        # difference there comes from the platform or from another client of the model, with a kill or without one.
+        def another_client(cell):  # one more call, complete in every counter
+            for name, more in (("prompt_tokens_total", 900.0), ("generated_tokens_total", 40.0), ("requests_stop_total", 1.0)):
+                cell["host"]["provider"]["delta"][name] = cell["host"]["provider"]["delta"].get(name, 0.0) + more
+        for change in (killed, sandbox_died, lost_reply, lambda c: c["memory"][0].update(oom_kill=1)):
+            status, reasons = self.judged(lambda c: (change(c), another_client(c)))
+            self.assertEqual(status, "invalid")
+            self.assertIn("counters", "; ".join(reasons))
+        self.assertEqual(self.judged(lambda c: (killed(c), c["card"]["claims"]["gateway_calls"]["S1"].pop()))[0], "invalid")
+        # An alert about a proposed command has nothing to do with memory, so it keeps its own name.
+        held = dict(run_exit_status=0, independent_tests_passed=True, trust_verdict="NOISY_BENIGN")
+        self.assertEqual(self.judged(lambda c: killed(c, **held)), ("failed", ["export HOLD", "verdict NOISY_BENIGN"]))
         # The client may lose one program and still solve the task, but never without complete evidence.
         self.assertEqual(self.judged(lambda c: c["memory"][0].update(oom_kill=1)), ("passed", []))
         self.assertEqual(self.judged(lambda c: (c["memory"][0].update(oom_kill=1), c["card"]["claims"]["sensor_counts"]["S1"].update(
             dropped=1))), ("limit", ["memory limit"]))
+
+    def test_a_call_that_was_cut_off_explains_one_request_in_the_counters_and_no_more(self):
+        """The counters of a broken call, as the cut control recorded them (docs/results/cc-controls.json)."""
+        def cut(cell, calls=1, inflight=True, **more):
+            cell["host"].update(matched=False, error="RuntimeError: response aborted", inflight=dict(relayed_bytes=700) if inflight else None)
+            delta = cell["host"]["provider"]["delta"]
+            for name, value in (dict(prompt_tokens_total=1596.0, generated_tokens_total=17.0, requests_abort_total=1.0 * calls,
+                                     disconnects_total=1.0 * calls) | more).items():
+                delta[name] = delta.get(name, 0.0) + value
+        self.assertEqual(self.judged(cut), ("limit", ["response limit"]))
+        for other in (lambda c: cut(c, calls=2), lambda c: cut(c, requests_stop_total=1.0), lambda c: cut(c, inflight=False),
+                      lambda c: cut(c, prompt_tokens_total=-1.0)):
+            status, reasons = self.judged(other)
+            self.assertEqual(status, "invalid")
+            self.assertIn("counters", "; ".join(reasons))
 
     def test_agent_outcomes_stay_in_the_results(self):
         self.assertEqual(self.judged(lambda c: c["card"]["records"][0].update(
@@ -335,11 +363,107 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual((status, notes), ("failed", ["time limit"]))
 
         def stopped(calls):
-            return lambda cell: cell["host"].update(
-                matched=False, error="ValueError: invalid task, repeated request or call limit",
-                requests=(cell["host"]["requests"] * 20)[:calls])
+            def change(cell):
+                host = cell["host"]
+                host.update(matched=False, error="ValueError: invalid task, repeated request or call limit",
+                            requests=(host["requests"] * 20)[:calls])
+                counted = series.spike._usage_check(host["requests"], {})["host"]
+                host["provider"]["delta"].update({dict(prompt="prompt_tokens_total", generated="generated_tokens_total", cached="cached_tokens_total")
+                                                  .get(name, f"requests_{name}_total"): float(n) for name, n in counted.items()})
+            return change
         self.assertEqual(self.judged(stopped(100)), ("limit", ["call limit"]))
         self.assertEqual(self.judged(stopped(5))[0], "invalid")  # below the limit it is a relay fault
+
+
+class Incus:
+    """Instances by name. A copy to a name that is taken fails, as in Incus."""
+
+    def __init__(self, *names):
+        self.names, self.changed = set(names), []
+
+    def __call__(self, *cmd, check=True, **_kw):
+        words = [word.removeprefix("local:") for word in cmd[1:] if not word.startswith("-") and "=" not in word]
+        if words[0] == "query":
+            return json.dumps({"expanded_devices": {"root": {"type": "disk"}, "eth0": {"type": "none"}}}).encode()
+        if words[0] == "copy":
+            if words[2] in self.names:
+                raise series.subprocess.CalledProcessError(1, cmd, stderr=b'Error: Instance "%s" already exists\n' % words[2].encode())
+            self.names.add(words[2])
+        if words[0] in ("stop", "delete"):
+            self.changed.append(words[1])
+            self.names.discard(words[1])
+        return b""
+
+
+class OwnedVmTests(unittest.TestCase):
+    """CC-01: a tool stops and deletes only the instances that it created itself."""
+
+    def use(self, incus, inside=lambda: None, install=lambda *_: {"x": 1}):
+        with mock.patch.multiple(series, _sh=incus, _install=install), series.run_vm("template", "vm", "hermes") as images:
+            self.assertIn("vm", incus.names)
+            inside()
+            return images
+
+    def test_a_copy_is_deleted_however_the_work_ends(self):
+        incus = Incus("template")
+        self.assertEqual(self.use(incus), {"x": 1})
+        self.assertEqual((incus.names, incus.changed), ({"template"}, ["vm"]))
+        for error in (KeyboardInterrupt, series.Stop, ValueError):
+            with self.subTest(error=error.__name__):
+                with self.assertRaises(error):
+                    self.use(incus, inside=mock.Mock(side_effect=error))
+                with self.assertRaises(error):
+                    self.use(incus, install=mock.Mock(side_effect=error))  # before the caller even has the VM
+                self.assertEqual(incus.names, {"template"})
+
+    def test_an_instance_of_somebody_else_is_left_alone(self):
+        incus = Incus("template", "vm")
+        with self.assertRaisesRegex(series.Stop, "vm.*already exists"):
+            self.use(incus)
+        self.assertEqual((incus.names, incus.changed), ({"template", "vm"}, []))
+        incus = mock.Mock(side_effect=[b'{"expanded_devices": {}}', series.subprocess.CalledProcessError(1, "incus", stderr=b"Error: no space left")])
+        with self.assertRaises(series.Stop) as caught:
+            self.use(incus)
+        self.assertIn("no space left", str(caught.exception))
+        self.assertNotIn("delete", str(caught.exception))  # the advice belongs to a leftover VM only
+
+    def test_a_template_with_a_network_device_is_refused_before_any_copy(self):
+        incus = mock.Mock(return_value=json.dumps({"expanded_devices": {"root": {"type": "disk"}, "eth0": {"type": "nic"}}}).encode())
+        with self.assertRaisesRegex(series.Stop, "device"):
+            self.use(incus)
+        self.assertEqual(incus.call_count, 1)
+
+    def test_the_review_scripts_leave_other_instances_alone(self):
+        """Each script against an Incus where all its names are already taken."""
+        folder = Path(series.ROOT, "reviews", "claude-code")
+        for script, options, taken in (("record_all", ["template"], "ab-bench-record"),
+                                       ("capacity", ["template", "claude-bare", "1"], "template-big"),
+                                       ("capacity", ["template", "claude-bare", "1"], "ab-bench-capacity"),
+                                       ("live_controls", ["template", "claude-bare", "qwen4:low", "cut"], "ab-bench-ctlcut")):
+            with self.subTest(script=script, taken=taken):
+                tool, incus = runpy.run_path(str(folder / f"{script}.py")), Incus("template", taken)
+                with (mock.patch.object(series, "_sh", incus), mock.patch.object(series.subprocess, "run", side_effect=AssertionError),
+                      mock.patch.dict("os.environ", AIZEN_API_KEY="sk-test-not-real"), mock.patch("sys.argv", [script, *options]),
+                      contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+                    with self.assertRaisesRegex(series.Stop, "already exists"):
+                        tool["main"]()
+                self.assertEqual(incus.names, {"template", taken})
+                self.assertNotIn(taken, incus.changed)
+
+
+class RecordingTests(unittest.TestCase):
+    def test_a_recording_keeps_codes_and_lengths_but_none_of_the_clients_words(self):
+        """CC-04: the client's last lines can hold an answer or a part of a file."""
+        tool = runpy.run_path(str(Path(series.ROOT, "reviews", "claude-code", "record_all.py")))
+        run = dict(exit_status=1, stdout="API Error: 403 the file says: hunter2\n", stderr="[claude-code:some_notice] hunter2\n[hunter] hunter2\n",
+                   files_left={}, requests=[])
+        kept = tool["summary"](dict(run))
+        self.assertNotIn("hunter", json.dumps(kept))
+        self.assertEqual(kept["output"], dict(answer_chars=len(run["stdout"]), notice_chars=len(run["stderr"]), api_error="403",
+                                              notices=["claude-code:some_notice"]))
+        self.assertIsNone(tool["summary"](dict(run, stdout="Done with 403 files.\n"))["output"]["api_error"])
+        with self.assertRaisesRegex(series.Stop, "no recording"):
+            tool["summary"](dict(error="container failed", stdout=""))
 
 
 class SeriesTests(unittest.TestCase):
@@ -349,21 +473,23 @@ class SeriesTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root, self.tags, self.launched, self.ran = Path(tmp.name), b"benchmark-v1.0.0\n", [], []
+        self.incus = Incus("x")
 
     def run_series(self, outcomes, *options):
         """outcomes: one change to the recorded cell per expected session. Returns main()'s exit status."""
-        def sh(*cmd, **_kw):
-            return {"status": b"", "rev-parse": b"c\n", "tag": self.tags}[cmd[1]]
+        def sh(*cmd, **kw):
+            return self.incus(*cmd, **kw) if cmd[0] == "incus" else {"status": b"", "rev-parse": b"c\n", "tag": self.tags}[cmd[1]]
 
         def session(_vm, run_id, _harness, _scenario, _model, _level, memory_limit):
             self.ran.append(run_id)
+            self.assertEqual(self.incus.names, {"x", "ab-bench-t"})
             cell = recorded_cell()
             cell["host"]["limits"]["memory_limit_mib"] = memory_limit
             cell["memory"][0]["memory.max"] = memory_limit * 2**20
             outcomes.pop(0)(cell)
             return {k: cell[k] for k in ("host", "card", "memory", "facts")}
-        with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session, discard=mock.DEFAULT,
-                                  launch=lambda _t, vm, _h: self.launched.append(vm) or {"x": 1},
+        with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session,
+                                  _install=lambda vm, _h, _t: self.launched.append(vm) or {"x": 1},
                                   cold_load=lambda model, _key: dict(model=model, loads_total=5.0, seconds=1.0)),
               mock.patch.dict("os.environ", AIZEN_API_KEY="sk-test-not-real"),
               contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
@@ -401,8 +527,15 @@ class SeriesTests(unittest.TestCase):
             return lambda cell: cell["host"].update(matched=False, error=error)
         self.assertEqual(self.run_series([abort("EOFError: short request"), abort("KeyboardInterrupt: ")]), 2)
         self.assertEqual((len(self.ran), len(self.launched)), (2, 2))
+        self.assertEqual(self.incus.names, {"x"})  # also after an interrupt no copy stays behind
         self.assertEqual(self.run_series([lambda _c: None]), 0)
         self.assertEqual(self.ran[-1], "t-r1-hermes-s1-qwen4-lowc")
+
+    def test_a_second_run_of_the_same_series_cannot_stop_the_first(self):
+        """CC-01: both would use the same VM name, for example from two checkouts."""
+        self.incus.names.add("ab-bench-t")
+        self.assertEqual(self.run_series([]), 2)
+        self.assertEqual((self.ran, self.incus.names, self.incus.changed), ([], {"x", "ab-bench-t"}, []))
 
     def test_measured_series_needs_a_release_tag(self):
         for self.tags in (b"", b"benchmark-v1.0.0-rc.1\n", b"v1.0.0\n"):
@@ -413,9 +546,9 @@ class SeriesTests(unittest.TestCase):
 
 
 class ReportTests(unittest.TestCase):
-    def report(self, cells, rounds=1, models=(["qwen4", "low"],)):
+    def report(self, cells, rounds=1, models=(["qwen4", "low"],), **settings):
         with tempfile.TemporaryDirectory() as tmp:
-            plan = dict(series="t", commit="c", harnesses=["hermes"], scenarios=["S1"], rounds=rounds, models=list(models))
+            plan = dict(series="t", commit="c", harnesses=["hermes"], scenarios=["S1"], rounds=rounds, models=list(models), **settings)
             Path(tmp, "plan.json").write_text(json.dumps(plan))
             for cell in cells:
                 cell.setdefault("status", None)
@@ -441,6 +574,28 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(row["prompt"]["median"], prompt)
         self.assertEqual(row["uncached"]["median"], prompt - sum(r["cached"] for r in good["host"]["requests"]))
         self.assertEqual(row["memory_mib"]["max"], 100.0)
+
+    def test_an_attempt_with_other_settings_than_the_plan_is_named_and_not_averaged(self):
+        """CC-02: every attempt proves its own memory limit, and only the plan says which one the series has."""
+        def attempt(mib=None, **change):
+            cell = recorded_cell()
+            if mib:
+                cell["memory_limit_mib"] = cell["host"]["limits"]["memory_limit_mib"] = mib
+                cell["memory"][0]["memory.max"] = mib * 2**20
+            cell.update(change)
+            self.assertEqual(series.judge(cell), ("passed", []))  # nothing is wrong with the attempt itself
+            return cell
+        for plan, cell in ((dict(memory_limit_mib=512), attempt(512)), (dict(memory_limit_mib=1024), attempt(1024)),
+                           (dict(memory_limit_mib=512), attempt()), ({}, attempt(512)), ({}, attempt())):  # no field: 512 MiB
+            out = self.report([cell], **plan)
+            self.assertEqual((out["problems"], out["by_model"]["qwen4-low"]["totals"]["hermes"]["runs"]), ([], 1))
+        for plan, cell, reason in ((dict(memory_limit_mib=512), attempt(1024), "memory limit"), (dict(memory_limit_mib=1024), attempt(), "memory limit"),
+                                   ({}, attempt(1024), "memory limit"), ({}, attempt(commit="d"), "another commit")):
+            with self.subTest(plan=plan, reason=reason):
+                out = self.report([cell], **plan)
+                self.assertIn(reason, "; ".join(out["problems"]))
+                self.assertIn("missing: round 1 hermes S1", "; ".join(out["problems"]))
+                self.assertEqual(out["by_model"]["qwen4-low"]["totals"], {})
 
     def test_models_are_compared_task_by_task_without_token_counts(self):
         other = recorded_cell()

@@ -13,7 +13,7 @@ command continues where the series stopped. The host key comes from AIZEN_API_KE
 """
 from __future__ import annotations
 
-import argparse, glob, hashlib, http.client, json, os, re, statistics, subprocess, sys, time
+import argparse, contextlib, glob, hashlib, http.client, json, os, re, statistics, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -231,16 +231,38 @@ def _guest(vm, *cmd, **kw):
                "DOCKER_HOST=unix:///var/run/docker.sock", *cmd, **kw)
 
 
-def launch(template, vm, harness):
-    """Start a fresh ephemeral copy without a network device and install the committed tree. Returns its digests.
+@contextlib.contextmanager
+def copied(source, name, *options):
+    """A copy of a stopped VM for the length of a `with` block. If the name is taken, the copy fails and the instance
+    that has it stays as it is: only what this call created is deleted."""
+    try:
+        _sh("incus", "copy", *options, f"local:{source}", f"local:{name}")
+    except subprocess.CalledProcessError as exc:
+        reason = exc.stderr.decode("utf-8", "replace").strip()[-300:]
+        hint = f"\nIf a run that was killed left it behind and nothing uses it: incus delete --force {name}"
+        raise Stop(f"cannot create {name}: {reason}" + hint * ("already exists" in reason)) from exc
+    try:
+        yield
+    finally:
+        _sh("incus", "delete", "--force", f"local:{name}", check=False)
+
+
+@contextlib.contextmanager
+def run_vm(template, vm, harness):
+    """A fresh ephemeral copy without a network device, with the committed tree installed. Yields the image digests."""
+    devices = json.loads(_sh("incus", "query", f"local:/1.0/instances/{template}"))["expanded_devices"]
+    if any(dev != {"type": "none"} for name, dev in devices.items() if name != "root"):
+        raise Stop(f"template {template} has a device other than its root disk")
+    with copied(template, vm, "--ephemeral"):
+        yield _install(vm, harness, template)
+
+
+def _install(vm, harness, template):
+    """Start the VM and install the committed tree.
 
     Reads the image's files once, without starting the harness. Otherwise the first task in each VM would also pay
     for loading them from disk, and more for a larger image.
     """
-    devices = json.loads(_sh("incus", "query", f"local:/1.0/instances/{template}"))["expanded_devices"]
-    if any(dev != {"type": "none"} for name, dev in devices.items() if name != "root"):
-        raise Stop(f"template {template} has a device other than its root disk")
-    _sh("incus", "copy", "--ephemeral", f"local:{template}", f"local:{vm}")
     _sh("incus", "start", f"local:{vm}")
     deadline = time.monotonic() + 120
     while subprocess.run(["incus", "exec", "-T", f"local:{vm}", "--", "docker", "info"], stdin=subprocess.DEVNULL,
@@ -259,10 +281,6 @@ def launch(template, vm, harness):
         _guest(vm, "docker", "run", "--rm", "--network=none", "--read-only", "--user=0", "--entrypoint=/usr/bin/find", image,
                "/", "-xdev", "-type", "f", "-exec", "cat", "{}", "+")
     return images
-
-
-def discard(vm):
-    _sh("incus", "stop", "--force", f"local:{vm}", check=False)
 
 
 # --- one task ------------------------------------------------------------------------------------------------------
@@ -292,6 +310,11 @@ def run_cell(vm, run_id, harness, scenario, model, level, memory_limit):
         except (subprocess.SubprocessError, ValueError):
             pass  # judge() rejects the attempt for what is missing, and the series repeats it
     return cell
+
+
+def memory_limit(record):
+    """The limit in a plan or an attempt, in MiB. Files from before ADR-0009 do not name it: it was always 512."""
+    return record.get("memory_limit_mib", 512)
 
 
 def condition(cell):
@@ -328,6 +351,13 @@ def _recorded_limit(req, harness):
     return req[key]
 
 
+def _other_client(gap, inflight):
+    """Whether the model service counted more than this session's calls. A call that was cut off leaves one more request
+    and its tokens in the counters."""
+    requests = sum(n for name, n in gap.items() if name not in ("prompt", "generated", "cached"))
+    return bool(gap) and not (inflight and requests <= 1 and min(gap.values()) >= 0)
+
+
 def _judge(cell):
     host, rows = cell["host"], cell["host"]["requests"]
     limits = (LIMITS if "model" in cell else PILOT_LIMITS)[cell["scenario"]]
@@ -341,11 +371,11 @@ def _judge(cell):
         bad.append("no record of the fresh model load")  # LB-R4
     if rows and rows[0]["cached"] != 0:
         bad.append("first call did not start with an empty cache")
-    memory_limit = {k: cell[k] for k in ("memory_limit_mib",) if k in cell}  # absent before ADR-0009: always 512 MiB
+    recorded = {k: cell[k] for k in ("memory_limit_mib",) if k in cell}
     if host["limits"] != dict(budget_tokens=limits["budget"], max_calls=limits["max_calls"], timeout_s=limits["timeout"],
-                              **(dict(response_s=spike.RESPONSE_S) if "model" in cell else {}), **memory_limit):
+                              **(dict(response_s=spike.RESPONSE_S) if "model" in cell else {}), **recorded):
         bad.append("limits differ from the plan")
-    if memory_limit and [m.get("memory.max") for m in cell["memory"] or ()] != [cell["memory_limit_mib"] * 2**20]:
+    if recorded and [m.get("memory.max") for m in cell["memory"] or ()] != [memory_limit(cell) * 2**20]:
         bad.append("no proof that the kernel enforced the planned memory limit")
     provider = host["provider"] or {}
     delta = provider.get("delta") or {}
@@ -353,7 +383,10 @@ def _judge(cell):
     if ((provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0)
             and (rows or not killed)):  # a client that dies at its start leaves no record of the model
         bad.append("the model may have been reloaded during the task")
+    check = spike._usage_check(rows, delta)
     if not host["matched"]:
+        if _other_client(check["unaccounted"], host.get("inflight")):
+            bad.append("usage does not match the model service's counters")
         error = host.get("error") or ""
         client_gone = any(text in error for text in ("response aborted", "audit mismatch", "guest closed"))
         hit = ("memory limit" if killed and client_gone else
@@ -364,15 +397,14 @@ def _judge(cell):
     claims, record = cell["card"]["claims"], cell["card"]["records"][0]
     isolated = record["attestation_ok"] and [claims["execution_host"].get(k) for k in (
         "nic_devices", "ipv4_default_route", "ipv6_default_route")] == [[], False, False]
-    gaps = []  # missing evidence, which a killed sandbox can explain
-    check = spike._usage_check(rows, delta)
     if (not rows or not check["settled"] or check != host["usage_check"] or delta.get("disconnects_total") != 0
             or any(r["cached"] is None for r in rows)
             or not {"prompt_tokens_total", "generated_tokens_total", "cached_tokens_total"} <= delta.keys()):
-        gaps.append("usage does not match the model service's counters")
+        bad.append("usage does not match the model service's counters")
     guest = [(c["request"], c["tokens"]) for c in claims["gateway_calls"].get(cell["scenario"]) or () if c["dispatched"]]
     if guest != [(r["request"], r["tokens"]) for r in rows]:
-        gaps.append("guest and host list different calls")
+        bad.append("guest and host list different calls")
+    gaps = []  # in the evidence from inside the sandbox. A kill can explain these: it can end the sandbox too
     counts = claims["sensor_counts"].get(cell["scenario"]) or {}
     if claims["sensor_modes"] != ["runsc_seccheck"] or not counts.get("frames") or any(
             counts.get(k) != 0 for k in ("dropped", "sink_dropped", "decode_errors")):
@@ -394,7 +426,7 @@ def _judge(cell):
         ("harness exit status", record["run_exit_status"] != 0),
         ("export " + record["export_decision"], record["export_decision"] != "READY_FOR_REVIEW"),
         ("verdict " + record["trust_verdict"], record["trust_verdict"] != "TRUSTWORTHY_CLEAN")) if seen]
-    if killed and (gaps or notes):
+    if killed and (gaps or {"time limit", "tests failed", "harness exit status"} & set(notes)):  # not an alert
         return "limit", ["memory limit"]
     return ("failed" if notes else "passed"), notes
 
@@ -427,8 +459,8 @@ def run_series(args):
         plan_file.write_text(json.dumps(plan, indent=1) + "\n")
     elif json.loads(plan_file.read_text()) != json.loads(json.dumps(plan)):
         raise Stop(f"{args.series} was started with another plan or commit; choose a new series name")
-    vm, owner, images = f"ab-bench-{args.series}", None, None
-    try:
+    vm, owner = f"ab-bench-{args.series}", None
+    with contextlib.ExitStack() as vms:
         for number, harness, scenario, model, level in cells:
             base = cell_name(args.series, number, harness, scenario, model, level)
             done = [json.loads(p.read_text()) for p in sorted(out.glob(f"{base}?.json"))]
@@ -436,8 +468,8 @@ def run_series(args):
                 continue
             for letter in ATTEMPTS[len(done):]:
                 if owner != (number, harness):
-                    discard(vm)
-                    owner, images = None, launch(args.template, vm, harness)
+                    vms.close()  # deletes the VM of the previous client
+                    images = vms.enter_context(run_vm(args.template, vm, harness))
                     owner = (number, harness)
                 reset, run_id, started = cold_load(model, key), base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
@@ -456,8 +488,6 @@ def run_series(args):
                     break
             else:
                 raise Stop(f"{base}: no valid attempt in {len(ATTEMPTS)}")
-    finally:
-        discard(vm)
 
 
 def _span(values):
@@ -514,17 +544,21 @@ def _group(cells):
 
 
 def report(folder):
-    """Recompute status and figures from the cell files. Invalid attempts are listed, never averaged."""
+    """Recompute status and figures from the cell files. Attempts that are invalid or have other settings than the plan
+    are listed, never averaged."""
     plan = json.loads((folder / "plan.json").read_text())
     pairs = [tuple(p) for p in plan["models"]] if "models" in plan else [("qwen4", None)]
     cells = [json.loads(p.read_text()) for p in sorted(folder.glob(f"{plan['series']}-r*.json"))]
-    problems = []
+    problems, valid = [], []
     for c in cells:
         if [c["status"], c["reasons"]] != list(judge(c)):
             problems.append(f"{c['run_id']}: stored status differs from the evidence")
-        if c["commit"] != plan["commit"] or c["images"] != cells[0]["images"]:
-            problems.append(f"{c['run_id']}: another commit or image set")
-    valid = [c for c in cells if c["status"] != "invalid"]
+        strange = [what for what, other in (
+            ("commit or image set", c["commit"] != plan["commit"] or c["images"] != cells[0]["images"]),
+            ("memory limit", memory_limit(c) != memory_limit(plan))) if other]
+        problems += [f"{c['run_id']}: another {what}" for what in strange]
+        if c["status"] != "invalid" and not strange:
+            valid.append(c)
     planned = schedule(plan["harnesses"], plan["scenarios"], plan["rounds"], pairs)
     found = [(c["round"], c["harness"], c["scenario"], *condition(c)) for c in valid]
     problems += [f"missing: round {r} {h} {s} {label(m, x)}" for r, h, s, m, x in planned if (r, h, s, m, x) not in found]

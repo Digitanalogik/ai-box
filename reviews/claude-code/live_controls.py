@@ -79,8 +79,7 @@ def broken_second_reply():
 def control(name, template, harness, model, level, key):
     vm, scenario = f"ab-bench-ctl{name}", "S1"
     watcher, damage = None, contextlib.nullcontext()
-    try:
-        series.launch(template, vm, harness)
+    with series.run_vm(template, vm, harness):
         if name in PLANTED:
             series._guest(vm, "python3", "-B", "-c", PLANT, PLANTED[name])
         elif name == "sensor":
@@ -105,8 +104,6 @@ def control(name, template, harness, model, level, key):
             out["sensors"] = card["claims"]["sensor_counts"].get(scenario)
             out["scorecard"] = {k: card["records"][0].get(k) for k in SCORES}
         return dict(out, held=held(name, out))
-    finally:
-        series.discard(vm)
 
 
 def held(name, out):

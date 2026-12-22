@@ -111,17 +111,12 @@ def main():
     parser.add_argument("--live", metavar="MODEL:LEVEL")
     args = parser.parse_args()
     big, out = f"{args.template}-big", []
-    try:
-        settings = [part for item in SIZE.items() for part in ("-c", "=".join(item))]
-        series._sh("incus", "copy", f"local:{args.template}", f"local:{big}", *settings)
-        series.launch(big, VM, args.harness)
+    settings = [part for item in SIZE.items() for part in ("-c", "=".join(item))]
+    with series.copied(args.template, big, *settings), series.run_vm(big, VM, args.harness):
         measure(args.harness, 1, None, "warm")  # the first session also loads files that later ones find in memory
         for count in args.sessions:
             out.append(measure(args.harness, count, args.live, str(count)))
             print(json.dumps(out[-1]), file=sys.stderr, flush=True)
-    finally:
-        series.discard(VM)
-        series._sh("incus", "delete", f"local:{big}", check=False)
     print(json.dumps(dict(harness=args.harness, live=args.live, vm=SIZE, runs=out), indent=1))
 
 
