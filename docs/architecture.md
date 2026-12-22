@@ -4,6 +4,8 @@
 
 ![AI Agent Sandbox — The Invisible Box Architecture](images/01-invisible-box-architecture.jpg)
 
+*Design picture, AI-generated. It also shows parts that were never built or are frozen, such as PostgreSQL, the Kubernetes sidecar and OTel/SIEM, and two figures that were not measured: `0.4ms` for the check before the key and `<100ms` for revocation. Measured, the check takes about 1 ms with runc and about 45 ms with gVisor ([data](results/attest-latency-2026-12-17.md)).*
+
 ---
 
 ## 1. Core Architectural Invariants
@@ -101,12 +103,12 @@ Pi (coder) <-> Gateway <-> model.sock <-> adapter <== pipes ==> client <-> Radia
 
 #### Trust assumptions and proposed next steps
 
-The current scope is small synthetic fixtures in an operator-prepared VM without a network device. NIC-less is not channel-less: any VM process can open a vsock connection to the host's Incus listener. Without the agent's root-only certificate, incusd answers 401, and the guest API socket is root-only ([follow-up](results/live-round-2026-12-18.md#the-outer-boundary-needs-root)). Inside gVisor the seccomp profile refuses `AF_VSOCK`. The launcher trusts the Incus guest agent, deployed control plane and operator checks in the [runbook](testing.md#reproduce-the-pi-and-qwen4-experiment). The admission check establishes the instance's lifecycle and devices, not the guest's contents. The same account can use the provider credential and has [Incus administrative access](https://linuxcontainers.org/incus/docs/stable-6.0/explanation/security/). The latter requires root-level trust ([P2.8](ROADMAP.md)).
+The current scope is small synthetic fixtures in an operator-prepared VM without a network device. NIC-less is not channel-less: any VM process can open a vsock connection to the host's Incus listener. Without the agent's root-only certificate, incusd answers 401, and the guest API socket is root-only ([follow-up](results/live-round-2026-12-18.md#the-outer-boundary-needs-root)). Inside gVisor the seccomp profile refuses `AF_VSOCK`. The launcher trusts the Incus guest agent, deployed control plane and operator checks in the [runbook](testing.md#reproduce-the-pi-and-qwen4-experiment). The admission check establishes the instance's lifecycle and devices, not the guest's contents. The same account can use the provider credential and has [Incus administrative access](https://linuxcontainers.org/incus/docs/stable-6.0/explanation/security/). The latter requires root-level trust ([C3](ROADMAP.md#open-work)).
 
 | Before widening the scope | Proposed design and acceptance check |
 |---|---|
 | Separate host privileges | Keep VM management with a small launcher that never receives the API key. Give an unprivileged model client only the session pipes and a scoped provider credential. Verify that the client cannot manage Incus and that the guest never receives the credential. |
-| Check each session | **Partly done.** The client admits only a running ephemeral VM with a root disk and masked devices. Still open: an approved build from a golden snapshot ([P2.8](ROADMAP.md)) and recording the barrier decision against the request ID. |
+| Check each session | **Partly done.** The client admits only a running ephemeral VM with a root disk and masked devices. Still open: an approved build from a golden snapshot ([C5](ROADMAP.md#open-work)) and recording the barrier decision against the request ID. |
 | Check failure handling | **Partly done ([2026-12-18](results/live-round-2026-12-18.md#failure-handling)).** A live sensor outage refused every later request before dispatch, and the host saw no further POST. After an interrupted host session the guest control plane dies without teardown, and the sandbox runs until its PID 1 bound (`L3`). A provider stream cut mid-response ends the session the same way. The host keeps its ledger and settles it against the model service's own counters, which record the cut call's tokens ([follow-up](results/live-round-2026-12-18.md#a-provider-stream-cut-mid-response)). Treat any unsettled session as an incomplete experiment and withhold the result from release. |
 | Agree on data handling | Limit allowed source material, control prompt logging and retention at the model service, and verify that the evidence contains only permitted metadata. Review these limits before introducing project code or a workplace AIMO endpoint. |
 

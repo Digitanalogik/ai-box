@@ -5,41 +5,47 @@ description: >-
   a feature worktree slice (feat/<slice>) for cross-model review and owner merge.
 ---
 
-# Slice Handoff Checklist
+# Handoff of a slice
 
-Execute these steps before handing off any `feat/<slice>` worktree to the reviewer and owner (Tatu):
+## 1. Is it clean?
 
-## 1. Scope & Cleanliness Verification
 ```bash
 git branch --show-current
 git status --short --branch
 git diff --stat master..HEAD
 git diff --check master..HEAD
 ```
-- Confirm every modified path belongs to your assigned scope and touches **zero frozen Stage-2 paths** (`k8s/`, `gateway/stage2.py`, `gateway/postgres_store.py`, `gateway/auth_sidecar.py`, `gateway/token_review.py`).
-- Note net product diff LOC (no hard cap, but justify scope if `> 500 LOC` net product code per `AGENTS.md` §4 #2).
-- Confirm zero untracked temp files, `.sqlite`/`.db` artifacts, secrets, or personal host paths are staged.
-- Confirm linear commit history on `feat/<slice>` (no merge commits).
 
-## 2. Local Automated Verification
-- Run `make check` (all Tier-1 unit, contract, worktree, and link tests + HTML roadmap build must pass, typically in about 5 seconds).
-- Run your slice's dedicated test module(s) with `-v`.
-- Execute and paste output from at least one concise (`<=50 LOC`) **unmocked** cross-module smoke test (or `make test-docker` / live VM command) for runtime/gateway/export/runner slices. Say `"not run"` for anything not executed.
+- Every changed path is in the brief, and none is frozen (`AGENTS.md` §4 #1).
+- No temporary files, `.sqlite`/`.db` files, secrets or personal host paths.
+- The history is linear, without merge commits.
 
-## 3. Handoff Report Template
-After publication, look up the feature branch push for the reported HEAD per [Offline contracts](../../../AGENTS.md#offline-contracts). Update the local review handoff when the run finishes.
+## 2. Does it work?
 
-Output this concise summary (do not paste raw logs or secrets):
+- `make check` passes.
+- The tests of the part pass with `-v`.
+- Runtime, gateway, export or runner code: a short (`<=50 LOC`) unmocked test across modules, `make test-docker` or a live VM command. Write "not run" for everything that did not run.
+- Every new guard and negative test has failed once: break on purpose what it protects, and name the break in the report.
+- After a deletion, `python3 -B -m tools.covered master` finds no line that has lost its last test.
 
-- **Slice & Task ID:** M3 row in `docs/ROADMAP.md` §5.6 and branch
-- **Live Run Unblocked:** name the harness, native API, scenario and pilot or tagged run. Separate observed results from planned runs.
-- **Author Agent:** e.g. `Antigravity (Gemini 4 Neon)`
-- **HEAD Commit:** full 40-char SHA
-- **Flaws / Audit IDs Closed:** e.g. `CBN-03, FBL-04`
-- **Files Changed:** brief bullet list with net LOC (justify scope if `> 500 LOC` net product code)
-- **Verification Executed:** exact commands + test counts + unmocked proof output (or `"not run"`)
-- **Peer review** — reviewer and verdict or pending
-- **GitHub Actions** — branch, full SHA, run URL, status and conclusion, or pending with reason if unpublished or unavailable
-- **Security Invariants Checked:** list verified `I1`–`I10` items and negative tests added
-- **Deferred / Open Risks:** anything explicitly outside this slice's scope
-- **Recommended Next Reviewer:** single cross-model peer (`Author != Reviewer`, 2-agent default loop)
+## 3. Is it easy to find?
+
+- The guides describe the new state. New evidence is in `docs/results/` with an entry in its `README.md`.
+- A live study names the client's version and API, the sampling that really applied, the reuse of the cache, the limits, and the stage at which a run failed.
+- What the next slice needs to know is in `docs/LESSONS.md`, in two sentences.
+
+## 4. Report
+
+Short, without raw logs or secrets. After a push, look up the CI run for this commit as described in [Offline contracts](../../../AGENTS.md#offline-contracts) and update the report when it ends.
+
+- **Slice:** roadmap row and branch, and the findings it closes
+- **Author:** tool and model
+- **Commit:** full SHA
+- **What it does, and which live run it makes possible.** Keep observed and planned apart.
+- **Files:** with net lines. Explain the scope above 500 net lines of product code.
+- **Checks:** exact commands, numbers, and the unmocked output or "not run"
+- **Review:** the kind it needs (check or attack), reviewer and verdict, or pending
+- **CI:** branch, full SHA, run URL, status and conclusion, or pending with the reason
+- **Invariants:** which of `I1`–`I10` it touches, and the negative tests for them
+- **Open risks**
+- **Next reviewer:** one other model

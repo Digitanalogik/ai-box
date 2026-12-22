@@ -9,7 +9,7 @@
 | Työaseman Docker | Vain vaarattomat referenssikokeet | Suora paikallisen mallin reitti vaatii vain paikallisosoitteessa kuuntelevan palvelun. Oikeat kolmannen osapuolen agentit ajetaan eristetyssä VM:ssä. |
 | LAN-eristetty Incus KVM | Pi + Qwen3-4B toteutettu päähaarassa | Ensimmäinen oikea ajo on dokumentoitu. Vienti vaatii erillisen hyväksynnän. |
 | Sama VM-raja ja työaseman Qwen4 | P2.1 katselmoitu ja yhdistetty päähaaraan 17.12.2026. [Live-kierros 18.12.2026](../results/live-round-2026-12-18.md) verkkokortittomassa VM:ssä: 9/9 tehtävää, 54 täsmättyä kutsua. | Ajokohtainen välitys on tarkoitettu synteettiselle testiaineistolle. |
-| Tuotanto ja jaettu klusteri | Ei hyväksytty. Stage 2 jäädytetty. | [Työjonon §5.4](../ROADMAP.md) ehdot ja tämän yhteenvedon §5 ovat vielä avoinna. |
+| Tuotanto ja jaettu klusteri | Ei hyväksytty. Stage 2 jäädytetty. | [Työjonon](../ROADMAP.md#open-work) rivi M4.3 ja tämän yhteenvedon §5 ovat vielä avoinna. |
 
 ## 2. Mitä mittaukset osoittavat? (I10)
 
@@ -45,7 +45,7 @@ Kaikissa Qwen4-tuloksissa `runtime_verified=false`, `release_gate_opened=false` 
 
 ## 4. P1:n tila ja P2.1:n jäljellä olevat rajat
 
-[P1.1–P1.5](../ROADMAP.md) yhdistettiin muutoksessa `8871259`. Korjaukset koskivat tapahtumajonon järjestysnumeroita, vertailutestejä, paikallisen palvelun kuunteluosoitetta, ennen lähetystä tehtävää valvontatarkistusta, riskimuutosten tunnistusta ja tehtävän välittämistä agentille.
+[P1.1–P1.5](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md) yhdistettiin muutoksessa `8871259`. Korjaukset koskivat tapahtumajonon järjestysnumeroita, vertailutestejä, paikallisen palvelun kuunteluosoitetta, ennen lähetystä tehtävää valvontatarkistusta, riskimuutosten tunnistusta ja tehtävän välittämistä agentille.
 
 - **Yhteys isäntään.** [Välittäjä](../architecture.md#host-inference-for-an-offline-pi-run) ei avaa uutta TCP-porttia työasemalla. Se välittää tarkistetun pyynnön sisällön työaseman mallille. DLP tunnistaa vain sille tunnetut muodot. VM:n ohjausohjelmistoon ja isännän Incus-hallintaoikeuksilla toimivaan asiakkaaseen luotetaan. Istunnon lopun täsmäytys ei vahvista etukäteen yksittäisen kutsun valvontapäätöstä.
 - **Kuunteluosoite.** [Radiancen havaittu kuunteluosoite](../testing.md#host-inference-probe) oli `0.0.0.0:8000` aiemman LibreChat-käytön vuoksi. VM:n tarkistus näkee vain VM:n omat kuuntelijat. Isännän rajaus on erillinen jatkotoimi. Lähiverkosta saavutettavuutta ei testattu.

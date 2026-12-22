@@ -40,14 +40,14 @@ gateway, `I1`), and `OPENAI_MODEL=coder` (logical alias only). The registry sets
 `<HARNESS>_AUTO_UPDATE_DISABLED=1` and `SANDBOX_DISABLE_WEB_FETCH=1` by
 convention. Check each CLI's actual controls and observed connections (`D10`).
 
-`registry.py` is the single source of truth: `get(harness_id)` / `all_specs()`
-return deep-copied deterministic launch specs (image, entrypoint, env,
-`protocol`, `runtime_verified=False` per `I10`), and
-`build_runtime_env(...)` validates the runtime env fail-closed (`I5`):
-http/https base URL without credentials/query/fragment, platform virtual key
-shape, and the exact `coder` model alias. Harness ids double as fixed
-directory names, so ids with traversal or control characters are rejected
-up front (`I8`).
+`registry.py` holds the launch data. `get(harness_id)` returns a copy: image,
+entrypoint, env, `protocol`, and `runtime_verified=False` (`I10`). Harness ids
+double as fixed directory names, so ids with traversal or control characters
+are rejected up front (`I8`). The runner checks the address of the model
+service with `_validate_base_url`: http or https, without credentials, query or
+fragment. In the container, `launcher.py` checks the gateway's address the same
+way, the shape of the platform key, and the exact model alias `coder` (`I5`).
+`all_specs()` and `build_runtime_env()` are used only by tests and go with P2.5.
 
 ## 2. Launcher & Trust Boundary (`I1`, `I2`)
 

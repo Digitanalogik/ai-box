@@ -4,96 +4,67 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>AI Agent Sandbox · Meta Roadmap</title>
+<title>AI Box · Open work</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#142e40;background:#f2f5f7;font:16px/1.53 system-ui,sans-serif}
-header{background:#0b1220;color:#fff;padding:22px max(calc((100vw - 1180px)/2),5vw)}
-main{width:min(90%,1180px);margin:25px auto}h1{font-size:clamp(23px,3vw,34px);line-height:1.12;margin:7px 0 11px;letter-spacing:-.7px}h2{font-size:clamp(21px,2.2vw,29px);line-height:1.24;letter-spacing:-.6px;margin:17px 0}h3{font-size:16px;margin:26px 0 7px}
-p{margin:6px 0 15px}header p{font-size:15px;color:#cbd9e6;margin:0}header small{font-weight:700;color:#67e8f9;letter-spacing:1.6px;font-size:12px}
-a{color:#006454}nav,.bar,.flow,.refs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav{margin-bottom:13px}
-button,input,select{font:inherit;border:1px solid #becdd6;border-radius:8px;background:white;color:#163750;padding:9px 14px;cursor:pointer}
-input{cursor:text;flex:1;min-width:170px}button:hover,a:hover{background:#e2f5ef;color:#075b50}button[aria-pressed=true]{background:#006b5c;color:white;border-color:#006b5c}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #b67300;outline-offset:2px}
-.bar{margin-bottom:12px}.bar input{width:100%}.flow a,.refs a{border:1px solid #bfd4d3;background:#f4faf9;border-radius:7px;padding:4px 9px;text-decoration:none;font-size:14px;font-weight:650}.flow a:hover,.refs a:hover{background:#c9ece5}.flow{font-size:14px;margin:0 0 19px}
-.grid{display:grid;grid-template-columns: minmax(290px, .92fr) minmax(300px,1.3fr);gap:20px;align-items:start}
-article,section{background:white;border:1px solid #d5e0e5;border-radius:13px;overflow:hidden}article{padding:clamp(20px,3vw,37px)}
-#count{padding:10px 16px;background:#e6edf2;font-size:13px;font-weight:650}#list{max-height:58vh;overflow-y:auto}
-#list a{display:block;color:#193448;text-decoration:none;border-bottom:1px solid #e3eaee;padding:12px 16px;overflow-wrap:anywhere;line-height:1.4}
-#list a[aria-current=true]{border-left:4px solid #008372;padding-left:12px;background:#e1f4ef}
-#list small,.minor{display:block;color:#4e6679;font-size:13px;margin-top:3px}b{color:#076d60}article{overflow-wrap:anywhere}article p{max-width:65ch}
-.badge{font-size:13px;display:inline-block;background:#e1edf6;padding:4px 8px;border-radius:6px;font-weight:650}.warn{color:#8e350c;background:#ffebdb}.ok{background:#ddf4e7;color:#106643}.next{background:#e0f2fe;color:#075985}
-footer{color:#536979;font-size:13px;margin:20px 0}#detail:empty{display:none}
-@media (max-width:760px){.grid{grid-template-columns:1fr;gap:12px}#list{max-height:26vh}nav button{font-size:14px;padding:8px 9px}.bar input{min-width:100%}select{max-width:60%}main{margin:16px auto}header{padding-top:18px}}
+*{box-sizing:border-box}body{margin:0;color:#142e40;background:#f2f5f7;font:16px/1.5 system-ui,sans-serif}
+header{background:#0b1220;color:#fff;padding:20px max(calc((100vw - 1080px)/2),5vw)}h1{font-size:28px;margin:0 0 4px}header p{margin:0;color:#cbd9e6;font-size:15px}
+main{width:min(90%,1080px);margin:22px auto}h2{font-size:18px;margin:26px 0 8px}h2 small{color:#4e6679;font-weight:400}
+input{font:inherit;width:100%;border:1px solid #becdd6;border-radius:8px;padding:9px 14px}input:focus-visible,a:focus-visible{outline:3px solid #b67300;outline-offset:2px}
+article{background:#fff;border:1px solid #d5e0e5;border-radius:10px;padding:14px 18px;margin:8px 0;overflow-wrap:anywhere}article:target{border-color:#008372;box-shadow:0 0 0 2px #008372}
+a{color:#006454}h3{font-size:16px;margin:0 0 4px}h3 a:first-child{text-decoration:none;margin-right:4px}p{margin:0;max-width:80ch}code{font-size:.92em}
+.meta{color:#4e6679;font-size:14px;margin-top:6px}footer{color:#536979;font-size:13px;margin:24px 0}
 </style></head>
-<body><header><small>AI AGENT SANDBOX　 /　 UNIFIED META ROADMAP　 /　 POC V1</small>
-<h1>The Invisible Box — Meta Roadmap</h1>
-<p>The M0–M4 plan from docs/ROADMAP.md. IDs such as D25 or 1.2 refer to Phase-0 tables kept in the ai-box-dev repository.</p>
-</header><main><noscript>Open docs/ROADMAP.md directly in Markdown. This interactive view requires local JavaScript.</noscript>
-<div class="flow">Milestones <a href="#M0.1">M0 · Clean Slate</a> → <a href="#M1.1">M1 · Workstation Sandbox</a> → <a href="#M2.1">M2 · Incus KVM / runsc</a> → <a href="#M3.1">M3 · Harness Benchmarks</a> → <a href="#M4.1">M4 · Corporate K8s</a></div>
-<nav id="tabs" aria-label="Views"></nav>
-<div class="bar"><input type="search" id="query" aria-label="Search" placeholder="Search by ID, flaw, or keyword"><select id="state" aria-label="Status"></select><select id="phase" aria-label="Phase or Milestone"></select><button id="clear" type="button">Clear</button></div>
-<div class="grid"><section><div id="count" role="status"></div><div id="list"></div></section><article id="detail" aria-live="polite"></article></div>
-<footer>Generated from docs/ROADMAP.md via <code>make backlog</code>. Edit the Markdown source table directly.</footer>
+<body><header><h1>AI Box · Open work</h1><p>From docs/ROADMAP.md. Inside each group the first row comes first.</p></header>
+<main><noscript>This view needs JavaScript. Read docs/ROADMAP.md instead.</noscript>
+<input type="search" id="query" aria-label="Search" placeholder="Search by ID or word">
+<div id="groups"></div>
+<p id="none" hidden>Nothing found.</p>
+<footer>Built by <code>make backlog</code>. Edit the table in docs/ROADMAP.md.</footer>
 </main>
 <script type="application/json" id="data">@@DATA@@</script>
 <script>
 "use strict";
-const pages=JSON.parse(document.getElementById("data").textContent);
-const $=id=>document.getElementById(id);
-const all=new Map(), nav=$("tabs"), list=$("list"), detail=$("detail"), q=$("query"), state=$("state"), phase=$("phase");
-let page="Roadmap M0–M4", selected="M1.1";
-const make=(tag,txt,cls="")=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
-for(const [key,items] of Object.entries(pages)){
- for(const item of items)all.set(item.id,{...item,page:key});
- const b=make("button",key+"  "+items.length);b.dataset.tab=key;b.onclick=()=>go(items[0].id);nav.append(b);
-}
-function fillFilters(){
- state.replaceChildren(new Option("All statuses",""));
- phase.replaceChildren(new Option("All groups",""));
- if(page==="Roadmap M0–M4"){
-  for(const name of new Set(pages[page].map(r=>r.badge)))state.add(new Option(name,name));
-  for(const m of new Set(pages[page].map(r=>r.id.split(".")[0])))phase.add(new Option(m,m));
- }else if(page==="Työt"){
-  for(const name of new Set(pages[page].map(r=>r.badge)))state.add(new Option(name,name));
-  for(let i=0;i<7;i++)phase.add(new Option("Vaihe "+i,String(i)));
+const items=JSON.parse(document.getElementById("data").textContent), ids=new Set(items.map(i=>i.id));
+const query=document.getElementById("query"), none=document.getElementById("none");
+const source="https://github.com/Digitanalogik/ai-box/blob/master/docs/ROADMAP.md";
+const make=(tag,...parts)=>{const el=document.createElement(tag);el.append(...parts);return el};
+const link=(text,to)=>{const a=make("a",text);a.href=to;return a};
+// The Markdown of a cell: `code`, [text](target), and the ID of a row, which becomes a link to it.
+const show=text=>text.split(/(`[^`]+`|\[[^\]]+\]\([^)]+\)|\b[MPC]\d+(?:\.\d+)?\b)/).map((part,n)=>{
+ if(n%2===0)return part;
+ if(part[0]==="`")return make("code",part.slice(1,-1));
+ if(part[0]!=="[")return ids.has(part)?link(part,"#"+part):part;
+ const [,name,target]=part.match(/^\[(.+)\]\((.+)\)$/);
+ return link(name.replaceAll("`",""),new URL(target,source));
+});
+const rows=items.map(item=>{
+ const el=make("article",make("h3",link(item.id,"#"+item.id)," ",...show(item.title)),
+  make("p","Done when: ",...show(item.done)),make("p","Size "+item.size+" · ",...show(item.refs)));
+ el.id=item.id;el.lastChild.className="meta";
+ return {el,when:item.when,text:Object.values(item).join(" ").toLowerCase()};
+});
+const groups=[...new Set(items.map(i=>i.when))].map(when=>{
+ const mine=rows.filter(r=>r.when===when), count=make("small");
+ return {mine,count,el:make("section",make("h2",when+" ",count),...mine.map(r=>r.el))};
+});
+document.getElementById("groups").append(...groups.map(g=>g.el));
+// The search only hides rows. Every link keeps its target, and the row that was opened stays marked.
+function search(){
+ const words=query.value.trim().toLowerCase();
+ for(const {mine,count,el} of groups){
+  for(const row of mine)row.el.hidden=!row.text.includes(words);
+  const left=mine.filter(row=>!row.el.hidden).length;
+  count.textContent=left;el.hidden=!left;
  }
+ none.hidden=rows.some(row=>!row.el.hidden);
 }
-function badgeClass(b){
- if(b==="Estynyt")return "warn";
- if(b==="Valmis"||b==="Done")return "ok";
- if(b==="Next")return "next";
- return "";
+// Before the browser jumps to a hidden row, the search is cleared.
+function reveal(id){
+ const row=ids.has(id)?document.getElementById(id):null;
+ if(row?.hidden){query.value="";search()}
+ return row;
 }
-function describe(item){
- detail.replaceChildren();
- if(!item){detail.append(make("p","No matching items. Adjust search or clear filters."));return}
- const badge=make("span",item.id+"  ·  "+item.badge,"badge "+badgeClass(item.badge));
- const heading=page==="Roadmap M0–M4"?"Fixes & Acceptance Gate":page==="Työt"?"Hyväksymisehto tai näyttö":page==="Kokeet"?"Mitä pitää todentaa?":"Valittu ratkaisu";
- detail.append(badge,make("h2",item.title),make("div",item.meta,"minor"),make("h3",heading),make("p",item.detail.replaceAll(String.fromCharCode(96),"")));
- if(item.note)detail.append(make("h3","Peruste tai koeehto"),make("p",item.note));
- const refs=make("div","","refs");
- for(const id of item.refs){
-  const target=all.get(id);
-  const a=make("a",id);
-  if(target){a.href="#"+id;a.title=target.title;a.setAttribute("aria-label",id+" "+target.title)}
-  refs.append(a);
- }
- if(item.refs.length)detail.append(make("h3","Related items"),refs);
-}
-function draw(scroll=false){
- for(const b of nav.children)b.setAttribute("aria-pressed",String(page===b.dataset.tab));
- state.hidden=phase.hidden=!(page==="Roadmap M0–M4"||page==="Työt");
- const filter=q.value.trim().toLocaleLowerCase("fi");
- const items=pages[page].filter(r=>(!state.value||state.value===r.badge)&&(!phase.value||r.id.split(".")[0]===phase.value)&&Object.values(r).join(" ").toLocaleLowerCase("fi").includes(filter));
- const current=items.find(r=>r.id===selected)||items[0];
- $("count").textContent=page+"  ·  "+items.length+" / "+pages[page].length;
- list.replaceChildren();let focus;
- for(const r of items){const a=make("a","");a.href="#"+r.id;a.append(make("b",r.id+"　"),document.createTextNode(r.title),make("small",r.badge+"  ·  "+r.meta));if(r===current){a.setAttribute("aria-current","true");focus=a}list.append(a)}
- describe(current);
- if(scroll&&focus)list.scrollTop=Math.max(0,focus.offsetTop-list.firstElementChild.offsetTop-45);
-}
-function reset(){q.value=state.value=phase.value=""}
-function load(){selected=location.hash.slice(1);if(!all.has(selected))selected="M1.1";const nextPage=all.get(selected).page;const changed=nextPage!==page;page=nextPage;if(changed||!state.options.length)fillFilters();reset();draw(true)}
-function go(id){if(location.hash==="#"+id)load();else location.hash=id}
-document.addEventListener("click",e=>{const a=e.target.closest("a");if(a&&a.hash===location.hash){e.preventDefault();load()}});
-q.oninput=state.onchange=phase.onchange=()=>draw();$("clear").onclick=()=>{reset();draw(true)};window.addEventListener("hashchange",load);fillFilters();load();
+document.onclick=e=>{const a=e.target.closest("a");if(a&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)reveal(a.getAttribute("href").slice(1))};
+window.onhashchange=()=>reveal(location.hash.slice(1))?.scrollIntoView();
+query.oninput=search;search();window.onhashchange();
 </script></body></html>
