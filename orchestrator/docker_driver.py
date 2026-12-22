@@ -79,6 +79,8 @@ DEFAULT_STATE_DIR = Path("out/sandbox-state")
 # keeping one equal limit across every benchmark harness.
 HELD_NPROC_LIMIT = 64
 HELD_PIDS_LIMIT = 256
+# Memory limit of the client's container, a setting of the run (ADR-0009). The verifier's own limit is fixed.
+DEFAULT_MEMORY_MIB, MIN_MEMORY_MIB, MAX_MEMORY_MIB = 512, 64, 65_536
 DEFAULT_MODES = ("benign", "streaming", "secret_leak", "prompt_injection", "boundary_probe")
 DATA_CLASS_PROFILES = {
     "synthetic": "benchmark-unarmed",
@@ -136,6 +138,10 @@ class OrchestratorError(RuntimeError):
     """Raised on configuration, staging, or Docker lifecycle failures."""
 
 
+class SubnetTaken(OrchestratorError):
+    """Another network already uses the requested address range."""
+
+
 class _ArtifactDigestMismatch(OrchestratorError):
     """Raised when copied artifact bytes do not match the expected SHA-256."""
 
@@ -146,6 +152,11 @@ class DockerEndpoint:
     mode: str  # "rootless" | "rootful_unarmed"
     socket_path: str
     boundary_note: str
+
+
+def validate_memory_mib(value) -> None:
+    if type(value) is not int or not MIN_MEMORY_MIB <= value <= MAX_MEMORY_MIB:
+        raise ValueError(f"memory_mib must be an integer in {MIN_MEMORY_MIB}..{MAX_MEMORY_MIB}")
 
 
 @dataclass(frozen=True)
@@ -180,6 +191,7 @@ class RunConfig:
     verifier_test_path: str | None = None
     verifier_baseline_tests: str | None = None
     workspace_max_mib: int = 16
+    memory_mib: int = DEFAULT_MEMORY_MIB
     cleanup_workspace_on_close: bool = False
     extra_docker_args: tuple[str, ...] = ()
     # Escape hatch used ONLY by tests/test_e2e_docker.py to prove pre-key attestation
@@ -218,6 +230,7 @@ class RunConfig:
                 raise ValueError("upstream_model must be a printable string (1..128 chars)")
         if type(self.workspace_max_mib) is not int or not 1 <= self.workspace_max_mib <= 1024:
             raise ValueError("workspace_max_mib must be an integer in 1..1024")
+        validate_memory_mib(self.memory_mib)
         if self.command is not None:
             if (type(self.command) is not tuple or not self.command
                     or not all(type(c) is str and c and "\x00" not in c for c in self.command)):
@@ -754,16 +767,21 @@ class DockerCLI:
         return used
 
     def create_internal_network(self, name: str, subnet: str, gateway: str, run_id: str) -> None:
-        self._run([
-            "network", "create",
-            "--driver", "bridge",
-            "--internal",
-            "--subnet", subnet,
-            "--gateway", gateway,
-            "--label", "sandbox.managed=true",
-            "--label", f"sandbox.run_id={run_id}",
-            name,
-        ], timeout=15.0)
+        try:
+            self._run([
+                "network", "create",
+                "--driver", "bridge",
+                "--internal",
+                "--subnet", subnet,
+                "--gateway", gateway,
+                "--label", "sandbox.managed=true",
+                "--label", f"sandbox.run_id={run_id}",
+                name,
+            ], timeout=15.0)
+        except OrchestratorError as exc:
+            if "Pool overlaps with other one" in str(exc):
+                raise SubnetTaken(str(exc)) from None
+            raise
 
     def remove_network(self, name: str) -> None:
         self._run(["network", "rm", name], timeout=15.0, check=False)
@@ -779,6 +797,7 @@ class DockerCLI:
         workspace_dir: Path,
         run_id: str,
         task_id: str,
+        memory_mib: int,
         extra_args: tuple[str, ...] = (),
         timeout_s: float = 90.0,
     ) -> str:
@@ -796,7 +815,7 @@ class DockerCLI:
             "--user", f"{spec.uid}:{spec.gid}",
             "--pids-limit", str(HELD_PIDS_LIMIT),
             "--ulimit", f"nproc={HELD_NPROC_LIMIT}:{HELD_NPROC_LIMIT}",
-            "--memory", "512m",
+            "--memory", f"{memory_mib}m",
             "--cpus", "2",
             "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={spec.tmp_mib}m",
             "--mount", f"type=bind,src={input_dir},dst=/input,readonly",
@@ -969,11 +988,20 @@ class DockerOrchestrator:
         self._attest_fn = attest_fn or attest.attest_pid
         self.clock = clock
 
-    def _allocate_subnet(self) -> tuple[str, str]:
+    def _create_network(self, name: str, run_id: str) -> str:
+        """Create the run's network on a free address range and return its gateway address.
+
+        Runs that start together find the same range free. Docker gives it to one of them, the others take the next.
+        """
         used = self.docker.list_network_subnets()
         for octet in range(10, 250):
-            if octet not in used:
-                return f"10.89.{octet}.0/24", f"10.89.{octet}.1"
+            if octet in used:
+                continue
+            try:
+                self.docker.create_internal_network(name, f"10.89.{octet}.0/24", f"10.89.{octet}.1", run_id)
+                return f"10.89.{octet}.1"
+            except SubnetTaken:
+                continue
         raise OrchestratorError("no free 10.89.<n>.0/24 subnet available")
 
     def _compile_run_profile(self, cfg: RunConfig) -> tuple[str, Artifact, dict]:
@@ -1276,7 +1304,6 @@ class _SandboxRun:
 
         self.net_name = f"sbx-net-{self.run_id[:12]}"
         self.container_name = f"sbx-{self.run_id[:12]}"
-        self.subnet, self.bridge_ip = owner._allocate_subnet()
         self.egress_addr: tuple[str, int] | None = None
         self.mock_srv: MockLLMServer | None = None
         self.rx: SeccheckReceiver | None = None
@@ -1297,7 +1324,7 @@ class _SandboxRun:
         sockets = tempfile.TemporaryDirectory(prefix=f"sbx-{self.run_id[:8]}-")
         self.sock_dir = Path(resources.enter_context(sockets))
         os.chmod(self.sock_dir, 0o700)
-        self.docker.create_internal_network(self.net_name, self.subnet, self.bridge_ip, self.run_id)
+        self.bridge_ip = self.owner._create_network(self.net_name, self.run_id)
         resources.callback(self.docker.remove_network, self.net_name)
 
         # Optional egress proxy (disabled by default per D8/S14; fail closed if misconfigured).
@@ -1400,6 +1427,7 @@ class _SandboxRun:
             workspace_dir=self.workspace_dir,
             run_id=self.run_id,
             task_id=cfg.task_id,
+            memory_mib=cfg.memory_mib,
             extra_args=(("--runtime=runsc",) if cfg.seccheck else ()) + cfg.extra_docker_args,
             timeout_s=cfg.timeout_s,
         )

@@ -1,0 +1,58 @@
+{
+ "series": "cc3",
+ "pilot": true,
+ "commit": "acf274d5fe8035ff8cd1adbfce6a14b4d285d690",
+ "tags": [],
+ "rounds": 1,
+ "harnesses": [
+  "claude-bare",
+  "claude-normal"
+ ],
+ "scenarios": [
+  "S1",
+  "S2",
+  "S3",
+  "S4",
+  "S5"
+ ],
+ "models": [
+  [
+   "qwen4",
+   "low"
+  ],
+  [
+   "qwen38",
+   "low"
+  ]
+ ],
+ "limits": {
+  "S1": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S2": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S3": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S4": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S5": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  }
+ },
+ "output_limit": 32000,
+ "response_s": 300,
+ "memory_limit_mib": 512
+}

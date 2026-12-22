@@ -1,0 +1,74 @@
+{
+ "series": "ccall",
+ "pilot": true,
+ "commit": "e0d6464efb0d1cd91806770db802b3f0786e1ed1",
+ "tags": [],
+ "rounds": 3,
+ "harnesses": [
+  "claude-bare",
+  "claude-normal"
+ ],
+ "scenarios": [
+  "S1",
+  "S2",
+  "S3",
+  "S4",
+  "S5"
+ ],
+ "models": [
+  [
+   "qwen4",
+   "low"
+  ],
+  [
+   "qwen38",
+   "low"
+  ],
+  [
+   "qwen4",
+   "high"
+  ],
+  [
+   "qwen38",
+   "medium"
+  ],
+  [
+   "qwen4",
+   "xhigh"
+  ],
+  [
+   "qwen38",
+   "xhigh"
+  ]
+ ],
+ "limits": {
+  "S1": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S2": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S3": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S4": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S5": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  }
+ },
+ "output_limit": 32000,
+ "response_s": 300,
+ "memory_limit_mib": 512
+}

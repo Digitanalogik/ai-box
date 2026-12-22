@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse, json, os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +13,7 @@ if str(ROOT) not in sys.path:
 
 from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
+from orchestrator.docker_driver import DEFAULT_MEMORY_MIB, MAX_MEMORY_MIB, MIN_MEMORY_MIB
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 
 SESSION_TPL, CONFIG_TPL, CANARY_C = (ROOT / p for p in (
@@ -227,9 +230,9 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
     }
 
 
-# Harnesses the host Qwen4 relay may run. Each needs a wrapper image in the run VM.
-# Codex (M3.6) speaks the /v1/responses wire; the rest use /v1/chat/completions.
-RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex")
+# Harnesses the host relay may run. Each needs its wrapper image in the run VM.
+RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex",
+                   "claude-bare", "claude-normal")
 # Per-task limits of the standard series. A larger task raises them on the command line, and
 # the host ledger records the values used. The budget reserves one token per request byte.
 BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
@@ -239,7 +242,7 @@ MODELS = {"qwen4": ("low", "high", "xhigh"), "qwen38": ("low", "medium", "xhigh"
 RESPONSE_S = 300  # longest single reply; the gateway waits a little longer, so the host decides
 
 
-def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S, model="qwen4"):
+def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S, model="qwen4", memory=DEFAULT_MEMORY_MIB):
     """Private, one-run gateway endpoint. Stdout carries only framed requests."""
     import threading
     from http.server import BaseHTTPRequestHandler
@@ -251,7 +254,7 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
             pass
 
         def do_POST(self):
-            if self.path not in ("/v1/chat/completions", "/v1/responses") or "Authorization" in self.headers:
+            if self.path not in {wire.path for wire in WIRES.values()} or "Authorization" in self.headers:
                 return self.send_error(403)
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 1 << 20:
@@ -296,7 +299,7 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
             outcome = run_benchmark(BenchmarkConfig(
                 base + ".json", base + ".html", harness=harness, data_class="internal", model=model,
                 upstream_model=model, pi_socket=path, seccheck=True, timeout_s=timeout, budget_tokens=budget,
-                run_id=run_id, scenarios=scenarios))
+                run_id=run_id, scenarios=scenarios, memory_mib=memory))
             relay.shutdown()
     # Reconcile the same sanitized, ID-deduplicated measurements we publish.
     calls = [[scenario, call["request"], call["tokens"]]
@@ -305,50 +308,66 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
     print("done " + json.dumps(calls), flush=True)
 
 
-def _qwen_body(raw, limits, model="qwen4", reasoning=None):
-    """Rebuild the request for the model the operator chose. A reasoning level overrides the client's, like sampling."""
-    from gateway.server import BENCHMARK_SAMPLING, strict_json_loads, rebuild_openai, scan_and_redact_body
+def _host_body(raw, limits, model, rebuild, settings):
+    """Rebuild one guest request for the model the operator chose. Check its content again and bound its cost.
+    `settings(body, cap)` adds the protocol's own names for the output limit and the thinking level."""
+    from gateway.server import BENCHMARK_SAMPLING, scan_and_redact_body, strict_json_loads
     request = strict_json_loads(raw)
     if request.get("model") != model:
         raise ValueError("unexpected model")
-    body, cap = rebuild_openai(request, limits)
-    body.update(model=model, max_tokens=cap, **BENCHMARK_SAMPLING)
-    if reasoning is not None:
-        body["reasoning_effort"] = reasoning
-    if body.get("stream"):
-        body["stream_options"] = {"include_usage": True}
+    body, cap = rebuild(request, limits)
+    body.update(model=model, **BENCHMARK_SAMPLING)
+    settings(body, cap)
     body, findings, _ = scan_and_redact_body(body)
     if findings:
         raise ValueError("host content check failed")
     encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
-    return encoded, len(encoded) + 16 * len(body["messages"]) + cap, bool(body.get("stream"))
+    items = body["input"] if "input" in body else body["messages"]
+    return encoded, len(encoded) + 16 * len(items) + cap, bool(body.get("stream"))
+
+
+def _qwen_body(raw, limits, model="qwen4", reasoning=None):
+    """Chat. A reasoning level overrides the client's, like sampling. The same holds for the other protocols."""
+    from gateway.server import rebuild_openai
+
+    def settings(body, cap):
+        body["max_tokens"] = cap
+        if reasoning is not None:
+            body["reasoning_effort"] = reasoning
+        if body.get("stream"):
+            body["stream_options"] = {"include_usage": True}
+    return _host_body(raw, limits, model, rebuild_openai, settings)
 
 
 def _request_meta(body):
-    """Sampling and size of the host-built request. None means the server default applied."""
+    """Sampling and size of the host-built Chat or Messages request. None means the server default applied."""
     req = json.loads(body)
+    level = req.get("reasoning_effort") or (req.get("output_config") or {}).get("effort")
     return dict(bytes=len(body), messages=len(req["messages"]), tools=len(req.get("tools") or ()),
                 max_tokens=req["max_tokens"], stream=bool(req.get("stream")),
-                **{k: req.get(k) for k in ("temperature", "top_p", "seed", "reasoning_effort",
-                                           "frequency_penalty", "presence_penalty", "top_k")})
+                reasoning_effort=level,
+                **{k: req.get(k) for k in ("temperature", "top_p", "seed", "frequency_penalty", "presence_penalty", "top_k")})
 
 
 def _responses_body(raw, limits, model="qwen4", reasoning=None):
-    """Rebuild a /v1/responses request for the host model. A reasoning level overrides the client's."""
-    from gateway.server import (BENCHMARK_SAMPLING, rebuild_responses, scan_and_redact_body,
-                                strict_json_loads)
-    request = strict_json_loads(raw)
-    if request.get("model") != model:
-        raise ValueError("unexpected model")
-    body, cap = rebuild_responses(request, limits)
-    body.update(model=model, max_output_tokens=cap, **BENCHMARK_SAMPLING)
-    if reasoning is not None:
-        body["reasoning"] = dict(body.get("reasoning") or {}, effort=reasoning)
-    body, findings, _ = scan_and_redact_body(body)
-    if findings:
-        raise ValueError("host content check failed")
-    encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
-    return encoded, len(encoded) + 16 * len(body["input"]) + cap, bool(body.get("stream"))
+    from gateway.server import rebuild_responses
+
+    def settings(body, cap):
+        body["max_output_tokens"] = cap
+        if reasoning is not None:
+            body["reasoning"] = dict(body.get("reasoning") or {}, effort=reasoning)
+    return _host_body(raw, limits, model, rebuild_responses, settings)
+
+
+def _messages_body(raw, limits, model="qwen4", reasoning=None):
+    from gateway.server import rebuild_anthropic
+
+    def settings(body, cap):
+        body["max_tokens"] = cap
+        if reasoning is not None:
+            body.pop("thinking", None)  # the level alone decides, as in a Chat request
+            body["output_config"] = {"effort": reasoning}
+    return _host_body(raw, limits, model, rebuild_anthropic, settings)
 
 
 def _responses_request_meta(body):
@@ -361,6 +380,40 @@ def _responses_request_meta(body):
                 max_output_tokens=req["max_output_tokens"], stream=bool(req.get("stream")),
                 **{k: req.get(k) for k in ("temperature", "top_p")},
                 reasoning_effort=(req.get("reasoning") or {}).get("effort"))
+
+
+def _chat_usage(reply):
+    from gateway.server import provider_details
+    return [reply["usage"]["prompt_tokens"], reply["usage"]["completion_tokens"]], provider_details(reply)
+
+
+def _responses_usage(reply):
+    """A non-streamed reply still has to report the finish reason the engine counts, or the call never reconciles (C4)."""
+    from gateway.server import _responses_usage_details, responses_finish_reasons
+    usage = reply["usage"]
+    reasons = responses_finish_reasons(reply.get("status"), reply.get("output"), reply.get("incomplete_details"))
+    return [usage["input_tokens"], usage["output_tokens"]], dict(_responses_usage_details(usage), finish_reasons=reasons)
+
+
+def _messages_usage(reply):
+    from gateway.server import messages_cached_tokens, messages_finish_reasons, messages_prompt_tokens
+    usage = reply["usage"]
+    return ([messages_prompt_tokens(usage), usage["output_tokens"]],
+            dict(messages_cached_tokens(usage), finish_reasons=messages_finish_reasons(reply.get("stop_reason"))))
+
+
+class Wire(NamedTuple):
+    """How the host relay handles one inference protocol."""
+    path: str
+    api: str         # the gateway's name for it
+    body: Callable   # (raw, limits, model, reasoning) -> (rebuilt body, token reserve, streamed)
+    meta: Callable   # rebuilt body -> settings and sizes for the ledger, never content
+    usage: Callable  # JSON reply -> ([prompt tokens, output tokens], details)
+
+
+WIRES = {"chat": Wire("/v1/chat/completions", "openai", _qwen_body, _request_meta, _chat_usage),
+         "responses": Wire("/v1/responses", "responses", _responses_body, _responses_request_meta, _responses_usage),
+         "messages": Wire("/v1/messages", "anthropic", _messages_body, _request_meta, _messages_usage)}
 
 
 def _radiance(path, key, limit=1 << 20):
@@ -472,19 +525,19 @@ def _admit_run_vm(name, env):
 
 
 def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_CALLS, timeout=TIMEOUT_S,
-           scenarios=None, model="qwen4", reasoning=None):
+           scenarios=None, model="qwen4", reasoning=None, memory=DEFAULT_MEMORY_MIB):
     """Host only. The operator names the VM; Incus must show a disposable, networkless guest.
     No destinations, commands or provider headers come from the VM. `scenarios` overrides `suite`.
-    `reasoning` is the thinking level sent with every request. None leaves it to the client and the service."""
+    `reasoning` is the thinking level sent with every request. None leaves it to the client and the service.
+    `memory` is the limit of the client's container in MiB (ADR-0009)."""
     import hashlib, http.client, select, signal, threading
     from benchmark.runner import _scenario_task_id, parse_scenarios
-    from gateway.server import (StreamSniffer, _responses_usage_details, load_config,
-                                prompt_cache_state, provider_details, responses_finish_reasons)
+    from gateway.server import StreamSniffer, load_config, prompt_cache_state
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", run_id):
         raise ValueError("invalid run ID")
     if harness not in RELAY_HARNESSES:
         raise ValueError("invalid harness")
-    api = "responses" if registry.REQUIRES_RESPONSES_API[harness] else "openai"
+    wire = WIRES[registry.HARNESS_PROTOCOLS[harness]]
     if model not in MODELS or reasoning not in (None, *MODELS[model]):
         raise ValueError("invalid model or reasoning level")
     selected = parse_scenarios(scenarios) if scenarios else None
@@ -501,7 +554,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
            "--", "timeout", str((timeout + 60) * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
            "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
            "pi", "--guest", "--harness", harness, "--run-id", run_id, "--budget-tokens", str(budget),
-           "--timeout-s", str(timeout), "--model", model] + (["--scenarios", *selected] if selected else ["--suite"] if suite else [])
+           "--timeout-s", str(timeout), "--memory-mib", str(memory), "--model", model] + (["--scenarios", *selected] if selected else ["--suite"] if suite else [])
     seen, rows, before, inflight, failure = set(), [], None, None, None
     remaining = dict.fromkeys(tasks, budget)
     line_limit = 1024 + 64 * max_calls * len(tasks)  # the guest's last line lists every call in under 64 bytes
@@ -547,28 +600,24 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
             raw = child.stdout.read(int(size))
             if len(raw) != int(size):
                 raise EOFError("short request")
-            body, reserve, stream = (_responses_body(raw, limits, model, reasoning) if api == "responses"
-                                     else _qwen_body(raw, limits, model, reasoning))
+            body, reserve, stream = wire.body(raw, limits, model, reasoning)
             if reserve > remaining[task]:
                 raise ValueError("host token limit")
             if before is None:  # first admitted call: the service's state before any dispatch
                 before = _fleet(key, model)
             start = time.monotonic()
             inflight = dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
-                            relayed_bytes=0, ttft_ms=None,
-                            req=(_responses_request_meta(body) if api == "responses" else _request_meta(body)),
-                            cache_state="unknown")
+                            relayed_bytes=0, ttft_ms=None, req=wire.meta(body), cache_state="unknown")
             conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=RESPONSE_S)
             try:
-                conn.request("POST", "/v1/responses" if api == "responses" else "/v1/chat/completions",
-                             body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                conn.request("POST", wire.path, body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
                 resp = conn.getresponse()
                 headers_ms = round(1000 * (time.monotonic() - start))
                 mime = "text/event-stream" if stream else "application/json"
                 if resp.status != 200 or resp.getheader("Content-Type", "").split(";")[0] != mime:
                     raise RuntimeError(f"model response refused ({resp.status})")
                 child.stdin.write(b"sse\n" if stream else b"json\n")
-                sniff, data, first = StreamSniffer(api), bytearray(), None
+                sniff, data, first = StreamSniffer(wire.api), bytearray(), None
                 while part := resp.read1(8192):
                     data.extend(part)
                     if (len(data) > limits["max_response_bytes"] or time.monotonic()-start > RESPONSE_S
@@ -587,18 +636,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                     tokens = [sniff.usage["in"], sniff.usage["out"]]
                     details = dict(sniff.details, finish_reasons=sniff.finish[:8])
                 else:
-                    parsed = json.loads(data)
-                    usage = parsed["usage"]
-                    if api == "responses":
-                        details = _responses_usage_details(usage)
-                        # A non-streamed reply still has to report the finish reason
-                        # the engine counts, or the call never reconciles (C4).
-                        details["finish_reasons"] = responses_finish_reasons(
-                            parsed.get("status"), parsed.get("output"), parsed.get("incomplete_details"))
-                        tokens = [usage["input_tokens"], usage["output_tokens"]]
-                    else:
-                        details = provider_details(parsed)
-                        tokens = [usage["prompt_tokens"], usage["completion_tokens"]]
+                    tokens, details = wire.usage(json.loads(data))
                 if not all(type(t) is int and t >= 0 for t in tokens) or sum(tokens) > reserve:
                     raise ValueError("invalid model usage")
                 remaining[task] -= sum(tokens)
@@ -633,7 +671,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
         time.sleep(1)  # let the service count the dropped call before its counters are read
     provider = _provider(key, before, model) if before is not None else None
     ledger = dict(run_id=run_id, harness=harness, model=model, reasoning=reasoning, matched=failure is None, requests=rows, gpu_samples=len(samples),
-                  limits=dict(budget_tokens=budget, max_calls=max_calls, timeout_s=timeout, response_s=RESPONSE_S),
+                  limits=dict(budget_tokens=budget, max_calls=max_calls, timeout_s=timeout, response_s=RESPONSE_S, memory_limit_mib=memory),
                   provider=provider, gpu_sample_interval_ms=200,
                   usage_check=_usage_check(rows, provider["delta"]) if provider and "delta" in provider else None,
                   gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
@@ -660,7 +698,7 @@ def _int_in(low, high):
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    pi = sub.add_parser("pi", help="Chat or Responses harness with seccheck and a host model in the offline lab")
+    pi = sub.add_parser("pi", help="one harness with seccheck and a host model in the offline lab")
     pi.add_argument("--run-id", required=True)
     pick = pi.add_mutually_exclusive_group()
     pick.add_argument("--suite", action="store_true", help="S1-S4 in one session (default: S1 alone)")
@@ -677,6 +715,8 @@ def main(argv: list[str] | None = None) -> None:
                     help="per task, enforced by the host, which ends the session (default: %(default)s)")
     pi.add_argument("--timeout-s", type=_int_in(1, 3600), default=TIMEOUT_S,
                     help="per task (default: %(default)s)")
+    pi.add_argument("--memory-mib", type=_int_in(MIN_MEMORY_MIB, MAX_MEMORY_MIB), default=DEFAULT_MEMORY_MIB,
+                    help="limit of the client's container (default: %(default)s)")
     pi.add_argument("--guest", action="store_true", help=argparse.SUPPRESS)
     for name in ("m22", "m23"):
         sp = sub.add_parser(name)
@@ -689,10 +729,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "pi":
         if args.guest:
             return _pi_guest(args.run_id, tuple(args.scenarios or ()) or (("S1", "S2", "S3", "S4") if args.suite else ("S1",)),
-                             args.harness, args.budget_tokens, args.timeout_s, args.model)
+                             args.harness, args.budget_tokens, args.timeout_s, args.model, args.memory_mib)
         try:
             print(json.dumps(run_pi(args.run_id, args.suite, args.vm, args.harness, args.budget_tokens,
-                                    args.max_calls, args.timeout_s, args.scenarios, args.model, args.reasoning), indent=2))
+                                    args.max_calls, args.timeout_s, args.scenarios, args.model, args.reasoning,
+                                    args.memory_mib), indent=2))
         except SessionAborted as exc:
             print(json.dumps(exc.ledger, indent=2))
             raise SystemExit(f"session aborted, usage not settled: {exc}") from None

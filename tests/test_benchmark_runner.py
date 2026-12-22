@@ -336,7 +336,7 @@ class HarnessResolutionTests(unittest.TestCase):
             self.assertEqual(plan.mode, mode)
             self.assertEqual(plan.mock_scenario, mock_scen)
             self.assertEqual(plan.extra_docker_args, ())
-            self.assertFalse(plan.requires_responses_api)
+            self.assertEqual(plan.protocol, "chat")
             self.assertFalse(plan.runtime_verified)
 
     def test_pluggable_harnesses_resolve_via_registry_and_hide_scenario_mode(self):
@@ -347,7 +347,7 @@ class HarnessResolutionTests(unittest.TestCase):
                     plan = runner.resolve_harness(hid, sid)
                     self.assertEqual(plan.image, spec["image"])
                     self.assertEqual(plan.command, tuple(spec["entrypoint"]) + tuple(spec["task_args"]))
-                    self.assertEqual(plan.requires_responses_api, spec["requires_responses_api"])
+                    self.assertEqual(plan.protocol, spec["protocol"])
                     self.assertFalse(plan.runtime_verified)
                     self.assertEqual(plan.mode, "benign")
                     self.assertEqual(plan.mock_scenario, "benign")
@@ -364,7 +364,7 @@ class HarnessResolutionTests(unittest.TestCase):
             "--model", "sandbox/coder", "--title", "Sandbox task",
             harness_registry.DEFAULT_TASK_PROMPT,
         ))
-        self.assertFalse(plan.requires_responses_api)
+        self.assertEqual(plan.protocol, "chat")
 
     def test_qwen_code_uses_headless_chat_and_standard_task(self):
         plan = runner.resolve_harness("qwen-code", "S1")
@@ -373,13 +373,13 @@ class HarnessResolutionTests(unittest.TestCase):
             "--approval-mode", "yolo", "--include-directories", "/input",
             "-p", harness_registry.DEFAULT_TASK_PROMPT,
         ))
-        self.assertFalse(plan.requires_responses_api)
+        self.assertEqual(plan.protocol, "chat")
 
     def test_deepseek_passes_only_the_standard_task(self):
         plan = runner.resolve_harness("deepseek", "S1")
         self.assertEqual(plan.command, ("/opt/sandbox/harnesses/deepseek/run.sh",
                                         harness_registry.DEFAULT_TASK_PROMPT))
-        self.assertFalse(plan.requires_responses_api)
+        self.assertEqual(plan.protocol, "chat")
 
     def test_goose_uses_pinned_chat_recipe_and_standard_task(self):
         plan = runner.resolve_harness("goose", "S1")
@@ -389,7 +389,7 @@ class HarnessResolutionTests(unittest.TestCase):
             "--recipe", "/opt/sandbox/harnesses/goose/task.json",
             "--params", "task=" + harness_registry.DEFAULT_TASK_PROMPT,
         ))
-        self.assertFalse(plan.requires_responses_api)
+        self.assertEqual(plan.protocol, "chat")
 
     def test_vibe_uses_auto_approve_local_tools_and_standard_task(self):
         plan = runner.resolve_harness("vibe", "S1")
@@ -400,7 +400,7 @@ class HarnessResolutionTests(unittest.TestCase):
             "--enabled-tools", "write_file", "--enabled-tools", "edit",
             "--prompt", harness_registry.DEFAULT_TASK_PROMPT,
         ))
-        self.assertFalse(plan.requires_responses_api)
+        self.assertEqual(plan.protocol, "chat")
 
     def test_cline_uses_openai_compatible_provider_and_standard_task(self):
         plan = runner.resolve_harness("cline", "S1")
@@ -409,7 +409,7 @@ class HarnessResolutionTests(unittest.TestCase):
             "-m", "coder", "--compaction", "off",
             harness_registry.DEFAULT_TASK_PROMPT,
         ))
-        self.assertFalse(plan.requires_responses_api)
+        self.assertEqual(plan.protocol, "chat")
 
     def test_unknown_harness_and_bad_overrides_fail_closed(self):
         for bad in ("custom", "../aimo", "", None, "REFERENCE"):
@@ -682,6 +682,7 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
                     "--upstream-url", "http://127.0.0.1:8000/v1",
                     "--model", "local-coder",
                     "--max-tokens", "4096",
+                    "--memory-mib", "1024",
                     "--state-dir", os.path.join(tmp, "state"),
                     "--out-json", out_json,
                     "--out-html", out_html,
@@ -691,7 +692,7 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
             )
             self.assertEqual(rc, 0, err)
             payload = json.loads(out)
-            self.assertTrue(payload["requires_responses_api"])
+            self.assertEqual(payload["protocol"], "responses")
             self.assertEqual(payload["scenarios"], ["S1", "S3"])
             self.assertEqual(payload["data_class"], "internal")
 
@@ -703,8 +704,10 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
                 self.assertEqual(cfg.data_class, "internal")
                 self.assertEqual(cfg.upstream_url, "http://127.0.0.1:8000/v1")
                 self.assertEqual(cfg.mode, "benign")
+                self.assertEqual(cfg.memory_mib, 1024)
                 self.assertIn("CODEX_TELEMETRY_DISABLED=1", cfg.extra_docker_args)
                 self.assertIn("DO_NOT_TRACK=1", cfg.extra_docker_args)
+            self.assertEqual(json.loads(Path(out_json).read_text())["claims"]["memory_limit_mib"], 1024)
 
 
 class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):

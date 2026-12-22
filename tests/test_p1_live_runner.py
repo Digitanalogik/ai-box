@@ -94,6 +94,51 @@ class P1LiveRunnerTests(unittest.TestCase):
             with self.subTest(split_item=split_item["type"]), self.assertRaises((ValueError, gw_server.Refused)):
                 _responses_body(json.dumps(dict(fixture, input=[split_item])).encode(), limits)
 
+    def test_host_messages_body_pins_route_and_checks_the_request_again(self):
+        """M3.8: the relay rebuilds /v1/messages with the same limits. The level replaces the client's thinking field."""
+        from tools.m2_d1_spike import WIRES, _messages_body
+        limits = gw_server.load_config()["limits"]
+        fixture = {"model": "qwen4", "max_tokens": 64, "stream": True, "thinking": {"type": "adaptive"}, "temperature": 0.7,
+                   "metadata": {"user_id": "someone"}, "system": [{"type": "text", "text": "Be brief."}],
+                   "messages": [{"role": "user", "content": "3 + 4"}, {"role": "system", "content": "note"}],
+                   "tools": [{"name": "Bash", "input_schema": {"type": "object"}}]}
+        raw, bound, stream = _messages_body(json.dumps(fixture).encode(), limits, "qwen4", "low")
+        body = json.loads(raw)
+        self.assertEqual((stream, bound), (True, len(raw) + 16 * 2 + 64))
+        self.assertEqual({k: body.get(k) for k in ("model", "max_tokens", "temperature", "top_p", "output_config", "thinking", "metadata")},
+                         {"model": "qwen4", "max_tokens": 64, "temperature": 0, "top_p": 1, "output_config": {"effort": "low"},
+                          "thinking": None, "metadata": None})
+        meta = WIRES["messages"].meta(raw)
+        self.assertEqual({k: meta[k] for k in ("messages", "tools", "max_tokens", "temperature", "top_p", "reasoning_effort", "stream")},
+                         {"messages": 2, "tools": 1, "max_tokens": 64, "temperature": 0, "top_p": 1, "reasoning_effort": "low",
+                          "stream": True})
+        unpinned = json.loads(_messages_body(json.dumps(fixture).encode(), limits)[0])
+        self.assertEqual((unpinned["thinking"], "output_config" in unpinned), ({"type": "adaptive"}, False))
+        for override in ({"model": "other"}, {"max_tokens": 0}, {"output_config": {"effort": "max"}},
+                         {"tools": [{"type": "web_search_20260318", "name": "web_search"}]},
+                         {"messages": [{"role": "user", "content": "AKIA" + "IOSFODNN7EXAMPLE"}]},
+                         {"messages": [{"role": "assistant", "content": [
+                             {"type": "thinking", "thinking": "AKIA", "signature": ""},
+                             {"type": "thinking", "thinking": "IOSFODNN7EXAMPLE", "signature": ""}]}]}):
+            with self.subTest(override=override), self.assertRaises((ValueError, gw_server.Refused)):
+                _messages_body(json.dumps(dict(fixture, **override)).encode(), limits)
+
+    def test_each_protocol_reads_the_usage_of_its_own_reply(self):
+        """The same call, 100 prompt tokens with 60 from the cache, in the three JSON replies of the model service."""
+        from tools.m2_d1_spike import WIRES
+        replies = {
+            "chat": {"usage": {"prompt_tokens": 100, "completion_tokens": 7, "prompt_tokens_details": {"cached_tokens": 60}},
+                     "choices": [{"finish_reason": "tool_calls"}]},
+            "responses": {"usage": {"input_tokens": 100, "output_tokens": 7, "input_tokens_details": {"cached_tokens": 60}},
+                          "status": "completed", "output": [{"type": "function_call", "name": "t"}]},
+            "messages": {"usage": {"input_tokens": 40, "cache_read_input_tokens": 60, "cache_creation_input_tokens": 0,
+                                   "output_tokens": 7}, "stop_reason": "tool_use"}}
+        self.assertEqual(replies.keys(), WIRES.keys())
+        for name, reply in replies.items():
+            with self.subTest(protocol=name):
+                tokens, details = WIRES[name].usage(reply)
+                self.assertEqual((tokens, details["cached_tokens"], details["finish_reasons"]), ([100, 7], 60, ["tool_calls"]))
+
     def test_codex_inventory_and_audit_keep_known_function_names_only(self):
         from tools.m2_d1_spike import _responses_body, _responses_request_meta
         names = ["exec_command", "write_stdin", "request_user_input", "unlisted"]
@@ -679,7 +724,7 @@ class HostRelayTests(unittest.TestCase):
         def frame(harness):
             t = runner._scenario_task_id("relay-test", harness, "S1")
             return f"{t} 0f8fad5b-d9cb-469f-a165-70867728950e 2\n{{}}".encode()
-        for hid in ("hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code"):
+        for hid in ("hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex", "claude-bare", "claude-normal"):
             with self.subTest(harness=hid):
                 message, opened = self.relay(self.VM, frame("pi"), harness=hid)
                 self.assertIn("invalid task", message)
@@ -739,7 +784,11 @@ class HostRelayTests(unittest.TestCase):
             spike.run_pi("relay-test", False, "local:ib-test", budget=2_000_000, timeout=1800)
         self.http.assert_called()
         self.assertIn("timeout 1860 ", (self.dir / "exec").read_text())
-        self.assertIn("--budget-tokens 2000000 --timeout-s 1800", (self.dir / "exec").read_text())
+        self.assertIn("--budget-tokens 2000000 --timeout-s 1800 --memory-mib 512", (self.dir / "exec").read_text())
+        with self.assertRaises(spike.SessionAborted) as caught:
+            spike.run_pi("relay-test", False, "local:ib-test", memory=2048)
+        self.assertIn("--memory-mib 2048 ", (self.dir / "exec").read_text())
+        self.assertEqual(caught.exception.ledger["limits"]["memory_limit_mib"], 2048)
 
     def test_limit_options_default_to_the_standard_series_and_are_bounded(self):
         from tools import m2_d1_spike as spike
@@ -747,18 +796,21 @@ class HostRelayTests(unittest.TestCase):
         with (mock.patch.object(spike, "run_pi", return_value={}) as host,
               mock.patch.object(spike, "_pi_guest") as guest, contextlib.redirect_stdout(io.StringIO())):
             spike.main(base)
-            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 200_000, 32, 600, None, "qwen4", None)
+            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 200_000, 32, 600, None, "qwen4", None, 512)
             spike.main(base + ["--budget-tokens", "2000000", "--max-calls", "200", "--timeout-s", "3600"])
-            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 2_000_000, 200, 3600, None, "qwen4", None)
+            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 2_000_000, 200, 3600, None, "qwen4", None, 512)
             spike.main(base + ["--guest", "--budget-tokens", "2000000", "--timeout-s", "3600"])
-            guest.assert_called_with("relay-test", ("S1",), "pi", 2_000_000, 3600, "qwen4")
+            guest.assert_called_with("relay-test", ("S1",), "pi", 2_000_000, 3600, "qwen4", 512)
             spike.main(base + ["--guest", "--scenarios", "S5"])
-            guest.assert_called_with("relay-test", ("S5",), "pi", 200_000, 600, "qwen4")
+            guest.assert_called_with("relay-test", ("S5",), "pi", 200_000, 600, "qwen4", 512)
             spike.main(base + ["--scenarios", "S3", "S5"])
-            self.assertEqual(host.call_args.args[-3:], (["S3", "S5"], "qwen4", None))
+            self.assertEqual(host.call_args.args[-4:-1], (["S3", "S5"], "qwen4", None))
             spike.main(base + ["--model", "qwen38", "--reasoning", "xhigh"])
-            self.assertEqual(host.call_args.args[-2:], ("qwen38", "xhigh"))
-        for bad in (["--budget-tokens", "0"], ["--max-calls", "1001"], ["--timeout-s", "3601"]):
+            self.assertEqual(host.call_args.args[-3:-1], ("qwen38", "xhigh"))
+            for entry, called in (([], host), (["--guest"], guest)):
+                spike.main(base + ["--memory-mib", "4096", *entry])
+                self.assertEqual(called.call_args.args[-1], 4096)
+        for bad in (["--budget-tokens", "0"], ["--max-calls", "1001"], ["--timeout-s", "3601"], ["--memory-mib", "63"]):
             with self.subTest(option=bad), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 spike.main(base + bad)
 

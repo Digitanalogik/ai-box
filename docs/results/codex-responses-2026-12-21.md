@@ -165,6 +165,6 @@ Additional host probes confirmed JSON `low` (`output_types: ["reasoning", "messa
 ## 7. Honest Limits and Open Items (`I10`)
 
 - **Protocol separation:** Report Codex `/v1/responses` numbers separately from Chat Completions (LB1). Do not mix pilot cells into a tagged comparison.
-- **Unexercised live Responses controls:** Live DLP blocking, sensor outage, and mid-stream cut were verified on `/v1/chat/completions` ([live-round-2026-12-18.md](live-round-2026-12-18.md)) and in Tier-1/unmocked gateway tests on `/v1/responses`, not yet injected live against a running Codex session.
+- **Unexercised live Responses controls:** Live DLP blocking, sensor outage, and mid-stream cut were verified on `/v1/chat/completions` ([live-round-2026-12-18.md](live-round-2026-12-18.md)) and in Tier-1/unmocked gateway tests on `/v1/responses`, not yet injected live against a running Codex session. *Closed on 2026-12-22: all three held with Codex on `qwen4:low` ([data](cc-controls.json)).*
 - **Additional models and series:** Native GPT models over `/v1/responses`, `qwen38` after a Radiance `/v1/responses` template/lowering fix, and a re-baseline of the Chat roster under the updated `nproc=64 / pids=256` ceiling remain for a later tagged series (`benchmark-v1.1.0`).
 - **Verification flags:** `runtime_verified=false` and `release_gate_opened=false`.

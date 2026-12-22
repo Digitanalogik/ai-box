@@ -14,6 +14,7 @@ Single inference pipe for isolated sandboxes:
 Standard library only.
 """
 import argparse
+import bisect
 import collections
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -39,6 +40,9 @@ from gateway.store import Refused, SQLiteStore, Store
 
 PLATFORM_KEY_RX = re.compile(r"sk-sbx-[A-Za-z0-9_\-]{20,}")
 CONTENT_LENGTH_RX = re.compile(r"^[0-9]{1,10}$")
+# Deeper JSON would exhaust the stack of the recursive rebuild and DLP walks.
+MAX_JSON_DEPTH = 100
+SURROGATE_RX = re.compile(r"\\u[dD][89a-fA-F]")  # JSON's escape for one half of a character such as an emoji
 
 DLP_PATTERNS = (
     ("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -72,12 +76,22 @@ def now_iso() -> str:
 
 
 def sha16(data: str | bytes) -> str:
-    raw = data.encode("utf-8") if isinstance(data, str) else data
+    raw = data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
+def _nested_deeper(node, limit: int) -> bool:
+    level = [node]
+    for _ in range(limit):
+        level = [child for item in level if type(item) in (dict, list)
+                 for child in (item.values() if type(item) is dict else item)]
+        if not level:
+            return False
+    return any(type(item) in (dict, list) for item in level)
+
+
 def strict_json_loads(raw: bytes) -> dict:
-    """Parse strict UTF-8 JSON object; refuse duplicate keys and NaN/Infinity."""
+    """Parse strict UTF-8 JSON object; refuse duplicate keys, NaN/Infinity and extreme nesting."""
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -102,6 +116,13 @@ def strict_json_loads(raw: bytes) -> dict:
         raise Refused(400, "bad_json", "request body is not valid JSON") from None
     if type(parsed) is not dict:
         raise Refused(400, "bad_json", "request body must be a JSON object")
+    if _nested_deeper(parsed, MAX_JSON_DEPTH):
+        raise Refused(400, "json_too_deep", f"request body is nested deeper than {MAX_JSON_DEPTH} levels")
+    if SURROGATE_RX.search(text):
+        try:
+            json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:  # a half without its other half cannot be sent on
+            raise Refused(400, "bad_json", "a string holds half of a character (unpaired surrogate)") from None
     return parsed
 
 
@@ -117,12 +138,11 @@ def _extract_complete_usage(api: str, body: dict, status: int) -> tuple[bool, in
     if type(u) is not dict:
         return False, 0, 0
     if api == "openai":
-        in_k, out_k = "prompt_tokens", "completion_tokens"
+        u_in, u_out = u.get("prompt_tokens"), u.get("completion_tokens")
+    elif api == "anthropic":
+        u_in, u_out = messages_prompt_tokens(u), u.get("output_tokens")
     else:
-        in_k, out_k = "input_tokens", "output_tokens"
-    if in_k not in u or out_k not in u:
-        return False, 0, 0
-    u_in, u_out = u[in_k], u[out_k]
+        u_in, u_out = u.get("input_tokens"), u.get("output_tokens")
     if not (_is_nonneg_int(u_in) and _is_nonneg_int(u_out)):
         return False, 0, 0
     if u_in + u_out <= 0:
@@ -266,12 +286,12 @@ def _rebuild_thinking(v, limits: dict) -> dict:
         raise Refused(400, "invalid_value", "thinking must be an object")
     _check_unknown(v, {"type", "budget_tokens"}, "thinking")
     kind = v.get("type")
-    if kind == "disabled":
+    if kind in ("adaptive", "disabled"):
         if "budget_tokens" in v:
-            raise Refused(400, "invalid_value", "thinking.budget_tokens not allowed when disabled")
-        return {"type": "disabled"}
+            raise Refused(400, "invalid_value", f"thinking.budget_tokens not allowed when {kind}")
+        return {"type": kind}
     if kind != "enabled":
-        raise Refused(400, "invalid_value", "thinking.type must be 'enabled' or 'disabled'")
+        raise Refused(400, "invalid_value", "thinking.type must be 'adaptive', 'enabled' or 'disabled'")
     bt = v.get("budget_tokens")
     cap = limits["max_tokens_cap"]
     if type(bt) is not int or not 1 <= bt <= cap:
@@ -817,10 +837,16 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
         req,
         {
             "model", "messages", "system", "max_tokens", "tools", "tool_choice",
-            "temperature", "top_p", "top_k", "stop_sequences", "stream", "thinking",
+            "temperature", "top_p", "top_k", "stop_sequences", "stream", "thinking", "metadata",
         },
         "request",
     )
+    if "metadata" in req:
+        # The client's own device and session IDs. Checked, then left out of the rebuilt body.
+        _check_unknown(req["metadata"], {"user_id"}, "metadata")
+        user_id = req["metadata"].get("user_id")
+        if type(user_id) is not str or len(user_id) > 512:
+            raise Refused(400, "invalid_value", "metadata.user_id must be a string <= 512 chars")
     if "max_tokens" in req and req["max_tokens"] is None:
         raise Refused(400, "invalid_max_tokens", "max_tokens must not be null")
     max_out = _validate_max_tokens(req.get("max_tokens"), limits)
@@ -832,9 +858,15 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
     for i, m in enumerate(raw_msgs):
         where = f"messages[{i}]"
         _check_unknown(m, {"role", "content"}, where)
-        if m.get("role") not in ("user", "assistant"):
+        if m.get("role") not in ("user", "assistant", "system"):
             raise Refused(400, "invalid_role", f"{where}: role not accepted")
         content = m.get("content")
+        if m["role"] == "system":
+            # Reminders that Claude Code writes between the turns for a model it does not know.
+            if not content:
+                raise Refused(400, "invalid_content", f"{where}: content must not be empty")
+            msgs.append({"role": "system", "content": _text_parts(content, where)})
+            continue
         if type(content) is str:
             msgs.append({"role": m["role"], "content": content})
             continue
@@ -910,6 +942,27 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
     return out, max_out
 
 
+CONVERSATION = ("system", "instructions", "messages", "input")  # the fields of the three protocols, in reading order
+LABELS = frozenset(("type", "role", "id", "name", "tool_use_id", "tool_call_id", "call_id", "status"))  # they separate no texts
+
+
+def _texts(node, keys):
+    """(container, key) of every text below these keys, in order."""
+    for key in keys:
+        value = node[key]
+        if type(value) in (dict, list):
+            yield from _texts(value, value if type(value) is dict else range(len(value)))
+        elif type(value) is str and key not in LABELS:
+            yield node, key
+
+
+def _edges(text, words=4):
+    """The first and last words of a text. No secret of DLP_PATTERNS has more, so one that crosses the border to the
+    next text lies within them ("-----BEGIN RSA PRIVATE KEY-----"). A key or token is one word, however long."""
+    head, tail = text.split(None, words), text.rsplit(None, words)
+    return text if len(head) <= words else text[:len(text) - len(head[-1])] + text[len(tail[0]):]
+
+
 def scan_and_redact_body(
     obj,
     *,
@@ -917,44 +970,46 @@ def scan_and_redact_body(
     log_content: bool = False,
 ) -> tuple[object, list[dict], int]:
     """Recursively scan decoded strings (keys + values, defeating JSON escape & key smuggling)
-    and unconditionally redact sk-sbx-... platform keys."""
+    and unconditionally redact sk-sbx-... platform keys. Then scan the texts of the conversation as one."""
     findings: list[dict] = []
     redacted_count = 0
 
-    def redact_split_content(content):
-        """Re-scan joined multi-part text so split secrets cannot bypass I1/I6 (CBN-03)."""
+    def redact_split(slots):
+        """Join the texts at (container, key) and scan them again, so split secrets cannot bypass I1/I6 (CBN-03).
+
+        A pattern can ask for the end of a word on both sides. So each pair of neighbours is joined once with a space
+        around it, with nothing or a space in between, and only then all texts as one."""
         nonlocal redacted_count
-        idx = [i for i, p in enumerate(content)
-               if type(p) is dict and type(p.get("text")) is str]
-        if len(idx) < 2:
+        if len(slots) < 2:
             return
-        dirty = set()
-        for joiner in ("", " "):
-            live = [content[i]["text"] for i in idx]
-            joined = joiner.join(live)
+        live, dirty, seen = [_edges(box[key]) for box, key in slots], set(), set()
+        for glue in (("", " "), (" ", ""), ("", ""), (" ", " ")):
+            joined = "".join(part for k, text in enumerate(live) for part in (text, glue[k % 2]))
             spans = [(m.start(), m.end(), name)
                      for name, rx in DLP_PATTERNS for m in rx.finditer(joined)]
             pos = joined.find(active_key) if active_key else -1
             while pos != -1:
                 spans.append((pos, pos + len(active_key), "platform_key"))
                 pos = joined.find(active_key, pos + 1)
-            bounds, off = [], 0
-            for text in live:
-                bounds.append((off, off + len(text)))
-                off += len(text) + len(joiner)
+            begins, off = [], 0
+            for k, text in enumerate(live):
+                begins.append(off)
+                off += len(text) + len(glue[k % 2])
             for start, end, name in spans:
-                if any(lo <= start and end <= hi for lo, hi in bounds):
+                first = bisect.bisect_right(begins, start) - 1
+                if end <= begins[first] + len(live[first]):
                     continue  # single-part hit: already recorded by the per-part walk
-                for k, (lo, hi) in enumerate(bounds):
-                    if lo < end and start < hi:
-                        dirty.add(idx[k])
+                dirty.update(k for k in range(first, bisect.bisect_left(begins, end)) if live[k])
+                if (name, first, start - begins[first]) in seen:
+                    continue  # the same secret in another pass
+                seen.add((name, first, start - begins[first]))
                 item = {"type": name}
                 if log_content:
                     item["preview"] = joined[start:start + 6] + "…"
                 findings.append(item)
-        for i in sorted(dirty):
-            if content[i]["text"] != "[REDACTED]":
-                content[i]["text"] = "[REDACTED]"
+        for box, key in (slots[k] for k in sorted(dirty)):
+            if box[key] != "[REDACTED]":
+                box[key] = "[REDACTED]"
                 redacted_count += 1
 
     def walk(node):
@@ -984,13 +1039,18 @@ def scan_and_redact_body(
             cleaned = {walk(k): walk(v) for k, v in node.items()}
             # Re-scan every multi-part text array (Chat/Anthropic content & system,
             # Responses message.content, function_call_output.output, reasoning.summary).
+            # The engine joins the thinking blocks of a message apart from its text.
             for parts in cleaned.values():
                 if type(parts) is list and len(parts) > 1:
-                    redact_split_content(parts)
+                    for field in ("text", "thinking"):
+                        redact_split([(p, field) for p in parts if type(p) is dict and type(p.get(field)) is str])
             return cleaned
         return node
 
-    return walk(obj), findings, redacted_count
+    cleaned_body = walk(obj)
+    if type(cleaned_body) is dict:
+        redact_split(list(_texts(cleaned_body, [key for key in CONVERSATION if key in cleaned_body])))
+    return cleaned_body, findings, redacted_count
 
 
 def _sanitize_audit_value(node, extra_secrets: tuple[str, ...] = ()):
@@ -1040,7 +1100,7 @@ def describe_calls(calls: list[tuple[str, str]], *, log_content: bool = False) -
         rec = {
             "name": name,
             "args_sha256": sha16(text),
-            "args_bytes": len(text.encode("utf-8")),
+            "args_bytes": len(text.encode("utf-8", "surrogatepass")),
             "intent": intent_flags(_argument_text(text)),
         }
         if log_content:
@@ -1123,6 +1183,26 @@ def _responses_usage_details(u) -> dict:
     return out
 
 
+def messages_prompt_tokens(u: dict) -> int | None:
+    """The whole prompt of a Messages usage object, which lists cached tokens beside input_tokens."""
+    parts = [u.get("input_tokens")] + [u[k] for k in ("cache_read_input_tokens", "cache_creation_input_tokens")
+                                       if u.get(k) is not None]
+    return sum(parts) if all(_is_nonneg_int(n) for n in parts) else None
+
+
+def messages_cached_tokens(u: dict) -> dict:
+    cached = u.get("cache_read_input_tokens")
+    return {"cached_tokens": cached} if _is_nonneg_int(cached) else {}
+
+
+def messages_finish_reasons(stop_reason) -> list[str]:
+    """The engine's counters use Chat names. A reason outside its table keeps its own name, bounded."""
+    if type(stop_reason) is not str:
+        return []
+    return [{"end_turn": "stop", "stop_sequence": "stop", "tool_use": "tool_calls",
+             "max_tokens": "length"}.get(stop_reason, stop_reason[:32])]
+
+
 class StreamSniffer:
     """Incrementally extracts usage and tool-call intents from OpenAI, Responses or Anthropic SSE chunks."""
 
@@ -1138,7 +1218,7 @@ class StreamSniffer:
         self.status = ""  # Responses terminal status, kept apart from self.finish (C4)
         self.tools: dict[int, list[str]] = {}
         self.finish: list[str] = []
-        self.details: dict = {}  # provider_details() of OpenAI events, finish reasons in self.finish
+        self.details: dict = {}  # counters and diagnostics, finish reasons are in self.finish
 
     @property
     def complete(self) -> bool:
@@ -1251,15 +1331,14 @@ class StreamSniffer:
         else:
             kind = ev.get("type")
             if kind == "message_start":
-                u = (ev.get("message") or {}).get("usage") or {}
-                if type(u) is dict and "input_tokens" in u and _is_nonneg_int(u["input_tokens"]):
-                    self.usage["in"] = u["input_tokens"]
-                    self.has_in = True
+                self._messages_prompt((ev.get("message") or {}).get("usage"))
             elif kind == "message_delta":
-                u = ev.get("usage") or {}
-                if type(u) is dict and "output_tokens" in u and _is_nonneg_int(u["output_tokens"]):
+                u = ev.get("usage")
+                self._messages_prompt(u)
+                if type(u) is dict and _is_nonneg_int(u.get("output_tokens")):
                     self.usage["out"] = u["output_tokens"]
                     self.has_out = True
+                self.finish = messages_finish_reasons((ev.get("delta") or {}).get("stop_reason")) or self.finish
             elif kind == "message_stop":
                 self.saw_done = True
             elif kind == "content_block_start" and (ev.get("content_block") or {}).get("type") == "tool_use":
@@ -1274,6 +1353,14 @@ class StreamSniffer:
                         self.tools.setdefault(int(ev.get("index", 0)), ["", ""])[1] += str(
                             delta.get("partial_json") or ""
                         )
+
+    def _messages_prompt(self, u) -> None:
+        """Each event with an input count replaces the one before. Radiance counts the whole prompt as input_tokens
+        in message_start and only the uncached part in message_delta, so adding the two would count it twice."""
+        if type(u) is dict and "input_tokens" in u:
+            prompt = messages_prompt_tokens(u)
+            self.usage["in"], self.has_in = prompt or 0, prompt is not None
+            self.details.update(messages_cached_tokens(u))
 
     def calls(self) -> list[tuple[str, str]]:
         return [(v[0], v[1]) for _, v in sorted(self.tools.items())]
@@ -1941,7 +2028,8 @@ class _DataPlane(BaseHTTPRequestHandler):
         route = self.path.rstrip("/")
         api = ("openai" if route.endswith("/chat/completions") else
                "responses" if route.endswith("/responses") else
-               "anthropic" if route.endswith("/messages") else None)
+               # Claude Code adds this one query to every call. No other query is accepted.
+               "anthropic" if route.endswith(("/messages", "/messages?beta=true")) else None)
         if api is None:
             self.close_connection = True
             raise Refused(404, "not_found", "unknown route")
@@ -2064,8 +2152,7 @@ class _DataPlane(BaseHTTPRequestHandler):
                  st: dict) -> tuple[http.client.HTTPConnection, str]:
         """Connect to the approved route with no fallback."""
         if "pi_socket" in up:
-            if (api not in ("openai", "responses") or upstream_name != "local"
-                    or "Authorization" in hdrs or "x-api-key" in hdrs):
+            if upstream_name != "local" or "Authorization" in hdrs or "x-api-key" in hdrs:
                 raise Refused(503, "upstream_unavailable", "invalid lab route")
             conn = _UnixHTTPConnection(up["pi_socket"], self.svc.limits["upstream_timeout_s"])
             base_path = "/v1"
@@ -2180,6 +2267,9 @@ class _DataPlane(BaseHTTPRequestHandler):
                             status[:32] if type(status) is str else "",
                             output if type(output) is list else None,
                             rb.get("incomplete_details"))[:8])
+                elif type(rb.get("usage")) is dict:
+                    reply.details = dict(messages_cached_tokens(rb["usage"]),
+                                         finish_reasons=messages_finish_reasons(rb.get("stop_reason")))
         except (ValueError, UnicodeDecodeError):
             pass
         reply.data = data

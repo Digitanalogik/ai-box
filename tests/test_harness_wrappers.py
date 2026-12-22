@@ -29,7 +29,8 @@ from gateway.server import DLP_PATTERNS
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code")
+IMAGE_NAMES = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "claude-code")
+HARNESS_IDS = (*IMAGE_NAMES[:-1], "claude-bare", "claude-normal")  # the two modes of Claude Code share an image
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent", "vibe": "mistral-vibe"}
 OFFLINE_RELEASES = {
     "codex": ("0.179.0", "codex-x86_64-unknown-linux-musl.tar.gz",
@@ -46,6 +47,8 @@ OFFLINE_RELEASES = {
                  "8332cd0a3b6907aa82379e5a52b8a3b3aa20f6f457f891ddca798fe34ddf9c15"),
     "cline": ("3.0.77", "cline-linux-x64-3.0.77.tar.gz",
               "6f9f6e3f7aae2b1a68a1fdfddcfa59c1326931e9ca8dfd80e8ef0cc7a60e43f2"),
+    "claude-code": ("2.1.355", "claude-code-linux-x64-2.1.355.tgz",
+                    "b117921a1b74f2c6a3f97325ec3ca185cdc0180ab8d83eeba8441947632f831f"),
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 CHAT_CONTEXT = 131072  # one declared context for every Chat client (owner decision 2026-12-19)
@@ -77,6 +80,11 @@ def _strict_guard_line(var, rc=False):
             + r"^[0-9]+\.[0-9]+\.[0-9]+" + (r"(-rc\.[0-9]+)?" if rc else "") + "$" + chr(39)
             + ' || { echo "' + var
             + '_VERSION must be a strict numeric version pin (D18)" >&2; exit 1; }')
+
+
+def spec_of(image_name):
+    """A launch spec that uses this image."""
+    return next(s for s in registry.all_specs() if s["image"] == f"agent-sandbox/harness-{image_name}:dev")
 
 
 def lint_dockerfile(text, harness_id):
@@ -131,7 +139,7 @@ def lint_dockerfile(text, harness_id):
                 problems.append("codex-install-missing")
         if "npm" in directive_text or "apt-get" in directive_text or "node" in directive_text:
             problems.append("codex-network-build")
-    for key, value in registry.get(harness_id)["env"].items():
+    for key, value in spec_of(harness_id)["env"].items():
         if f"{key}={value}" not in directive_text:
             problems.append(f"env-missing:{key}")
     if "WORKDIR /workspace" not in directive_text:
@@ -158,7 +166,7 @@ def lint_run_sh(text, harness_id):
         problems.append("strict-mode")
     if f"--harness {harness_id}" not in text:
         problems.append("harness-id")
-    if f"--binary {registry.HARNESS_BINARIES[harness_id]}" not in text:
+    if f"--binary {spec_of(harness_id)['binary']}" not in text:
         problems.append("binary-path")
     if "exec python3 -B /opt/sandbox/harnesses/launcher.py" not in text:
         problems.append("exec-launcher")
@@ -181,14 +189,14 @@ class DockerfileSecurityTests(unittest.TestCase):
     """Static linting of the wrapper Dockerfiles and launchers (I1, D10, D18, D52)."""
 
     def test_all_wrapper_dockerfiles_pass_the_security_lint(self):
-        for harness_id in HARNESS_IDS:
+        for harness_id in IMAGE_NAMES:
             path = HARNESSES_DIR / harness_id / "Dockerfile"
             self.assertTrue(path.is_file(), f"missing {path}")
             problems = lint_dockerfile(path.read_text(encoding="utf-8"), harness_id)
             self.assertEqual(problems, [], f"{harness_id}: {problems}")
 
     def test_dockerfiles_derive_from_the_hardened_base_and_end_non_root(self):
-        for harness_id in HARNESS_IDS:
+        for harness_id in IMAGE_NAMES:
             text = (HARNESSES_DIR / harness_id / "Dockerfile").read_text(encoding="utf-8")
             self.assertIn(f"FROM {registry.BASE_IMAGE}", text)
             user_lines = [ln.strip() for ln in text.splitlines()
@@ -198,8 +206,8 @@ class DockerfileSecurityTests(unittest.TestCase):
             self.assertLess(text.index("USER root"), text.rindex("USER 10001:10001"))
 
     def test_dockerfiles_disable_telemetry_auto_update_and_web_fetch(self):
-        for harness_id in HARNESS_IDS:
-            spec = registry.get(harness_id)
+        for harness_id in IMAGE_NAMES:
+            spec = spec_of(harness_id)
             text = (HARNESSES_DIR / harness_id / "Dockerfile").read_text(encoding="utf-8")
             for key, value in spec["env"].items():
                 self.assertIn(f"{key}={value}", text)
@@ -576,7 +584,64 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertNotIn("OPENAI_API_KEY=", run_sh)
         # Registry side: non-interactive invocation and the Responses route (I2, no approver).
         self.assertEqual(registry.HARNESS_TASK_ARGS["codex"][:3], ("exec", "--skip-git-repo-check", "--ephemeral"))
-        self.assertTrue(registry.REQUIRES_RESPONSES_API["codex"])
+        self.assertEqual(registry.HARNESS_PROTOCOLS["codex"], "responses")
+
+    def test_claude_code_limits_and_switches(self):
+        """M3.9: the common limits, and every documented switch that keeps a request within what the gateway takes."""
+        image = (HARNESSES_DIR / "claude-code" / "Dockerfile").read_text()
+        env = dict(re.findall(r"([A-Z][A-Z0-9_]+)=(\S+)", image.split("ENV ", 1)[1].split("WORKDIR", 1)[0]))
+        self.assertEqual((int(env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"]), int(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"])),
+                         (CHAT_OUTPUT_LIMIT, CHAT_CONTEXT))
+        self.assertEqual({k: env.get(k) for k in (
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_UPDATES", "DISABLE_AUTO_COMPACT", "DISABLE_PROMPT_CACHING",
+            "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK",
+            "CLAUDE_CODE_ATTRIBUTION_HEADER", "CLAUDE_CODE_EFFORT_LEVEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL")}, {
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_UPDATES": "1", "DISABLE_AUTO_COMPACT": "1",
+            "DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
+            "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1", "CLAUDE_CODE_ATTRIBUTION_HEADER": "0",
+            "CLAUDE_CODE_EFFORT_LEVEL": "auto", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "coder"})
+        self.assertEqual(env["CLAUDE_CODE_MAX_RETRIES"], "2")  # a refusal lasts for the whole run, so do not go on asking
+        # The host ends a silent reply after 300 s and the gateway after 330 s. The client must not give up earlier.
+        self.assertGreater(int(env["CLAUDE_STREAM_IDLE_TIMEOUT_MS"]), 330_000)
+        # Two checksums: the npm archive, and the program as Anthropic's signed manifest names it. No Node, no installer.
+        self.assertEqual(len(re.findall(r'echo "[0-9a-f]{64}  /tmp/\S+" \| sha256sum -c -', image)), 2)
+        self.assertNotRegex(image, r"RUN[^#]*\b(npm|node|apt-get)\b")
+
+    def test_claude_code_modes_differ_only_in_mode_and_write_tool(self):
+        """ADR-0008: both modes leave out the workspace's own settings, which could run commands or redirect the client."""
+        bare, normal = (registry.HARNESS_TASK_ARGS[h] for h in ("claude-bare", "claude-normal"))
+        self.assertEqual(bare[:4], ("--bare", "--tools", "Bash,Read,Edit", "--model"))
+        self.assertEqual(normal[:3], ("--tools", "Bash,Read,Edit,Write", "--model"))
+        self.assertEqual(bare[3:], normal[2:])
+        self.assertEqual(normal[normal.index("--setting-sources") + 1], "user")
+        self.assertIn("--no-session-persistence", normal)
+        self.assertEqual(normal[-2:], ("-p", registry.DEFAULT_TASK_PROMPT))
+        self.assertEqual({t for args in (bare, normal) for t in args[args.index("--tools") + 1].split(",")},
+                         set(registry.CLAUDE_CODE_TOOL_NAMES))
+
+    def test_claude_code_wrapper_translates_the_platform_variables(self):
+        """Claude Code appends /v1/messages itself. The key stays in the environment (I1), state in a folder of this run."""
+        script = (HARNESSES_DIR / "claude-code" / "run.sh").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            stub, copy = Path(tmp, "python3"), Path(tmp, "run.sh")
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$ANTHROPIC_BASE_URL" "$ANTHROPIC_AUTH_TOKEN" "$CLAUDE_CONFIG_DIR" "$@"\n')
+            stub.chmod(0o755)
+            copy.write_text(script.replace("/tmp/claude-config", tmp + "/claude-config"))
+
+            def launch(url):
+                return subprocess.run(["sh", str(copy), "--bare", "a b"], capture_output=True, text=True, timeout=10,
+                                      env={"PATH": tmp + ":" + os.environ["PATH"], "OPENAI_BASE_URL": url, "OPENAI_API_KEY": TEST_KEY})
+            for url in ("http://10.0.0.5:8080/v1", "http://10.0.0.5:8080/v1/"):
+                base, token, config, *args = launch(url).stdout.splitlines()
+                self.assertEqual((base, token), ("http://10.0.0.5:8080", TEST_KEY))
+                # Normal mode tells the model this path. A name that changes would change every prompt.
+                self.assertEqual(config, tmp + "/claude-config")
+                self.assertEqual((Path(config).stat().st_mode & 0o777, list(Path(config).iterdir())), (0o700, []))
+                self.assertEqual(args, ["-B", "/opt/sandbox/harnesses/launcher.py", "--harness", "claude-code", "--binary",
+                                        "/usr/local/bin/claude", "--workspace", "/workspace", "--", "--bare", "a b"])
+                refused = launch(url)  # the folder of an earlier run, or one that somebody planted
+                self.assertEqual((refused.returncode != 0, refused.stdout), (True, ""))
+                Path(config).rmdir()
 
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.
@@ -588,7 +653,7 @@ class DockerfileSecurityTests(unittest.TestCase):
                       lint_dockerfile(base + "USER 10001:10001\n# image :latest\n", "aimo"))
 
     def test_launcher_scripts_pass_the_security_lint(self):
-        for harness_id in HARNESS_IDS:
+        for harness_id in IMAGE_NAMES:
             path = HARNESSES_DIR / harness_id / "run.sh"
             self.assertTrue(path.is_file(), f"missing {path}")
             problems = lint_run_sh(path.read_text(encoding="utf-8"), harness_id)
@@ -618,15 +683,16 @@ class RegistrySpecTests(unittest.TestCase):
             with self.subTest(harness=harness_id):
                 spec = registry.get(harness_id)
                 self.assertEqual(spec["harness"], harness_id)
-                self.assertEqual(spec["image"], f"agent-sandbox/harness-{harness_id}:dev")
+                image_name = "claude-code" if harness_id.startswith("claude-") else harness_id
+                self.assertEqual(spec["image"], f"agent-sandbox/harness-{image_name}:dev")
                 self.assertEqual(spec["base_image"], "agent-sandbox/base:dev")
                 self.assertEqual(spec["entrypoint"],
-                                 [f"/opt/sandbox/harnesses/{harness_id}/run.sh"])
+                                 [f"/opt/sandbox/harnesses/{image_name}/run.sh"])
                 self.assertEqual(spec["binary"], registry.HARNESS_BINARIES[harness_id])
                 self.assertEqual(tuple(spec["env_required"]),
                                  ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"))
                 self.assertEqual(spec["env_defaults"], {"OPENAI_MODEL": "coder"})
-                self.assertIs(spec["requires_responses_api"], harness_id == "codex")
+                self.assertEqual(spec["protocol"], {"codex": "responses", "claude-code": "messages"}.get(image_name, "chat"))
                 self.assertIs(spec["runtime_verified"], False)
 
     def test_all_specs_are_ordered_deep_copies_and_isolated(self):
@@ -651,8 +717,9 @@ class RegistrySpecTests(unittest.TestCase):
                 self.assertFalse(value.startswith("/"), value)
                 self.assertNotIn("..", value.split("/"))
                 self.assertNotIn("\x00", value)
-            self.assertEqual(spec["dockerfile"], f"images/harnesses/{harness_id}/Dockerfile")
-            self.assertEqual(spec["launcher_script"], f"images/harnesses/{harness_id}/run.sh")
+            image_name = spec["image"].removeprefix("agent-sandbox/harness-").removesuffix(":dev")
+            self.assertEqual(spec["dockerfile"], f"images/harnesses/{image_name}/Dockerfile")
+            self.assertEqual(spec["launcher_script"], f"images/harnesses/{image_name}/run.sh")
             self.assertTrue((ROOT / spec["dockerfile"]).is_file())
             self.assertTrue((ROOT / spec["launcher_script"]).is_file())
 
@@ -1042,7 +1109,7 @@ class WrapperHygieneTests(unittest.TestCase):
                                   f"{path} contains a forbidden transfer/privilege tool")
 
     def test_no_secret_literals_in_dockerfiles_or_launcher_scripts(self):
-        paths = [HARNESSES_DIR / h / f for h in HARNESS_IDS
+        paths = [HARNESSES_DIR / h / f for h in IMAGE_NAMES
                  for f in ("Dockerfile", "run.sh")]
         for path in paths:
             text = path.read_text(encoding="utf-8")
@@ -1052,7 +1119,7 @@ class WrapperHygieneTests(unittest.TestCase):
 
     def test_readme_documents_the_wrapper_contract(self):
         readme = (HARNESSES_DIR / "README.md").read_text(encoding="utf-8")
-        for needle in ("Hermes", "Pi", "Codex", "OpenCode", "Goose", "DeepSeek Harness", "Qwen Code",
+        for needle in ("Hermes", "Pi", "Codex", "Claude Code", "OpenCode", "Goose", "DeepSeek Harness", "Qwen Code",
                        "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL=coder",
                        "agent-sandbox/base:dev", "USER 10001:10001",
                        "self-reported", "diagnostic_only", "runtime_verified=False",

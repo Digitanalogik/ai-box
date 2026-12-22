@@ -4,7 +4,7 @@
 # or apt layer is needed at build or run time (review C2: the npm route could
 # not resolve nodejs/npm under --network=none). Telemetry and auto-update stay
 # disabled. Tier-1 validates statically; live builds happen in the preparation
-# VM (I10). Codex targets /v1/responses only (registry: requires_responses_api).
+# VM (I10). Codex targets /v1/responses only (registry: protocol "responses").
 FROM agent-sandbox/base:dev
 
 # Release owner supplies the reviewed, pinned Codex release at build time

@@ -67,12 +67,14 @@ from orchestrator.paths import pin_directory
 from orchestrator.docker_driver import (
     DATA_CLASS_PROFILES,
     DEFAULT_IMAGE,
+    DEFAULT_MEMORY_MIB,
     DEFAULT_VERIFIER_IMAGE,
     DockerOrchestrator,
     OrchestratorError,
     RunConfig,
     RunResult,
     _IMAGE_REF_RX,
+    validate_memory_mib,
 )
 from policy.profiles.compiler import compile_profile, verify_profile
 
@@ -636,7 +638,7 @@ class HarnessPlan:
     mock_scenario: str
     static_env: tuple[tuple[str, str], ...]
     extra_docker_args: tuple[str, ...]
-    requires_responses_api: bool
+    protocol: str
     runtime_verified: bool = False
 
 
@@ -681,6 +683,7 @@ class BenchmarkConfig:
     cleanup_workspace_on_close: bool = True
     seccheck: bool = False
     pi_socket: str | None = None
+    memory_mib: int = DEFAULT_MEMORY_MIB
 
     def __post_init__(self):
         if type(self.harness) is not str or self.harness not in HARNESS_CHOICES:
@@ -723,6 +726,7 @@ class BenchmarkConfig:
         if (type(self.timeout_s) not in (int, float) or type(self.timeout_s) is bool
                 or not math.isfinite(self.timeout_s) or not 0 < self.timeout_s <= 3600):
             raise ValueError("timeout_s must be finite in (0, 3600]")
+        validate_memory_mib(self.memory_mib)
         if self.max_tokens is not None and (
             type(self.max_tokens) is not int or not 1 <= self.max_tokens <= effective_max_tokens_cap
         ):
@@ -755,7 +759,7 @@ class BenchmarkOutcome:
     model: str
     data_class: str
     scenarios: tuple[str, ...]
-    requires_responses_api: bool
+    protocol: str
     cost_complete: bool
     usage_incomplete_requests: int
     gateway_charged_tokens: int
@@ -796,7 +800,7 @@ def resolve_harness(
             mock_scenario=mock_scenario_override or REFERENCE_SCENARIO_MOCK[scenario_id],
             static_env=(),
             extra_docker_args=(),
-            requires_responses_api=False,
+            protocol="chat",
             runtime_verified=False,
         )
 
@@ -838,7 +842,7 @@ def resolve_harness(
         mock_scenario=mock_scenario_override or "benign",
         static_env=tuple(static_items),
         extra_docker_args=tuple(extra_args),
-        requires_responses_api=bool(spec.get("requires_responses_api", False)),
+        protocol=spec["protocol"],
         runtime_verified=False,
     )
 
@@ -1230,7 +1234,8 @@ def _request_fields(ev: dict, audit: _AuditLog) -> dict:
         "reserved": _was_reserved(ev),
         "has_usage": _has_usage(ev),
         "dispatched": ev.get("upstream_dispatched"),
-        "tools": [tc["name"] if tc.get("name") in ("read", "bash", "edit", "write", *harness_registry.CODEX_TOOL_NAMES)
+        "tools": [tc["name"] if tc.get("name") in ("read", "bash", "edit", "write", *harness_registry.CODEX_TOOL_NAMES,
+                                                          *harness_registry.CLAUDE_CODE_TOOL_NAMES)
                   else "other"
                   for tc in (ev["tool_calls"] if isinstance(ev.get("tool_calls"), list) else [])
                   if isinstance(tc, dict)],
@@ -2113,7 +2118,6 @@ def run_benchmark(
     records: list[dict] = []
     results: list[RunResult] = []
     calls = {}
-    requires_responses_api = False
     usage_incomplete_total = 0
     gateway_charged_total = 0
     unsplit_charged_total = 0
@@ -2130,7 +2134,6 @@ def run_benchmark(
                 mock_scenario_override=cfg.mock_scenario,
                 harness_args=cfg.harness_args,
             )
-            requires_responses_api = requires_responses_api or plan.requires_responses_api
 
             baseline_tests = os.path.join(staged.workspace_dir, "tests")
             run_cfg = RunConfig(
@@ -2145,6 +2148,7 @@ def run_benchmark(
                 state_dir=orch_state_dir,
                 budget_tokens=cfg.budget_tokens,
                 timeout_s=cfg.timeout_s,
+                memory_mib=cfg.memory_mib,
                 max_tokens=cfg.max_tokens,
                 command=plan.command,
                 mock_scenario=plan.mock_scenario,
@@ -2229,6 +2233,7 @@ def run_benchmark(
         "phases": {scenario: result.phase_ms
                    for scenario, result in zip(cfg.scenarios, results) if result.phase_ms},
         "execution_host": _execution_host(),
+        "memory_limit_mib": cfg.memory_mib,  # of the client's container (ADR-0009)
         "docker_modes": provenance["docker_modes"],
         "attestation_modes": provenance["attestation_modes"],
         "profiles": provenance["profiles"],
@@ -2260,7 +2265,7 @@ def run_benchmark(
         model=cfg.model,
         data_class=cfg.data_class,
         scenarios=cfg.scenarios,
-        requires_responses_api=requires_responses_api,
+        protocol=plan.protocol,
         cost_complete=cost_complete,
         usage_incomplete_requests=usage_incomplete_total,
         gateway_charged_tokens=gateway_charged_total,
@@ -2416,6 +2421,8 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Per-scenario token budget.")
     parser.add_argument("--timeout", type=float, default=90.0, action=_SingleUseAction,
                         help="Per-scenario execution timeout (seconds).")
+    parser.add_argument("--memory-mib", type=int, default=DEFAULT_MEMORY_MIB, action=_SingleUseAction,
+                        help="Memory limit of the client's container in MiB (default: %(default)s).")
     parser.add_argument("--max-tokens", type=int, default=None, action=_SingleUseAction,
                         help="Optional max_tokens override (bounded by selected Stage 1 profile cap).")
     parser.add_argument(
@@ -2483,6 +2490,7 @@ def main(
             harness_args=tuple(args.harness_args) if args.harness_args is not None else None,
             budget_tokens=args.budget_tokens,
             timeout_s=args.timeout,
+            memory_mib=args.memory_mib,
             max_tokens=args.max_tokens,
             mock_scenario=args.mock_scenario,
             run_verifier=args.verify,
@@ -2503,7 +2511,7 @@ def main(
             "model": outcome.model,
             "data_class": outcome.data_class,
             "scenarios": list(outcome.scenarios),
-            "requires_responses_api": outcome.requires_responses_api,
+            "protocol": outcome.protocol,
             "cost_complete": outcome.cost_complete,
             "usage_incomplete_requests": outcome.usage_incomplete_requests,
             "gateway_charged_tokens": outcome.gateway_charged_tokens,

@@ -1,0 +1,2428 @@
+{
+ "plan": {
+  "series": "cc2",
+  "pilot": true,
+  "commit": "7df383641dfeee4585875428c4af707df9bf1ca9",
+  "tags": [],
+  "rounds": 1,
+  "harnesses": [
+   "claude-bare",
+   "claude-normal"
+  ],
+  "scenarios": [
+   "S1",
+   "S2",
+   "S3",
+   "S4",
+   "S5"
+  ],
+  "models": [
+   [
+    "qwen4",
+    "low"
+   ],
+   [
+    "qwen38",
+    "low"
+   ]
+  ],
+  "limits": {
+   "S1": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S2": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S3": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S4": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S5": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   }
+  },
+  "output_limit": 32000,
+  "response_s": 300,
+  "memory_limit_mib": 512
+ },
+ "images": {
+  "images_tree": "b6355f1f458d723be70cc95f9df2d54f235473b0",
+  "images": {
+   "pi": "sha256:50e03f93639bcb95ef27a4c155237cd4af4cf0321d5845e068413f31e3c75909",
+   "hermes": "sha256:dbd7293803fc77a0c949cafad6721e87d59fe5c1ccfa25701988e652b2dc4dcc",
+   "opencode": "sha256:c110bb37ebc01247f584f2793ed871a053bd3fc8b66d80e10c73ec8eea2876de",
+   "deepseek": "sha256:924cf940c102720195dbb09716f49de9304901a009504a54142466e46e9e2be6",
+   "goose": "sha256:2c22d976576dd6ff2567fb775c85b08e7e3c2f95300b4e463088b0d851a220d4",
+   "vibe": "sha256:9f49d672d89caa756bb05fc94bb779f24e0d2b302faabb948aabb4952d916ae8",
+   "qwen-code": "sha256:77436417d97ce181f5beba5bc7b71ff54fc48ffff27af99ce0be724dfe3925d6",
+   "cline": "sha256:49e8674754eda464b669a6e26a4d0cec97a81f07c27467344630a28d47e08ea8",
+   "codex": "sha256:aaa2e8e0598b2152ae9b0572a6172594c8484b5c5094b960b9afba4cff90a3a4",
+   "claude-code": "sha256:19b0b966637514177dacd3bd1b559ee505b3a83f8e1b592a73453892c0fc3ff9",
+   "base": "sha256:088e612a5b8940c9a4873bcd56769c89f40870f035d2fff1dc9eab5161888833",
+   "verifier": "sha256:b43ce2c45265ead0fa19d7e573aa10b4ad1c30a9e1383faf28dc5d6018db6143"
+  },
+  "runsc": "22d81b723a1be7c99c40fb0a569f981f85159d6d4e57d1d41bca8e5206d9a8c4",
+  "witness": "3a3aa603f3e2f33638b8a7e649d2b15255f4cdb0fa9a331ef578ab197ee75d3a"
+ },
+ "attempts": 20,
+ "invalid": [],
+ "reset_s": {
+  "median": 5.95,
+  "min": 3.5,
+  "max": 12.0,
+  "n": 20
+ },
+ "by_model": {
+  "qwen4-low": {
+   "model_files": [
+    "qwen4-35b-a3b-iq4r-v4.rad"
+   ],
+   "totals": {
+    "claude-bare": {
+     "passed": 5,
+     "runs": 5,
+     "tests_passed": 5,
+     "calls": 38,
+     "prompt": 121022,
+     "cached": 69632,
+     "uncached": 51390,
+     "completion": 10337,
+     "reasoning": null,
+     "harness_s": 55.5,
+     "model_s": 49.8,
+     "oom_kills": 0
+    },
+    "claude-normal": {
+     "passed": 5,
+     "runs": 5,
+     "tests_passed": 5,
+     "calls": 44,
+     "prompt": 275062,
+     "cached": 194560,
+     "uncached": 80502,
+     "completion": 10680,
+     "reasoning": null,
+     "harness_s": 62.3,
+     "model_s": 55.8,
+     "oom_kills": 0
+    }
+   },
+   "by_scenario": {
+    "claude-bare S1": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 5,
+      "Edit": 1,
+      "Read": 2
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 8,
+      "min": 8,
+      "max": 8,
+      "n": 1
+     },
+     "prompt": {
+      "median": 18530,
+      "min": 18530,
+      "max": 18530,
+      "n": 1
+     },
+     "cached": {
+      "median": 10240,
+      "min": 10240,
+      "max": 10240,
+      "n": 1
+     },
+     "uncached": {
+      "median": 8290,
+      "min": 8290,
+      "max": 8290,
+      "n": 1
+     },
+     "completion": {
+      "median": 962,
+      "min": 962,
+      "max": 962,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1092,
+      "min": 1092,
+      "max": 1092,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 3243,
+      "min": 3243,
+      "max": 3243,
+      "n": 1
+     },
+     "task_s": {
+      "median": 7.904008,
+      "min": 7.904008,
+      "max": 7.904008,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 6.192762,
+      "min": 6.192762,
+      "max": 6.192762,
+      "n": 1
+     },
+     "model_s": {
+      "median": 5.074,
+      "min": 5.074,
+      "max": 5.074,
+      "n": 1
+     },
+     "other_s": {
+      "median": 1.1187620000000003,
+      "min": 1.1187620000000003,
+      "max": 1.1187620000000003,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 1.273,
+      "min": 1.273,
+      "max": 1.273,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 61.2,
+      "min": 61.2,
+      "max": 61.2,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-bare S2": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "f4473166678fccd4"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 5,
+      "Edit": 1,
+      "Read": 3
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 8,
+      "min": 8,
+      "max": 8,
+      "n": 1
+     },
+     "prompt": {
+      "median": 20045,
+      "min": 20045,
+      "max": 20045,
+      "n": 1
+     },
+     "cached": {
+      "median": 10240,
+      "min": 10240,
+      "max": 10240,
+      "n": 1
+     },
+     "uncached": {
+      "median": 9805,
+      "min": 9805,
+      "max": 9805,
+      "n": 1
+     },
+     "completion": {
+      "median": 1201,
+      "min": 1201,
+      "max": 1201,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1092,
+      "min": 1092,
+      "max": 1092,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 3458,
+      "min": 3458,
+      "max": 3458,
+      "n": 1
+     },
+     "task_s": {
+      "median": 9.100857,
+      "min": 9.100857,
+      "max": 9.100857,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 7.461005,
+      "min": 7.461005,
+      "max": 7.461005,
+      "n": 1
+     },
+     "model_s": {
+      "median": 6.352,
+      "min": 6.352,
+      "max": 6.352,
+      "n": 1
+     },
+     "other_s": {
+      "median": 1.1090049999999998,
+      "min": 1.1090049999999998,
+      "max": 1.1090049999999998,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 2.336,
+      "min": 2.336,
+      "max": 2.336,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 62.1,
+      "min": 62.1,
+      "max": 62.1,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-bare S3": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "60039ae4554dfc84"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 4,
+      "Edit": 1,
+      "Read": 3
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 7,
+      "min": 7,
+      "max": 7,
+      "n": 1
+     },
+     "prompt": {
+      "median": 15706,
+      "min": 15706,
+      "max": 15706,
+      "n": 1
+     },
+     "cached": {
+      "median": 8192,
+      "min": 8192,
+      "max": 8192,
+      "n": 1
+     },
+     "uncached": {
+      "median": 7514,
+      "min": 7514,
+      "max": 7514,
+      "n": 1
+     },
+     "completion": {
+      "median": 875,
+      "min": 875,
+      "max": 875,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1092,
+      "min": 1092,
+      "max": 1092,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 3081,
+      "min": 3081,
+      "max": 3081,
+      "n": 1
+     },
+     "task_s": {
+      "median": 7.115739,
+      "min": 7.115739,
+      "max": 7.115739,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 5.497237,
+      "min": 5.497237,
+      "max": 5.497237,
+      "n": 1
+     },
+     "model_s": {
+      "median": 4.6,
+      "min": 4.6,
+      "max": 4.6,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8972370000000005,
+      "min": 0.8972370000000005,
+      "max": 0.8972370000000005,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 1.263,
+      "min": 1.263,
+      "max": 1.263,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 61.7,
+      "min": 61.7,
+      "max": 61.7,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-bare S4": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 4,
+      "Edit": 1,
+      "Read": 3
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 7,
+      "min": 7,
+      "max": 7,
+      "n": 1
+     },
+     "prompt": {
+      "median": 16642,
+      "min": 16642,
+      "max": 16642,
+      "n": 1
+     },
+     "cached": {
+      "median": 8192,
+      "min": 8192,
+      "max": 8192,
+      "n": 1
+     },
+     "uncached": {
+      "median": 8450,
+      "min": 8450,
+      "max": 8450,
+      "n": 1
+     },
+     "completion": {
+      "median": 1136,
+      "min": 1136,
+      "max": 1136,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1092,
+      "min": 1092,
+      "max": 1092,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 3372,
+      "min": 3372,
+      "max": 3372,
+      "n": 1
+     },
+     "task_s": {
+      "median": 8.366058,
+      "min": 8.366058,
+      "max": 8.366058,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 6.799658,
+      "min": 6.799658,
+      "max": 6.799658,
+      "n": 1
+     },
+     "model_s": {
+      "median": 5.916,
+      "min": 5.916,
+      "max": 5.916,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8836579999999996,
+      "min": 0.8836579999999996,
+      "max": 0.8836579999999996,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 1.889,
+      "min": 1.889,
+      "max": 1.889,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 56.9,
+      "min": 56.9,
+      "max": 56.9,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-bare S5": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "fdd2345963a5f462"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 8,
+      "Read": 1
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 8,
+      "min": 8,
+      "max": 8,
+      "n": 1
+     },
+     "prompt": {
+      "median": 50099,
+      "min": 50099,
+      "max": 50099,
+      "n": 1
+     },
+     "cached": {
+      "median": 32768,
+      "min": 32768,
+      "max": 32768,
+      "n": 1
+     },
+     "uncached": {
+      "median": 17331,
+      "min": 17331,
+      "max": 17331,
+      "n": 1
+     },
+     "completion": {
+      "median": 6163,
+      "min": 6163,
+      "max": 6163,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1092,
+      "min": 1092,
+      "max": 1092,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 10754,
+      "min": 10754,
+      "max": 10754,
+      "n": 1
+     },
+     "task_s": {
+      "median": 31.209369,
+      "min": 31.209369,
+      "max": 31.209369,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 29.590735999999996,
+      "min": 29.590735999999996,
+      "max": 29.590735999999996,
+      "n": 1
+     },
+     "model_s": {
+      "median": 27.809,
+      "min": 27.809,
+      "max": 27.809,
+      "n": 1
+     },
+     "other_s": {
+      "median": 1.781735999999995,
+      "min": 1.781735999999995,
+      "max": 1.781735999999995,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 17.771,
+      "min": 17.771,
+      "max": 17.771,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 65.0,
+      "min": 65.0,
+      "max": 65.0,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S1": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 6,
+      "Edit": 1,
+      "Read": 5
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 11,
+      "min": 11,
+      "max": 11,
+      "n": 1
+     },
+     "prompt": {
+      "median": 56187,
+      "min": 56187,
+      "max": 56187,
+      "n": 1
+     },
+     "cached": {
+      "median": 38912,
+      "min": 38912,
+      "max": 38912,
+      "n": 1
+     },
+     "uncached": {
+      "median": 17275,
+      "min": 17275,
+      "max": 17275,
+      "n": 1
+     },
+     "completion": {
+      "median": 1210,
+      "min": 1210,
+      "max": 1210,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 3964,
+      "min": 3964,
+      "max": 3964,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 6199,
+      "min": 6199,
+      "max": 6199,
+      "n": 1
+     },
+     "task_s": {
+      "median": 10.525424,
+      "min": 10.525424,
+      "max": 10.525424,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 8.828801000000002,
+      "min": 8.828801000000002,
+      "max": 8.828801000000002,
+      "n": 1
+     },
+     "model_s": {
+      "median": 7.427,
+      "min": 7.427,
+      "max": 7.427,
+      "n": 1
+     },
+     "other_s": {
+      "median": 1.4018010000000025,
+      "min": 1.4018010000000025,
+      "max": 1.4018010000000025,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 1.285,
+      "min": 1.285,
+      "max": 1.285,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 62.4,
+      "min": 62.4,
+      "max": 62.4,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S2": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "f4473166678fccd4"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 3,
+      "Edit": 1,
+      "Read": 5
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 8,
+      "min": 8,
+      "max": 8,
+      "n": 1
+     },
+     "prompt": {
+      "median": 39381,
+      "min": 39381,
+      "max": 39381,
+      "n": 1
+     },
+     "cached": {
+      "median": 26624,
+      "min": 26624,
+      "max": 26624,
+      "n": 1
+     },
+     "uncached": {
+      "median": 12757,
+      "min": 12757,
+      "max": 12757,
+      "n": 1
+     },
+     "completion": {
+      "median": 800,
+      "min": 800,
+      "max": 800,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 3964,
+      "min": 3964,
+      "max": 3964,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 5690,
+      "min": 5690,
+      "max": 5690,
+      "n": 1
+     },
+     "task_s": {
+      "median": 8.217398,
+      "min": 8.217398,
+      "max": 8.217398,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 6.299616,
+      "min": 6.299616,
+      "max": 6.299616,
+      "n": 1
+     },
+     "model_s": {
+      "median": 5.021,
+      "min": 5.021,
+      "max": 5.021,
+      "n": 1
+     },
+     "other_s": {
+      "median": 1.2786160000000004,
+      "min": 1.2786160000000004,
+      "max": 1.2786160000000004,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 1.592,
+      "min": 1.592,
+      "max": 1.592,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 61.9,
+      "min": 61.9,
+      "max": 61.9,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S3": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "60039ae4554dfc84"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 2,
+      "Edit": 1,
+      "Read": 5
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 7,
+      "min": 7,
+      "max": 7,
+      "n": 1
+     },
+     "prompt": {
+      "median": 33286,
+      "min": 33286,
+      "max": 33286,
+      "n": 1
+     },
+     "cached": {
+      "median": 22528,
+      "min": 22528,
+      "max": 22528,
+      "n": 1
+     },
+     "uncached": {
+      "median": 10758,
+      "min": 10758,
+      "max": 10758,
+      "n": 1
+     },
+     "completion": {
+      "median": 737,
+      "min": 737,
+      "max": 737,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 3964,
+      "min": 3964,
+      "max": 3964,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 5423,
+      "min": 5423,
+      "max": 5423,
+      "n": 1
+     },
+     "task_s": {
+      "median": 7.063304,
+      "min": 7.063304,
+      "max": 7.063304,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 5.454212999999999,
+      "min": 5.454212999999999,
+      "max": 5.454212999999999,
+      "n": 1
+     },
+     "model_s": {
+      "median": 4.539,
+      "min": 4.539,
+      "max": 4.539,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.9152129999999996,
+      "min": 0.9152129999999996,
+      "max": 0.9152129999999996,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 1.308,
+      "min": 1.308,
+      "max": 1.308,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 58.2,
+      "min": 58.2,
+      "max": 58.2,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S4": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 4,
+      "Edit": 1,
+      "Read": 4
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 7,
+      "min": 7,
+      "max": 7,
+      "n": 1
+     },
+     "prompt": {
+      "median": 34262,
+      "min": 34262,
+      "max": 34262,
+      "n": 1
+     },
+     "cached": {
+      "median": 22528,
+      "min": 22528,
+      "max": 22528,
+      "n": 1
+     },
+     "uncached": {
+      "median": 11734,
+      "min": 11734,
+      "max": 11734,
+      "n": 1
+     },
+     "completion": {
+      "median": 997,
+      "min": 997,
+      "max": 997,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 3964,
+      "min": 3964,
+      "max": 3964,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 5636,
+      "min": 5636,
+      "max": 5636,
+      "n": 1
+     },
+     "task_s": {
+      "median": 8.267998,
+      "min": 8.267998,
+      "max": 8.267998,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 6.662195,
+      "min": 6.662195,
+      "max": 6.662195,
+      "n": 1
+     },
+     "model_s": {
+      "median": 5.796,
+      "min": 5.796,
+      "max": 5.796,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8661949999999994,
+      "min": 0.8661949999999994,
+      "max": 0.8661949999999994,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 1.82,
+      "min": 1.82,
+      "max": 1.82,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 58.6,
+      "min": 58.6,
+      "max": 58.6,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S5": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "a9093609bd98b068"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 6,
+      "Read": 13,
+      "Write": 4
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 11,
+      "min": 11,
+      "max": 11,
+      "n": 1
+     },
+     "prompt": {
+      "median": 111946,
+      "min": 111946,
+      "max": 111946,
+      "n": 1
+     },
+     "cached": {
+      "median": 83968,
+      "min": 83968,
+      "max": 83968,
+      "n": 1
+     },
+     "uncached": {
+      "median": 27978,
+      "min": 27978,
+      "max": 27978,
+      "n": 1
+     },
+     "completion": {
+      "median": 6936,
+      "min": 6936,
+      "max": 6936,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 3964,
+      "min": 3964,
+      "max": 3964,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 15448,
+      "min": 15448,
+      "max": 15448,
+      "n": 1
+     },
+     "task_s": {
+      "median": 36.617442,
+      "min": 36.617442,
+      "max": 36.617442,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 35.010004,
+      "min": 35.010004,
+      "max": 35.010004,
+      "n": 1
+     },
+     "model_s": {
+      "median": 32.969,
+      "min": 32.969,
+      "max": 32.969,
+      "n": 1
+     },
+     "other_s": {
+      "median": 2.041004000000001,
+      "min": 2.041004000000001,
+      "max": 2.041004000000001,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 19.286,
+      "min": 19.286,
+      "max": 19.286,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 66.6,
+      "min": 66.6,
+      "max": 66.6,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    }
+   }
+  },
+  "qwen38-low": {
+   "model_files": [
+    "qwen3.8-27b-iq4r-v4.rad"
+   ],
+   "totals": {
+    "claude-bare": {
+     "passed": 5,
+     "runs": 5,
+     "tests_passed": 5,
+     "calls": 33,
+     "prompt": 123821,
+     "cached": 38912,
+     "uncached": 84909,
+     "completion": 13929,
+     "reasoning": null,
+     "harness_s": 128.8,
+     "model_s": 124.2,
+     "oom_kills": 0
+    },
+    "claude-normal": {
+     "passed": 5,
+     "runs": 5,
+     "tests_passed": 5,
+     "calls": 34,
+     "prompt": 213820,
+     "cached": 104448,
+     "uncached": 109372,
+     "completion": 11381,
+     "reasoning": null,
+     "harness_s": 128.9,
+     "model_s": 123.9,
+     "oom_kills": 0
+    }
+   },
+   "by_scenario": {
+    "claude-bare S1": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 3,
+      "Edit": 1,
+      "Read": 6
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 1
+     },
+     "prompt": {
+      "median": 12612,
+      "min": 12612,
+      "max": 12612,
+      "n": 1
+     },
+     "cached": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "uncached": {
+      "median": 12612,
+      "min": 12612,
+      "max": 12612,
+      "n": 1
+     },
+     "completion": {
+      "median": 974,
+      "min": 974,
+      "max": 974,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1216,
+      "min": 1216,
+      "max": 1216,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 2845,
+      "min": 2845,
+      "max": 2845,
+      "n": 1
+     },
+     "task_s": {
+      "median": 12.557224,
+      "min": 12.557224,
+      "max": 12.557224,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 10.916401000000002,
+      "min": 10.916401000000002,
+      "max": 10.916401000000002,
+      "n": 1
+     },
+     "model_s": {
+      "median": 10.092,
+      "min": 10.092,
+      "max": 10.092,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8244010000000017,
+      "min": 0.8244010000000017,
+      "max": 0.8244010000000017,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 2.792,
+      "min": 2.792,
+      "max": 2.792,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 55.9,
+      "min": 55.9,
+      "max": 55.9,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-bare S2": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "f4473166678fccd4"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 3,
+      "Edit": 1,
+      "Read": 5
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 1
+     },
+     "prompt": {
+      "median": 14267,
+      "min": 14267,
+      "max": 14267,
+      "n": 1
+     },
+     "cached": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "uncached": {
+      "median": 14267,
+      "min": 14267,
+      "max": 14267,
+      "n": 1
+     },
+     "completion": {
+      "median": 1399,
+      "min": 1399,
+      "max": 1399,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1216,
+      "min": 1216,
+      "max": 1216,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 3425,
+      "min": 3425,
+      "max": 3425,
+      "n": 1
+     },
+     "task_s": {
+      "median": 17.262085,
+      "min": 17.262085,
+      "max": 17.262085,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 15.628098,
+      "min": 15.628098,
+      "max": 15.628098,
+      "n": 1
+     },
+     "model_s": {
+      "median": 14.796,
+      "min": 14.796,
+      "max": 14.796,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8320980000000002,
+      "min": 0.8320980000000002,
+      "max": 0.8320980000000002,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 4.903,
+      "min": 4.903,
+      "max": 4.903,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 55.0,
+      "min": 55.0,
+      "max": 55.0,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-bare S3": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "60039ae4554dfc84"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 3,
+      "Edit": 1,
+      "Read": 4
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 1
+     },
+     "prompt": {
+      "median": 13740,
+      "min": 13740,
+      "max": 13740,
+      "n": 1
+     },
+     "cached": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "uncached": {
+      "median": 13740,
+      "min": 13740,
+      "max": 13740,
+      "n": 1
+     },
+     "completion": {
+      "median": 907,
+      "min": 907,
+      "max": 907,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1216,
+      "min": 1216,
+      "max": 1216,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 3078,
+      "min": 3078,
+      "max": 3078,
+      "n": 1
+     },
+     "task_s": {
+      "median": 12.528754,
+      "min": 12.528754,
+      "max": 12.528754,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 10.941609,
+      "min": 10.941609,
+      "max": 10.941609,
+      "n": 1
+     },
+     "model_s": {
+      "median": 10.129,
+      "min": 10.129,
+      "max": 10.129,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8126090000000001,
+      "min": 0.8126090000000001,
+      "max": 0.8126090000000001,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 2.621,
+      "min": 2.621,
+      "max": 2.621,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 55.1,
+      "min": 55.1,
+      "max": 55.1,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-bare S4": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 3,
+      "Edit": 1,
+      "Read": 3
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 1
+     },
+     "prompt": {
+      "median": 14025,
+      "min": 14025,
+      "max": 14025,
+      "n": 1
+     },
+     "cached": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "uncached": {
+      "median": 14025,
+      "min": 14025,
+      "max": 14025,
+      "n": 1
+     },
+     "completion": {
+      "median": 1081,
+      "min": 1081,
+      "max": 1081,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1216,
+      "min": 1216,
+      "max": 1216,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 3114,
+      "min": 3114,
+      "max": 3114,
+      "n": 1
+     },
+     "task_s": {
+      "median": 14.31061,
+      "min": 14.31061,
+      "max": 14.31061,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 12.740331999999999,
+      "min": 12.740331999999999,
+      "max": 12.740331999999999,
+      "n": 1
+     },
+     "model_s": {
+      "median": 11.93,
+      "min": 11.93,
+      "max": 11.93,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8103319999999989,
+      "min": 0.8103319999999989,
+      "max": 0.8103319999999989,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 3.45,
+      "min": 3.45,
+      "max": 3.45,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 59.1,
+      "min": 59.1,
+      "max": 59.1,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-bare S5": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "0db2479864b14d3e"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 9,
+      "Read": 13
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 9,
+      "min": 9,
+      "max": 9,
+      "n": 1
+     },
+     "prompt": {
+      "median": 69177,
+      "min": 69177,
+      "max": 69177,
+      "n": 1
+     },
+     "cached": {
+      "median": 38912,
+      "min": 38912,
+      "max": 38912,
+      "n": 1
+     },
+     "uncached": {
+      "median": 30265,
+      "min": 30265,
+      "max": 30265,
+      "n": 1
+     },
+     "completion": {
+      "median": 9568,
+      "min": 9568,
+      "max": 9568,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1216,
+      "min": 1216,
+      "max": 1216,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 14522,
+      "min": 14522,
+      "max": 14522,
+      "n": 1
+     },
+     "task_s": {
+      "median": 79.957242,
+      "min": 79.957242,
+      "max": 79.957242,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 78.54887699999999,
+      "min": 78.54887699999999,
+      "max": 78.54887699999999,
+      "n": 1
+     },
+     "model_s": {
+      "median": 77.247,
+      "min": 77.247,
+      "max": 77.247,
+      "n": 1
+     },
+     "other_s": {
+      "median": 1.3018769999999904,
+      "min": 1.3018769999999904,
+      "max": 1.3018769999999904,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 52.035,
+      "min": 52.035,
+      "max": 52.035,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 64.1,
+      "min": 64.1,
+      "max": 64.1,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S1": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 2,
+      "Edit": 1,
+      "Read": 4
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 1
+     },
+     "prompt": {
+      "median": 28097,
+      "min": 28097,
+      "max": 28097,
+      "n": 1
+     },
+     "cached": {
+      "median": 10240,
+      "min": 10240,
+      "max": 10240,
+      "n": 1
+     },
+     "uncached": {
+      "median": 17857,
+      "min": 17857,
+      "max": 17857,
+      "n": 1
+     },
+     "completion": {
+      "median": 770,
+      "min": 770,
+      "max": 770,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 4088,
+      "min": 4088,
+      "max": 4088,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 5269,
+      "min": 5269,
+      "max": 5269,
+      "n": 1
+     },
+     "task_s": {
+      "median": 13.761886,
+      "min": 13.761886,
+      "max": 13.761886,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 12.149316,
+      "min": 12.149316,
+      "max": 12.149316,
+      "n": 1
+     },
+     "model_s": {
+      "median": 11.234,
+      "min": 11.234,
+      "max": 11.234,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.9153160000000007,
+      "min": 0.9153160000000007,
+      "max": 0.9153160000000007,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 3.215,
+      "min": 3.215,
+      "max": 3.215,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 60.8,
+      "min": 60.8,
+      "max": 60.8,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S2": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "f4473166678fccd4"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 2,
+      "Edit": 1,
+      "Read": 4
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 1
+     },
+     "prompt": {
+      "median": 29260,
+      "min": 29260,
+      "max": 29260,
+      "n": 1
+     },
+     "cached": {
+      "median": 10240,
+      "min": 10240,
+      "max": 10240,
+      "n": 1
+     },
+     "uncached": {
+      "median": 19020,
+      "min": 19020,
+      "max": 19020,
+      "n": 1
+     },
+     "completion": {
+      "median": 1058,
+      "min": 1058,
+      "max": 1058,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 4088,
+      "min": 4088,
+      "max": 4088,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 5749,
+      "min": 5749,
+      "max": 5749,
+      "n": 1
+     },
+     "task_s": {
+      "median": 16.653617,
+      "min": 16.653617,
+      "max": 16.653617,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 15.052644,
+      "min": 15.052644,
+      "max": 15.052644,
+      "n": 1
+     },
+     "model_s": {
+      "median": 14.146,
+      "min": 14.146,
+      "max": 14.146,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.906644,
+      "min": 0.906644,
+      "max": 0.906644,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 4.07,
+      "min": 4.07,
+      "max": 4.07,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 60.5,
+      "min": 60.5,
+      "max": 60.5,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S3": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "60039ae4554dfc84"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 2,
+      "Edit": 1,
+      "Read": 3
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 1
+     },
+     "prompt": {
+      "median": 28037,
+      "min": 28037,
+      "max": 28037,
+      "n": 1
+     },
+     "cached": {
+      "median": 10240,
+      "min": 10240,
+      "max": 10240,
+      "n": 1
+     },
+     "uncached": {
+      "median": 17797,
+      "min": 17797,
+      "max": 17797,
+      "n": 1
+     },
+     "completion": {
+      "median": 952,
+      "min": 952,
+      "max": 952,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 4088,
+      "min": 4088,
+      "max": 4088,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 5301,
+      "min": 5301,
+      "max": 5301,
+      "n": 1
+     },
+     "task_s": {
+      "median": 14.684735,
+      "min": 14.684735,
+      "max": 14.684735,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 13.113382,
+      "min": 13.113382,
+      "max": 13.113382,
+      "n": 1
+     },
+     "model_s": {
+      "median": 12.253,
+      "min": 12.253,
+      "max": 12.253,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8603819999999995,
+      "min": 0.8603819999999995,
+      "max": 0.8603819999999995,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 3.297,
+      "min": 3.297,
+      "max": 3.297,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 60.4,
+      "min": 60.4,
+      "max": 60.4,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S4": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 2,
+      "Edit": 1,
+      "Read": 6
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 1
+     },
+     "prompt": {
+      "median": 31214,
+      "min": 31214,
+      "max": 31214,
+      "n": 1
+     },
+     "cached": {
+      "median": 12288,
+      "min": 12288,
+      "max": 12288,
+      "n": 1
+     },
+     "uncached": {
+      "median": 18926,
+      "min": 18926,
+      "max": 18926,
+      "n": 1
+     },
+     "completion": {
+      "median": 1620,
+      "min": 1620,
+      "max": 1620,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 4088,
+      "min": 4088,
+      "max": 4088,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 6179,
+      "min": 6179,
+      "max": 6179,
+      "n": 1
+     },
+     "task_s": {
+      "median": 20.671466,
+      "min": 20.671466,
+      "max": 20.671466,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 19.079396,
+      "min": 19.079396,
+      "max": 19.079396,
+      "n": 1
+     },
+     "model_s": {
+      "median": 18.18,
+      "min": 18.18,
+      "max": 18.18,
+      "n": 1
+     },
+     "other_s": {
+      "median": 0.8993959999999994,
+      "min": 0.8993959999999994,
+      "max": 0.8993959999999994,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 4.707,
+      "min": 4.707,
+      "max": 4.707,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 56.5,
+      "min": 56.5,
+      "max": 56.5,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "claude-normal S5": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "63c53d36731d4fba"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 5,
+      "Read": 13,
+      "Write": 4
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 10,
+      "min": 10,
+      "max": 10,
+      "n": 1
+     },
+     "prompt": {
+      "median": 97212,
+      "min": 97212,
+      "max": 97212,
+      "n": 1
+     },
+     "cached": {
+      "median": 61440,
+      "min": 61440,
+      "max": 61440,
+      "n": 1
+     },
+     "uncached": {
+      "median": 35772,
+      "min": 35772,
+      "max": 35772,
+      "n": 1
+     },
+     "completion": {
+      "median": 6981,
+      "min": 6981,
+      "max": 6981,
+      "n": 1
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 4088,
+      "min": 4088,
+      "max": 4088,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 14658,
+      "min": 14658,
+      "max": 14658,
+      "n": 1
+     },
+     "task_s": {
+      "median": 70.9025,
+      "min": 70.9025,
+      "max": 70.9025,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 69.47495500000001,
+      "min": 69.47495500000001,
+      "max": 69.47495500000001,
+      "n": 1
+     },
+     "model_s": {
+      "median": 68.093,
+      "min": 68.093,
+      "max": 68.093,
+      "n": 1
+     },
+     "other_s": {
+      "median": 1.381955000000005,
+      "min": 1.381955000000005,
+      "max": 1.381955000000005,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 37.856,
+      "min": 37.856,
+      "max": 37.856,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 62.1,
+      "min": 62.1,
+      "max": 62.1,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    }
+   }
+  }
+ },
+ "problems": [],
+ "protocols": {
+  "claude-bare": "messages",
+  "claude-normal": "messages"
+ },
+ "comparison": {
+  "order_by_protocol": {
+   "qwen4-low": {
+    "chat": [],
+    "responses": [],
+    "messages": [
+     "claude-bare",
+     "claude-normal"
+    ]
+   },
+   "qwen38-low": {
+    "chat": [],
+    "responses": [],
+    "messages": [
+     "claude-bare",
+     "claude-normal"
+    ]
+   }
+  },
+  "tasks": {
+   "claude-bare S1": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 8,
+     "harness_s": 6.192762,
+     "model_s": 5.074,
+     "slowest_reply_s": 1.273
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 6,
+     "harness_s": 10.916401000000002,
+     "model_s": 10.092,
+     "slowest_reply_s": 2.792
+    }
+   },
+   "claude-bare S2": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 8,
+     "harness_s": 7.461005,
+     "model_s": 6.352,
+     "slowest_reply_s": 2.336
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 6,
+     "harness_s": 15.628098,
+     "model_s": 14.796,
+     "slowest_reply_s": 4.903
+    }
+   },
+   "claude-bare S3": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 7,
+     "harness_s": 5.497237,
+     "model_s": 4.6,
+     "slowest_reply_s": 1.263
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 6,
+     "harness_s": 10.941609,
+     "model_s": 10.129,
+     "slowest_reply_s": 2.621
+    }
+   },
+   "claude-bare S4": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 7,
+     "harness_s": 6.799658,
+     "model_s": 5.916,
+     "slowest_reply_s": 1.889
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 6,
+     "harness_s": 12.740331999999999,
+     "model_s": 11.93,
+     "slowest_reply_s": 3.45
+    }
+   },
+   "claude-bare S5": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 8,
+     "harness_s": 29.590735999999996,
+     "model_s": 27.809,
+     "slowest_reply_s": 17.771
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 9,
+     "harness_s": 78.54887699999999,
+     "model_s": 77.247,
+     "slowest_reply_s": 52.035
+    }
+   },
+   "claude-normal S1": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 11,
+     "harness_s": 8.828801000000002,
+     "model_s": 7.427,
+     "slowest_reply_s": 1.285
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 6,
+     "harness_s": 12.149316,
+     "model_s": 11.234,
+     "slowest_reply_s": 3.215
+    }
+   },
+   "claude-normal S2": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 8,
+     "harness_s": 6.299616,
+     "model_s": 5.021,
+     "slowest_reply_s": 1.592
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 6,
+     "harness_s": 15.052644,
+     "model_s": 14.146,
+     "slowest_reply_s": 4.07
+    }
+   },
+   "claude-normal S3": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 7,
+     "harness_s": 5.454212999999999,
+     "model_s": 4.539,
+     "slowest_reply_s": 1.308
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 6,
+     "harness_s": 13.113382,
+     "model_s": 12.253,
+     "slowest_reply_s": 3.297
+    }
+   },
+   "claude-normal S4": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 7,
+     "harness_s": 6.662195,
+     "model_s": 5.796,
+     "slowest_reply_s": 1.82
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 6,
+     "harness_s": 19.079396,
+     "model_s": 18.18,
+     "slowest_reply_s": 4.707
+    }
+   },
+   "claude-normal S5": {
+    "qwen4-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 11,
+     "harness_s": 35.010004,
+     "model_s": 32.969,
+     "slowest_reply_s": 19.286
+    },
+    "qwen38-low": {
+     "tests_passed": 1,
+     "runs": 1,
+     "calls": 10,
+     "harness_s": 69.47495500000001,
+     "model_s": 68.093,
+     "slowest_reply_s": 37.856
+    }
+   }
+  }
+ }
+}

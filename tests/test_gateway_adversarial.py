@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import random
 import re
 import socket
 import tempfile
@@ -46,6 +47,7 @@ class _ControllableUpstream:
         self.stream_release_chunk2: threading.Event | None = None
         self.stream_omit_done: bool = False
         self.responses_omit_usage: bool = False
+        self.messages_cut: bool = False
         self.usage_override: dict | None = None
         parent = self
 
@@ -68,6 +70,8 @@ class _ControllableUpstream:
                     parent.delay_event.wait(timeout=5.0)
                 if self.path.rstrip("/").endswith("/responses"):
                     return self._responses_reply(body)
+                if self.path.rstrip("/").endswith("/messages"):
+                    return self._messages_reply(body)
                 if body.get("stream"):
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
@@ -142,6 +146,36 @@ class _ControllableUpstream:
                     self.wfile.write(payload)
                 except OSError:
                     pass
+
+            def _messages_reply(self, body):
+                """Radiance 2.5.0 on /v1/messages: message_start counts the whole prompt as input_tokens, the
+                final event and the JSON body only the part that was not cached."""
+                usage = {"input_tokens": 100, "cache_creation_input_tokens": 0,
+                         "cache_read_input_tokens": 900, "output_tokens": 50}
+                block = {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}}
+                start = {"id": "msg_1", "type": "message", "role": "assistant", "model": body["model"],
+                         "content": [], "stop_reason": None, "stop_sequence": None}
+                if body.get("stream"):
+                    events = [
+                        {"type": "message_start", "message": dict(start, usage={"input_tokens": 1000, "output_tokens": 0})},
+                        {"type": "content_block_start", "index": 0, "content_block": block},
+                        {"type": "content_block_delta", "index": 0,
+                         "delta": {"type": "input_json_delta", "partial_json": '{"command": "ls"}'}},
+                        {"type": "content_block_stop", "index": 0}]
+                    if not parent.messages_cut:
+                        events += [{"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+                                    "usage": usage}, {"type": "message_stop"}]
+                    ctype = "text/event-stream"
+                    payload = b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
+                else:
+                    ctype = "application/json"
+                    payload = json.dumps(dict(start, content=[dict(block, input={"command": "ls"})],
+                                              stop_reason="tool_use", usage=usage)).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
 
         class QuietServer(ThreadingHTTPServer):
             daemon_threads = True
@@ -275,21 +309,22 @@ def codex_metadata() -> dict:
             "x-codex-turn-metadata": text}
 
 
-class ResponsesRouteTests(unittest.TestCase):
-    """M3.6: the stateless /v1/responses subset Codex CLI 0.179 sends."""
+class _RouteTestCase(unittest.TestCase):
+    """One gateway with a ready barrier, a synthetic key and a controllable upstream."""
+    route = sandbox = ""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.upstream = _ControllableUpstream()
         self.addCleanup(self.upstream.close)
-        self.store = SQLiteStore(os.path.join(self.tmp.name, "resp.db"))
+        self.store = SQLiteStore(os.path.join(self.tmp.name, "route.db"))
         self.addCleanup(self.store.close)
-        self.svc = GatewayService(config=_cfg_for(self.upstream.port), store=self.store, replica="gw-resp")
+        self.svc = GatewayService(config=_cfg_for(self.upstream.port), store=self.store, replica="gw-route")
         self.host, self.port = self.svc.start(host="127.0.0.1", port=0, poll_interval=0.01)
         self.addCleanup(self.svc.stop)
         self.key = self.store.issue_key(
-            sandbox_id="sbx-resp", task_id="task-resp", data_class="synthetic",
+            sandbox_id=self.sandbox, task_id="task-route", data_class="synthetic",
             budget_tokens=20000, models=["coder"], rpm=200,
         )
         sock = os.path.join(self.tmp.name, f"ready-{time.monotonic_ns()}.sock")
@@ -297,10 +332,383 @@ class ResponsesRouteTests(unittest.TestCase):
         self.addCleanup(self.barrier.close)
         self.svc.barrier_socket = sock
 
-    def _post(self, body):
+    def _post(self, body, route=None):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
-        return _post_raw(self.host, self.port, "/v1/responses",
+        return _post_raw(self.host, self.port, route or self.route,
                          {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}, raw)
+
+
+class ChangedRequestTests(unittest.TestCase):
+    """I5: whatever a client sends, the gateway builds a request that can be sent on or refuses it with a reason. Any
+    other exception would end the handler thread without a reply and without an audit event."""
+    ODD = ("null", '""', "0", "-1", "9" * 30, "1.5", "true", "[]", "{}", "[[]]", "[{}]", r'"\ud800"', r'"\u0000"', '"system"',
+           '"tool_result"', r'{"type": "text", "text": "\udfff"}', '{"type": "document", "source": {}}',
+           '{"cache_control": {"type": "ephemeral"}}', "[" * 900 + "]" * 900)  # JSON
+
+    @staticmethod
+    def _requests():
+        """One conversation with a tool call for each of the three routes."""
+        schema = {"type": "object", "properties": {}}
+        yield gw_server.rebuild_openai, {"model": "coder", "max_tokens": 64, "stream": True, "messages": [
+            {"role": "system", "content": "be brief"}, {"role": "user", "content": [{"type": "text", "text": "go"}]},
+            {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "bash", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "ok"}],
+            "tools": [{"type": "function", "function": {"name": "bash", "description": "run", "parameters": schema}}]}
+        yield gw_server.rebuild_responses, {"model": "coder", "stream": True, "store": False, "instructions": "be brief",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]},
+                      {"type": "function_call", "call_id": "c1", "name": "exec", "arguments": "{}"},
+                      {"type": "function_call_output", "call_id": "c1", "output": "ok"}],
+            "tools": [{"type": "function", "name": "exec", "description": "run", "parameters": schema}]}
+        yield gw_server.rebuild_anthropic, MessagesRouteTests._claude_code(MessagesRouteTests)
+
+    def test_a_changed_request_is_built_or_refused(self):
+        def places(node):
+            for key, value in node.items() if type(node) is dict else enumerate(node):
+                yield node, key
+                if type(value) in (dict, list):
+                    yield from places(value)
+        limits, rng = load_config()["limits"], random.Random(1)
+        for rebuild, request in self._requests():
+            with self.subTest(route=rebuild.__name__):
+                rebuild(copy.deepcopy(request), limits)  # unchanged it is accepted
+                built = 0
+                for _ in range(1500):
+                    changed = copy.deepcopy(request)
+                    for box, key in rng.sample(list(places(changed)), rng.choice((1, 1, 2))):
+                        if type(box) is dict and rng.random() < .3:
+                            key = rng.choice(("extra", "type", "content", "text", "system"))
+                        box[key] = json.loads(rng.choice(self.ODD))
+                    try:
+                        body, _ = rebuild(gw_server.strict_json_loads(json.dumps(changed).encode()), limits)
+                    except gw_server.Refused:
+                        continue
+                    json.dumps(gw_server.scan_and_redact_body(body)[0], ensure_ascii=False).encode("utf-8")
+                    built += 1
+                self.assertGreater(built, 50)  # otherwise the test only shows that everything is refused
+
+
+class SplitSecretTests(_RouteTestCase):
+    """I1, I6: a request is one text for whoever receives it, so a secret split over two of its messages is still sent."""
+    sandbox = "sbx-split"
+
+    @staticmethod
+    def _requests(a, b):
+        """The same two halves in every place where one text of a request can follow another."""
+        def said(role, content):
+            return {"role": role, "content": content}
+
+        def result(name, text):
+            return {"type": "tool_result", "tool_use_id": name, "content": text}
+
+        def item(text):
+            return {"type": "message", **said("user", [{"type": "input_text", "text": text}])}
+
+        def output(name, text):
+            return {"type": "function_call_output", "call_id": name, "output": text}
+        calls = said("assistant", [{"type": "tool_use", "id": name, "name": "Bash", "input": {}} for name in ("toolu_1", "toolu_2")])
+        chat_calls = {"role": "assistant", "content": None, "tool_calls": [
+            {"id": name, "type": "function", "function": {"name": "bash", "arguments": "{}"}} for name in ("call_1", "call_2")]}
+        go = said("user", "go")
+        for name, messages in (
+                ("two messages", [go, said("user", a), said("user", b), go]),
+                ("system prompt and first message", [said("system", a), said("user", b), go]),
+                ("two tool results", [go, chat_calls, {"role": "tool", "tool_call_id": "call_1", "content": a},
+                                      {"role": "tool", "tool_call_id": "call_2", "content": b}])):
+            yield "chat, " + name, "/v1/chat/completions", {"messages": messages}
+        for name, body in (
+                ("two items", {"input": [item("go"), item(a), item(b), item("go")]}),
+                ("instructions and first item", {"instructions": a, "input": [item(b)]}),
+                ("two tool results", {"input": [output("call_1", a), output("call_2", b)]})):
+            yield "responses, " + name, "/v1/responses", body
+        for name, body in (
+                ("two messages", {"messages": [go, said("user", a), said("user", b), go]}),
+                ("system prompt and first message", {"system": a, "messages": [said("user", b), go]}),
+                ("message and reminder", {"messages": [said("user", a), said("system", b)]}),
+                ("two tool results", {"messages": [go, calls, said("user", [result("toolu_1", a), result("toolu_2", b)])]}),
+                ("tool result and text", {"messages": [go, calls, said("user", [result("toolu_1", "ok"), result("toolu_2", a), {"type": "text", "text": b}])]}),
+                ("text and tool input", {"messages": [go, said("assistant", [{"type": "text", "text": a}, {
+                    "type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": b}}]), said("user", [result("toolu_1", "ok")])]})):
+            yield "messages, " + name, "/v1/messages", {"max_tokens": 64, **body}
+
+    def test_a_secret_split_over_two_texts_is_refused(self):
+        for halves in (("key AKIA", "IOSFODNN7EXAMPLE."), ("AKIA", "IOSFODNN7EXAMPLE"),  # the texts around it can end in a letter
+                       ("-----BEGIN RSA", "PRIVATE KEY-----"), ("secret_access_key =", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
+                       ("some words " * 50 + "AKIA", "IOSFODNN7EXAMPLE" + " and more" * 50)):
+            for name, route, body in self._requests(*halves):
+                with self.subTest(case=name, half=halves[0]):
+                    status, raw = self._post({"model": "coder", **body}, route)
+                    self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"), raw)
+                    self.assertEqual(len(self.svc.audit_events[-1]["dlp.findings"]), 1)
+        self.assertEqual(self.upstream.count, 0)
+
+    def test_a_secret_split_over_more_texts_is_refused(self):
+        for pieces in (("key:", "AKIA", "IOSF", "ODNN7", "EXAMPLE", "."), ("go", "-----BEGIN", "RSA", "PRIVATE", "KEY-----", "go")):
+            said = [{"role": "user", "content": text} for text in pieces]
+            for route in ("/v1/chat/completions", "/v1/messages"):
+                with self.subTest(route=route, first=pieces[1]):
+                    self.assertEqual(self._post({"model": "coder", "max_tokens": 64, "messages": said}, route)[0], 403)
+
+    def test_a_split_platform_key_is_removed_and_the_rest_is_sent(self):
+        for name, route, body in self._requests("env " + self.key[:12], self.key[12:] + " tail"):
+            with self.subTest(case=name):
+                status, raw = self._post({"model": "coder", **body}, route)
+                self.assertEqual(status, 200, raw)
+                sent = self.upstream.bodies[-1].decode("utf-8")
+                self.assertNotIn(self.key[:12], sent)
+                self.assertNotIn(self.key[12:], sent)
+                self.assertEqual(sent.count("[REDACTED]"), 2)
+
+    def test_texts_that_only_stand_next_to_each_other_are_no_secret(self):
+        """Labels such as the role do not separate two texts. Another text does, and a whole word at each end too."""
+        for halves in (("key AKIA.", "IOSFODNN7EXAMPLE"), ("the prefix is sk-sbx-", "short"), ("ASIA", "Total: 12")):
+            for name, route, body in self._requests(*halves):
+                with self.subTest(case=name, half=halves[0]):
+                    status, raw = self._post({"model": "coder", **body}, route)
+                    self.assertEqual(status, 200, raw)
+                    self.assertNotIn("[REDACTED]", self.upstream.bodies[-1].decode("utf-8"))
+
+
+class MessagesRouteTests(_RouteTestCase):
+    """M3.8 step 1: DLP, accounting and refusals on /v1/messages (docs/results/claude-code-design-2026-12-22.md)."""
+    route, sandbox = "/v1/messages", "sbx-msg"
+
+    def _turn(self, *blocks, **fields):
+        messages = [{"role": "user", "content": "list the files"}]
+        if blocks:
+            messages.append({"role": "assistant", "content": list(blocks)})
+        return dict({"model": "coder", "max_tokens": 64, "messages": messages}, **fields)
+
+    @staticmethod
+    def _thinking(text):
+        return {"type": "thinking", "thinking": text, "signature": ""}
+
+    def test_a_secret_split_over_thinking_blocks_is_found(self):
+        """I6: the engine joins the thinking blocks of a message without a separator, wherever they stand."""
+        first, second = self._thinking("AKIA"), self._thinking("IOSFODNN7EXAMPLE")
+        between = {"type": "text", "text": "ok"}
+        for label, blocks in (("adjacent", (first, second)), ("apart", (first, between, second))):
+            with self.subTest(case=label):
+                status, raw = self._post(self._turn(*blocks))
+                self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"))
+        self.assertEqual(self.upstream.count, 0)
+
+        status, raw = self._post(self._turn(self._thinking(self.key[:12]), between, self._thinking(self.key[12:])))
+        self.assertEqual(status, 200, raw)
+        sent = self.upstream.bodies[-1].decode("utf-8")
+        self.assertNotIn(self.key[:12], sent)
+        self.assertNotIn(self.key[12:], sent)
+        self.assertIn("ok", sent)  # only the parts that carried the key are redacted
+
+    def test_cached_prompt_tokens_are_charged_and_the_reply_is_described(self):
+        """I5: Messages reports cached tokens beside input_tokens. 100 + 900 is the prompt, in JSON and SSE alike."""
+        for stream in (False, True):
+            with self.subTest(stream=stream):
+                status, raw = self._post(self._turn(stream=stream))
+                self.assertEqual(status, 200, raw)
+                row, event = self.store.list_calls(self.sandbox)[-1], self.svc.audit_events[-1]
+                self.assertEqual((row["state"], row["actual"]), ("settled", 1050))
+                self.assertEqual({k: event.get(k) for k in (
+                    "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cached_tokens",
+                    "gen_ai.response.finish_reasons")}, {
+                    "gen_ai.usage.input_tokens": 1000, "gen_ai.usage.output_tokens": 50,
+                    "gen_ai.usage.cached_tokens": 900, "gen_ai.response.finish_reasons": ["tool_calls"]})
+                self.assertEqual([c["name"] for c in event["tool_calls"]], ["Bash"])
+
+    def test_a_cut_stream_stays_open_at_its_reservation(self):
+        """GW-4: message_start alone settles nothing, although it already names the prompt tokens."""
+        self.upstream.messages_cut = True
+        self.assertEqual(self._post(self._turn(stream=True))[0], 200)
+        row, event = self.store.list_calls(self.sandbox)[-1], self.svc.audit_events[-1]
+        self.assertEqual((row["state"], event["usage_incomplete"]), ("ambiguous", True))
+        self.assertNotIn("gen_ai.response.finish_reasons", event)
+
+    def test_stream_usage_follows_the_last_event(self):
+        """The final counts replace the first ones. A malformed final count leaves the call unsettled."""
+        def feed(*events):
+            sniff = gw_server.StreamSniffer("anthropic")
+            for event in events:
+                sniff.feed(b"data: " + json.dumps(event).encode("utf-8") + b"\n\n")
+            return sniff
+        start = {"type": "message_start", "message": {"usage": {
+            "input_tokens": 3, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 7, "output_tokens": 1}}}
+        stop = {"type": "message_stop"}
+
+        def delta(reason="end_turn", **usage):
+            return {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": usage}
+        only_output = feed(start, delta(output_tokens=9), stop)  # the shape without input counts in the last event
+        self.assertEqual((only_output.complete, only_output.usage, only_output.details),
+                         (True, {"in": 15, "out": 9}, {"cached_tokens": 7}))
+        replaced = feed(start, delta(input_tokens=2, cache_read_input_tokens=20, output_tokens=9), stop)
+        self.assertEqual((replaced.usage, replaced.details), ({"in": 22, "out": 9}, {"cached_tokens": 20}))
+        for bad in (-1, True, 1.5, "4"):
+            for field in ("input_tokens", "cache_read_input_tokens"):
+                usage = dict({"input_tokens": 2, "output_tokens": 9}, **{field: bad})
+                self.assertFalse(feed(start, delta(**usage), stop).complete, (field, bad))
+        for reason, name in (("end_turn", "stop"), ("stop_sequence", "stop"), ("tool_use", "tool_calls"),
+                             ("max_tokens", "length"), ("refusal", "refusal")):
+            self.assertEqual(feed(start, delta(reason, output_tokens=1), stop).finish, [name])
+
+    def _claude_code(self, **fields):
+        """A second request of Claude Code 2.1.355 as recorded with its switches on (reviews/claude-code)."""
+        return dict({"model": "coder", "max_tokens": 64, "stream": True, "thinking": {"type": "adaptive"},
+                     "metadata": {"user_id": '{"device_id":"d3v1ce","account_uuid":"","session_id":"s3ss10n"}'},
+                     "system": [{"type": "text", "text": "You are an agent."}],
+                     "messages": [
+                         {"role": "user", "content": [{"type": "text", "text": "fix it"}]},
+                         {"role": "system", "content": "The date is today."},
+                         {"role": "assistant", "content": [
+                             self._thinking("look first"),
+                             {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "ls"}}]},
+                         {"role": "user", "content": [
+                             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "a.py", "is_error": False}]}],
+                     "tools": [{"name": "Bash", "description": "run", "input_schema": {"type": "object"}}]}, **fields)
+
+    def test_the_recorded_claude_code_request_passes_without_its_identifiers(self):
+        """M3.8 step 3: the client's own IDs stay out of the forwarded body and the audit log."""
+        request = self._claude_code()
+        status, raw = self._post(request, "/v1/messages?beta=true")
+        self.assertEqual(status, 200, raw)
+        sent = json.loads(self.upstream.bodies[-1])
+        self.assertNotIn("metadata", sent)
+        self.assertEqual({k: sent[k] for k in ("messages", "system", "thinking", "tools")},
+                         {k: request[k] for k in ("messages", "system", "thinking", "tools")})
+        for leak in ("d3v1ce", "s3ss10n"):
+            self.assertNotIn(leak, json.dumps(sent) + json.dumps(list(self.svc.audit_events)))
+
+    def test_only_the_recorded_additions_are_accepted(self):
+        """The three additions stay as narrow as the recording. Everything beside them is still refused."""
+        for route in ("/v1/messages?beta=false", "/v1/messages?beta=true&x=1", "/v1/messages?x=1&beta=true",
+                      "/v1/messages?", "/v1/messages/count_tokens?beta=true", "/v1/chat/completions?beta=true",
+                      "/v1/responses?beta=true"):
+            with self.subTest(route=route):
+                self.assertEqual(self._post(self._claude_code(), route)[0], 404)
+
+        def reminder(content, **fields):
+            return {"messages": [{"role": "user", "content": "hi"}, dict({"role": "system", "content": content}, **fields)]}
+        text = [{"type": "text", "text": "note"}]
+        for change in (
+                {"metadata": {"user_id": "x" * 513}}, {"metadata": {"user_id": 7}}, {"metadata": {}},
+                {"metadata": {"user_id": "a", "task": "b"}}, {"metadata": "a"}, {"metadata": None},
+                {"thinking": {"type": "adaptive", "budget_tokens": 9}}, {"thinking": {"type": "adaptive", "display": "omitted"}},
+                {"thinking": {"type": "between_tools"}}, {"output_config": {"effort": "high"}}, {"context_management": {}},
+                reminder(""), reminder([]), reminder(None), reminder([self._thinking("note")]),
+                reminder([{"type": "tool_result", "tool_use_id": "t", "content": "note"}]),
+                reminder([dict(text[0], cache_control={"type": "ephemeral"})]),
+                reminder(text, output_config={"effort": "max"}), reminder(text, clear_at="next_user_message"),
+                {"messages": [{"role": "developer", "content": "note"}]}):
+            with self.subTest(change=change):
+                self.assertEqual(self._post(self._claude_code(**change))[0], 400)
+        self.assertEqual(self.upstream.count, 0)
+
+    def test_secrets_in_system_reminders_are_found(self):
+        """I6 covers the reminders the client writes between turns, whole or split over text parts."""
+        for content in ("key AKIAIOSFODNN7EXAMPLE", [{"type": "text", "text": "AKIA"}, {"type": "text", "text": "IOSFODNN7EXAMPLE"}]):
+            with self.subTest(content=content):
+                request = self._claude_code()
+                request["messages"][1]["content"] = content
+                status, raw = self._post(request)
+                self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"))
+        self.assertEqual(self.upstream.count, 0)
+
+    def test_lab_messages_use_the_private_socket_and_never_the_cloud_route(self):
+        """ADR-0008: on the lab route Messages changes the protocol, not the destination or the credentials."""
+        seen = []
+
+        class Relay(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                seen.append((self.path, dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                reply = json.dumps({"type": "message", "role": "assistant", "content": [{"type": "text", "text": "ok"}],
+                                    "stop_reason": "end_turn", "usage": {"input_tokens": 3, "output_tokens": 1}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+
+        path = os.path.join(self.tmp.name, "model.sock")
+        relay = publish_unix_server(path, Relay)
+        self.addCleanup(relay.server_close)
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        self.addCleanup(relay.shutdown)
+        self.svc.config["upstreams"]["local"] = {"provider": "local-openai", "pi_socket": path,
+                                                 "base_url": f"http://127.0.0.1:{self.upstream.port}/v1"}
+        self.key = self.store.issue_key(sandbox_id="sbx-lab", task_id="task-lab", data_class="internal",
+                                        budget_tokens=20000, models=["coder"], rpm=200)
+        self.assertEqual(self._post(self._claude_code(stream=False), "/v1/messages?beta=true")[0], 200)
+        (route, headers, _), = seen
+        self.assertEqual((route, headers["X-Task-ID"]), ("/v1/messages", "task-lab"))
+        self.assertFalse({"authorization", "x-api-key", "anthropic-beta"} & {name.lower() for name in headers})
+
+        # A credential on the socket route, or the socket on any other route, stops before the socket.
+        self.svc.config["upstreams"]["local"]["api_key_env"] = "LAB_TEST_KEY"
+        with patch.dict(os.environ, {"LAB_TEST_KEY": "never-sent"}):
+            self.assertEqual(self._post(self._claude_code())[0], 503)
+        self.svc.config["upstreams"]["anthropic"]["pi_socket"] = path
+        self.key = self.store.issue_key(sandbox_id="sbx-cloud", task_id="task-cloud", data_class="cloud",
+                                        budget_tokens=20000, models=["coder"], rpm=200)
+        self.assertEqual(self._post(self._claude_code())[0], 503)
+        self.assertEqual((len(seen), self.upstream.count), (1, 0))
+
+    def test_half_a_character_is_refused_with_a_record_on_every_route(self):
+        """A client that cuts a text inside an emoji sends an unpaired surrogate. It ended the handler thread: no reply
+        and no audit event."""
+        def body(route, text, model="coder"):
+            content = [{"type": "input_text", "text": text}] if route == "/v1/responses" else text
+            message = {"role": "user", "content": content}
+            return {"model": model, "input": [{"type": "message", **message}]} if route == "/v1/responses" else {
+                "model": model, "max_tokens": 64, "messages": [message]}
+        for route in ("/v1/chat/completions", "/v1/responses", "/v1/messages"):
+            for request in (body(route, "cut \ud83d"), body(route, "\ude00 cut"), body(route, "ok", model="coder\ud83d")):
+                with self.subTest(route=route, request=str(request).encode("ascii", "backslashreplace")):
+                    before = self.upstream.count
+                    status, raw = self._post(request, route)
+                    self.assertEqual((status, json.loads(raw)["error"]["type"], self.upstream.count), (400, "bad_json", before))
+                    self.assertEqual(self.svc.audit_events[-1]["deny_reason"], "bad_json")
+            status, raw = self._post(body(route, "whole \U0001f600"), route)
+            self.assertEqual(status, 200, raw)
+            self.assertIn("whole \U0001f600", self.upstream.bodies[-1].decode("utf-8"))
+
+    def test_half_a_character_in_a_reply_does_not_cost_the_record(self):
+        record, = gw_server.describe_calls([("Bash", '{"command": "curl \ud83d"}')])
+        self.assertEqual((record["intent"], record["args_bytes"]), (["network_tool"], 23))
+
+    def test_deeply_nested_json_is_refused_with_a_record_on_every_route(self):
+        """A body that is nested too deep used to end the handler thread: no reply and no audit event."""
+        def nested(levels):
+            return json.loads('{"a":' * levels + "1" + "}" * levels)
+        limit = gw_server.MAX_JSON_DEPTH
+        self.assertEqual(gw_server.strict_json_loads(json.dumps(nested(limit)).encode()), nested(limit))
+        with self.assertRaises(gw_server.Refused):
+            gw_server.strict_json_loads(json.dumps(nested(limit + 1)).encode())
+        text = [{"role": "user", "content": "hi"}]
+        routes = {
+            "/v1/chat/completions": lambda schema: {"model": "coder", "messages": text, "tools": [
+                {"type": "function", "function": {"name": "t", "parameters": schema}}]},
+            "/v1/responses": lambda schema: {"model": "coder", "input": [
+                {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}],
+                "tools": [{"type": "function", "name": "t", "parameters": schema}]},
+            "/v1/messages": lambda schema: {"model": "coder", "messages": text, "tools": [
+                {"name": "t", "input_schema": schema}]},
+        }
+        for route, build in routes.items():
+            with self.subTest(route=route):
+                before = self.upstream.count
+                status, raw = self._post(build(nested(900)), route)
+                self.assertEqual((status, json.loads(raw)["error"]["type"]), (400, "json_too_deep"))
+                event = self.svc.audit_events[-1]
+                self.assertEqual((event["decision"], event["deny_reason"], event["sandbox_id"]),
+                                 ("deny", "json_too_deep", self.sandbox))
+                self.assertEqual(self.upstream.count, before)
+                self.assertEqual(self._post(build(nested(40)), route)[0], 200)  # ordinary schemas still pass
+
+
+class ResponsesRouteTests(_RouteTestCase):
+    """M3.6: the stateless /v1/responses subset Codex CLI 0.179 sends."""
+    route, sandbox = "/v1/responses", "sbx-resp"
 
     def test_codex_shape_rebuilds_strictly_and_settles(self):
         """The gateway pins max_output_tokens, keeps store:false and a replayed tool exchange."""

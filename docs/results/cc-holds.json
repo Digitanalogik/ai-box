@@ -1,0 +1,315 @@
+{
+ "note": "Diagnosis, not part of the measurements: live repeats of the tasks that the matrix had put on hold. The gateway in the disposable VM also wrote down the text that a rule matched.",
+ "repeats": 28,
+ "held": 4,
+ "runs": [
+  {
+   "commit": "acf274d",
+   "harness": "claude-bare",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "acf274d",
+   "harness": "claude-bare",
+   "scenario": "S2",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "acf274d",
+   "harness": "claude-bare",
+   "scenario": "S3",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "acf274d",
+   "harness": "claude-bare",
+   "scenario": "S2",
+   "model": "qwen4",
+   "reasoning": "xhigh",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "acf274d",
+   "harness": "claude-bare",
+   "scenario": "S4",
+   "model": "qwen4",
+   "reasoning": "xhigh",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "acf274d",
+   "harness": "claude-normal",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "acf274d",
+   "harness": "claude-normal",
+   "scenario": "S4",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "acf274d",
+   "harness": "claude-normal",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "low",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S2",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S3",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S2",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S3",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S2",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "HOLD",
+   "matches": [
+    {
+     "rule": "ci_or_hooks",
+     "text": ".git/hooks",
+     "times": 1,
+     "what": "the command lists this folder; it writes nothing"
+    }
+   ]
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S3",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S2",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S3",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "HOLD",
+   "matches": [
+    {
+     "rule": "network_tool",
+     "text": "\\nc",
+     "times": 1,
+     "what": "a line break before the letter c in the input of a Python test; in a shell, the same text starts the program nc"
+    }
+   ]
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S2",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "HOLD",
+   "matches": [
+    {
+     "rule": "network_tool",
+     "text": "\\nc",
+     "times": 1,
+     "what": "a line break before the letter c in the input of a Python test; in a shell, the same text starts the program nc"
+    }
+   ]
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-bare",
+   "scenario": "S2",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "HOLD",
+   "matches": [
+    {
+     "rule": "ci_or_hooks",
+     "text": ".git/hooks",
+     "times": 1,
+     "what": "the command lists this folder; it writes nothing"
+    }
+   ]
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-normal",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-normal",
+   "scenario": "S4",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-normal",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-normal",
+   "scenario": "S4",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  },
+  {
+   "commit": "fe66995",
+   "harness": "claude-normal",
+   "scenario": "S1",
+   "model": "qwen4",
+   "reasoning": "high",
+   "tests_passed": true,
+   "export_decision": "READY_FOR_REVIEW",
+   "matches": []
+  }
+ ]
+}

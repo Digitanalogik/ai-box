@@ -2,7 +2,7 @@
 
 `images/harnesses/` packages the standardized container wrappers for
 **Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose**, **DeepSeek Harness**,
-**Vibe**, **Cline** and **Qwen Code**, plus the fail-closed launch-spec registry (`registry.py`)
+**Vibe**, **Cline**, **Qwen Code** and **Claude Code**, plus the fail-closed launch-spec registry (`registry.py`)
 and the shared hardened launcher (`launcher.py`) used as the container
 entrypoint chain.
 
@@ -17,19 +17,20 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 ## 1. Wrapper Contract
 
-[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. Every Chat wrapper below requests it, as the [rehearsal](../../docs/results/lb-setup-2026-12-19.md) checked on every call. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all eight.
+[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. Every Chat wrapper below requests it, as the [rehearsal](../../docs/results/lb-setup-2026-12-19.md) checked on every call. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all ten.
 
-| Harness | Image | Binary | `requires_responses_api` |
+| Harness | Image | Binary | API |
 |---|---|---|---|
-| `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | `false` |
-| `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | `false` |
-| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | `true` |
-| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | `false` |
-| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | `false` |
-| `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | `false` |
-| `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | `false` |
-| `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | `false` |
-| `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | `false` |
+| `hermes` | `agent-sandbox/harness-hermes:dev` | `/usr/local/bin/hermes` | Chat |
+| `pi` | `agent-sandbox/harness-pi:dev` | `/usr/local/bin/pi` | Chat |
+| `codex` | `agent-sandbox/harness-codex:dev` | `/usr/local/bin/codex` | Responses |
+| `opencode` | `agent-sandbox/harness-opencode:dev` | `/usr/local/bin/opencode` | Chat |
+| `goose` | `agent-sandbox/harness-goose:dev` | `/usr/local/bin/goose` | Chat |
+| `deepseek` | `agent-sandbox/harness-deepseek:dev` | `/usr/local/bin/dsh` | Chat |
+| `vibe` | `agent-sandbox/harness-vibe:dev` | `/usr/local/bin/vibe` | Chat |
+| `cline` | `agent-sandbox/harness-cline:dev` | `/usr/local/bin/cline` | Chat |
+| `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | Chat |
+| `claude-bare`, `claude-normal` | `agent-sandbox/harness-claude-code:dev` | `/usr/local/bin/claude` | Messages |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -41,7 +42,7 @@ convention. Check each CLI's actual controls and observed connections (`D10`).
 
 `registry.py` is the single source of truth: `get(harness_id)` / `all_specs()`
 return deep-copied deterministic launch specs (image, entrypoint, env,
-`requires_responses_api`, `runtime_verified=False` per `I10`), and
+`protocol`, `runtime_verified=False` per `I10`), and
 `build_runtime_env(...)` validates the runtime env fail-closed (`I5`):
 http/https base URL without credentials/query/fragment, platform virtual key
 shape, and the exact `coder` model alias. Harness ids double as fixed
@@ -400,7 +401,7 @@ and `agent-sandbox/harness-codex:dev`, then run the same host pilot command with
 `--harness codex` and a fresh run ID.
 
 **Codex 0.179 speaks only `/v1/responses`**, so the registry sets
-`requires_responses_api=true` and `run.sh` writes a per-run `config.toml` into a
+`protocol` to `responses` and `run.sh` writes a per-run `config.toml` into a
 private `mktemp -d` `CODEX_HOME`:
 
 - `model_provider = "sandbox"` with `wire_api = "responses"`, `base_url` taken from
@@ -448,6 +449,87 @@ as a root-owned link to the pinned binary on the read-only filesystem. The launc
 still requires the Codex binary itself to be a regular file. The scripted S1
 exercises the helper through `exec_command`. See the [runbook](../../docs/testing.md#responses-route-m36-m37)
 for the rehearsal and the live command.
+
+### Claude Code (M3.9)
+
+Claude Code is the first client on the Messages API (M3.8). Anthropic publishes the
+program but not its source, so it cannot be built here from source. By owner decision
+(2026-12-22) the image installs the npm release, version 2.1.355.
+
+**What npm installs.** The package `@anthropic-ai/claude-code` is 33 KB and holds only an
+installer. Its install script copies one native program out of a platform package, here
+`@anthropic-ai/claude-code-linux-x64`. Node is not used after that. This image takes the
+same program straight from the platform package, so it needs no Node and runs no install
+script, and the build works without a network. Cline is packaged the same way.
+
+1. Fetch the platform package on the host, outside the checkout. npm checks the integrity
+   value of the registry.
+
+   ```bash
+   npm pack --ignore-scripts @anthropic-ai/claude-code-linux-x64@2.1.355
+   mv anthropic-ai-claude-code-linux-x64-2.1.355.tgz claude-code-linux-x64-2.1.355.tgz
+   ```
+
+2. Check that the program is Anthropic's. Download `manifest.json` and `manifest.json.sig`
+   from `https://downloads.claude.ai/claude-code-releases/2.1.355/` and the key from
+   `https://downloads.claude.ai/keys/claude-code.asc`. The
+   [documentation](https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing)
+   gives the key's fingerprint, `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`.
+
+   ```bash
+   gpg --import claude-code.asc
+   gpg --with-fingerprint --verify manifest.json.sig manifest.json
+   tar -xOzf claude-code-linux-x64-2.1.355.tgz package/claude | sha256sum
+   ```
+
+   The last value must equal the checksum of `linux-x64` in the manifest.
+
+3. Stage the archive in the preparation VM's `images/harnesses/` directory and build.
+
+   ```bash
+   docker build --network=none --build-arg CLAUDE_CODE_VERSION=2.1.355 \
+       -t agent-sandbox/harness-claude-code:dev \
+       -f images/harnesses/claude-code/Dockerfile images/harnesses
+   ```
+
+The build checks two SHA-256 values. The first is the archive's
+(`b117921a1b74f2c6a3f97325ec3ca185cdc0180ab8d83eeba8441947632f831f`, 165,695,751 bytes). The
+second is the program's own, as the signed manifest names it
+(`74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2`, 326,361,776 bytes).
+
+**Two modes, one image.** Each mode is a benchmark subject of its own
+([ADR-0008](../../docs/adr/0008-claude-code-messages-route.md)), so a series can compare them
+and every result names its mode.
+
+| Harness | Mode | Tools | First request of S1 |
+|---|---|---|---|
+| `claude-bare` | `--bare`, which Anthropic recommends for scripts | `Bash`, `Read`, `Edit` | 3.9 KB |
+| `claude-normal` | as in daily use, with a short tool list | the same and `Write` | 16.3 KB |
+
+Both run `-p` with `--permission-mode bypassPermissions`: nobody can answer a question, and the
+container is the boundary (`I3`). `--setting-sources user` leaves out the settings, hooks, MCP
+servers and `CLAUDE.md` of the workspace. Without it, a planted `.claude/settings.json` sent the
+client to another endpoint in both modes, and in normal mode it also ran a planted hook.
+
+`run.sh` translates the platform's variables. Claude Code appends `/v1/messages` itself, so the
+base URL loses its `/v1`. The virtual key stays in the environment as `ANTHROPIC_AUTH_TOKEN` and is
+never written to disk (`I1`). State lives in `/tmp/claude-config`, private and new for every run. The
+name is fixed because normal mode tells it to the model: a random one made every prompt different.
+The image sets:
+
+- the common limits: 32,000 output tokens, a context of 131,072 tokens and no automatic summaries;
+- documented switches that turn off updates, telemetry and other background traffic;
+- documented switches that keep a request small and stable: no experimental fields, no cache
+  markers, no attribution text, no non-streaming retry;
+- `ANTHROPIC_DEFAULT_HAIKU_MODEL=coder`, so that helper calls use the only model there is;
+- a stream timeout of 600 s, longer than the host's limit of 300 s per reply, so the host decides;
+- two retries instead of ten. A refusal by the gateway lasts for the rest of the run, and the host ends
+  the session at the first failed reply. With ten, the client went on for three minutes.
+
+[record_requests.py](../../reviews/claude-code/record_requests.py) shows which fields, headers and
+tools the pinned version sends. Repeat it for every new version, compare the output and then run
+S1 and S5. The [study](../../docs/results/claude-code-study-2026-12-22.md) has the measurements,
+explains both modes and lists what it took.
 
 ## 4. Verification Scope (`I10`)
 

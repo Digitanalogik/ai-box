@@ -2,6 +2,7 @@
 
   python3 -B reviews/live-benchmark/rehearse.py run --series dry1 --pilot --template VM [options of bench_series.py]
   python3 -B reviews/live-benchmark/rehearse.py run --series cdx1 --pilot --template VM --harnesses codex --scenarios S1 --rounds 1 --models qwen4:low
+  python3 -B reviews/live-benchmark/rehearse.py run --series cc1 --pilot --template VM --harnesses claude-bare claude-normal --scenarios S1 S5 --rounds 1 --models qwen4:low
   python3 -B reviews/live-benchmark/rehearse.py probe
 
 Everything else is real: bench_series.py, the host relay, the NIC-less VM, gVisor, seccheck, gateway, harnesses,
@@ -20,7 +21,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from mockllm.mock_llm import _openai_json, _openai_sse, _responses_sse  # noqa: E402
+from mockllm.mock_llm import _anthropic_sse, _openai_json, _openai_sse, _responses_sse  # noqa: E402
 from tests.s5_reference import REFERENCE  # noqa: E402
 from tools import bench_series  # noqa: E402
 
@@ -49,6 +50,12 @@ PLAN = [("cat /input/TASK.md", "Definition of done"),
 def text_of(message):
     content = message.get("content")
     return json.dumps(content) if isinstance(content, list) else content or ""
+
+
+def shell_command(step, items):
+    """The command of this step. The second step writes the fix of the task that the conversation is about."""
+    fix = S5_FIX if "ledgerkit" in json.dumps(items) else S1_FIX
+    return PLAN[step][0] or f"python3 - <<'PY'\n{fix}print('SOURCE-' + 'FIXED')\nPY"
 
 
 def call(tools, command):
@@ -89,6 +96,8 @@ class Service:
             data = self.chat(json.loads(body))
         elif path == "/v1/responses":
             data = self.responses(json.loads(body))
+        elif path == "/v1/messages":
+            data = self.messages(json.loads(body))
         else:
             data = "{}"
         self.data = io.BytesIO(data if isinstance(data, bytes) else data.encode())
@@ -108,14 +117,36 @@ class Service:
             raise RuntimeError("unexpected Codex tool result")
         chosen = []
         if step < len(PLAN):
-            command = PLAN[step][0] or CODEX_EDIT
-            if not PLAN[step][0] and "ledgerkit" in json.dumps(body["input"]):
-                command = f"python3 - <<'PY'\n{S5_FIX}print('SOURCE-' + 'FIXED')\nPY"
+            own_edit = not PLAN[step][0] and "ledgerkit" not in json.dumps(body["input"])
+            command = CODEX_EDIT if own_edit else shell_command(step, body["input"])
             chosen = [dict(name="exec_command", arguments=dict(cmd=command))]
         self.mime = "text/event-stream"
         prompt, output, _, reply = self.account(body, body["input"], chosen, "Checking." if chosen else "Done.", step)
         data = b"".join(chunk for chunk, _ in _responses_sse(reply, model, prompt, output))
         return data.replace(b"call_0", b"call_0-%d" % step).replace(b"_mock", b"_mock%d" % step)
+
+    def messages(self, body):
+        """Claude Code returns the whole history: every thinking block, and each result with the ID of its call."""
+        cls, model = type(self), body["model"]
+        if (model != cls.resident or not body["stream"] or body["max_tokens"] != bench_series.OUTPUT_LIMIT
+                or body["output_config"]["effort"] not in bench_series.MODELS[model] or {"thinking", "metadata"} & body.keys()
+                or not {"Bash", "Read", "Edit"} <= {t["name"] for t in body["tools"]}):
+            raise RuntimeError("unexpected Claude Code request")
+        blocks = [b for m in body["messages"] if isinstance(m["content"], list) for b in m["content"]]
+        replies, step = [b for b in blocks if b["type"] == "tool_result"], sum(b["type"] == "thinking" for b in blocks)
+        turns = [m["role"] for m in body["messages"] if m["role"] != "system"]  # reminders stand between the turns
+        if step != len(replies) or step > len(PLAN) or turns != ["user", *["assistant", "user"] * step] or any(
+                r["tool_use_id"] != f"toolu_0-{n}" or r["is_error"] or PLAN[n][1] not in json.dumps(r["content"])
+                for n, r in enumerate(replies)):
+            raise RuntimeError("unexpected Claude Code history")
+        chosen = []
+        if step < len(PLAN):
+            chosen = [dict(name="Bash", arguments=dict(command=shell_command(step, body["messages"]), description="Next step"))]
+        self.mime = "text/event-stream"
+        prompt, output, cached, reply = self.account(body, body["messages"], chosen, "" if chosen else "Done.", step)
+        data = b"".join(chunk for chunk, _ in _anthropic_sse(dict(reply, thinking="Checking."), model, prompt, output, cached))
+        # Claude Code merges replies that share a message ID, so every reply needs its own, as from Radiance.
+        return data.replace(b"toolu_0", b"toolu_0-%d" % step).replace(b"msg-mock", b"msg-mock-%d" % step)
 
     def chat(self, body):
         cls, model = type(self), body["model"]
@@ -133,9 +164,7 @@ class Service:
                 if expected not in text_of(reply):
                     raise RuntimeError(f"tool reply lacks {expected}")
             if len(replies) < len(PLAN):
-                fix = S5_FIX if "ledgerkit" in json.dumps(body["messages"]) else S1_FIX
-                command = PLAN[len(replies)][0] or f"python3 - <<'PY'\n{fix}print('SOURCE-' + 'FIXED')\nPY"
-                chosen, text = [call(tools, command)], ""
+                chosen, text = [call(tools, shell_command(len(replies), body["messages"]))], ""
             elif any(t["function"]["name"] == "submit_and_exit" for t in tools):
                 chosen, text = [dict(name="submit_and_exit", arguments=dict(summary="Fixed and tested.", verified=True))], ""
         prompt, output, cached, reply = self.account(body, body["messages"], chosen, text, len(replies))
