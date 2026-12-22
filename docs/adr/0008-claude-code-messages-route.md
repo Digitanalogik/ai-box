@@ -1,0 +1,23 @@
+# ADR-0008 — Open the Messages route and Claude Code as a benchmark subject
+
+- **Date** 2026-12-22
+- **Status** Accepted by Tatu. Ends the deferral of Claude Code and its Messages relay in [ADR-0003](0003-reopen-stage1-benchmark.md), decision 1, and [ADR-0004](0004-require-qwen-code-and-cline.md), decision 4. The rest of both stands.
+
+## Context
+
+LB1 compared eight Chat clients. Codex CLI followed on the Responses API. Claude Code uses a third API, Messages. The gateway supports it only in part and the lab route refuses it. Earlier decisions kept Claude Code out of the first round. Tatu now wants it in the benchmark, for research, security, observability and learning.
+
+## Decision
+
+1. M3.8 (Messages route) and M3.9 (Claude Code) are open for development.
+2. Claude Code runs only in the existing sandbox: a disposable VM without network, gVisor, the gateway and the local models. No Anthropic account, key or cloud route is used.
+3. We work from public documentation and from the requests that our own endpoint receives. We do not modify the program or reverse engineer it.
+4. Anthropic [does not support](https://code.claude.com/docs/en/llm-gateway) routing Claude Code to non-Claude models. That is acceptable here. Results count as client compatibility evidence. They are opt-in, reported by protocol and never mixed with LB1.
+5. If an older design decision blocks Claude Code, change that decision. The study records every such change, before and after. I1–I10 stay in force.
+6. If a documented switch in Claude Code removes something that the gateway refuses, use the switch. The gateway accepts a new field only when recorded requests show that the pinned version needs it.
+7. Bare mode is the default. The mode is a setting of the run, so normal mode can be measured or chosen later without a redesign. Every result names its mode.
+8. Every client keeps the same limits. The memory limit becomes a setting ([ADR-0009](0009-configurable-memory-limit.md)).
+
+## Consequences
+
+The [design study](../results/claude-code-design-2026-12-22.md) holds the implementation plan, the gateway errors found on the way and the open questions. The [M3 queue](../ROADMAP.md#56-tagged-harness-benchmark) tracks the work.

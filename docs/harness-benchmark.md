@@ -8,7 +8,7 @@ How much do execution time, token use and observable behavior vary when coding h
 
 ### CLI candidates
 
-The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-agent-harnesses) includes editors, frameworks and hosted platforms. We need an existing coding agent that accepts one task, uses a configurable local endpoint, edits the workspace, runs tests and exits without an interactive terminal. These are documented entry points. All clients below except Codex CLI were measured in LB1. The table records how they were selected and first checked.
+The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-agent-harnesses) includes editors, frameworks and hosted platforms. We need an existing coding agent that accepts one task, uses a configurable local endpoint, edits the workspace, runs tests and exits without an interactive terminal. These are documented entry points. All clients below except Codex CLI and Claude Code were measured in LB1. The table records how they were selected and first checked.
 
 | Priority | Client | Interface and first check |
 |---|---|---|
@@ -20,10 +20,11 @@ The [Modern Data 101 survey](https://www.moderndata101.com/blogs/what-are-top-ag
 | Required | [Cline CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md) | [Pinned offline tarball](../images/harnesses/README.md#cline-cli-m315) of `@cline/cli-linux-x64` 3.0.77; one-shot `cline "…"` with the `openai-compatible` Chat Completions provider and private per-run settings. [Protocol study](results/cline-design-2026-12-19.md). Adapter passes Tier 1; wire output cap resolved by owner decision 2026-12-19 (cap raised to 32,000; study §6.4); [scripted S1 passed](results/cl-s1-18.md). |
 | Candidate | [Mistral Vibe CLI](https://github.com/mistralai/mistral-vibe) | Pinned [offline wheelhouse](../images/harnesses/vibe/Dockerfile) using the documented [offline-mode provider](https://docs.mistral.ai/vibe/code/cli/offline-models). Chat Completions; expect seven tools and a per-run `VIBE_HOME` config (131,072-token context, automatic summary from 99,072). [Protocol study](results/vibe-design-2026-12-19.md). |
 | Parallel | [Codex CLI](https://learn.chatgpt.com/docs/config-file/config-reference) | Responses requires gateway and relay changes. Measure separately once qualified. |
+| Planned | [Claude Code](https://code.claude.com/docs/en/headless) | Messages requires gateway and relay changes ([ADR-0008](adr/0008-claude-code-messages-route.md), [design study](results/claude-code-design-2026-12-22.md)). Record its requests and measure memory before the relay work. Report separately as client compatibility evidence. |
 
 **Required** means that the owner wants the client in the first tagged benchmark. It must still pass the same S1 admission checks. See the [screening](results/cli-screening-2026-12-19.md) for sources, adapter checks and the clients left out.
 
-Claude Code and the Messages relay are deferred. Other potential clients include [Aider](https://aider.chat/docs/config/options.html) with a [local endpoint](https://aider.chat/docs/llms/openai-compat.html). For Aider, check whether supplying an initial file list would change the task. The [OpenHands CLI](https://github.com/OpenHands/OpenHands-CLI) repository reports that active maintenance has ended.
+Other potential clients include [Aider](https://aider.chat/docs/config/options.html) with a [local endpoint](https://aider.chat/docs/llms/openai-compat.html). For Aider, check whether supplying an initial file list would change the task. The [OpenHands CLI](https://github.com/OpenHands/OpenHands-CLI) repository reports that active maintenance has ended.
 
 ### Controls and schedule
 

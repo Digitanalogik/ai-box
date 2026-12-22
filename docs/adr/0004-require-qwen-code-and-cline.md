@@ -1,7 +1,7 @@
 # ADR-0004 — Require Qwen Code and Cline CLI in the tagged benchmark
 
 - **Date** 2026-12-19
-- **Status** Accepted by Tatu. Amends the client list in [ADR-0003](0003-reopen-stage1-benchmark.md), decision 1. The rest of ADR-0003 stands.
+- **Status** Accepted by Tatu. Amends the client list in [ADR-0003](0003-reopen-stage1-benchmark.md), decision 1. The rest of ADR-0003 stands. Claude Code reopened by [ADR-0008](0008-claude-code-messages-route.md).
 
 ## Context
 
