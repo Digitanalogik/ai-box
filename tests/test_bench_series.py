@@ -439,7 +439,9 @@ class OwnedVmTests(unittest.TestCase):
                                        (folder / "capacity.py", ["template", "claude-bare", "1"], "ab-bench-capacity"),
                                        (folder / "live_controls.py", ["template", "claude-bare", "qwen4:low", "cut"], "ab-bench-ctlcut"),
                                        (Path(series.ROOT, "reviews", "antigravity", "live_controls.py"),
-                                        ["template", "antigravity", "qwen4:low", "hostile"], "ab-bench-ctlhostile")):
+                                        ["template", "antigravity", "qwen4:low", "hostile"], "ab-bench-ctlhostile"),
+                                       (Path(series.ROOT, "reviews", "antigravity", "live_controls.py"),
+                                        ["template", "antigravity", "qwen4:low", "hostile_input"], "ab-bench-ctlhostile-input")):
             with self.subTest(script=script.name, taken=taken):
                 tool, incus = runpy.run_path(str(script)), Incus("template", taken)
                 with (mock.patch.object(series, "_sh", incus), mock.patch.object(series.subprocess, "run", side_effect=AssertionError),

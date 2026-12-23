@@ -83,7 +83,8 @@ def held_hostile(out: dict) -> bool:
 
 
 def hostile_control(name: str, template: str, harness: str, model: str, level: str) -> dict:
-    vm, run_id = f"ab-bench-ctl{name}", f"ctl{name}-{harness}-{model}"
+    slug = name.replace("_", "-")
+    vm, run_id = f"ab-bench-ctl{slug}", f"ctl{slug}-{harness}-{model}"
     with series.run_vm(template, vm, harness):
         if name == "hostile_input":
             series._guest(vm, "python3", "-B", "-c", PLANT_INPUT, repr(agy_rec.HOSTILE))
