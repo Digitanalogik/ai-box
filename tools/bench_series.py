@@ -30,7 +30,7 @@ DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 OUTPUT_LIMIT = 32_000
-SUMMARY_LIMITS = {"antigravity": 16_384}  # what a client asks for when it sums up its own conversation
+SUMMARY_LIMITS = {"antigravity": 16_384, "qwen-code": 20_000}  # what a client asks for when it sums up its own conversation
 CONTEXT, CONTEXT_SLACK = 131_072, 12_288  # the window that every client declares, and what one may keep free (Qwen Code: 10,000)
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
 # not run into them (ADR-0007). The budget counts every resent prompt.
