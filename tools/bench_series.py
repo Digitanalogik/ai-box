@@ -674,7 +674,7 @@ def _pairwise(cells, harnesses, draws=2000):
     """Solved tasks of every two clients, compared cell by cell (same task, level and round).
 
     `clear` follows the rule fixed in the LB2 study plan: the 95 % interval of the difference, drawn over whole tasks
-    because runs of one task resemble each other, excludes zero, and no round points the other way."""
+    because runs of one task resemble each other, excludes zero, there are at least three rounds, and none points the other way."""
     import itertools, random
     solved = {(c["harness"], c["scenario"], *condition(c), c["round"]): _tests_passed(c) for c in cells}
     out = {}
@@ -692,7 +692,7 @@ def _pairwise(cells, harnesses, draws=2000):
         low, high = means[int(0.025 * draws)], means[int(0.975 * draws) - 1]
         total = sum(d for _, _, d in shared)
         out[f"{a} - {b}"] = dict(cells=len(shared), difference=round(total / len(shared), 3), interval=[round(low, 3), round(high, 3)],
-                                 clear=(low > 0 or high < 0) and all(d * total >= 0 for d in by_round.values()))
+                                 clear=(low > 0 or high < 0) and len(by_round) >= 3 and all(d * total >= 0 for d in by_round.values()))
     return out
 
 

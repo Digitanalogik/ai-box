@@ -788,6 +788,8 @@ class ReportTests(unittest.TestCase):
         for wins, clear in ((lambda t, r: True, True), (lambda t, r: t in "12345", True),
                             (lambda t, r: t == "1", False), (lambda t, r: False, False)):
             self.assertEqual(series._pairwise(list(cells(wins)), ["a", "b"])["a - b"]["clear"], clear)
+        one_round = [c for c in cells(lambda t, r: True) if c["round"] == 1]
+        self.assertFalse(series._pairwise(one_round, ["a", "b"])["a - b"]["clear"])
 
     def test_edited_status_missing_rounds_and_mixed_images_are_reported(self):
         cell = recorded_cell()
