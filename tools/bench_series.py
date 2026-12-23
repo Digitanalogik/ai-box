@@ -31,7 +31,7 @@ DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 OUTPUT_LIMIT = 32_000
 SUMMARY_LIMITS = {"antigravity": 16_384}  # what a client asks for when it sums up its own conversation
-CONTEXT, CONTEXT_SLACK = 131_072, 8_192  # the window that every client declares, and what their own estimates may add
+CONTEXT, CONTEXT_SLACK = 131_072, 12_288  # the window that every client declares, and what one may keep free (Qwen Code: 10,000)
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
 # not run into them (ADR-0007). The budget counts every resent prompt.
 LIMITS = {**dict.fromkeys(fixtures.ALL_SCENARIO_IDS, dict(budget=2_000_000, max_calls=100, timeout=3600)),
