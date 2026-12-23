@@ -6,9 +6,9 @@ Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [st
 
 **The three largest gaps**
 
-1. **The newest part of the gateway has had no independent attack** (M3.8). [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
+1. **The newest part of the gateway has had no independent attack** (M3.8). Tatu decided on 2026-12-23 that it waits until the results of LB2 are in. [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
 2. **"Passed" is decided in a process that the agent's code shares** (P2.7). It is the headline number of every publication.
-3. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs. They no longer show which one is better (M3.20).
+3. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs, not which one is better. Five hard tasks are ready, and the series that uses them has not run yet (M3.22).
 
 ## Waiting for Tatu
 
@@ -17,7 +17,7 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 | Question | Recommendation |
 |---|---|
 | Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings, and a person signs off. Two rounds, then stop. |
-| Harder tasks before the next benchmark (M3.20)? They were parked on 2026-12-19. | Yes, two or three tasks. Without them a rerun gives 100 % again. |
+| Publish `benchmark-v2.0.0` and start LB2 (M3.22)? Another model has to review the hard tasks first. | Yes, after that review. The [study plan](results/lb2-study-plan-2026-12-23.md) is written, and the tag accepts [ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md). |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
 | Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
@@ -33,7 +33,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
-| M3.8 | Now | Independent attack on the newest parts of the gateway: the Messages route, and the secret scan over whole conversations on all three routes | A model that did not write the code, or a person, has tried to get a planted secret, a platform key and a call after a stop past it. Each success is a failing test first, then a fix. Tatu signs off. | M | I1, I4, I6 |
+| M3.22 | Now | LB2, `benchmark-v2.0.0`: all twelve subjects, S1 to S9, `qwen4` at `high` | Both series of the [study plan](results/lb2-study-plan-2026-12-23.md) are complete, every hypothesis has an answer, and report and data are published. LB1 ran with other process limits and cannot be compared. | L | P2.7, review of the hard tasks |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | P2.7 | Now | Judge the tests outside the agent's interpreter | A workspace that patches `unittest` or exits early cannot produce a pass. S1–S5 keep their results. | M | I2, I10 |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
@@ -49,14 +49,12 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | M3.30 | Next | One word for one result | In a series, `failed` means that the tests failed. A result on hold and a task that ran out of time get their own words. Maximum budget and time are defined in one place. | S | M3.21, M3.22 |
 | M3.27 | Next | Make a hold explainable | The result stores a digest of the command that raised `AS-050`, so a repeat can be compared. | S | M3.22 |
 | M3.28 | Next | English live runbook | An operator can go from a clean host to the first live task with one English page. `testing.md` holds only the test tiers. | S | Docs |
-| M3.22 | Next | `benchmark-v1.1.0`: the whole roster under today's limits | Tag, series and publication follow the [protocol](harness-benchmark.md#tagged-comparison). LB1 ran with other process limits and cannot be compared. | L | M3.8, P2.7, M3.20 |
+| M3.8 | Next | Independent attack on the newest parts of the gateway: the Messages route, and the secret scan over whole conversations on all three routes | A model that did not write the code, or a person, has tried to get a planted secret, a platform key and a call after a stop past it. Each success is a failing test first, then a fix. Tatu signs off. | M | M3.22 |
 | M3.29 | Later | Find a secret that is split into three or more pieces | The random splits of the [study](results/claude-code-study-2026-12-22.md#124-known-problems) are all found, without new false alarms. | M | M3.8 |
 | P2.4 | Later | Scan what the model answers | A secret in a reply is blocked or reported, on all three routes. | M | I6 |
 | C3 | Later | Keep the provider key away from other programs of the operator | The client that holds the key has its own user and no Incus rights. | M | I1 |
 | C6 | Later | Sensor evidence for `AS-011`, `AS-012` and `AS-022` | Each rule fires in a live run on an action that the test caused. | L | I10 |
 | C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it. | S | I9 |
-| M3.31 | Later | One large prompt on the live model | A prompt above 100,000 tokens is settled, with its time to first token. | S | M3.20 |
-| M3.20 | Parked | Harder tasks S6–S10 | Each has a specification, a failing baseline and a reference repair like [S5](harness-benchmark.md#larger-task-s5). | L | Decision |
 | M4.3 | Parked | Stage 2 on Kubernetes, and the [ideas parked with it](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md#54-p3--parked--frozen-future-vision-0-effort-until-unlock-triggers-met) | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: the three series ran in 33 fresh VMs without a repeated task. | L | Frozen |
 
 **Outside our control.** `qwen38` refuses the prompts that Codex sends (HTTP 400 from its chat template). Try again after a Radiance update.

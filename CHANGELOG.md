@@ -2,6 +2,17 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
+## Unreleased · LB2, a benchmark that can tell the clients apart
+
+[Study plan](docs/results/lb2-study-plan-2026-12-23.md) · [ADR-0012](docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md)
+
+**Added**
+- Five hard tasks, S6a to S9: search in a large archive, a full context window, chained defects with old tests that contradict the specification, a repository full of traps, and tests that need memory. Hidden tests judge four of them.
+- The series tool can keep the model loaded during a client's turn (`--cache-reset client`). It skips a task after three invalid attempts instead of stopping the whole series.
+- New figures for every task: hidden checks, traps, tool calls, programs, lines changed, compactions, speed, energy, processor time and stalls for memory. The report adds costs per solved task and says which differences between clients are clear.
+
+**Unchanged:** S1 to S5, their limits, and everything that isolates a client.
+
 ## v1.3.0 · 2026-12-23 · Antigravity (`agy` 1.6.2) over the Gemini API
 
 [Field study](docs/results/antigravity-study-2026-12-22.md) · [Design study](docs/results/antigravity-design-2026-12-22.md) · [ADR-0010](docs/adr/0010-antigravity-gemini-route.md)

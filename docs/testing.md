@@ -91,11 +91,11 @@ Follow [M3](ROADMAP.md#56-tagged-harness-benchmark) and the [study protocol](har
 
 Use the [M3.19 implementation map](adr/0005-common-chat-output-limit.md#implementation-map) for all eight clients. Record the revision, image digest, CLI version and run ID for each test. Keep earlier 2,048-token pilots and the M3.5 calibration as historical evidence.
 
-1. Run `python3 -B -m unittest -v tests.test_harness_wrappers tests.test_benchmark_runner tests.test_p1_live_runner` and `make check`. Verify every wrapper declares 32,000 and the internal profile admits 32,000 and refuses 32,001. A runner argument alone cannot configure a third-party CLI.
+1. Run `python3 -B -m unittest -v tests.test_harness_wrappers tests.test_benchmark_runner tests.test_p1_live_runner` and `make check`. Verify every wrapper declares 64,000 and the internal profile admits 64,000 and refuses 64,001. A runner argument alone cannot configure a third-party CLI.
 2. Rebuild changed images offline. Run `SANDBOX_RUN_SECCHECK=1 make test-docker` in the prepared VM. Start with a scripted S1 for each client in a fresh NIC-less copy. Follow the [Cline replay](results/cl-s1-18.md#reproduction) with each client's own tool schema. Scripted replies require no GPU. The host `pi --harness` command below uses live inference.
-3. Require at least one dispatched call. Match request references and usage, check the client limit at gateway input and verify `req.max_tokens == 32000` after rebuilding on every call, including retries and auxiliary calls. Record only bounded metadata. Require successful attestation, exit 0, one changed file, independent tests passed and `READY_FOR_REVIEW`. An empty matching ledger cannot pass.
+3. Require at least one dispatched call. Match request references and usage, check the client limit at gateway input and verify `req.max_tokens == 64000` (Cline: 32,000) after rebuilding on every call, including retries and auxiliary calls. Record only bounded metadata. Require successful attestation, exit 0, one changed file, independent tests passed and `READY_FOR_REVIEW`. An empty matching ledger cannot pass.
 4. With an exclusive GPU window, repeat live S1 under common limits, including Pi and Hermes. Require `matched=true` and `usage_check.settled=true` before S1–S4. Report reasoning, finish reasons and truncations. Keep scripted usage separate from Radiance counters and all pilots separate from tagged measurements.
-5. Before tagging, measure long responses against the relay's 300 s limit and 4 MiB response cap, including SSE framing. Check the larger reservation against remaining task tokens and the 131,072-token context, especially Vibe's 99,072 summary threshold. A short S1 cannot establish that a full 32,000-token reply fits. Report the first limiting factor or mark it unmeasured. Keep existing limits until Tatu decides on any change.
+5. Before tagging, measure long responses against the relay's 600 s limit and 16 MiB response cap, including SSE framing. Check the larger reservation against remaining task tokens and the 262,144-token context, especially Vibe's 198,144 summary threshold. A short S1 cannot establish that a full 64,000-token reply fits. Report the first limiting factor or mark it unmeasured. Keep existing limits until Tatu decides on any change.
 
 #### Responses route (M3.6, M3.7)
 
@@ -113,7 +113,7 @@ run was refused outright on the first of them until this was corrected. Inside
 serialized `x-codex-turn-metadata` gets its own 8,192-byte allowance (742 bytes
 observed), because a single flat limit refused the real eight-entry shape. Codex sends no
 output limit of its own, so the compiled benchmark profile supplies
-`responses_default_max_tokens` (32,000 for `dev-strict`, always clamped by
+`responses_default_max_tokens` (64,000 for `dev-strict`, always clamped by
 `max_tokens_cap`) before anything is reserved, while the Chat route keeps
 `default_max_tokens`; an explicit `max_output_tokens` is still validated, never
 overridden.
@@ -266,6 +266,23 @@ python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.jso
 - **Stopping.** Press Ctrl+C. The series deletes its VM, `ab-bench-SERIES`, and the same command resumes after the last finished task. If the tool itself was killed, the VM stays. The next start then refuses and prints the command that deletes it. No tool here deletes a VM that it did not create.
 - **Results.** One JSON file per attempt in `out/bench/SERIES/`, without prompts or model output. Copy the folder to `docs/results/`, add checksums and publish the report next to it. The report exits 1 if a task is missing or a stored status differs from its evidence.
 - **Pilot.** Passing S1 admits a client. Check that no client stops at a limit. Change a limit for all clients or for none, before the tag.
+
+#### LB2
+
+[ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md) and the [study plan](results/lb2-study-plan-2026-12-23.md) fix what is measured. The template is `agent-sandbox-lb2-01`: stopped, without a network device, with all eleven images. Run both series from the published tag in their own checkout, one after the other, and let nothing else use the graphics card.
+
+```bash
+ALL="pi hermes opencode deepseek goose vibe qwen-code cline codex claude-bare claude-normal antigravity"
+LB2="--template agent-sandbox-lb2-01 --cache-reset client --harnesses $ALL --models qwen4:high --rounds 3"
+git clone --branch TAG . ../ai-box-lb2-run && cd ../ai-box-lb2-run
+python3 -B tools/bench_series.py run --series lb2 $LB2 --scenarios S1 S2 S3 S4 S5 S6a S6b S7 S8 S9
+python3 -B tools/bench_series.py run --series lb2m $LB2 --scenarios S9 --memory-mib 1024
+for s in lb2 lb2m; do python3 -B tools/bench_series.py report out/bench/$s > out/bench/$s-report.json; done
+```
+
+- **Rehearsal** without a model: the same options with `reviews/live-benchmark/rehearse.py run --series NEW --pilot --rounds 1 --models qwen4:low`. It solves every task through each client's own shell tool.
+- **Interrupted?** The same command goes on after the last finished task. A task with three invalid attempts is skipped and listed as missing. Three such tasks in a row stop the series.
+- **Report.** `pairwise` says which differences between clients are clear. `checks` and `traps` count over the runs of a task. `wall_clock_s` is a client's whole turn in each round.
 
 #### Reading pilot evidence
 
