@@ -4,11 +4,10 @@ Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [st
 
 **Where we are (2026-12-23, `v1.3.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). The first benchmark, LB1, is published. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
 
-**The three largest gaps**
+**The two largest gaps**
 
 1. **The newest part of the gateway has had no independent attack** (M3.8). [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
-2. **"Passed" is decided in a process that the agent's code shares** (P2.7). It is the headline number of every publication.
-3. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs. They no longer show which one is better (M3.20).
+2. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs. They no longer show which one is better (M3.20).
 
 ## Waiting for Tatu
 
@@ -35,7 +34,6 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 |---|---|---|---|---|---|
 | M3.8 | Now | Independent attack on the newest parts of the gateway: the Messages route, and the secret scan over whole conversations on all three routes | A model that did not write the code, or a person, has tried to get a planted secret, a platform key and a call after a stop past it. Each success is a failing test first, then a fix. Tatu signs off. | M | I1, I4, I6 |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
-| P2.7 | Now | Judge the tests outside the agent's interpreter | A workspace that patches `unittest` or exits early cannot produce a pass. S1–S5 keep their results. | M | I2, I10 |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |
 | M3.23 | Next | One record per client | Name, image, binary, arguments, API and tool names stand in one place. A test fails if another list appears. | S | M3.24 |
@@ -49,7 +47,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | M3.30 | Next | One word for one result | In a series, `failed` means that the tests failed. A result on hold and a task that ran out of time get their own words. Maximum budget and time are defined in one place. | S | M3.21, M3.22 |
 | M3.27 | Next | Make a hold explainable | The result stores a digest of the command that raised `AS-050`, so a repeat can be compared. | S | M3.22 |
 | M3.28 | Next | English live runbook | An operator can go from a clean host to the first live task with one English page. `testing.md` holds only the test tiers. | S | Docs |
-| M3.22 | Next | `benchmark-v1.1.0`: the whole roster under today's limits | Tag, series and publication follow the [protocol](harness-benchmark.md#tagged-comparison). LB1 ran with other process limits and cannot be compared. | L | M3.8, P2.7, M3.20 |
+| M3.22 | Next | `benchmark-v1.1.0`: the whole roster under today's limits | Tag, series and publication follow the [protocol](harness-benchmark.md#tagged-comparison). LB1 ran with other process limits and cannot be compared. | L | M3.8, M3.20 |
 | M3.29 | Later | Find a secret that is split into three or more pieces | The random splits of the [study](results/claude-code-study-2026-12-22.md#124-known-problems) are all found, without new false alarms. | M | M3.8 |
 | P2.4 | Later | Scan what the model answers | A secret in a reply is blocked or reported, on all three routes. | M | I6 |
 | C3 | Later | Keep the provider key away from other programs of the operator | The client that holds the key has its own user and no Incus rights. | M | I1 |

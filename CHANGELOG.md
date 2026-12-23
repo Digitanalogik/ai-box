@@ -2,6 +2,11 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
+## Unreleased
+
+**Changed**
+- The benchmark's tasks are judged outside the container that runs the agent's code (P2.7). Until now a workspace that patched `unittest` could fake a pass.
+
 ## v1.3.0 · 2026-12-23 · Antigravity (`agy` 1.6.2) over the Gemini API
 
 [Field study](docs/results/antigravity-study-2026-12-22.md) · [Design study](docs/results/antigravity-design-2026-12-22.md) · [ADR-0010](docs/adr/0010-antigravity-gemini-route.md)
