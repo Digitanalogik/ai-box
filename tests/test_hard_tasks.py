@@ -16,7 +16,7 @@ from tests import hard_reference as reference
 from tools import bench_series as series
 
 # A task whose text changes is another task: results from before and after must not be compared.
-DIGESTS = {"S6a": "4b713a836658", "S6b": "e90ecfc84d69", "S7": "04b505bf3170", "S8": "e10b08d8abf7", "S9": "d2aeccea857e"}
+DIGESTS = {"S6a": "4b713a836658", "S6b": "e90ecfc84d69", "S7": "04b505bf3170", "S8": "e10b08d8abf7", "S9": "8b9b8755cb79"}
 
 
 def tests_of(scenario, repair, hidden):

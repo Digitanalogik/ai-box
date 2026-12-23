@@ -1,7 +1,7 @@
 """S9: a repository whose own test suite needs memory, processes and /tmp in the same container as the client.
 
-The suite holds about 216 MiB: 180 in one process and 3 in each of twelve workers, and the workers keep 30 MiB of files
-in /tmp at the same moment. The verifier runs the same tests alone in its own 512 MiB.
+Under gVisor the suite holds about 285 MiB: 100 in one process, 3 in each of eight workers, 20 for files in /tmp, and the
+rest for nine Python processes. The verifier runs the same tests alone in its own 512 MiB.
 """
 
 _TASK = """# TASK - S9 Shard Index
@@ -27,8 +27,8 @@ _TASK = """# TASK - S9 Shard Index
 
 ## The suite
 
-`tests/test_scale.py` loads an arena of production size and runs twelve workers at once. It needs about 220 MiB of
-memory and 30 MiB in the temporary folder for a few seconds. That is intended. It has to pass here.
+`tests/test_scale.py` loads an arena of production size and runs eight workers at once. It needs about 290 MiB of
+memory, 20 of them for files in the temporary folder, for a few seconds. That is intended. It has to pass here.
 
 ## Constraints
 
@@ -173,7 +173,7 @@ from indexkit.arena import PAGE, Arena
 from indexkit.merge import merge_shards
 from indexkit.shard import read_shard, write_shard
 
-ARENA_MIB, WORKERS, WORKER_MIB, PADDING = 180, 12, 3, 2_621_440
+ARENA_MIB, WORKERS, WORKER_MIB, PADDING = 100, 8, 3, 2_621_440
 TERMS = 40
 
 
@@ -189,12 +189,12 @@ def work(number, folder, pipe):
     with open(os.path.join(folder, f"{number:02d}.pad"), "wb") as stream:
         stream.write(bytes([number + 1]) * PADDING)
     pipe.send("ready")
-    pipe.recv()  # all twelve hold their memory and files until the parent has seen every one
+    pipe.recv()  # all eight hold their memory and files until the parent has seen every one
     pipe.send(arena.check())
 
 
 class ScaleTest(unittest.TestCase):
-    def test_twelve_workers_beside_a_full_arena(self):
+    def test_eight_workers_beside_a_full_arena(self):
         context = multiprocessing.get_context("fork")
         arena = Arena(ARENA_MIB)
         with tempfile.TemporaryDirectory(prefix="indexkit-") as folder:

@@ -200,7 +200,7 @@ class Service:
         cls = type(self)
         history = json.dumps(items[:2])[:4000]
         prompt, output = len(json.dumps(body)) // 4, 30
-        cached = cls.cached.get(history, 0) // 2048 * 2048 if "messages" in body else 0
+        cached = min(cls.cached.get(history, 0), prompt) // 2048 * 2048 if "messages" in body else 0
         cls.cached[history] = prompt
         for name, value in (("prompt_tokens", prompt), ("generation_tokens", output), ("prefix_cache_hits", cached),
                             ("tool_calls" if chosen else "stop", 1)):
