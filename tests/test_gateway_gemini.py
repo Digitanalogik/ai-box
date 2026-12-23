@@ -144,14 +144,14 @@ class GeminiGatewayTests(unittest.TestCase):
         return req
 
     def test_recorded_agy_request_passes_and_clamps_output_cap(self):
-        """Step 1 recorded agy 1.6.2 shape passes, clamps 65536 -> 32000, and settles SSE usage."""
+        """Step 1 recorded agy 1.6.2 shape passes, clamps 65536 -> 64000, and settles SSE usage."""
         status, raw = self._post(
             self._recorded_agy_request(),
             path="/v1beta/models/coder:streamGenerateContent?alt=sse",
         )
         self.assertEqual(status, 200, raw)
         sent = json.loads(self.upstream.bodies[-1])
-        self.assertEqual(sent["generationConfig"]["maxOutputTokens"], 32000)
+        self.assertEqual(sent["generationConfig"]["maxOutputTokens"], 64000)
         self.assertNotIn("model", sent)
         self.assertIn("/v1beta/models/mock-coder-1:streamGenerateContent?alt=sse", self.upstream.paths[-1])
         row = self.store.list_calls(self.sandbox)[-1]
@@ -219,7 +219,7 @@ class GeminiGatewayTests(unittest.TestCase):
             {"generationConfig": {"maxOutputTokens": -5}},
             {"generationConfig": {"maxOutputTokens": True}},
             {"generationConfig": {"maxOutputTokens": 12.5}},
-            {"generationConfig": {"maxOutputTokens": 32001}},
+            {"generationConfig": {"maxOutputTokens": 64001}},
             {"generationConfig": {"maxOutputTokens": 65537}},
             {"generationConfig": {"maxOutputTokens": None}},
             {"generationConfig": {"candidateCount": 2}},

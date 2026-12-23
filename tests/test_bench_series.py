@@ -115,7 +115,7 @@ class RehearsalTests(unittest.TestCase):
         rehearsal = runpy.run_path(str(series.ROOT / "reviews/live-benchmark/rehearse.py"))
         service = rehearsal["Service"]()
         service.request("POST", "/v1/chat/completions", json.dumps(dict(model="qwen4", messages=[])))
-        body = dict(model="qwen4", stream=True, store=False, reasoning=dict(effort="low"), max_output_tokens=32000,
+        body = dict(model="qwen4", stream=True, store=False, reasoning=dict(effort="low"), max_output_tokens=64000,
                     tools=[dict(type="function", name="exec_command")], input=[])
         for step, marker in enumerate(["Definition of done", "SOURCE-FIXED", "TESTS-EXIT-0", None]):
             service.request("POST", "/v1/responses", json.dumps(body))
@@ -562,11 +562,11 @@ class SeriesTests(unittest.TestCase):
             self.ran.append(run_id)
             self.assertEqual(self.incus.names, {"x", "ab-bench-t"})
             cell = recorded_cell()
-            cell["host"]["limits"]["memory_limit_mib"] = memory_limit
+            cell["host"]["limits"].update(memory_limit_mib=memory_limit, response_s=600)
             cell["memory"][0]["memory.max"] = memory_limit * 2**20
             cell["host"]["provider"]["defaults"] = dict(series.SAMPLING)
             for row in cell["host"]["requests"]:
-                row["req"].update(reasoning_effort=level, temperature=1.0, top_p=0.95)
+                row["req"].update(reasoning_effort=level, temperature=1.0, top_p=0.95, max_tokens=64_000)
             outcomes.pop(0)(cell)
             return {k: cell[k] for k in ("host", "card", "memory", "facts")}
         with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session,
@@ -664,20 +664,29 @@ class MeterTests(unittest.TestCase):
 
     def test_the_sampling_of_the_series_is_proven_and_old_attempts_keep_theirs(self):
         def cell(request=None, **defaults):
-            out = dict(recorded_cell(), sampling=series.SAMPLING)
+            out = dict(recorded_cell(), setup=series.SETUP)
             out["host"]["provider"]["defaults"] = dict(series.SAMPLING, **defaults)
+            out["host"]["limits"]["response_s"] = 600
             for row in out["host"]["requests"]:
-                row["req"].update(dict(temperature=1.0, top_p=0.95), **(request or {}))
+                row["req"].update(dict(temperature=1.0, top_p=0.95, max_tokens=64_000), **(request or {}))
             return out
         self.assertEqual(series.judge(cell()), ("passed", []))
-        for bad in (cell(dict(temperature=0)), cell(dict(top_k=5)), cell(dict(presence_penalty=1.5)), cell(dict(seed=1)),
-                    cell(top_k=40), cell(repeat_penalty=1.1), dict(cell(), sampling=None), dict(recorded_cell(), sampling=series.SAMPLING)):
+        for bad in (cell(dict(temperature=0)), cell(dict(max_tokens=32_000)), cell(dict(top_k=5)), cell(dict(presence_penalty=1.5)), cell(dict(seed=1)),
+                    cell(top_k=40), cell(repeat_penalty=1.1)):
             self.assertEqual(series.judge(bad), ("invalid", ["request settings differ from the common ones"]))
+        for mixed in (dict(cell(), setup=None), dict(recorded_cell(), setup=series.SETUP)):
+            self.assertEqual(series.judge(mixed)[0], "invalid")
+
+    def test_cline_alone_has_its_own_output_limit(self):
+        for harness, limit, expected in (("cline", 32_000, True), ("cline", 64_000, False), ("pi", 32_000, False), ("pi", 64_000, True)):
+            row = dict(tokens=[9_000, 10], req=dict(max_tokens=limit))
+            self.assertEqual(series._output_limit_ok(row, None, harness), expected)
 
     def test_a_full_declared_window_is_named_as_the_cause(self):
         for prompt, finish, expected in ((124_293, ["length"], True), (107_561, ["tool_calls"], True), (20_000, ["tool_calls"], False),
                                          (124_293, ["stop"], False), (20_000, ["length"], False)):
-            self.assertEqual(series._window_full([dict(tokens=[prompt, 191], finish=finish)]), expected)
+            self.assertEqual(series._window_full([dict(tokens=[prompt, 191], finish=finish)], series.OLD_SETUP), expected)
+            self.assertEqual(series._window_full([dict(tokens=[prompt + 131_072 - 32_000, 191], finish=finish)]), expected)
 
     def test_compaction_growth_and_speed_come_from_the_ledger(self):
         cell = recorded_cell()

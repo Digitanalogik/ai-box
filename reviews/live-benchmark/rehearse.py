@@ -125,7 +125,7 @@ class Service:
         """Codex replays the full history with each result keyed to the preceding shell call."""
         cls, model = type(self), body["model"]
         if (model != cls.resident or not body["stream"] or body.get("store", False)
-                or body["max_output_tokens"] != bench_series.OUTPUT_LIMIT
+                or body["max_output_tokens"] != bench_series.SETUP["output"]
                 or body["reasoning"]["effort"] not in bench_series.MODELS[model]
                 or not any(t["type"] == "function" and t["name"] == "exec_command" for t in body["tools"])):
             raise RuntimeError("unexpected Codex request")
@@ -147,7 +147,7 @@ class Service:
     def messages(self, body):
         """Claude Code returns the whole history: every thinking block, and each result with the ID of its call."""
         cls, model = type(self), body["model"]
-        if (model != cls.resident or not body["stream"] or body["max_tokens"] != bench_series.OUTPUT_LIMIT
+        if (model != cls.resident or not body["stream"] or body["max_tokens"] != bench_series.SETUP["output"]
                 or body["output_config"]["effort"] not in bench_series.MODELS[model] or {"thinking", "metadata"} & body.keys()
                 or not {"Bash", "Read", "Edit"} <= {t["name"] for t in body["tools"]}):
             raise RuntimeError("unexpected Claude Code request")

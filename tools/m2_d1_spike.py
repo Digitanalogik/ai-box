@@ -14,7 +14,8 @@ if str(ROOT) not in sys.path:
 from benchmark import fixtures
 from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
-from orchestrator.docker_driver import DEFAULT_MEMORY_MIB, MAX_MEMORY_MIB, MIN_MEMORY_MIB
+from orchestrator.docker_driver import (
+    DEFAULT_MEMORY_MIB, LONGEST_REPLY_S, MAX_BUDGET_TOKENS, MAX_MEMORY_MIB, MIN_MEMORY_MIB, RELAY_LIMITS)
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 from tools.gemini_bridge import ChatToGeminiStream, gemini_request_to_chat
 
@@ -241,7 +242,7 @@ BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
 # Models of the host service and the thinking levels each accepts (ADR-0007). Runs without thinking are left out.
 # To compare another model, add it here.
 MODELS = {"qwen4": ("low", "high", "xhigh"), "qwen38": ("low", "medium", "xhigh")}
-RESPONSE_S = 300  # longest single reply; the gateway waits a little longer, so the host decides
+RESPONSE_S = LONGEST_REPLY_S  # longest single reply; the gateway waits a little longer, so the host decides
 
 
 def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S, model="qwen4", memory=DEFAULT_MEMORY_MIB):
@@ -264,7 +265,7 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
                     or any(h in self.headers for h in ("Authorization", "x-api-key", "x-goog-api-key"))):
                 return self.send_error(403)
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= 1 << 20:
+            if not 0 < size <= RELAY_LIMITS["max_request_bytes"]:
                 return self.send_error(413)
             body = self.rfile.read(size)
             if len(body) != size:
@@ -554,7 +555,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     selected = parse_scenarios(scenarios) if scenarios else None
     scenarios = selected or (("S1", "S2", "S3", "S4") if suite else ("S1",))
     tasks = {_scenario_task_id(run_id, harness, s): s for s in scenarios}
-    limits = load_config()["limits"]
+    limits = load_config()["limits"] | RELAY_LIMITS
     key = os.environ.get("AIZEN_API_KEY")
     if not key:
         raise ValueError("missing host key")
@@ -743,7 +744,7 @@ def main(argv: list[str] | None = None) -> None:
     pi.add_argument("--reasoning", help="thinking level for every request, one of the model's own "
                     + "; ".join(f"{m}: {', '.join(levels)}" for m, levels in MODELS.items()))
     pi.add_argument("--vm", default="", help="host: running ephemeral run VM, e.g. local:ib-01")
-    pi.add_argument("--budget-tokens", type=_int_in(1, 10_000_000), default=BUDGET_TOKENS,
+    pi.add_argument("--budget-tokens", type=_int_in(1, MAX_BUDGET_TOKENS), default=BUDGET_TOKENS,
                     help="per task, on gateway and host (default: %(default)s)")
     pi.add_argument("--max-calls", type=_int_in(1, 1000), default=MAX_CALLS,
                     help="per task, enforced by the host, which ends the session (default: %(default)s)")

@@ -17,7 +17,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 ## 1. Wrapper Contract
 
-[ADR-0005](../../docs/adr/0005-common-chat-output-limit.md) sets the tagged Chat comparison at **32,000 output tokens per call**. Every Chat wrapper below requests it, as the [rehearsal](../../docs/results/lb-setup-2026-12-19.md) checked on every call. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all eleven.
+[ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md) gives every client a context of **262,144 tokens** and **64,000 output tokens per reply** (131,072 and 32,000 until LB2, [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md)). Every wrapper below asks for that. Only Cline stays at 32,000, because the program ignores the setting. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all eleven.
 
 | Harness | Image | Binary | API |
 |---|---|---|---|
@@ -113,7 +113,7 @@ and temporary home. The bundled OpenAI-compatible provider resolves the gateway
 URL and virtual key from the validated environment. The image config disables
 project config, catalog refresh, sharing, title generation and compaction.
 Check that Chat Completions offers only `read`, `edit`, `write` and `shell`.
-The declared context is 131,072 tokens and the output limit is 32,000.
+The declared context is 262,144 tokens and the output limit is 64,000.
 An omitted `reasoning_effort` leaves the effective mode to Radiance.
 
 For the S1 pilot, reserve the GPU and use the existing `pi` relay command on
@@ -153,8 +153,8 @@ establish offline behavior. Verify startup traffic in the NIC-less VM.
 The recipe limits the developer extension to `shell`, `edit`, `write` and
 `tree`. Goose also advertises its built-in `load_skill` tool. Check for five
 tools on the wire and record any skill calls separately. The client can read
-the task using `shell`. The output limit is 32,000 tokens in a declared
-131,072-token context. Check S1 with a live model before trying a suite.
+the task using `shell`. The output limit is 64,000 tokens in a declared
+262,144-token context. Check S1 with a live model before trying a suite.
 
 ### DeepSeek Harness CLI (M3.4)
 
@@ -206,7 +206,7 @@ Use the same host pilot command with `--harness deepseek` and a fresh run ID.
 dsh adds the invoking directory's `.env` to its own environment, so `run.sh`
 refuses a workspace that contains one. Each run gets a private `DSH_HOME` under
 `/tmp`. The [overlay](deepseek/sandbox.cordis.yml) defines one model route, the
-gateway with the `coder` alias, a 131,072-token context and 32,000 output tokens.
+gateway with the `coder` alias, a 262,144-token context and 64,000 output tokens.
 It turns off the title request, automatic summaries, project instruction files,
 the official DeepSeek routes, uploads, telemetry, and the web tools (`D10`). By
 owner decision (2026-12-18), dsh keeps its other default tools, so it offers more
@@ -261,13 +261,13 @@ background-process tools, so the per-run config also sets
 config keys from slipping in silently. The per-run `VIBE_HOME` config
 points the `sandbox` provider at the gateway URL, reads the virtual key
 through `api_key_env_var` so the value never touches disk, caps each
-completion at 32,000 output tokens in a declared 131,072-token context
+completion at 64,000 output tokens in a declared 262,144-token context
 (Vibe refuses anything below 13,334), and disables telemetry and update
 checks, which Vibe documents as the fully offline contract.
 Vibe cannot turn automatic summaries off, and it lowers every output limit to
-the window minus the summary start. The config starts summaries at 99,072
-tokens, the latest start that still sends `max_tokens` 32,000. The earlier
-107,072 sent 24,000. A summary is capped at 32,000 tokens.
+the window minus the summary start. The config starts summaries at 198,144
+tokens, the latest start that still sends `max_tokens` 64,000. A summary is
+capped at 64,000 tokens.
 `output_limit_retries = 0` surfaces a cut-off answer as outcome `length`
 instead of silent retries. Check startup traffic in the NIC-less VM and
 reconcile gateway calls, host dispatches and provider usage before the
@@ -297,7 +297,9 @@ Use the same host pilot command with `--harness cline` and a fresh run ID.
 **Wire cap (resolved, owner decision 2026-12-19):** Cline 3.0.77 cannot declare a
 per-model output cap (flat 32,000 default budget; `settings.maxTokens` ignored;
 a `knownModels` cap omits the field), so the gateway and dev-strict profile
-caps were raised to 32,000 and the wrapper's declared cap matches the wire.
+caps were raised to 32,000. Since [ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md)
+the wrapper declares 64,000 like all others, but the wire still carries 32,000.
+Tatu kept Cline in the comparison with that limit, and results must name it.
 Discovery matrix and wire facts: [protocol study §6](../../docs/results/cline-design-2026-12-19.md).
 
 `cline "<task>"` runs one headless task and exits (yolo by default); the
@@ -306,8 +308,8 @@ gets a private `mktemp -d` directory: `run.sh` writes the provider entry and
 global settings there and points `CLINE_PROVIDER_SETTINGS_PATH` and
 `CLINE_GLOBAL_SETTINGS_PATH` at them (both overrides verified in 3.0.77), so
 the virtual key never lands in the image or a shared home. The provider entry
-is the shape `cline auth` writes, plus the 32,000-token output setting and the
-declared 131,072-token context; the global settings turn telemetry,
+is the shape `cline auth` writes, plus the 64,000-token output setting (ignored, see above) and the
+declared 262,144-token context; the global settings turn telemetry,
 auto-update and compaction off. The binary reads `DO_NOT_TRACK` and
 `CLINE_TELEMETRY_DISABLED`; `CLINE_TRUST_WORKSPACE=1` covers the
 non-interactive workspace check and `CLINE_LOG_ENABLED=0` keeps file logs
@@ -366,7 +368,7 @@ Run the orchestrator as root inside the disposable VM. It assigns staged
 workspace files to the configured agent UID and GID so Qwen can restore file
 modes. Unprivileged staging leaves ownership unchanged and can still produce
 [QC-01](../../docs/results/qc-s1-07.md). Check tool replies, the four local
-tools, 32,000-token cap, sampling, background connections and usage
+tools, 64,000-token cap, sampling, background connections and usage
 reconciliation before trying a suite.
 
 ### Codex CLI (M3.7)
@@ -409,12 +411,12 @@ private `mktemp -d` `CODEX_HOME`:
   `OPENAI_BASE_URL` and `env_key = "OPENAI_API_KEY"`. Codex appends its own
   `/responses`, so the `/v1` prefix stays. The virtual key is read from the
   environment by Codex itself and is never written to disk or into the image (`I1`).
-- `model = "coder"`, `model_context_window = 131072` and
-  `model_auto_compact_token_limit = 99072`, the same declared context and
+- `model = "coder"`, `model_context_window = 262144` and
+  `model_auto_compact_token_limit = 198144`, the same declared context and
   summary-start convention as Vibe. Codex 0.179 has no per-call output-token key, so
   the gateway pins `max_output_tokens` from the shared limits ([ADR-0005](../../docs/adr/0005-common-chat-output-limit.md))
   exactly as it pins `max_tokens` on the Chat route. Compaction cannot be switched
-  off; the threshold leaves room for one 32,000-token reply. A compaction dispatch
+  off; the threshold leaves room for one 64,000-token reply. A compaction dispatch
   would show up as an extra host ledger entry, so check for none at S1.
 - `approval_policy = "never"` and `sandbox_mode = "danger-full-access"`: a scripted
   run has no approver (`I2`) and Codex's own bwrap/Landlock sandbox cannot start
@@ -518,12 +520,12 @@ never written to disk (`I1`). State lives in `/tmp/claude-config`, private and n
 name is fixed because normal mode tells it to the model: a random one made every prompt different.
 The image sets:
 
-- the common limits: 32,000 output tokens, a context of 131,072 tokens and no automatic summaries;
+- the common limits: 64,000 output tokens, a context of 262,144 tokens and no automatic summaries;
 - documented switches that turn off updates, telemetry and other background traffic;
 - documented switches that keep a request small and stable: no experimental fields, no cache
   markers, no attribution text, no non-streaming retry;
 - `ANTHROPIC_DEFAULT_HAIKU_MODEL=coder`, so that helper calls use the only model there is;
-- a stream timeout of 600 s, longer than the host's limit of 300 s per reply, so the host decides;
+- a stream timeout of 900 s, longer than the host's limit of 600 s per reply, so the host decides;
 - two retries instead of ten. A refusal by the gateway lasts for the rest of the run, and the host ends
   the session at the first failed reply. With ten, the client went on for three minutes.
 
@@ -580,7 +582,7 @@ with the guard, zero requests or planted commands run.
 **Wire profile and bridged local inference.** With `gemini-api://coder`, `agy 1.6.2` sends
 `POST /v1beta/models/coder:streamGenerateContent?alt=sse` with `x-goog-api-key` header auth only,
 15 built-in client `functionDeclarations`, `maxOutputTokens: 65536` (which `gateway/gemini.py`
-clamps to the common 32,000-token profile cap per [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md)),
+clamps to the common 64,000-token profile cap per [ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md)),
 and `functionResponse` parts under `role: "model"`. Because local Radiance (2.5.0 and 2.11.0)
 does not serve the Gemini API, the host relay translates validated Gemini requests and SSE streams
 to and from `/v1/chat/completions` in [tools/gemini_bridge.py](../../tools/gemini_bridge.py) with

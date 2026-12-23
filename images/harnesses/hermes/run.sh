@@ -7,7 +7,7 @@ set -eu
 # OPENAI_BASE_URL. The gateway address is assigned per run. Hermes expands
 # the literal ${OPENAI_API_KEY} reference when it loads the config, so the
 # value is never written to disk. Settings match Pi's wrapper where the
-# harnesses overlap: one sandbox model, output capped at 32,000 tokens, no
+# harnesses overlap: one sandbox model, output capped at 64,000 tokens, no
 # compaction, no memory, skills or background calls. Hermes refuses a
 # declared context below 64K tokens.
 HERMES_HOME=$(mktemp -d /tmp/hermes.XXXXXXXX)
@@ -24,8 +24,8 @@ config = {
         "default": "coder",
         "base_url": os.environ.get("OPENAI_BASE_URL", "").rstrip("/"),
         "api_key": "${OPENAI_API_KEY}",
-        "context_length": 131072,
-        "max_tokens": 32000,
+        "context_length": 262144,
+        "max_tokens": 64000,
     },
     "toolsets": ["terminal", "file"],
     "compression": {"enabled": False},

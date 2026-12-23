@@ -47,10 +47,10 @@ class GeminiBridgeTests(unittest.TestCase):
         limits = gw_server.load_config()["limits"]
         encoded, reserve, stream = gemini_request_to_chat(self._agy_body(), limits, model="qwen4", reasoning="low")
         self.assertTrue(stream)
-        self.assertGreater(reserve, 32000)
+        self.assertGreater(reserve, 64000)
         chat = json.loads(encoded)
         self.assertEqual(chat["model"], "qwen4")
-        self.assertEqual(chat["max_tokens"], 32000)
+        self.assertEqual(chat["max_tokens"], 64000)
         self.assertEqual(chat["temperature"], 1.0)
         self.assertEqual(chat["top_p"], 0.95)
         self.assertEqual(chat["reasoning_effort"], "low")

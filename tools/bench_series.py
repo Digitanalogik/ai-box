@@ -29,16 +29,20 @@ DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS
 # LB1's eight Chat clients. Codex CLI (Responses) and Claude Code (Messages) are measured too, but only when named with
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
-OUTPUT_LIMIT = 32_000
-# Fixed by gateway and host, and from "top_k" on by the model service. Attempts from before ADR-0012 ran at temperature 0.
+# Sampling is fixed by gateway and host, and from "top_k" on by the model service.
 SAMPLING = dict(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, frequency_penalty=0.0, repeat_penalty=1.0)
 SUMMARY_LIMITS = {"antigravity": 16_384, "qwen-code": 20_000}  # what a client asks for when it sums up its own conversation
-CONTEXT, CONTEXT_SLACK = 131_072, 12_288  # the window that every client declares, and what one may keep free (Qwen Code: 10,000)
+# What every client gets (ADR-0012): the window it declares, tokens and seconds for one reply. Each attempt records its own
+# setup, and attempts from before it did so are judged by the old one.
+SETUP = dict(context=262_144, output=64_000, response_s=spike.RESPONSE_S, sampling=SAMPLING)
+OLD_SETUP = dict(context=131_072, output=32_000, response_s=300, sampling=dict(temperature=0, top_p=1))
+OWN_OUTPUT = {"cline": 32_000}  # Cline CLI 3.0.77 asks for this whatever its setting says; Tatu kept it in with that limit
+CONTEXT_SLACK = 12_288  # what a client may keep free in the window (Qwen Code: 10,000)
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
 # not run into them (ADR-0007). The budget counts every resent prompt.
 LIMITS = {**dict.fromkeys(fixtures.ALL_SCENARIO_IDS, dict(budget=2_000_000, max_calls=100, timeout=3600)),
-          # A prompt that fills the context window costs up to 130,000 tokens on every call (ADR-0012).
-          **dict.fromkeys(fixtures.HARD_SCENARIO_IDS, dict(budget=10_000_000, max_calls=200, timeout=3600))}
+          # A full context window costs up to 260,000 tokens on every call (ADR-0012).
+          **dict.fromkeys(fixtures.HARD_SCENARIO_IDS, dict(budget=30_000_000, max_calls=400, timeout=3600))}
 PILOT_LIMITS = {**dict.fromkeys(fixtures.SCENARIO_IDS, dict(budget=200_000, max_calls=32, timeout=600)),
                 "S5": dict(budget=2_000_000, max_calls=100, timeout=1800)}  # p1 and p2, before ADR-0007
 ATTEMPTS = "abc"
@@ -416,20 +420,24 @@ def _shrinks(before, after):
     return before > 20_000 and after < 0.75 * before
 
 
-def _output_limit_ok(row, following, harness):
+def setup(cell):
+    return cell.get("setup") or OLD_SETUP
+
+
+def _output_limit_ok(row, following, harness, own=SETUP):
     """The common limit, or less when the declared window has no room for it: Pi then asks for what is left.
     A request for a summary may have the client's own limit, if the conversation is shorter afterwards."""
-    limit = _recorded_limit(row["req"], harness)
+    limit, common = _recorded_limit(row["req"], harness), OWN_OUTPUT.get(harness, own["output"])
     if type(limit) is int and limit == SUMMARY_LIMITS.get(harness):
         if following is None or _shrinks(row["tokens"][0], following["tokens"][0]):
             return True
-    return limit == OUTPUT_LIMIT or (type(limit) is int and 0 < limit < OUTPUT_LIMIT
-                                     and row["tokens"][0] + OUTPUT_LIMIT + CONTEXT_SLACK > CONTEXT)
+    return limit == common or (type(limit) is int and 0 < limit < common
+                               and row["tokens"][0] + common + CONTEXT_SLACK > own["context"])
 
 
-def _window_full(rows):
+def _window_full(rows, own=SETUP):
     """The client broke off, by a cut reply or after a tool call, when the declared window had no room for another full one."""
-    return bool(rows) and "stop" not in (rows[-1]["finish"] or ()) and sum(rows[-1]["tokens"]) + OUTPUT_LIMIT > CONTEXT
+    return bool(rows) and "stop" not in (rows[-1]["finish"] or ()) and sum(rows[-1]["tokens"]) + own["output"] > own["context"]
 
 
 def _other_client(gap, inflight):
@@ -441,7 +449,7 @@ def _other_client(gap, inflight):
 
 def _sampling_ok(cell):
     """Every request had the two pinned values and none of its own for the rest, and the service's defaults are the expected ones."""
-    want = cell.get("sampling") or dict(temperature=0, top_p=1)
+    want = setup(cell)["sampling"]
     served = {k: v for k, v in want.items() if k not in ("temperature", "top_p")}
     defaults = (cell["host"].get("provider") or {}).get("defaults") or {}
     return all((r["req"]["temperature"], r["req"]["top_p"]) == (want["temperature"], want["top_p"])
@@ -455,7 +463,7 @@ def _judge(cell):
     model, level = condition(cell)
     bad = []
     if not _sampling_ok(cell) or any(r["req"]["reasoning_effort"] != level
-           or not _output_limit_ok(r, after, cell["harness"]) for r, after in zip(rows, [*rows[1:], None])):
+           or not _output_limit_ok(r, after, cell["harness"], setup(cell)) for r, after in zip(rows, [*rows[1:], None])):
         bad.append("request settings differ from the common ones")
     reset = cell["reset"]
     if type(reset.get("loads_total")) is not float or reset.get("model", model) != model:
@@ -464,7 +472,7 @@ def _judge(cell):
         bad.append("first call did not start with an empty cache")
     recorded = {k: cell[k] for k in ("memory_limit_mib",) if k in cell}
     if host["limits"] != dict(budget_tokens=limits["budget"], max_calls=limits["max_calls"], timeout_s=limits["timeout"],
-                              **(dict(response_s=spike.RESPONSE_S) if "model" in cell else {}), **recorded):
+                              **(dict(response_s=setup(cell)["response_s"]) if "model" in cell else {}), **recorded):
         bad.append("limits differ from the plan")
     if recorded and [m.get("memory.max") for m in cell["memory"] or ()] != [memory_limit(cell) * 2**20]:
         bad.append("no proof that the kernel enforced the planned memory limit")
@@ -511,12 +519,12 @@ def _judge(cell):
         bad.append("another fixture version ran")
     if bad or (gaps and not killed):
         return "invalid", bad + gaps
-    if any(r["tokens"][0] > CONTEXT for r in rows):  # the model has a larger window than every client declares
+    if any(r["tokens"][0] > setup(cell)["context"] for r in rows):  # the model has a larger window than every client declares
         return "limit", ["context limit"]
     phases = claims["phases"][cell["scenario"]]
     notes = [name for name, seen in (
         ("time limit", phases["harness_exited"] - phases["harness_started"] >= limits["timeout"] * 1000),
-        ("context window full", _window_full(rows)),
+        ("context window full", _window_full(rows, setup(cell))),
         ("tests failed", not record["independent_tests_passed"]),
         # When the verifier fails, the driver puts its status in place of the client's, so it says nothing about the client.
         ("harness exit status", record["run_exit_status"] != 0 and record["independent_tests_passed"]),
@@ -545,7 +553,7 @@ def run_series(args):
     out = ROOT / "out" / "bench" / args.series
     plan = dict(series=args.series, pilot=args.pilot, commit=head, tags=tags, rounds=args.rounds,
                 harnesses=args.harnesses, scenarios=args.scenarios, models=conditions(args.models), limits=LIMITS,
-                output_limit=OUTPUT_LIMIT, response_s=spike.RESPONSE_S, memory_limit_mib=args.memory_mib,
+                setup=SETUP, memory_limit_mib=args.memory_mib,
                 cache_reset=args.cache_reset)
     cells = schedule(args.harnesses, args.scenarios, args.rounds, plan["models"])
     if any(len(cell_name(args.series, *c)) >= 40 for c in cells):
@@ -572,7 +580,7 @@ def run_series(args):
                 loads, run_id, started = reset["loads_total"], base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
                             reasoning=level, memory_limit_mib=args.memory_mib, commit=head,
-                            started=round(started), images=images, reset=reset, sampling=SAMPLING)
+                            started=round(started), images=images, reset=reset, setup=SETUP)
                 cell.update(run_cell(vm, run_id, harness, scenario, model, level, args.memory_mib))
                 cell["status"], cell["reasons"] = judge(cell)
                 (out / f"{run_id}.json").write_text(json.dumps(cell, indent=1) + "\n")
@@ -622,10 +630,10 @@ def measure(cell):
     prompts = [r["tokens"][0] for r in rows]
     out["summaries"] = [[a, b] for a, b in zip(prompts, prompts[1:]) if _shrinks(a, b)]  # tokens before and after
     out["compactions"] = len(out["summaries"])
-    out["window_pct"] = round(100 * max(prompts) / CONTEXT, 1) if prompts else None
-    out["calls_over_window"] = sum(p > CONTEXT for p in prompts)
+    out["window_pct"] = round(100 * max(prompts) / setup(cell)["context"], 1) if prompts else None
+    out["calls_over_window"] = sum(p > setup(cell)["context"] for p in prompts)
     out["largest_growth"] = max((b - a for a, b in zip(prompts, prompts[1:])), default=None)
-    out["short_limits"] = sum((_recorded_limit(r["req"], cell["harness"]) or 0) < OUTPUT_LIMIT for r in rows)
+    out["short_limits"] = sum((_recorded_limit(r["req"], cell["harness"]) or 0) < OWN_OUTPUT.get(cell["harness"], setup(cell)["output"]) for r in rows)
     out["gpu_wh"] = cell["host"].get("gpu_wh")
     found = cell["facts"] or {}
     out["tool_calls"] = sum(found["tools"].values()) if "tools" in found else None
@@ -826,7 +834,7 @@ def main(argv=None):
                 mine = [row for row in rows if row[0] == r]
                 print(f"round {r}: {', '.join(dict.fromkeys(row[1] for row in mine))}\n  each: "
                       + " -> ".join(f"{label(m, x)} {s}" for _, h, s, m, x in mine if h == mine[0][1]))
-            print(f"{len(rows)} tasks. Limits: {OUTPUT_LIMIT} output tokens and {spike.RESPONSE_S} s per call, "
+            print(f"{len(rows)} tasks. Limits: a window of {SETUP['context']} tokens, {SETUP['output']} output tokens and {SETUP['response_s']} s per call, "
                   f"{args.memory_mib} MiB of memory for the client, fresh model load per {args.cache_reset}")
             for limits in {json.dumps(LIMITS[s]): None for s in args.scenarios}:
                 print(" ".join(s for s in args.scenarios if json.dumps(LIMITS[s]) == limits), limits)

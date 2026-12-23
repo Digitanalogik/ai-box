@@ -313,7 +313,7 @@ class ScorecardValidation(unittest.TestCase):
             scorecard.validate_record([])
 
     def test_bools_floats_and_ranges_are_rejected_for_counters(self):
-        for bad in (True, False, 1.0, -1, 10_000_001):
+        for bad in (True, False, 1.0, -1, 30_000_001):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     scorecard.validate_record(record(total_tokens_in=bad))
