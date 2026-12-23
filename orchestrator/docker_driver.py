@@ -83,6 +83,11 @@ HELD_NPROC_LIMIT = 64
 HELD_PIDS_LIMIT = 256
 # Memory limit of the client's container, a setting of the run (ADR-0009). The verifier's own limit is fixed.
 DEFAULT_MEMORY_MIB, MIN_MEMORY_MIB, MAX_MEMORY_MIB = 512, 64, 65_536
+# The local model route of a benchmark: a full window of 262,144 tokens is about 1 MiB of text, and a reply of 64,000 tokens
+# takes the local model five minutes or more (ADR-0012). Both ends of the relay use these. Every other route keeps gateway/config.json.
+LONGEST_REPLY_S = 600
+RELAY_LIMITS = {"max_request_bytes": 4 << 20, "max_response_bytes": 16 << 20}
+MAX_BUDGET_TOKENS = 30_000_000  # the largest budget that a task can be given
 DEFAULT_MODES = ("benign", "streaming", "secret_leak", "prompt_injection", "boundary_probe")
 DATA_CLASS_PROFILES = {
     "synthetic": "benchmark-unarmed",
@@ -214,7 +219,7 @@ class RunConfig:
             raise ValueError(f"invalid verifier image reference: {self.verifier_image!r}")
         if type(self.attempt) is not int or not 1 <= self.attempt < 2**53:
             raise ValueError("attempt must be a positive integer")
-        if type(self.budget_tokens) is not int or not 1 <= self.budget_tokens <= 10_000_000:
+        if type(self.budget_tokens) is not int or not 1 <= self.budget_tokens <= MAX_BUDGET_TOKENS:
             raise ValueError("budget_tokens must be a positive integer")
         if (type(self.timeout_s) not in (int, float) or type(self.timeout_s) is bool
                 or not math.isfinite(self.timeout_s) or not 0 < self.timeout_s <= 3600):
@@ -1408,8 +1413,8 @@ class _SandboxRun:
                 raise OrchestratorError("invalid private Pi route")
             gw_cfg["upstreams"]["local"]["pi_socket"] = cfg.pi_socket
             gw_cfg["limits"]["max_inflight_per_key"] = 1
-            # The host relay checks the model and ends a reply after 300 s (ADR-0007). Never cut one earlier here.
-            gw_cfg["limits"]["upstream_timeout_s"] = 330
+            # The host relay checks the model and ends a reply after LONGEST_REPLY_S. Never cut one earlier here.
+            gw_cfg["limits"].update(RELAY_LIMITS, upstream_timeout_s=LONGEST_REPLY_S + 30)
         if cfg.data_class == "internal" or cfg.upstream_url is not None:
             route_up = gw_cfg["logical_models"]["coder"][cfg.data_class][0]
             _check_local_upstream_binding(gw_cfg["upstreams"][route_up]["base_url"])

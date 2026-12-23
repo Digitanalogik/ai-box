@@ -61,7 +61,7 @@ settings = {
             "coder": {
                 "modelName": "gemini-api://coder",
                 "label": "coder",
-                "maxTokens": 131072,
+                "maxTokens": 262144,
                 "modelFeatures": {
                     "supportsImages": False,
                     "supportsVideo": False,

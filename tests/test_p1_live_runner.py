@@ -45,7 +45,7 @@ class P1LiveRunnerTests(unittest.TestCase):
         self.assertEqual(bound, len(raw) + 16 + 64)
         for opts in ({}, {"temperature": 1.5, "top_p": 0.4, "stream": False}):
             body = json.loads(_qwen_body(json.dumps({**fixture, **opts}).encode(), limits)[0])
-            self.assertEqual((body["temperature"], body["top_p"]), (0, 1))
+            self.assertEqual((body["temperature"], body["top_p"]), (1.0, 0.95))
         for override in ({"temperature": -1}, {"top_p": 0}, {"model": "other"}, {"max_tokens": 0}, {"headers": {}},
                          {"messages": [{"role": "user", "content": "AKIA" + "IOSFODNN7EXAMPLE"}]}):
             with self.assertRaises((ValueError, gw_server.Refused)):
@@ -67,7 +67,7 @@ class P1LiveRunnerTests(unittest.TestCase):
         self.assertTrue(stream)
         self.assertEqual(body["max_output_tokens"], 64)
         self.assertEqual(body["model"], "qwen4")
-        self.assertEqual((body["temperature"], body["top_p"]), (0, 1))
+        self.assertEqual((body["temperature"], body["top_p"]), (1.0, 0.95))
         self.assertEqual(bound, len(raw) + 16 * len(body["input"]) + 64)
         meta = _responses_request_meta(raw)
         self.assertEqual((meta["input_items"], meta["tools"], meta["max_output_tokens"]), (1, 1, 64))
@@ -106,11 +106,11 @@ class P1LiveRunnerTests(unittest.TestCase):
         body = json.loads(raw)
         self.assertEqual((stream, bound), (True, len(raw) + 16 * 2 + 64))
         self.assertEqual({k: body.get(k) for k in ("model", "max_tokens", "temperature", "top_p", "output_config", "thinking", "metadata")},
-                         {"model": "qwen4", "max_tokens": 64, "temperature": 0, "top_p": 1, "output_config": {"effort": "low"},
+                         {"model": "qwen4", "max_tokens": 64, "temperature": 1.0, "top_p": 0.95, "output_config": {"effort": "low"},
                           "thinking": None, "metadata": None})
         meta = WIRES["messages"].meta(raw)
         self.assertEqual({k: meta[k] for k in ("messages", "tools", "max_tokens", "temperature", "top_p", "reasoning_effort", "stream")},
-                         {"messages": 2, "tools": 1, "max_tokens": 64, "temperature": 0, "top_p": 1, "reasoning_effort": "low",
+                         {"messages": 2, "tools": 1, "max_tokens": 64, "temperature": 1.0, "top_p": 0.95, "reasoning_effort": "low",
                           "stream": True})
         unpinned = json.loads(_messages_body(json.dumps(fixture).encode(), limits)[0])
         self.assertEqual((unpinned["thinking"], "output_config" in unpinned), ({"type": "adaptive"}, False))
@@ -253,7 +253,7 @@ class P1LiveRunnerTests(unittest.TestCase):
             sent = {"temperature": 0.7, "top_p": 0.9, "frequency_penalty": 0.5,
                     "presence_penalty": -0.25, "seed": 42}
             for pinning, expect in ((False, {"temperature": 0.7, "top_p": 0.9}),
-                                    (True, {"temperature": 0.0, "top_p": 1.0})):
+                                    (True, {"temperature": 1.0, "top_p": 0.95})):
                 st = SQLiteStore(os.path.join(tmp, f"gw{pinning}.db"))
                 self.addCleanup(st.close)
                 cfg["benchmark_sampling"] = pinning
@@ -556,7 +556,7 @@ class P1LiveRunnerTests(unittest.TestCase):
             )
             gw_audit = runner.read_gateway_audit(res.run_dir, res.container_id)
             call = gw_audit["calls"][0]
-            self.assertEqual((call["temperature"], call["top_p"], call["cache_state"]), (0, 1, "unknown"))
+            self.assertEqual((call["temperature"], call["top_p"], call["cache_state"]), (1.0, 0.95, "unknown"))
             for k in ("frequency_penalty", "presence_penalty", "seed", "top_k"):
                 self.assertIn(k, call)
             self.assertEqual(gw_audit["ttft_unmeasured_streams"], 0)
@@ -891,6 +891,36 @@ class HostRelayTests(unittest.TestCase):
         self.assertEqual(ledger["usage_check"]["unaccounted"], {"prompt": 37, "generated": 28, "abort": 1})
         self.assertEqual((ledger["usage_check"]["disconnects"], ledger["usage_check"]["settled"]), (1, False))
         self.assertNotIn("sk-test-not-real", out.getvalue())
+
+
+    def test_an_aborted_session_ends_although_the_guest_still_sends(self):
+        """Like Incus, the fake ends only when its output has been read. A second call can follow the one that broke."""
+        from tools import m2_d1_spike as spike
+        task = runner._scenario_task_id("relay-test", "pi", "S1")
+        body = json.dumps({"model": "qwen4", "messages": [{"role": "user", "content": "3 + 4"}], "max_tokens": 64, "stream": True}).encode()
+        (self.dir / "vm.json").write_text(json.dumps(self.VM))
+        (self.dir / "frame").write_bytes(f"{task} 0f8fad5b-d9cb-469f-a165-70867728950e {len(body)}\n".encode() + body)
+        (self.dir / "incus").write_text(f"#!{sys.executable} -I\n" + textwrap.dedent("""
+            import pathlib, signal, sys
+            here, out = pathlib.Path(__file__).parent, sys.stdout.buffer
+            if sys.argv[1] == "query":
+                sys.exit(print((here / "vm.json").read_text()))
+            signal.signal(signal.SIGTERM, lambda *_: None)
+            out.write((here / "frame").read_bytes())
+            out.flush()
+            sys.stdin.buffer.readline()
+            out.write(b"cancel\\n" + bytes(1 << 20))
+            out.flush()
+            (here / "ended").touch()
+            """))
+        self.http.side_effect = None
+        self.http.return_value.getresponse.return_value = mock.Mock(
+            status=200, getheader=mock.Mock(return_value="text/event-stream"),
+            read1=mock.Mock(side_effect=lambda _n: spike.time.sleep(0.2) or b'data: {"choices":[{"index":0,"delta":{"content":"7"}}]}\n\n'))
+        with mock.patch.object(spike, "_radiance", return_value=None), self.assertRaisesRegex(spike.SessionAborted, "response aborted") as caught:
+            spike.run_pi("relay-test", False, "local:ib-test")
+        self.assertEqual((caught.exception.ledger["matched"], caught.exception.ledger["requests"]), (False, []))
+        self.assertTrue((self.dir / "ended").exists())
 
 
 if __name__ == "__main__":

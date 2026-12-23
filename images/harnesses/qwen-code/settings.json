@@ -23,8 +23,8 @@
       "baseUrl": "$OPENAI_BASE_URL",
       "envKey": "OPENAI_API_KEY",
       "generationConfig": {
-        "contextWindowSize": 131072,
-        "samplingParams": {"max_tokens": 32000, "temperature": 0, "top_p": 1}
+        "contextWindowSize": 262144,
+        "samplingParams": {"max_tokens": 64000, "temperature": 0, "top_p": 1}
       }
     }]
   },

@@ -1164,7 +1164,8 @@ UPSTREAM_TIMINGS = ("prompt_n", "prompt_ms", "predicted_n", "predicted_ms", "ttf
                     "total_ms", "cache_n", "draft_n", "draft_n_accepted", "preempted_ms")
 
 
-BENCHMARK_SAMPLING = {"temperature": 0.0, "top_p": 1.0}
+# What Qwen4 is published with. top_k and the penalties stay at the same source: the defaults of the model service (ADR-0012).
+BENCHMARK_SAMPLING = {"temperature": 1.0, "top_p": 0.95}
 
 
 def prompt_cache_state(cached, timings):

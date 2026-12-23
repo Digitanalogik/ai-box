@@ -39,7 +39,7 @@ _DECL_KEYS = frozenset({"name", "description", "parameters", "parametersJsonSche
 _FORBIDDEN_TOOLS = frozenset({"googleSearch", "codeExecution", "urlContext", "googleMaps", "googleSearchRetrieval"})
 
 # Antigravity CLI 1.6.2 hardcodes maxOutputTokens=65536 with no documented CLI
-# or settings key to lower it (Step 1 recording). Pin to max_tokens_cap (32000,
+# or settings key to lower it (Step 1 recording). Pin to max_tokens_cap (64000,
 # ADR-0005) while still rejecting every other out-of-range value fail-closed (I5).
 AGY_FIXED_MAX_OUTPUT_TOKENS = 65536
 MAX_TOOLS = 32

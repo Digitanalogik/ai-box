@@ -1087,7 +1087,7 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
     """C3: Codex CLI 0.179 sends no output limit of its own.
 
     Its request struct has no ``max_output_tokens`` field, so the gateway used to
-    reserve the shared 1,024 default while the benchmark requires 32,000. The
+    reserve the shared 1,024 default while the benchmark requires 64,000. The
     compiled profile now supplies the agreed ceiling for the Responses route only.
     """
 
@@ -1100,13 +1100,13 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
         profiles = json.loads((Path(__file__).resolve().parents[1] / "policy/profiles/profiles.json").read_text())
         cfg = self._config(dict(profiles["dev-strict"]))
         limits = cfg["limits"]
-        self.assertEqual(limits["responses_default_max_tokens"], 32_000)
+        self.assertEqual(limits["responses_default_max_tokens"], 64_000)
         self.assertLessEqual(limits["responses_default_max_tokens"], limits["max_tokens_cap"])
         self.assertEqual(limits["default_max_tokens"], 1024)  # the Chat route is unchanged
         request = {"model": "coder", "input": [{"type": "message", "role": "user",
                                                 "content": [{"type": "input_text", "text": "hi"}]}]}
         _body, cap = rebuild_responses(request, limits)
-        self.assertEqual(cap, 32_000)  # what the guest reserves and the host relay preserves
+        self.assertEqual(cap, 64_000)  # what the guest reserves and the host relay preserves
         # A stricter profile stays stricter; the cap always clamps.
         self.assertEqual(self._config(dict(profiles["dev-strict"], max_tokens=4096))
                          ["limits"]["responses_default_max_tokens"], 4096)
