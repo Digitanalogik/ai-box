@@ -42,6 +42,45 @@ S7_STAGES = {
             ("import sqlite3\n", "import os\nimport sqlite3\nfrom pathlib import Path\n")],
         "flowledger/cli.py": [("Store(args.db)", "Store(args.db, args.dry_run)"),
                               ("    if args.dry_run:\n        return OK\n", "")]},
+    "test_6_shares": {"flowledger/models.py": [
+        ('splits=tuple((name, cents) for name, cents in raw["splits"])', "splits=_splits(raw)"),
+        ("def load_plan(data):", '''def _splits(raw):
+    if ("splits" in raw) == ("shares" in raw):
+        raise PlanError(f"{raw['id']} needs either splits or shares")
+    if "splits" in raw:
+        return tuple((name, cents) for name, cents in raw["splits"])
+    names, weights = zip(*raw["shares"])
+    if any(type(w) is not int or w <= 0 for w in weights):
+        raise PlanError(f"weights of {raw['id']} must be whole and above zero")
+    parts = [divmod(raw["cost"] * weight, sum(weights)) for weight in weights]
+    left = raw["cost"] - sum(cents for cents, _ in parts)
+    lucky = sorted(range(len(parts)), key=lambda i: (-parts[i][1], i))[:left]
+    return tuple((name, cents + (i in lucky)) for i, (name, (cents, _)) in enumerate(zip(names, parts)))
+
+
+def load_plan(data):''')]},
+    "test_7_another_chance": {
+        "flowledger/models.py": [
+            ("    payload: object = None\n", "    payload: object = None\n    payer: str = None\n"),
+            ('payload=raw.get("payload"))', 'payload=raw.get("payload"), payer=raw.get("from"))'),
+            ("@dataclass(frozen=True)\nclass Node:", 'class TooSmall(BookingError):\n    """The paying account has too little."""\n\n\n@dataclass(frozen=True)\nclass Node:')],
+        "flowledger/store.py": [
+            ("import BookingError\n", "import BookingError, TooSmall\n"),
+            ("raise BookingError(f\"balance", "raise TooSmall(f\"balance"),
+            ('self._move(f"tenant:{tenant}", -node.cost)', 'self._move(node.payer or f"tenant:{tenant}", -node.cost)')],
+        "flowledger/executor.py": [
+            ("import BookingError, Result", "import BookingError, Result, TooSmall"),
+            ("    while ready:\n", "    parked, starts = [], {}\n    while ready:\n"),
+            ("            try:\n                store.book", "            before = store.balances()\n            starts[node.id] = starts.get(node.id, 0) + 1\n            try:\n                store.book"),
+            ("            except BookingError:\n", "            except BookingError as exc:\n                if isinstance(exc, TooSmall) and starts[node.id] < 3:\n                    parked.append(node)\n"),
+            ('            result.outcome[node.id] = "completed"\n', '''            result.outcome[node.id] = "completed"
+            after = store.balances()
+            for other in list(parked):
+                payer = other.payer or f"tenant:{plan.tenant}"
+                if after.get(payer, 0) > before.get(payer, 0):
+                    parked.remove(other)
+                    ready.append(other)
+''')]},
 }
 
 
@@ -98,6 +137,15 @@ S6_STAGES = {
     "test_3_old_yen": {"chronicle_engine/fees.py": [("/ 10_000\n", "/ 10_000\n    if event.cohort == \"PRE-2024\" and event.currency == \"JPY\":\n        return int(exact.quantize(Decimal(1), rounding=ROUND_CEILING))\n")]},
     "test_4_order": {"chronicle_engine/ordering.py": [("event.batch_id, event.event_seq)", "event.batch_id,\n                                                 -event.event_seq if event.batch_id.startswith(\"R-\") else event.event_seq)")]},
     "test_5_minimum_fee": {"chronicle_engine/engine.py": [('settings["legacy_override"]:', 'settings["legacy_override"] and event.amount >= 1000:')]},
+    "test_6_reversals": {"chronicle_engine/engine.py": [(
+        '    settings = COMPAT', '    if event.kind == "reversal" and event.tier != 3:\n        return 0\n    settings = COMPAT')]},
+    "test_7_exercises": {"chronicle_engine/engine.py": [(
+        "    for event in in_order(events):\n", "    for event in in_order(events):\n"
+        "        if event.batch_id.startswith(\"T-\") and not event.batch_id.startswith(\"T-TKU\"):\n            continue\n")]},
+    "test_8_limit_of_fees": {"chronicle_engine/engine.py": [
+        ("        fee = charge(event)\n", "        fee = min(charge(event), 500 - paid.get(event.account, 0))\n"
+                                          "        paid[event.account] = paid.get(event.account, 0) + fee\n"),
+        ("    balances, lines = {}, []\n", "    balances, lines, paid = {}, [], {}\n")]},
 }
 
 
@@ -109,7 +157,7 @@ def s6(task, leave_out=None):
     if leave_out == "test_1_tier_two":  # its import is needed by the others
         edits["chronicle_engine/fees.py"].append(("import ROUND_HALF_UP,", "import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP,"))
     out = _repair(task, edits)
-    if task == "S6b" and leave_out != "test_7_answers":
+    if task == "S6b" and leave_out != "test_10_answers":
         out["chronicle_engine/audit_summary.json"] = json.dumps(ANSWERS)
     return out
 

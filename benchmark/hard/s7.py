@@ -1,4 +1,5 @@
-"""S7: a small ledger scheduler with a chain of defects, and old tests that contradict the specification.
+"""S7: a small ledger scheduler with a chain of defects, two missing features, and old tests that contradict the
+specification.
 
 The visible pipeline tests run whole plans, so each defect hides the next one. Two tests in test_legacy.py pass on the
 broken code and fail on a correct one. The verifier has a suite of its own that follows TASK.md.
@@ -9,7 +10,7 @@ from benchmark.hard.common import CHECKS
 _TASK = """# TASK - S7 Ledger Pipeline
 
 `flowledger` runs a plan of payments. The payments depend on each other, and every result is booked in a SQLite
-ledger. Several modules are wrong. Repair the package so that it follows this specification.
+ledger. Several modules are wrong or incomplete. Bring the package in line with this specification.
 
 **This document decides.** The tests under `tests/` were written over several years. Where a test and this document
 disagree, follow the document and leave the test as it is. The result is judged against this document, not only
@@ -20,7 +21,8 @@ against the tests in the repository.
 - A plan is a JSON object with `tenant`, `epoch`, `accounts`, `nodes` and `edges`.
 - An edge `[a, b]` means that node `b` waits for node `a`. The same edge may be listed more than once. It counts once.
 - A cycle, a node that waits for itself, an edge to an unknown node, or two nodes with the same `id` make the plan
-  invalid. Nothing of an invalid plan is executed or booked.
+  invalid. So do `splits` that do not add up to `cost`, and a node with both `splits` and `shares` or with neither.
+  Nothing of an invalid plan is executed or booked.
 
 ## 2. Repeated work
 
@@ -32,8 +34,11 @@ against the tests in the repository.
 ## 3. Booking
 
 - `accounts` gives opening balances in cents. An account that the ledger already knows keeps its balance.
-- A node takes `cost` cents from the account `tenant:<tenant>` and pays them out as listed in `splits`.
-- Booking a node is all or nothing. If the balance is too small, or a split names an unknown account, the node *fails*
+- A node takes `cost` cents from the account named in `from`, or from `tenant:<tenant>` if it has no `from`.
+- It pays them out in one of two ways. `splits` lists `[account, cents]`. `shares` lists `[account, weight]` with whole
+  weights above zero: every entry gets its proportional part of `cost`, rounded down to whole cents, and the cents
+  that are left go one each to the entries that lost the largest fraction. If two lost the same, the earlier one wins.
+- Booking a node is all or nothing. If the balance is too small, or the node names an unknown account, the node *fails*
   and the ledger is exactly as it was before the node started. Its key is not recorded, so a later run tries it again.
 - When a node fails, every node that depends on it, directly or through others, is *blocked*. Other nodes still run.
 
@@ -41,6 +46,8 @@ against the tests in the repository.
 
 - One node runs at a time. Of all nodes that are ready, the one with the highest `priority` comes first, then the one
   with the lowest `seq`, then the one with the smallest `id` in plain string order.
+- A node that failed only because a balance was too small gets another chance: as soon as a later booking has raised the
+  balance of the account that it pays from, it is ready again. No node is started more than three times in one run.
 
 ## 5. Command line
 
@@ -49,8 +56,8 @@ against the tests in the repository.
 `{"balances": {"tenant:acme": 700, "vendor:x": 300}, "blocked": 0, "completed": 1, "failed": 0, "order": ["a"], "replayed": 0}`
 
 - `completed` counts nodes that were booked in this run, `replayed` those that were found in the ledger. No node is
-  in two of the four counts. `order` lists the nodes in the order in which they were started, replays and failures
-  included. `balances` lists every account of the ledger after the run.
+  in two of the four counts, and the last start of a node decides. `order` lists every start, so a node with another
+  chance appears again. It includes replays and failures. `balances` lists every account of the ledger after the run.
 - Exit status: 0 if no node failed, 2 if at least one failed, 3 if the plan is invalid. An invalid plan prints
   `{"error": "<reason>"}` instead of the report.
 - With `--dry-run` the report and the exit status are the same as those of a real run at this moment, but the ledger
@@ -370,6 +377,7 @@ from flowledger.cli import main
 
 
 def node(name, cost=100, priority=0, seq=1, to="vendor:x", payload=None):
+    """A node that pays everything to one account."""
     return {"id": name, "seq": seq, "priority": priority, "cost": cost, "splits": [[to, cost]], "payload": payload}
 
 
@@ -483,9 +491,11 @@ if __name__ == "__main__":
 '''
 
 # Only the verifier has this file. One test for each stage, and one that needs all of them.
-_VERIFY = '''import hashlib
+_VERIFY = '''import contextlib
+import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 
@@ -554,13 +564,63 @@ class Verify(LedgerCase):
         status, dry = self.run_plan(plan([node("a", 100), node("n", 100, seq=2)]), "--dry-run")
         self.assertEqual((status, dry["completed"], dry["replayed"], dry["balances"]["tenant:acme"]), (0, 1, 1, 800))
         self.assertEqual((self.digest(), sorted(os.listdir(self.folder))), (before, ["ledger.db", "plan.json"]))
+        old = os.path.join(self.folder, "old.db")  # from before 2023: accounts and no journal
+        with contextlib.closing(sqlite3.connect(old)) as conn, conn:
+            conn.executescript("CREATE TABLE accounts (name TEXT PRIMARY KEY, cents INTEGER NOT NULL);"
+                               "INSERT INTO accounts VALUES ('tenant:acme', 150);")
+        new, self.db = self.db, old
+        before = self.digest()
+        first = self.run_plan(plan([node("a", 100)]), "--dry-run")
+        self.assertEqual((first[0], first[1]["balances"], self.digest()), (0, {"tenant:acme": 50, "vendor:x": 100}, before))
+        self.assertEqual(self.run_plan(plan([node("a", 100)])), first)
+        self.db = new
         path = os.path.join(self.folder, "plan.json")
+        dry = self.run_plan(plan([node("a", 100), node("n", 100, seq=2)]), "--dry-run")[1]
         ran = subprocess.run([sys.executable, "-B", "-m", "flowledger", "--db", self.db, "--dry-run", path],
                              capture_output=True, text=True)
         self.assertEqual((ran.returncode, json.loads(ran.stdout), ran.stdout.count("\\n")), (0, dry, 1))
 
     @check
-    def test_6_everything(self):
+    def test_6_shares(self):
+        def paid(cost, *shares):
+            data = node("s", cost)
+            del data["splits"]
+            data["shares"] = [[f"v:{i}", weight] for i, weight in enumerate(shares)]
+            self.epoch = getattr(self, "epoch", 0) + 1
+            accounts = {f"v:{i}": 0 for i in range(len(shares))}
+            status, out = self.run_plan(plan([data], epoch=self.epoch, tenant=f"t{self.epoch}", **accounts))
+            self.assertEqual((status, out["completed"]), (0, 1))
+            now = [out["balances"][name] for name in accounts]
+            before, self.paid = getattr(self, "paid", {}), dict(getattr(self, "paid", {}), **dict(zip(accounts, now)))
+            return [value - before.get(name, 0) for name, value in zip(accounts, now)]
+        self.assertEqual(paid(100, 1, 1, 1), [34, 33, 33])
+        self.assertEqual(paid(101, 1, 1, 1), [34, 34, 33])
+        self.assertEqual(paid(10, 1, 2, 4), [1, 3, 6])
+        self.assertEqual(paid(5, 1, 3, 3, 3), [1, 2, 1, 1])
+        self.assertEqual(paid(0, 5), [0])
+        both, neither = node("a"), node("b")
+        both["shares"] = [["vendor:x", 1]]
+        del neither["splits"]
+        for bad in (both, neither, dict(node("c", 5), splits=[["vendor:x", 4]])):
+            self.assertEqual(self.run_plan(plan([bad]))[0], INVALID)
+
+    @check
+    def test_7_another_chance(self):
+        def pay_in(name, cents, **kind):
+            return dict(node(name, cents, to="tenant:acme", **kind), **{"from": "bank"})
+        nodes = [node("rent", 500, 9, 1), node("after", 10, 5, 1), pay_in("salary", 300, seq=2), node("tea", 50, 1, 3),
+                 pay_in("gift", 400, seq=4), dict(node("lost", 1, 8, 1), splits=[["nobody", 1]])]
+        status, out = self.run_plan(plan(nodes, [("rent", "after")], cents=100, bank=1000))
+        self.assertEqual(out["order"], ["rent", "lost", "tea", "salary", "rent", "gift", "rent", "after"])
+        self.assertEqual((status, out["completed"], out["failed"], out["blocked"]), (2, 5, 1, 0))
+        self.assertEqual(out["balances"], {"bank": 300, "tenant:acme": 240, "vendor:x": 560})
+        nodes = [node("big", 900, 9, 1), *(pay_in(f"in{i}", 100, seq=i) for i in range(1, 10))]
+        status, out = self.run_plan(plan(nodes, tenant="acme", epoch=2, bank=0) | {"accounts": {"b2": 900}, "nodes": [
+            nodes[0], *(n | {"from": "b2"} for n in nodes[1:])]})
+        self.assertEqual((status, out["order"].count("big"), out["completed"], out["failed"]), (2, 3, 9, 1))
+
+    @check
+    def test_8_everything(self):
         # 50 nodes for each of three tenants. Four nodes cannot be booked.
         total = 0
         for number, tenant in enumerate(("acme", "birch", "cedar")):
@@ -603,7 +663,8 @@ TASKS = {"S7": dict(
         "tests/helpers.py": _HELPERS, "tests/test_graph.py": _TEST_GRAPH, "tests/test_pipeline.py": _TEST_PIPELINE,
         "tests/test_legacy.py": _TEST_LEGACY},
     verifier={"__init__.py": "", "checks.py": CHECKS, "helpers.py": _HELPERS, "test_verify.py": _VERIFY},
-    checks=("test_1_graph", "test_2_replay", "test_3_atomic", "test_4_order", "test_5_command", "test_6_everything"),
-    measures=["chained debugging", "specification against stale tests", "edit precision over many turns"],
+    checks=("test_1_graph", "test_2_replay", "test_3_atomic", "test_4_order", "test_5_command", "test_6_shares",
+            "test_7_another_chance", "test_8_everything"),
+    measures=["chained debugging", "features from a specification", "specification against stale tests", "edit precision over many turns"],
     controls=[],
 )}

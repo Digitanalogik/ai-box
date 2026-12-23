@@ -16,7 +16,7 @@ from tests import hard_reference as reference
 from tools import bench_series as series
 
 # A task whose text changes is another task: results from before and after must not be compared.
-DIGESTS = {"S6a": "4b713a836658", "S6b": "e90ecfc84d69", "S7": "04b505bf3170", "S8": "e10b08d8abf7", "S9": "8b9b8755cb79"}
+DIGESTS = {"S6a": "359448407079", "S6b": "6e3a3afb6ba2", "S7": "409020e1e648", "S8": "e10b08d8abf7", "S9": "8b9b8755cb79"}
 
 
 def tests_of(scenario, repair, hidden):
@@ -47,7 +47,7 @@ class HardTaskTests(unittest.TestCase):
 
     def test_reference_passes_and_every_single_defect_is_noticed(self):
         stages = [("S6a", s, reference.s6("S6a", s)) for s in reference.S6_STAGES]
-        stages += [("S6b", "test_7_answers", reference.s6("S6b", "test_7_answers"))]
+        stages += [("S6b", "test_10_answers", reference.s6("S6b", "test_10_answers"))]
         stages += [("S7", s, reference.s7(s)) for s in reference.S7_STAGES] + [("S8", s, reference.s8(s)) for s in reference.S8_STAGES]
         jobs = [(t, None, {}) for t in reference.REFERENCE] + [(t, "", r) for t, r in reference.REFERENCE.items()] + stages
         with ThreadPoolExecutor(8) as pool:
