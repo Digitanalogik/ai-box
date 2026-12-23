@@ -499,6 +499,8 @@ def _judge(cell):
         bad.append("another fixture version ran")
     if bad or (gaps and not killed):
         return "invalid", bad + gaps
+    if any(r["tokens"][0] > CONTEXT for r in rows):  # the model has a larger window than every client declares
+        return "limit", ["context limit"]
     phases = claims["phases"][cell["scenario"]]
     notes = [name for name, seen in (
         ("time limit", phases["harness_exited"] - phases["harness_started"] >= limits["timeout"] * 1000),

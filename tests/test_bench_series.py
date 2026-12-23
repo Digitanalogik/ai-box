@@ -628,6 +628,7 @@ class SeriesTests(unittest.TestCase):
 class MeterTests(unittest.TestCase):
     def test_a_smaller_output_limit_is_right_only_when_the_window_is_almost_full(self):
         for prompt, limit, status in ((104_058, 25_530, "passed"), (50_000, 25_530, "invalid"), (104_058, 40_000, "invalid"),
+                                      (131_072, 32_000, "passed"), (131_073, 32_000, "limit"),
                                       (104_058, None, "invalid")):
             cell = recorded_cell()
             row, delta = cell["host"]["requests"][0], cell["host"]["provider"]["delta"]
