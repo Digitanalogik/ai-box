@@ -893,5 +893,35 @@ class HostRelayTests(unittest.TestCase):
         self.assertNotIn("sk-test-not-real", out.getvalue())
 
 
+    def test_an_aborted_session_ends_although_the_guest_still_sends(self):
+        """Like Incus, the fake ends only when its output has been read. A second call can follow the one that broke."""
+        from tools import m2_d1_spike as spike
+        task = runner._scenario_task_id("relay-test", "pi", "S1")
+        body = json.dumps({"model": "qwen4", "messages": [{"role": "user", "content": "3 + 4"}], "max_tokens": 64, "stream": True}).encode()
+        (self.dir / "vm.json").write_text(json.dumps(self.VM))
+        (self.dir / "frame").write_bytes(f"{task} 0f8fad5b-d9cb-469f-a165-70867728950e {len(body)}\n".encode() + body)
+        (self.dir / "incus").write_text(f"#!{sys.executable} -I\n" + textwrap.dedent("""
+            import pathlib, signal, sys
+            here, out = pathlib.Path(__file__).parent, sys.stdout.buffer
+            if sys.argv[1] == "query":
+                sys.exit(print((here / "vm.json").read_text()))
+            signal.signal(signal.SIGTERM, lambda *_: None)
+            out.write((here / "frame").read_bytes())
+            out.flush()
+            sys.stdin.buffer.readline()
+            out.write(b"cancel\\n" + bytes(1 << 20))
+            out.flush()
+            (here / "ended").touch()
+            """))
+        self.http.side_effect = None
+        self.http.return_value.getresponse.return_value = mock.Mock(
+            status=200, getheader=mock.Mock(return_value="text/event-stream"),
+            read1=mock.Mock(side_effect=lambda _n: spike.time.sleep(0.2) or b'data: {"choices":[{"index":0,"delta":{"content":"7"}}]}\n\n'))
+        with mock.patch.object(spike, "_radiance", return_value=None), self.assertRaisesRegex(spike.SessionAborted, "response aborted") as caught:
+            spike.run_pi("relay-test", False, "local:ib-test")
+        self.assertEqual((caught.exception.ledger["matched"], caught.exception.ledger["requests"]), (False, []))
+        self.assertTrue((self.dir / "ended").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

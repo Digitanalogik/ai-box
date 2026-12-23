@@ -589,6 +589,10 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     def expired(*_):
         raise TimeoutError("Pi session timed out")
 
+    def discard():
+        while child.stdout.read(1 << 16):
+            pass
+
     child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, env=env)
     old = signal.signal(signal.SIGALRM, expired)
@@ -687,7 +691,11 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
             pass
         if child.poll() is None:
             child.terminate()
+            # Incus ends, and stops the program in the VM, only when everything that the guest still sends has been read.
+            reader = threading.Thread(target=discard, daemon=True)
+            reader.start()
             child.wait(timeout=10)
+            reader.join(timeout=10)
         child.stdout.close()
     session_s = time.monotonic() - began
     if failure is not None and inflight is not None:
