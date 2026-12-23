@@ -16,8 +16,8 @@
         apiKeyEnv: OPENAI_API_KEY
         models:
           - id: coder
-            contextWindow: 131072
-            maxTokens: 32000
+            contextWindow: 262144
+            maxTokens: 64000
 
 - id: agent-default-model
   config:

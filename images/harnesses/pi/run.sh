@@ -17,7 +17,7 @@ provider = {
     "api": "openai-completions",
     "baseUrl": os.environ.get("OPENAI_BASE_URL", "").rstrip("/"),
     "apiKey": "$OPENAI_API_KEY",
-    "models": [{"id": "coder", "contextWindow": 131072, "maxTokens": 32000}],
+    "models": [{"id": "coder", "contextWindow": 262144, "maxTokens": 64000}],
 }
 (directory / "models.json").write_text(json.dumps({"providers": {"sandbox": provider}}))
 (directory / "settings.json").write_text('{"compaction":{"enabled":false}}')

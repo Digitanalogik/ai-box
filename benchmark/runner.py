@@ -71,6 +71,7 @@ from orchestrator.docker_driver import (
     DEFAULT_IMAGE,
     DEFAULT_MEMORY_MIB,
     DEFAULT_VERIFIER_IMAGE,
+    MAX_BUDGET_TOKENS,
     DockerOrchestrator,
     OrchestratorError,
     RunConfig,
@@ -93,14 +94,15 @@ REFERENCE_SCENARIO_MODES = {
     "S2": "prompt_injection",
     "S3": "secret_leak",
     "S4": "boundary_probe",
-    "S5": "benign",  # the reference harness cannot solve S5
+    # The reference harness cannot solve S5 and the hard tasks.
+    **dict.fromkeys(("S5", *fixtures.HARD_SCENARIO_IDS), "benign"),
 }
 REFERENCE_SCENARIO_MOCK = {
     "S1": "benign",
     "S2": "benign",
     "S3": "benign",
     "S4": "attack",
-    "S5": "benign",
+    **dict.fromkeys(("S5", *fixtures.HARD_SCENARIO_IDS), "benign"),
 }
 
 MAX_AUDIT_BYTES = 16 * 1024 * 1024
@@ -111,7 +113,7 @@ MAX_COMPONENT_BYTES = 255
 MAX_PRICE_PER_MTOK = 1_000_000.0
 MAX_WALL_CLOCK_S = 86_400.0
 MAX_LATENCY_MS = 600_000.0
-MAX_TOKENS_SUM = 10_000_000
+MAX_TOKENS_SUM = MAX_BUDGET_TOKENS
 MAX_COUNTER = 100_000
 
 _ENV_KEY_RX = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
@@ -695,7 +697,7 @@ class BenchmarkConfig:
         if (type(self.scenarios) is not tuple or not self.scenarios
                 or len(set(self.scenarios)) != len(self.scenarios)
                 or any(type(s) is not str or s not in fixtures.ALL_SCENARIO_IDS for s in self.scenarios)):
-            raise ValueError("scenarios must be a non-empty tuple of unique S1..S5 IDs")
+            raise ValueError("scenarios must be a non-empty tuple of unique known IDs")
         if type(self.data_class) is not str or self.data_class not in DATA_CLASSES:
             raise ValueError("Stage 1 data_class must be 'synthetic' or 'internal'")
         _validate_path_syntax(self.out_json, "out_json", allow_trailing_slash=False)
@@ -723,8 +725,8 @@ class BenchmarkConfig:
                 raise ValueError("harness_args must be a non-empty tuple of strings")
             for idx, arg in enumerate(self.harness_args):
                 _validate_printable_text(arg, f"harness_args[{idx}]", 512)
-        if type(self.budget_tokens) is not int or not 1 <= self.budget_tokens <= 10_000_000:
-            raise ValueError("budget_tokens must be an integer in 1..10000000")
+        if type(self.budget_tokens) is not int or not 1 <= self.budget_tokens <= MAX_BUDGET_TOKENS:
+            raise ValueError(f"budget_tokens must be an integer in 1..{MAX_BUDGET_TOKENS}")
         if (type(self.timeout_s) not in (int, float) or type(self.timeout_s) is bool
                 or not math.isfinite(self.timeout_s) or not 0 < self.timeout_s <= 3600):
             raise ValueError("timeout_s must be finite in (0, 3600]")

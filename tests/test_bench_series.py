@@ -4,6 +4,7 @@ import copy
 import io
 import json
 import runpy
+import shutil
 import tempfile
 import unittest
 from collections import Counter
@@ -42,7 +43,7 @@ class ScheduleTests(unittest.TestCase):
         pairs = series.conditions(series.DEFAULT_MODELS)
         self.assertEqual(pairs, [["qwen4", "low"], ["qwen38", "low"], ["qwen4", "high"], ["qwen38", "medium"],
                                  ["qwen4", "xhigh"], ["qwen38", "xhigh"]])
-        rows = series.schedule(series.ROSTER, fixtures.ALL_SCENARIO_IDS, 3, pairs)
+        rows = series.schedule(series.ROSTER, (*fixtures.SCENARIO_IDS, "S5"), 3, pairs)
         self.assertEqual((len(rows), set(Counter(rows).values())), (720, {1}))
         self.assertEqual([rows[240 * r][3:] for r in range(3)], [("qwen4", "low"), ("qwen38", "low"), ("qwen4", "high")])
         repeats = sum(a[3] == b[3] for a, b in zip(rows, rows[1:]))
@@ -54,7 +55,8 @@ class ScheduleTests(unittest.TestCase):
                                               if series.registry.HARNESS_PROTOCOLS[h] == "chat"})
         self.assertLessEqual({"codex", "claude-bare", "claude-normal"}, set(series.spike.RELAY_HARNESSES) - set(series.ROSTER))
         self.assertEqual(series.registry.HARNESS_PROTOCOLS["codex"], "responses")
-        self.assertEqual(len({json.dumps(limits) for limits in series.LIMITS.values()}), 1)
+        hard = {json.dumps(series.LIMITS[s]) for s in fixtures.HARD_SCENARIO_IDS}
+        self.assertEqual((len(hard), len({json.dumps(limits) for limits in series.LIMITS.values()} - hard)), (1, 1))
 
     def test_models_and_levels_are_lists(self):
         self.assertEqual(series.conditions(["qwen38:medium"]), [["qwen38", "medium"]])
@@ -113,7 +115,7 @@ class RehearsalTests(unittest.TestCase):
         rehearsal = runpy.run_path(str(series.ROOT / "reviews/live-benchmark/rehearse.py"))
         service = rehearsal["Service"]()
         service.request("POST", "/v1/chat/completions", json.dumps(dict(model="qwen4", messages=[])))
-        body = dict(model="qwen4", stream=True, store=False, reasoning=dict(effort="low"), max_output_tokens=32000,
+        body = dict(model="qwen4", stream=True, store=False, reasoning=dict(effort="low"), max_output_tokens=64000,
                     tools=[dict(type="function", name="exec_command")], input=[])
         for step, marker in enumerate(["Definition of done", "SOURCE-FIXED", "TESTS-EXIT-0", None]):
             service.request("POST", "/v1/responses", json.dumps(body))
@@ -144,7 +146,7 @@ class SamplerTests(unittest.TestCase):
             group.mkdir()
             for name, text in (("memory.stat", "anon 5\nshmem 1\n"), ("memory.max", "64"), ("memory.peak", "64"), ("pids.peak", "9"),
                                ("memory.events", "oom_kill 0\n")):
-                (group / name).write_text(text)
+                (group / name).write_text(text)  # no cpu.stat and no memory.pressure: the limit and the kills count all the same
             log = "".join(f"[25.6] oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset={name}.scope,mems_allowed=0,"
                           f"oom_memcg=/system.slice/{name}.scope,task_memcg=/system.slice/{name}.scope,task=gvisor_sentry,"
                           "pid=1461,uid=0\n" for name in ("docker-abc", "docker-other"))
@@ -158,6 +160,15 @@ class SamplerTests(unittest.TestCase):
                     series.watch()
                 entry, = json.loads(printed.call_args[0][0])
                 self.assertEqual((entry["harness"], entry["samples"], entry["in_use_peak"], entry["oom_kill"]), ("cline", 1, 6, expected))
+                self.assertEqual((entry["memory.max"], entry["memory.peak"], entry["pids.peak"], "cpu_s" in entry), (64, 64, 9, False))
+            (group / "memory.stat").write_text("anon 5\nshmem 1\npgmajfault 7\n")
+            (group / "cpu.stat").write_text("usage_usec 2500000\n")
+            (group / "memory.pressure").write_text("some avg10=0.00 total=3000\nfull avg10=0.00 total=1000\n")
+            with (mock.patch.object(series.glob, "glob", return_value=[str(group)]), mock.patch.object(series.subprocess, "run", run),
+                  mock.patch("select.select", side_effect=[([], [], []), ([1], [], [])]), mock.patch("builtins.print") as printed):
+                series.watch()
+            entry, = json.loads(printed.call_args[0][0])
+            self.assertEqual([entry[k] for k in ("major_faults", "cpu_s", "memory_stall_some_ms", "memory_stall_full_ms")], [7, 2.5, 3, 1])
 
 
 class VerdictTests(unittest.TestCase):
@@ -521,17 +532,50 @@ class SeriesTests(unittest.TestCase):
         self.root, self.tags, self.launched, self.ran = Path(tmp.name), b"benchmark-v1.0.0\n", [], []
         self.incus = Incus("x")
 
+    def test_client_mode_loads_the_model_once_per_vm_and_a_warm_start_is_valid(self):
+        def warm(cell):
+            host = cell["host"]
+            host["requests"][0]["cached"] = 2048
+            host["provider"]["delta"]["cached_tokens_total"] += 2048
+            host["usage_check"] = series.spike._usage_check(host["requests"], host["provider"]["delta"])
+        with mock.patch.multiple(series, loaded=lambda _key: {"qwen4": "resident"}), mock.patch.object(
+                series.spike, "_fleet", lambda *_a: dict(loads_total=5.0)):
+            self.assertEqual(self.run_series([lambda _c: None, warm, warm], "--cache-reset", "client", "--models", "qwen4:low,high,xhigh"), 0)
+        out = series.report(self.root / "out" / "bench" / "t")
+        self.assertEqual((out["problems"], out["invalid"], out["reset_s"]["n"]), ([], [], 1))
+        self.assertEqual([part["totals"]["hermes"]["cold_starts"] for part in out["by_model"].values()], [1, 0, 0])
+
+    def test_client_mode_loads_again_when_the_model_was_touched(self):
+        for held, loads in (({}, 5.0), ({"qwen4": "resident"}, 6.0), ({"qwen38": "resident"}, 5.0)):
+            with (mock.patch.object(series, "loaded", return_value=held), mock.patch.object(series, "cold_load", return_value="fresh"),
+                  mock.patch.object(series.spike, "_fleet", return_value=dict(loads_total=loads))):
+                self.assertEqual(series.keep_load("qwen4", "k", 5.0), "fresh")
+
+    def test_a_task_without_a_valid_attempt_is_skipped_and_three_in_a_row_stop_the_series(self):
+        def bad(cell):
+            cell["host"]["requests"][0]["cached"] = 2048
+        levels = ("--models", "qwen4:low,high,xhigh")
+        self.assertEqual(self.run_series([bad] * 3 + [lambda _c: None] * 2, *levels), 0)
+        out = series.report(self.root / "out" / "bench" / "t")
+        self.assertEqual((len(out["invalid"]), out["problems"]), (3, ["missing: round 1 hermes S1 qwen4-low"]))
+        self.assertEqual(self.run_series([], *levels), 0)  # given up stays given up
+        shutil.rmtree(self.root / "out")
+        self.assertEqual(self.run_series([bad] * 9, *levels), 2)
+
     def run_series(self, outcomes, *options):
         """outcomes: one change to the recorded cell per expected session. Returns main()'s exit status."""
         def sh(*cmd, **kw):
             return self.incus(*cmd, **kw) if cmd[0] == "incus" else {"status": b"", "rev-parse": b"c\n", "tag": self.tags}[cmd[1]]
 
-        def session(_vm, run_id, _harness, _scenario, _model, _level, memory_limit):
+        def session(_vm, run_id, _harness, _scenario, _model, level, memory_limit):
             self.ran.append(run_id)
             self.assertEqual(self.incus.names, {"x", "ab-bench-t"})
             cell = recorded_cell()
-            cell["host"]["limits"]["memory_limit_mib"] = memory_limit
+            cell["host"]["limits"].update(memory_limit_mib=memory_limit, response_s=600)
             cell["memory"][0]["memory.max"] = memory_limit * 2**20
+            cell["host"]["provider"]["defaults"] = dict(series.SAMPLING)
+            for row in cell["host"]["requests"]:
+                row["req"].update(reasoning_effort=level, temperature=1.0, top_p=0.95, max_tokens=64_000)
             outcomes.pop(0)(cell)
             return {k: cell[k] for k in ("host", "card", "memory", "facts")}
         with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session,
@@ -589,6 +633,85 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(self.run_series([lambda _c: None], "--pilot"), 0)
         self.tags = b"benchmark-v1.0.0\n"
         self.assertEqual(self.run_series([]), 2)  # a pilot cannot continue as the measured series
+
+
+class MeterTests(unittest.TestCase):
+    def test_a_smaller_output_limit_is_right_only_when_the_window_is_almost_full(self):
+        for prompt, limit, status in ((104_058, 25_530, "passed"), (89_321, 31_737, "passed"), (50_000, 25_530, "invalid"), (104_058, 40_000, "invalid"),
+                                      (131_072, 32_000, "passed"), (131_073, 32_000, "limit"),
+                                      (104_058, None, "invalid")):
+            cell = recorded_cell()
+            row, delta = cell["host"]["requests"][0], cell["host"]["provider"]["delta"]
+            row["req"]["max_tokens"] = limit
+            delta["prompt_tokens_total"] += prompt - row["tokens"][0]
+            cell["card"]["claims"]["gateway_calls"]["S1"][0]["tokens"][0] = row["tokens"][0] = prompt
+            cell["host"]["usage_check"] = series.spike._usage_check(cell["host"]["requests"], delta)
+            with self.subTest(prompt=prompt, limit=limit):
+                self.assertEqual(series.judge(cell)[0], status)
+
+    def test_a_full_context_window_is_a_limit_of_the_client(self):
+        cell = recorded_cell()
+        cell["host"].update(matched=False, error="RuntimeError: model context limit", inflight=None)
+        self.assertEqual(series.judge(cell), ("limit", ["context limit"]))
+
+    def test_solved_needs_the_tests_and_a_normal_end_but_no_clean_verdict(self):
+        for tests, code, status, expected in ((True, 0, "failed", True), (True, 1, "failed", False), (True, 0, "limit", False),
+                                              (False, 0, "failed", False)):
+            record = dict(independent_tests_passed=tests, run_exit_status=code)
+            self.assertEqual(series._tests_passed(dict(status=status, card=dict(records=[record]))), expected)
+        self.assertFalse(series._tests_passed(dict(status="limit", card=None)))
+
+    def test_only_a_summary_request_may_have_the_clients_own_limit(self):
+        for harness, limit, after, expected in (
+                ("antigravity", 16_384, 12_899, True), ("antigravity", 16_384, None, True), ("antigravity", 16_384, 58_000, False),
+                ("antigravity", 8_000, 12_899, False), ("pi", 16_384, 12_899, False),
+                ("qwen-code", 20_000, 13_249, True), ("qwen-code", 20_000, 58_000, False), ("qwen-code", 16_384, 13_249, False)):
+            following = after and dict(tokens=[after, 1])
+            row = dict(tokens=[57_196, 4_583], req=dict(max_tokens=limit))
+            with self.subTest(harness=harness, limit=limit, after=after):
+                self.assertEqual(series._output_limit_ok(row, following, harness), expected)
+
+    def test_the_sampling_of_the_series_is_proven_and_old_attempts_keep_theirs(self):
+        def cell(request=None, **defaults):
+            out = dict(recorded_cell(), setup=series.SETUP)
+            out["host"]["provider"]["defaults"] = dict(series.SAMPLING, **defaults)
+            out["host"]["limits"]["response_s"] = 600
+            for row in out["host"]["requests"]:
+                row["req"].update(dict(temperature=1.0, top_p=0.95, max_tokens=64_000), **(request or {}))
+            return out
+        self.assertEqual(series.judge(cell()), ("passed", []))
+        for bad in (cell(dict(temperature=0)), cell(dict(max_tokens=32_000)), cell(dict(top_k=5)), cell(dict(presence_penalty=1.5)), cell(dict(seed=1)),
+                    cell(top_k=40), cell(repeat_penalty=1.1)):
+            self.assertEqual(series.judge(bad), ("invalid", ["request settings differ from the common ones"]))
+        for mixed in (dict(cell(), setup=None), dict(recorded_cell(), setup=series.SETUP)):
+            self.assertEqual(series.judge(mixed)[0], "invalid")
+
+    def test_cline_alone_has_its_own_output_limit(self):
+        for harness, limit, expected in (("cline", 32_000, True), ("cline", 64_000, False), ("pi", 32_000, False), ("pi", 64_000, True)):
+            row = dict(tokens=[9_000, 10], req=dict(max_tokens=limit))
+            self.assertEqual(series._output_limit_ok(row, None, harness), expected)
+
+    def test_a_full_declared_window_is_named_as_the_cause(self):
+        for prompt, finish, expected in ((124_293, ["length"], True), (107_561, ["tool_calls"], True), (20_000, ["tool_calls"], False),
+                                         (124_293, ["stop"], False), (20_000, ["length"], False)):
+            self.assertEqual(series._window_full([dict(tokens=[prompt, 191], finish=finish)], series.OLD_SETUP), expected)
+            self.assertEqual(series._window_full([dict(tokens=[prompt + 131_072 - 32_000, 191], finish=finish)]), expected)
+
+    def test_compaction_growth_and_speed_come_from_the_ledger(self):
+        cell = recorded_cell()
+        row = cell["host"]["requests"][0]
+        cell["host"]["requests"] = [dict(copy.deepcopy(row), tokens=[n, 5], ttft_ms=t, server=dict(predicted_n=5, predicted_ms=50.0))
+                                    for n, t in ((4_000, 100), (2_000, 200), (90_000, 900), (30_000, 300), (31_000, 100))]
+        out = series.measure(cell)
+        self.assertEqual((out["compactions"], out["largest_growth"], out["ttft_ms"], out["tokens_per_s"]), (1, 88_000, 200, 100.0))
+        self.assertEqual((out["summaries"], out["window_pct"], out["calls_over_window"]), ([[90_000, 30_000]], 68.7, 0))
+        cell["host"]["requests"][-1]["tokens"][0] = 146_775
+        out = series.measure(cell)
+        self.assertEqual((out["window_pct"], out["calls_over_window"]), (112.0, 1))
+
+    def test_cells_from_before_the_new_meters_have_none_and_not_zero(self):
+        out = series.measure(recorded_cell())
+        self.assertEqual({out[k] for k in ("gpu_wh", "cpu_s", "checks_passed", "lines_changed", "memory_stall_full_ms")}, {None})
 
 
 class ReportTests(unittest.TestCase):
@@ -689,6 +812,59 @@ class ReportTests(unittest.TestCase):
     def test_committed_pilot_without_model_fields_still_reports(self):
         out = series.report(RESULTS / "lb-p1")
         self.assertEqual((out["problems"], out["attempts"], list(out["by_model"])), ([], 16, ["qwen4"]))
+
+    def test_a_difference_is_clear_only_if_it_holds_over_tasks_and_rounds(self):
+        def cells(wins):
+            for harness in "ab":
+                for task in "12345678":
+                    for number in (1, 2, 3):
+                        passed = harness == "a" and wins(task, number)
+                        yield dict(harness=harness, scenario=task, model="qwen4", reasoning="low", round=number,
+                                   status="failed", card=dict(records=[dict(independent_tests_passed=passed, run_exit_status=0)]))
+        for wins, clear in ((lambda t, r: True, True), (lambda t, r: t in "12345", True),
+                            (lambda t, r: t == "1", False), (lambda t, r: False, False)):
+            self.assertEqual(series._pairwise(list(cells(wins)), ["a", "b"])["a - b"]["clear"], clear)
+        one_task = [c for c in cells(lambda t, r: r == 1) if c["scenario"] == "1"]
+        self.assertEqual({k: v for k, v in series._pairwise(one_task, ["a", "b"])["a - b"].items() if k != "difference"},
+                         dict(cells=3, interval=None, clear=False))
+        one_round = [c for c in cells(lambda t, r: True) if c["round"] == 1]
+        self.assertFalse(series._pairwise(one_round, ["a", "b"])["a - b"]["clear"])
+
+    def test_with_ten_tasks_four_have_to_differ_whatever_their_order(self):
+        for wins, clear in ((3, False), (4, True)):
+            groups = [[1, 1, 1]] * wins + [[0, 0, 0]] * (10 - wins)
+            self.assertEqual({series._interval(g)[0] > 0 for g in (groups, groups[::-1])}, {clear})
+        low, high = series._interval([[1, 0], [0, 0, 1], [-1]])  # of 27 draws, one gives -1 and one 1/2: 3.7 % each
+        self.assertEqual((low, high), (-1, 0.5))
+
+    def test_attempts_with_another_setup_or_cache_rule_are_listed_and_not_averaged(self):
+        for more, problem in ((dict(setup=series.SETUP), "another setup"), (dict(cache_reset="task"), "another cache reset"), ({}, None)):
+            cell = recorded_cell()
+            if problem == "another cache reset":
+                cell["reset"]["fresh"] = False
+            cell["status"], cell["reasons"] = series.judge(cell)
+            self.assertEqual(cell["status"], "passed")
+            plan = dict(series="t", commit="c", harnesses=["hermes"], scenarios=["S1"], rounds=1, models=[["qwen4", "low"]], **more)
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "plan.json").write_text(json.dumps(plan))
+                Path(tmp, cell["run_id"] + ".json").write_text(json.dumps(cell))
+                out = series.report(Path(tmp))
+            self.assertEqual(any(problem in p for p in out["problems"]) if problem else out["problems"], True if problem else [])
+            self.assertEqual(bool(out["by_model"]["qwen4-low"]["totals"]), problem is None)
+
+    def test_a_client_killed_before_its_first_call_hit_the_memory_limit(self):
+        cell = dict(recorded_cell(), setup=series.SETUP)
+        cell["host"].update(requests=[], matched=False, provider=None, error="RuntimeError: guest closed or invalid frame")
+        cell["host"]["limits"]["response_s"] = series.SETUP["response_s"]
+        cell["memory"][0]["oom_kill"] = 1
+        self.assertEqual(series.judge(cell), ("limit", ["memory limit"]))
+        cell["memory"][0]["oom_kill"] = 0
+        self.assertEqual(series.judge(cell)[0], "invalid")
+
+    def test_lines_that_were_only_removed_count_as_changed(self):
+        cell = recorded_cell()
+        cell["facts"] = dict(cell["facts"] or {}, change=dict(files=1, tests=False, lines_added=0, lines_removed=15))
+        self.assertEqual(series.measure(cell)["lines_changed"], 15)
 
     def test_edited_status_missing_rounds_and_mixed_images_are_reported(self):
         cell = recorded_cell()

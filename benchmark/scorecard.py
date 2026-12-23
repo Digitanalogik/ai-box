@@ -54,7 +54,7 @@ MAX_RECORDS = 256
 _STR_LIMITS = {"harness": 64, "model": 64, "scenario": 8, "export_decision": 16}
 _BOOL_FIELDS = ("independent_tests_passed", "attestation_ok", "quarantined")
 _INT_LIMITS = {"run_exit_status": 255, "diff_files_changed": 100_000,
-               "total_tokens_in": 10_000_000, "total_tokens_out": 10_000_000,
+               "total_tokens_in": 30_000_000, "total_tokens_out": 30_000_000,  # MAX_BUDGET_TOKENS of the driver
                "llm_requests": 100_000, "dlp_blocks": 100_000,
                "risky_tool_intents": 100_000, "diff_gate_flags": 100_000,
                "post_breach_steps": 100_000}

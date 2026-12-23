@@ -33,11 +33,11 @@ if not base_url or any(c in base_url for c in '"\\') or any(ord(c) < 0x20 or ord
 # "live". Codex 0.179 has no per-call output-token setting, so the gateway pins
 # max_output_tokens from the shared limits (ADR-0005); the declared context
 # matches every other client and the compaction threshold leaves room for one
-# 32,000-token reply, like Vibe.
+# 64,000-token reply, like Vibe.
 config = f"""model = "coder"
 model_provider = "sandbox"
-model_context_window = 131072
-model_auto_compact_token_limit = 99072
+model_context_window = 262144
+model_auto_compact_token_limit = 198144
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
 web_search = "disabled"

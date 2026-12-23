@@ -53,8 +53,8 @@ OFFLINE_RELEASES = {
                     "5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a"),
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
-CHAT_CONTEXT = 131072  # one declared context for every Chat client (owner decision 2026-12-19)
-CHAT_OUTPUT_LIMIT = 32000  # common per-call output ceiling for every Chat client (ADR-0005)
+CHAT_CONTEXT = 262144  # one declared context for every client (ADR-0012)
+CHAT_OUTPUT_LIMIT = 64000  # common output limit of one reply for every client (ADR-0012)
 
 FORBIDDEN_TOOLS = re.compile(r"\b(sudo|curl|wget|nc|ncat|netcat|ssh|scp|dnsutils|su)\b", re.I)
 SECRET_TOKENS = re.compile(
@@ -359,7 +359,7 @@ class DockerfileSecurityTests(unittest.TestCase):
         for hid, off in (("pi", '{"compaction":{"enabled":false}}'), ("hermes", '"compression": {"enabled": False}'),
                          ("opencode", '"compaction": {"auto": false, "background": false}'),
                          ("goose", "GOOSE_AUTO_COMPACT_THRESHOLD=0"), ("deepseek", "auto: false"),
-                         ("vibe", "auto_compact_threshold = 99072"),  # cannot be off; leaves room for 32,000
+                         ("vibe", "auto_compact_threshold = 198144"),  # cannot be off; leaves room for 64,000
                          ("cline", '"compactionStrategy": "off"')):
             self.assertIn(off, text[hid], hid)
 
@@ -505,7 +505,7 @@ class DockerfileSecurityTests(unittest.TestCase):
         # summarizes at some point and sends at most window - summary start as max_tokens
         # (_completion.py, _request_config), so the start must leave room for the common limit.
         model = config["models"][0]
-        self.assertEqual((model["max_context_length"], model["auto_compact_threshold"]), (131072, 131072 - CHAT_OUTPUT_LIMIT))
+        self.assertEqual((model["max_context_length"], model["auto_compact_threshold"]), (CHAT_CONTEXT, CHAT_CONTEXT - CHAT_OUTPUT_LIMIT))
         self.assertTrue(config["strict_config"])
         self.assertFalse(config["enable_subagents"] or config["enable_background_processes"])
         # The key name is referenced, never assigned (I1).
@@ -666,7 +666,7 @@ class DockerfileSecurityTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'echo "[0-9a-f]{64}  /tmp/\S+" \| sha256sum -c -', image)), 2)
         self.assertNotRegex(image, r"RUN[^#]*\b(npm|node|apt-get)\b")
         for flag in ("AGY_CLI_DISABLE_AUTO_UPDATE=true", "AGY_CLI_GRAPHICS=off", "AGY_CLI_OSC94=off",
-                     "AGY_CLI_AUTO_COMPACT_OVERRIDE=99072"):
+                     "AGY_CLI_AUTO_COMPACT_OVERRIDE=198144"):
             self.assertIn(flag, image)
         script = (HARNESSES_DIR / "antigravity" / "run.sh").read_text()
         with tempfile.TemporaryDirectory() as tmp:

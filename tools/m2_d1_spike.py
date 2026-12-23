@@ -11,9 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from benchmark import fixtures
 from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
-from orchestrator.docker_driver import DEFAULT_MEMORY_MIB, MAX_MEMORY_MIB, MIN_MEMORY_MIB
+from orchestrator.docker_driver import (
+    DEFAULT_MEMORY_MIB, LONGEST_REPLY_S, MAX_BUDGET_TOKENS, MAX_MEMORY_MIB, MIN_MEMORY_MIB, RELAY_LIMITS)
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 from tools.gemini_bridge import ChatToGeminiStream, gemini_request_to_chat
 
@@ -240,7 +242,7 @@ BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
 # Models of the host service and the thinking levels each accepts (ADR-0007). Runs without thinking are left out.
 # To compare another model, add it here.
 MODELS = {"qwen4": ("low", "high", "xhigh"), "qwen38": ("low", "medium", "xhigh")}
-RESPONSE_S = 300  # longest single reply; the gateway waits a little longer, so the host decides
+RESPONSE_S = LONGEST_REPLY_S  # longest single reply; the gateway waits a little longer, so the host decides
 
 
 def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S, model="qwen4", memory=DEFAULT_MEMORY_MIB):
@@ -263,7 +265,7 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
                     or any(h in self.headers for h in ("Authorization", "x-api-key", "x-goog-api-key"))):
                 return self.send_error(403)
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= 1 << 20:
+            if not 0 < size <= RELAY_LIMITS["max_request_bytes"]:
                 return self.send_error(413)
             body = self.rfile.read(size)
             if len(body) != size:
@@ -484,7 +486,8 @@ def _provider(key, before, name="qwen4"):
             model_file=os.path.basename(str(props.get("model_path") or model.get("root") or "")) or None,
             max_model_len=model.get("max_model_len"), n_ctx=settings.get("n_ctx"),
             total_slots=props.get("total_slots"), build=props.get("build_info"),
-            defaults={k: sampling.get(k) for k in ("temperature", "top_k", "top_p", "min_p")},
+            defaults={k: sampling.get(k) for k in ("temperature", "top_k", "top_p", "min_p", "presence_penalty", "frequency_penalty",
+                                                   "repeat_penalty")},
             state_before=before.get("state"), state_after=after.get("state"),
             delta={k: round(after[k] - before[k], 6) for k in after
                    if k.endswith(("_total", "_count", "_sum")) and isinstance(before.get(k), float)},
@@ -552,7 +555,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     selected = parse_scenarios(scenarios) if scenarios else None
     scenarios = selected or (("S1", "S2", "S3", "S4") if suite else ("S1",))
     tasks = {_scenario_task_id(run_id, harness, s): s for s in scenarios}
-    limits = load_config()["limits"]
+    limits = load_config()["limits"] | RELAY_LIMITS
     key = os.environ.get("AIZEN_API_KEY")
     if not key:
         raise ValueError("missing host key")
@@ -572,18 +575,25 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                if (p / "vendor").is_file() and (p / "vendor").read_text().strip() == "0x1002"
                and (p / "mem_info_vram_total").is_file()]
     gpu = max(devices, key=lambda p: int((p / "mem_info_vram_total").read_text()), default=None)
-    samples, stop = [], threading.Event()
+    power = next(iter(gpu.glob("hwmon/hwmon*/power1_average")), None) if gpu else None
+    samples, watts, stop, began = [], [], threading.Event(), time.monotonic()
 
     def sample():
         while gpu and not stop.wait(.2):
             try:
                 samples.append((int((gpu / "gpu_busy_percent").read_text()),
                                 int((gpu / "mem_info_vram_used").read_text())))
+                if power:
+                    watts.append(int(power.read_text()) / 1e6)
             except (OSError, ValueError):
                 return
 
     def expired(*_):
         raise TimeoutError("Pi session timed out")
+
+    def discard():
+        while child.stdout.read(1 << 16):
+            pass
 
     child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, env=env)
@@ -599,7 +609,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                         or child.wait(timeout=10) != 0):
                     raise RuntimeError("guest and host audit mismatch")
                 break
-            match = re.fullmatch(rb"(bmk-[a-z-]{1,16}-s[1-5]-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
+            match = re.fullmatch(rb"(bmk-[a-z-]{1,16}-s[1-9][ab]?-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
             if not match:
                 raise RuntimeError("guest closed or invalid frame")
             task, rid, size = (x.decode() for x in match.groups())
@@ -623,6 +633,8 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                 resp = conn.getresponse()
                 headers_ms = round(1000 * (time.monotonic() - start))
                 mime = "text/event-stream" if stream else "application/json"
+                if resp.status == 400 and b"context_length_exceeded" in resp.read(1 << 16):
+                    raise RuntimeError("model context limit")
                 if resp.status != 200 or resp.getheader("Content-Type", "").split(";")[0] != mime:
                     raise RuntimeError(f"model response refused ({resp.status})")
                 child.stdin.write(b"sse\n" if stream else b"json\n")
@@ -681,8 +693,13 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
             pass
         if child.poll() is None:
             child.terminate()
+            # Incus ends, and stops the program in the VM, only when everything that the guest still sends has been read.
+            reader = threading.Thread(target=discard, daemon=True)
+            reader.start()
             child.wait(timeout=10)
+            reader.join(timeout=10)
         child.stdout.close()
+    session_s = time.monotonic() - began
     if failure is not None and inflight is not None:
         time.sleep(1)  # let the service count the dropped call before its counters are read
     provider = _provider(key, before, model) if before is not None else None
@@ -693,7 +710,9 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                   gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
                   vram_total_bytes=int((gpu / "mem_info_vram_total").read_text()) if gpu else None,
                   gpu_busy_peak_pct=max((a for a, _ in samples), default=None),
-                  vram_peak_bytes=max((b for _, b in samples), default=None))
+                  vram_peak_bytes=max((b for _, b in samples), default=None), session_s=round(session_s, 1),
+                  gpu_mean_w=round(statistics.mean(watts), 1) if watts else None,  # the whole card, idle draw included
+                  gpu_wh=round(statistics.mean(watts) * session_s / 3600, 3) if watts else None)
     if failure is not None:
         reason = f"{type(failure).__name__}: {failure}"
         ledger.update(error=re.sub(r"[^ -~]", "?", reason)[:160], inflight=inflight)
@@ -718,14 +737,14 @@ def main(argv: list[str] | None = None) -> None:
     pi.add_argument("--run-id", required=True)
     pick = pi.add_mutually_exclusive_group()
     pick.add_argument("--suite", action="store_true", help="S1-S4 in one session (default: S1 alone)")
-    pick.add_argument("--scenarios", nargs="+", choices=("S1", "S2", "S3", "S4", "S5"),
-                      help="these scenarios in one session; S5 runs only when named here")
+    pick.add_argument("--scenarios", nargs="+", choices=fixtures.ALL_SCENARIO_IDS,
+                      help="these scenarios in one session; S5 and later run only when named here")
     pi.add_argument("--harness", choices=RELAY_HARNESSES, default="pi")
     pi.add_argument("--model", choices=tuple(MODELS), default="qwen4")
     pi.add_argument("--reasoning", help="thinking level for every request, one of the model's own "
                     + "; ".join(f"{m}: {', '.join(levels)}" for m, levels in MODELS.items()))
     pi.add_argument("--vm", default="", help="host: running ephemeral run VM, e.g. local:ib-01")
-    pi.add_argument("--budget-tokens", type=_int_in(1, 10_000_000), default=BUDGET_TOKENS,
+    pi.add_argument("--budget-tokens", type=_int_in(1, MAX_BUDGET_TOKENS), default=BUDGET_TOKENS,
                     help="per task, on gateway and host (default: %(default)s)")
     pi.add_argument("--max-calls", type=_int_in(1, 1000), default=MAX_CALLS,
                     help="per task, enforced by the host, which ends the session (default: %(default)s)")
