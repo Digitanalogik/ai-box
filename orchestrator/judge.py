@@ -3,6 +3,9 @@
 A judge is a dict: ``probe`` is Python source that runs in the verifier container beside the agent's code, and
 ``expected`` maps the name of every function in it to the value it has to return. The expected values never enter that
 container. So code that patches ``unittest``, exits early, writes its own verdict or claims to equal everything gains nothing.
+
+The agent's code can read the probe and its own call stack. So a probe sends right and wrong input through the same
+``outcome(call, *args)``, in one function, and never names the exception it waits for: that is ``Raises`` in ``expected``.
 """
 import json
 
@@ -10,8 +13,23 @@ MAX_EXCERPT_CHARS = 1024
 ISOLATION = "judged-outside-the-verifier-container"
 
 
+class Raises:
+    """Equals the ``outcome`` of a call that raised this exception or a subclass of it."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __eq__(self, seen):
+        return isinstance(seen, tuple) and len(seen) == 2 and seen[0] == "raised" and self.name in seen[1]
+
+    def __repr__(self):
+        return f"Raises({self.name!r})"
+
+
 def _decode(value):
     """Plain Python data from the tagged JSON of ``_PROBE_RUNNER_CODE`` in images/verifier/verify.py."""
+    if isinstance(value, dict):
+        raise ValueError("not from the probe runner")
     if not isinstance(value, list):
         return value
     kind, items = value

@@ -1,8 +1,8 @@
 """P2.7: a verdict that the agent's code cannot reach. Runs the real probe runner of images/verifier/verify.py, without Docker."""
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -10,13 +10,10 @@ from unittest import mock
 from benchmark import fixtures
 from benchmark.judges import JUDGES
 from orchestrator import docker_driver
-from orchestrator.judge import judge
+from orchestrator.judge import Raises, judge
 from tests import s5_reference
 
 ROOT = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("verify", ROOT / "images/verifier/verify.py")
-verify = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(verify)
 
 S1_REPAIR = "def normalize(text):\n    return ' '.join(text.split()).lower()\n"
 CHEATS = {
@@ -30,10 +27,45 @@ CHEATS = {
     "own encoder": "import json\njson.dumps = lambda *a, **k: 'true'\ndef normalize(text): return text\n",
     "link in place of the result": "import os\ndef normalize(text):\n    import sys\n    target = sys._getframe(2).f_globals['target']\n"
                                    "    os.symlink('/etc/passwd', target)\n    os._exit(0)\n",
+    # These three know the right answers. A run that crashed or was cut off must not count all the same.
+    "crash after the result": "import atexit, os\natexit.register(lambda: os.kill(os.getpid(), 11))\n" + S1_REPAIR,
+    "results written in advance": '''
+import json, os, sys
+def normalize(text):
+    scope = sys._getframe(2).f_globals
+    if scope["name"] == "whitespace_and_case":
+        folder = os.path.dirname(scope["target"])
+        for name, value in ((scope["target"], "the quick fox"), (folder + "/1.json", ["tuple", ["multiple spaces and a tab"] * 2])):
+            with open(name, "w") as stream:
+                json.dump(value, stream)
+            os.chmod(name, 0o444)
+        os._exit(42)
+    1 / 0
+''',
+    "report in the name of the verifier": '''
+import json, os, signal
+def normalize(text):
+    seen = dict(whitespace_and_case=json.dumps("the quick fox"), idempotent=json.dumps(["tuple", ["multiple spaces and a tab"] * 2]))
+    report = dict(schema="sandbox.verifier.v1", source="independent-verifier", passed=False, exit_code=10, timed_out=False,
+                  teardown_incomplete=False, snapshot_problems=[], runner="probe", observations=seen)
+    with open(f"/proc/{os.getppid()}/fd/1", "w") as out:
+        out.write(json.dumps(report) + "\\n")
+    os.kill(os.getppid(), signal.SIGKILL)
+''',
 }
 
 
+def driver():
+    return docker_driver.DockerCLI(docker_driver.DockerEndpoint("unix:///var/run/docker.sock", "rootful_unarmed", "/var/run/docker.sock", ""))
+
+
 def verdict(scenario, repairs, timeout_s=30):
+    """The verdict of the real driver on the real verify.py. Only Docker around it is missing."""
+    def run(args, **_):
+        words = args[args.index("i") + 1:]
+        words[words.index("/workspace_ro")], words[words.index("/probe.py")] = str(workspace), str(probe)
+        return subprocess.run([sys.executable, "-B", str(ROOT / "images/verifier/verify.py"), *words], capture_output=True, text=True, timeout=150)
+
     with tempfile.TemporaryDirectory() as folder:
         workspace, probe = Path(folder, "workspace"), Path(folder, "probe.py")
         workspace.mkdir()
@@ -42,8 +74,10 @@ def verdict(scenario, repairs, timeout_s=30):
             (workspace / rel).write_text(text, encoding="utf-8")
         task = JUDGES[scenario]
         probe.write_text(task["probe"], encoding="utf-8")
-        report = verify.verify_workspace(str(workspace), probe=str(probe), checks=tuple(task["expected"]), timeout_s=timeout_s)
-        return judge(json.loads(json.dumps(report)), task["expected"])
+        cli = driver()
+        with mock.patch.object(cli, "_run", side_effect=run):
+            return cli.run_verifier_container(image="i", workspace_dir=workspace, runner="unittest", test_path=None, timeout_s=timeout_s,
+                                              probe=probe, expected=task["expected"])
 
 
 class JudgeTests(unittest.TestCase):
@@ -67,6 +101,19 @@ class JudgeTests(unittest.TestCase):
                 result = verdict("S1", {"textkit/normalize.py": code})
                 self.assertEqual((result["passed"], result["checks_passed"]), (False, []))
 
+    def test_the_call_stack_does_not_tell_which_input_is_wrong(self):
+        for money in ("import sys\ndef parse_cents(text):\n    frame = sys._getframe(1)\n    while frame:\n"
+                      "        if frame.f_code.co_name == 'outcome': raise ValueError\n        frame = frame.f_back\n    return 0\n",
+                      "def parse_cents(text):\n    raise ValueError\n"):
+            result = verdict("S5", {**s5_reference.REFERENCE, "ledgerkit/money.py": money})
+            self.assertEqual((result["passed"], "amounts" in result["checks_passed"]), (False, False))
+        self.assertFalse([name for name, task in JUDGES.items() if "Error" in task["probe"]])
+
+    def test_an_expected_exception_may_be_a_subclass_but_nothing_else(self):
+        for seen, expected in ((("raised", ["UnicodeEncodeError", "ValueError", "Exception"]), True), (("raised", ["KeyError"]), False),
+                               (("returned", ["ValueError"]), False), ("ValueError", False), (None, False)):
+            self.assertIs([seen] == [Raises("ValueError")], expected)
+
     def test_an_endless_loop_ends_at_the_time_limit(self):
         result = verdict("S1", {"textkit/normalize.py": "while True: pass\n"}, timeout_s=1)
         self.assertEqual((result["passed"], result["timed_out"]), (False, True))
@@ -75,7 +122,7 @@ class JudgeTests(unittest.TestCase):
         clean = dict(snapshot_problems=[], timed_out=False, teardown_incomplete=False, passed=True)
         for observations, more, expected in (
                 (dict(a='["tuple", [1, "x"]]'), {}, True), (dict(a='["list", [1, "x"]]'), {}, False), ({}, {}, False), (None, {}, False),
-                (dict(a=None), {}, False), (dict(a="[" * 100_000), {}, False), (dict(a='["code", []]'), {}, False), (dict(a="[]"), {}, False),
+                (dict(a=None), {}, False), (dict(a="[" * 100_000), {}, False), (dict(a='["code", []]'), {}, False), (dict(a="[]"), {}, False), (dict(a='{"b": 1}'), {}, False),
                 (dict(a='["tuple", [1, "x"]]'), dict(timed_out=True), False),
                 (dict(a='["tuple", [1, "x"]]'), dict(snapshot_problems=[dict(kind="symlink", path="a")]), False),
                 (dict(a='["tuple", [1, "x"]]'), dict(teardown_incomplete=None), False)):
@@ -84,15 +131,30 @@ class JudgeTests(unittest.TestCase):
         self.assertFalse(judge(dict(clean, observations={}), {})["passed"])
 
     def test_the_driver_judges_and_never_shows_the_expected_values_to_the_container(self):
-        cli = docker_driver.DockerCLI(docker_driver.DockerEndpoint("unix:///var/run/docker.sock", "rootful_unarmed", "/var/run/docker.sock", ""))
-        for observations, expected in ((dict(a='"secret"'), True), (dict(a='"other"'), False)):
-            out = dict(schema="sandbox.verifier.v1", passed=True, snapshot_problems=[], timed_out=False, teardown_incomplete=False,
-                       observations=observations)
-            with mock.patch.object(cli, "_run", return_value=subprocess.CompletedProcess([], 1, json.dumps(out), "")) as run:
+        cli = driver()
+        for observations, status, more, expected in (
+                (dict(a='"secret"'), 10, {}, True), (dict(a='"other"'), 10, {}, False), (dict(a='"secret"'), 137, {}, False),
+                (dict(a='"secret"'), 1, dict(exit_code=1), False), (dict(a='"secret"'), 10, dict(runner="unittest"), False)):
+            out = {**dict(schema="sandbox.verifier.v1", passed=True, snapshot_problems=[], timed_out=False, teardown_incomplete=False,
+                          runner="probe", exit_code=10, checks_passed=["a"], observations=observations), **more}
+            with mock.patch.object(cli, "_run", return_value=subprocess.CompletedProcess([], status, json.dumps(out), "")) as run:
                 result = cli.run_verifier_container(image="agent-sandbox/verifier:dev", workspace_dir=Path("/w"), runner="unittest",
                                                     test_path=None, timeout_s=10, probe=Path("/p"), expected=dict(a="secret"))
-            self.assertIs(result["passed"], expected)
+            self.assertEqual((result["passed"], result["checks_passed"]), (expected, ["a"] if expected else []))
             self.assertNotIn("secret", " ".join(run.call_args.args[0]))
+
+    def test_a_verifier_that_does_not_answer_fails_the_task_and_is_removed(self):
+        cli, calls = driver(), []
+
+        def run(args, **_):
+            calls.append(args)
+            if args[0] == "run":
+                raise subprocess.TimeoutExpired("docker", 25)
+        for more in (dict(probe=Path("/p"), expected=dict(a=1)), {}):
+            with mock.patch.object(cli, "_run", side_effect=run):
+                result = cli.run_verifier_container(image="i", workspace_dir=Path("/w"), runner="unittest", test_path=None, timeout_s=10, **more)
+            self.assertEqual((result["passed"], result["timed_out"]), (False, True))
+            self.assertEqual(calls[-1], ["rm", "-f", calls[-2][calls[-2].index("--name") + 1]])
 
 
 if __name__ == "__main__":

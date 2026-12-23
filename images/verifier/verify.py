@@ -16,6 +16,7 @@ that never enter this container (P2.7).
 Standard library only.
 """
 import argparse
+import ctypes
 from dataclasses import dataclass
 import json
 import math
@@ -40,6 +41,7 @@ DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_MAX_OUTPUT_BYTES = 32_768
 MAX_EXCERPT_CHARS = 1024
 MAX_OBSERVATION_BYTES = 256 * 1024
+PROBE_EXIT = 10  # The probe ran to its end. No crash of Python and no signal gives this status.
 COPY_CHUNK_BYTES = 1 << 18
 
 # Isolated subprocess runners: stdlib unittest / installed pytest is imported
@@ -155,18 +157,18 @@ def plain(value):
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     return f'{type(value).__name__} object'
-def raised(kind, call, *args):
+def outcome(call, *args):
     try:
         return 'returned', call(*args)
-    except kind:
-        return kind.__name__
+    except Exception as exc:
+        return 'raised', [kind.__name__ for kind in type(exc).__mro__]
 with open(path, encoding='utf-8') as stream:
     code = compile(stream.read(), 'probe.py', 'exec')
 sys.path.append(os.getcwd())
-scope = {'__name__': 'probe', 'raised': raised}
+scope = {'__name__': 'probe', 'outcome': outcome}
 exec(code, scope)
 result = json.dumps(plain(scope[name]()))
-with open(target, 'w', encoding='ascii') as stream:
+with open(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), 'w', encoding='ascii') as stream:
     stream.write(result)
 """
 
@@ -872,17 +874,17 @@ def verify_workspace(
         if probe is not None:
             observations, timed_out, teardown_incomplete = {}, False, False
             for name in checks:
-                result = os.path.join(tmp_root, f"{len(observations)}.json")
+                result = os.path.join(tmp_root, f"{uuid.uuid4().hex}.json")  # no earlier check can write it in advance
                 cmd = [sys.executable, "-B", "-I", "-c", _PROBE_RUNNER_CODE, probe, name, result]
-                _code, late, stuck, _excerpt, _cut = _run_isolated_subprocess(
+                code, late, stuck, _excerpt, _cut = _run_isolated_subprocess(
                     cmd, cwd=work_dir, env=safe_env, deadline=exec_deadline, max_output_bytes=max_output_bytes)
-                observations[name] = _read_observation(result)
+                observations[name] = _read_observation(result) if code == 0 and not late and not stuck else None
                 timed_out, teardown_incomplete = timed_out or late, teardown_incomplete or stuck
             return {
                 "schema": "sandbox.verifier.v1",
                 "source": "independent-verifier",
                 "passed": False,
-                "exit_code": 1,
+                "exit_code": PROBE_EXIT,
                 "timed_out": timed_out,
                 "teardown_incomplete": teardown_incomplete,
                 "duration_ms": _elapsed_ms(),
@@ -1170,9 +1172,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _close_to_children() -> None:
+    """The agent's code runs as the same user. Without this it could write to our output through /proc/<pid>/fd."""
+    if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE
+        raise OSError(ctypes.get_errno(), "PR_SET_DUMPABLE")
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = _parse_args(argv)
+        _close_to_children()
         limits = CopyLimits(
             max_file_bytes=args.max_file_bytes,
             max_files=args.max_files,

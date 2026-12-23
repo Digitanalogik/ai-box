@@ -71,6 +71,7 @@ from policy.profiles.compiler import Artifact, compile_profile, verify_profile
 
 DEFAULT_IMAGE = "agent-sandbox/base:dev"
 DEFAULT_VERIFIER_IMAGE = "agent-sandbox/verifier:dev"
+PROBE_EXIT = 10  # as in images/verifier/verify.py
 DEFAULT_STATE_DIR = Path("out/sandbox-state")
 # L2 / M3.7: under runsc, --pids-limit counts the Sentry's host tasks (~27 at rest plus ~2 per
 # sandboxed process/thread), so RLIMIT_NPROC turns a fork burst into EAGAIN before the Sentry hits
@@ -899,8 +900,11 @@ class DockerCLI:
         expected: dict | None = None,
     ) -> dict:
         """Run the tests in the verifier, or its probe and judge the results here."""
+        name = f"sbx-verify-{uuid.uuid4().hex[:12]}"
+        failed = dict(schema="sandbox.verifier.v1", source="independent-verifier", passed=False, baseline_tests_used=False)
         args = [
             "run", "--rm", "--init",  # Reap orphaned test children before the verifier checks the group.
+            "--name", name,
             "--network", "none",
             "--ipc=none",
             "--read-only",
@@ -929,12 +933,19 @@ class DockerCLI:
             args.extend(["--test-path", test_path])
         if probe is not None:
             args.extend(["--probe", "/probe.py", *(word for name in expected for word in ("--check", name))])
-        proc = self._run(args, timeout=timeout_s + 15.0, check=False)
+        try:
+            proc = self._run(args, timeout=timeout_s + 15.0, check=False)
+        except subprocess.TimeoutExpired:  # the agent's code can stop the verifier, which runs as the same user
+            self.remove_container(name)
+            return dict(failed, exit_code=124, timed_out=True, summary="verifier did not answer in time")
         try:
             data = json.loads(proc.stdout)
             if isinstance(data, dict) and data.get("schema") == "sandbox.verifier.v1":
                 if probe is not None:
-                    return judge(data, expected)
+                    if (proc.returncode, data.get("exit_code"), data.get("runner")) == (PROBE_EXIT, PROBE_EXIT, "probe"):
+                        return judge(data, expected)
+                    return dict(failed, exit_code=proc.returncode or 1, checks_passed=[],
+                                summary=f"verifier failed closed (container rc={proc.returncode}): {data.get('summary', '')!s:.200}")
                 rc_ok = (proc.returncode == 0 and type(data.get("exit_code")) is int and data.get("exit_code") == 0)
                 base_ok = (baseline_tests is None or data.get("baseline_tests_used") is True)
                 if data.get("passed") and (type(data.get("passed")) is not bool or not rc_ok or not base_ok):
@@ -945,14 +956,7 @@ class DockerCLI:
                 return data
         except ValueError:
             pass
-        return {
-            "schema": "sandbox.verifier.v1",
-            "source": "independent-verifier",
-            "passed": False,
-            "exit_code": proc.returncode if proc.returncode != 0 else 1,
-            "baseline_tests_used": False,
-            "summary": "verifier output unparseable",
-        }
+        return dict(failed, exit_code=proc.returncode or 1, summary="verifier output unparseable")
 
     def purge_workspace_as_uid(self, image: str, workspace_dir: Path, uid_gid: str = "10001:10001") -> None:
         """Zero-root helper to remove files/subdirs created by UID 10001 inside a staged workspace."""

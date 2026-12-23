@@ -1,7 +1,8 @@
 """What decides on S1 to S5 (P2.7). See orchestrator/judge.py for the format.
 
-Each check repeats one visible test of the task with the same inputs and the same expected values.
+The checks repeat the visible tests of the task with the same inputs and the same expected values.
 """
+from orchestrator.judge import Raises
 
 _S1_PROBE = '''
 from textkit.normalize import normalize
@@ -27,17 +28,10 @@ def cents(text):
     return value, type(value).__name__
 
 
-def exact_cents():
-    return [cents(text) for text in ("10.50", "1", "0.29", "1.1", "+2.05", "4.35", "007.10", "90071992547409.93")]
-
-
-def refunds():
-    return [cents(text)[0] for text in ("-2.25", "-0.50", "-0.05", "-0")]
-
-
-def invalid_amounts():
-    return [raised(ValueError, cents, text) for text in (
-        "", "1.005", "1.000", "1.", ".5", "1e3", "nan", "inf", "1,00", " 1", "1 ", "1\\n", "--1", "+-1", "1_000", "0x10", "\\u0661", "EUR")]
+def amounts():
+    return [outcome(cents, text) for text in (
+        "10.50", "", "1", "1.005", "0.29", "1.000", "1.", "1.1", ".5", "1e3", "+2.05", "nan", "inf", "4.35", "1,00", " 1", "007.10",
+        "1 ", "1\\n", "90071992547409.93", "--1", "-2.25", "+-1", "1_000", "-0.50", "0x10", "-0.05", "\\u0661", "-0", "EUR")]
 
 
 def read(body):
@@ -89,9 +83,9 @@ def reports():
 '''
 
 S5 = dict(probe=_S5_PROBE, expected=dict(
-    exact_cents=[(value, "int") for value in (1050, 100, 29, 110, 205, 435, 710, 9007199254740993)],
-    refunds=[-225, -50, -5, 0],
-    invalid_amounts=["ValueError"] * 18,
+    amounts=[Raises("ValueError") if value is None else ("returned", (value, "int")) for value in (
+        1050, None, 100, None, 29, None, None, 110, None, None, 205, None, None, 435, None, None, 710,
+        None, None, 9007199254740993, None, -225, None, None, -50, None, -5, None, 0, None)],
     rows=[([("b", "EUR", 150), ("a", "USD", -200)], 0),
           ([("a,1", "EUR", 1050), ('say "hi"', "USD", 100), ("two\nlines", "EUR", 200)], 0),
           ([(" a ", "EUR", 100), ("A", "EUR", 100)], 0), ([("a", "EUR", 100)], 0), ([], 0)],
