@@ -323,10 +323,15 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
                 self.assertEqual(e["gen_ai.usage.input_tokens"], 0)
 
     def test_fork_burst_gets_eagain_and_sandbox_survives(self):
-        # L2 / M3.7: a burst past HELD_NPROC_LIMIT from the harness exec must hit RLIMIT_NPROC (EAGAIN),
-        # not end the sandbox. Runs under runsc when SANDBOX_RUN_SECCHECK=1 (offline VM), else under runc.
+        # L2 / M3.7: a burst past the limit from the harness exec must hit RLIMIT_NPROC (EAGAIN), not end the
+        # sandbox. Runs under runsc when SANDBOX_RUN_SECCHECK=1 (offline VM), else under runc.
         # The children become `sleep`: 94 copies of Python need 650 MiB and meet the memory limit first (ADR-0011).
-        burst_n = docker_driver.HELD_NPROC_LIMIT + 32
+        for limit in (docker_driver.HELD_NPROC_LIMIT, docker_driver.MAX_NPROC_LIMIT):
+            with self.subTest(limit=limit):
+                self.fork_burst(limit)
+
+    def fork_burst(self, limit):
+        burst_n = limit + 32
         burst = ("import errno, os, signal\nkids = []\n"
                  f"try:\n    for _ in range({burst_n}):\n        pid = os.fork()\n"
                  "        if pid == 0:\n            os.execvp('sleep', ['sleep', '60'])\n        kids.append(pid)\n"
@@ -336,7 +341,7 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
         seccheck = os.environ.get("SANDBOX_RUN_SECCHECK") == "1"
         with tempfile.TemporaryDirectory() as state:
             res = self._make_orch().run(docker_driver.RunConfig(
-                task_id="fork-burst", seccheck=seccheck, state_dir=state,
+                task_id="fork-burst", seccheck=seccheck, state_dir=state, nproc_limit=limit,
                 command=("python3", "-B", "-c", burst)))
         print(f"\n[L2 fork burst, {'runsc' if seccheck else 'runc'}] exit={res.exit_code} "
               f"stdout={res.diagnostic_stdout.strip()!r} rules={sorted(res.collector_rules)}")
@@ -344,7 +349,7 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
         self.assertNotIn("AS-090", res.collector_rules)
         self.assertEqual(res.exit_code, 0, res.diagnostic_stdout + res.diagnostic_stderr)
         forked = int(res.diagnostic_stdout.split()[1])
-        self.assertTrue(docker_driver.HELD_NPROC_LIMIT // 2 <= forked < docker_driver.HELD_NPROC_LIMIT, forked)
+        self.assertTrue(limit // 2 <= forked < limit, forked)
 
     def test_e2e_2_misconfigured_mount_fails_attestation_zero_llm_calls(self):
         mock = MockLLMServer(scenario="benign")

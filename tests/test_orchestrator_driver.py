@@ -23,6 +23,7 @@ from unittest import mock
 
 from egress.egress_proxy import EgressConfigError
 from export import packager
+from images.harnesses import registry
 from observe.wal import RECEIPT
 from orchestrator import attest, cli, docker_driver
 
@@ -66,6 +67,7 @@ class FakeDockerCLI:
         run_id: str,
         task_id: str,
         memory_mib: int,
+        nproc_limit: int,
         extra_args: tuple[str, ...] = (),
         timeout_s: float = 90.0,
     ) -> str:
@@ -1114,12 +1116,20 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
         self.assertEqual(clamped["limits"]["responses_default_max_tokens"], clamped["limits"]["max_tokens_cap"])
 
     def test_held_container_process_limits_stay_paired_and_common(self):
-        """ADR-0011: nproc=96 stays paired with --pids-limit 256 so runsc absorbs a burst without AS-090."""
-        self.assertEqual((docker_driver.HELD_NPROC_LIMIT, docker_driver.HELD_PIDS_LIMIT), (96, 256))
-        self.assertGreaterEqual(docker_driver.HELD_PIDS_LIMIT, 2 * docker_driver.HELD_NPROC_LIMIT + 64)
+        """L2 / M3.7: nproc=64 stays paired with --pids-limit 256 so runsc absorbs a burst without AS-090."""
+        self.assertEqual((docker_driver.HELD_NPROC_LIMIT, docker_driver.HELD_PIDS_LIMIT), (64, 256))
+        self.assertGreaterEqual(docker_driver.HELD_PIDS_LIMIT, 2 * docker_driver.MAX_NPROC_LIMIT + 64)
 
-    def test_the_relay_route_has_room_and_time_for_a_second_call(self):
-        """ADR-0011: two calls in flight. The second one waits for the first reply, and each may take RESPONSE_S."""
+    def test_only_grok_build_has_limits_of_its_own(self):
+        """ADR-0013: every other client keeps the common limits, and no entry can pass the range that was measured."""
+        own = {h: docker_driver.RunConfig(task_id="t", **registry.get(h)["limits"]) for h in registry.HARNESS_IDS}
+        limits = {h: (cfg.nproc_limit, cfg.calls_in_flight) for h, cfg in own.items()}
+        self.assertEqual(limits, {**dict.fromkeys(registry.HARNESS_IDS, (64, 1)), "grok-build": (96, 2)})
+        for bad in (dict(nproc_limit=63), dict(nproc_limit=97), dict(calls_in_flight=0), dict(calls_in_flight=3)):
+            with self.subTest(limits=bad), self.assertRaisesRegex(ValueError, "nproc_limit"):
+                docker_driver.RunConfig(task_id="t", **bad)
+
+    def relay_limits(self, **own):
         from tools import m2_d1_spike as spike
         profiles = json.loads((Path(__file__).resolve().parents[1] / "policy/profiles/profiles.json").read_text())
         with (tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as resources, mock.patch.dict(os.environ, LOCAL_AI_API_KEY=""),
@@ -1127,11 +1137,17 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
               mock.patch.object(docker_driver, "GatewayService") as service):
             run = mock.Mock(owner=docker_driver.DockerOrchestrator(), profile_data=profiles["dev-strict"], control_dir=Path(tmp),
                             run_id="r", cfg=docker_driver.RunConfig(
-                                task_id="t", data_class="internal", seccheck=True, upstream_model="qwen4", pi_socket=tmp + "/model.sock"))
+                                task_id="t", data_class="internal", seccheck=True, upstream_model="qwen4", pi_socket=tmp + "/model.sock", **own))
             docker_driver._SandboxRun._start_gateway(run, resources, None)
         limits = service.call_args.kwargs["config"]["limits"]
-        self.assertEqual(limits["max_inflight_per_key"], 2)
-        self.assertGreater(limits["upstream_timeout_s"], 2 * spike.RESPONSE_S)
+        return limits["max_inflight_per_key"], limits["upstream_timeout_s"] / spike.RESPONSE_S
+
+    def test_a_second_call_in_flight_gets_the_time_to_wait_for_the_first(self):
+        """ADR-0013: the relay takes one call at a time, and each reply may take RESPONSE_S."""
+        for own, calls in (({}, 1), (registry.get("grok-build")["limits"], 2)):
+            allowed, replies = self.relay_limits(**own)
+            self.assertEqual(allowed, calls)
+            self.assertTrue(calls < replies < calls + 1, replies)
 
     def test_runs_that_start_together_get_different_networks(self):
         """Docker refuses a range that another run took after this one had looked. Any other failure ends the run."""
@@ -1173,8 +1189,9 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
             for limit in (docker_driver.DEFAULT_MEMORY_MIB, 1536):
                 spec = mock.Mock(uid=10001, gid=10001, tmp_mib=64)
                 cli.run_held_container(name="n", image="i", network="w", spec=spec, input_dir=Path(tmp), workspace_dir=Path(tmp),
-                                       run_id="r", task_id="t", memory_mib=limit)
+                                       run_id="r", task_id="t", memory_mib=limit, nproc_limit=limit // 16)
                 self.assertEqual(calls[-1][calls[-1].index("--memory") + 1], f"{limit}m")
+                self.assertIn(f"nproc={limit // 16}:{limit // 16}", calls[-1])
             cli.run_verifier_container(image="i", workspace_dir=Path(tmp), runner="unittest", test_path=None, timeout_s=5)
             self.assertEqual(calls[-1][calls[-1].index("--memory") + 1], "512m")
         self.assertEqual(docker_driver.RunConfig(task_id="t").memory_mib, 512)

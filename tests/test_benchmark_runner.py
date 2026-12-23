@@ -348,6 +348,7 @@ class HarnessResolutionTests(unittest.TestCase):
                     self.assertEqual(plan.image, spec["image"])
                     self.assertEqual(plan.command, tuple(spec["entrypoint"]) + tuple(spec["task_args"]))
                     self.assertEqual(plan.protocol, spec["protocol"])
+                    self.assertEqual(plan.limits, {"nproc_limit": 96, "calls_in_flight": 2} if hid == "grok-build" else {})
                     self.assertFalse(plan.runtime_verified)
                     self.assertEqual(plan.mode, "benign")
                     self.assertEqual(plan.mock_scenario, "benign")
@@ -708,6 +709,11 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
                 self.assertIn("CODEX_TELEMETRY_DISABLED=1", cfg.extra_docker_args)
                 self.assertIn("DO_NOT_TRACK=1", cfg.extra_docker_args)
             self.assertEqual(json.loads(Path(out_json).read_text())["claims"]["memory_limit_mib"], 1024)
+            for harness, limits in (("pi", (64, 1)), ("grok-build", (96, 2))):  # from the registry to the driver (ADR-0013)
+                rc, _out, err = _run_cli(["--harness", harness, "--scenarios", "S1", "--state-dir", os.path.join(tmp, "state"),
+                                          "--out-json", os.path.join(tmp, harness + ".json"), "--out-html", os.path.join(tmp, harness + ".html")],
+                                         orchestrator_factory=_FakeCodexOrch, clock=_FakeClock(0.1))
+                self.assertEqual((rc, seen[-1].nproc_limit, seen[-1].calls_in_flight), (0, *limits), err)
 
 
 class AdversarialTelemetryAndFailClosedTests(unittest.TestCase):

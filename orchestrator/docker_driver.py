@@ -73,12 +73,16 @@ DEFAULT_IMAGE = "agent-sandbox/base:dev"
 DEFAULT_VERIFIER_IMAGE = "agent-sandbox/verifier:dev"
 PROBE_EXIT = 10  # as in images/verifier/verify.py
 DEFAULT_STATE_DIR = Path("out/sandbox-state")
-# L2 / M3.7 / ADR-0011: under runsc, --pids-limit counts the Sentry's host tasks (~27 at rest plus ~2 per
-# sandboxed process/thread), so RLIMIT_NPROC turns a fork burst into EAGAIN before the Sentry hits its host
-# pids cap. Grok Build 2.0.25 runs 66 guest tasks, and at nproc=64 each of its shell commands waits 15 to 30 s.
-# Measured under runsc: at 96 a burst peaks at 224 of 256 host tasks and the sandbox lives on, at 128 it reaches
-# 256 and dies. The limit is the same for every benchmark harness.
-HELD_NPROC_LIMIT = 96
+# L2 / M3.7: under runsc, --pids-limit counts the Sentry's host tasks (~27 at rest plus ~2 per
+# sandboxed process/thread), so RLIMIT_NPROC turns a fork burst into EAGAIN before the Sentry hits
+# its host pids cap or the 512 MiB memory ceiling. Codex 0.179 (Rust/Tokio) peaks at 30-37 guest
+# tasks on startup and hit EAGAIN at nproc=32; measured under runsc, nproc=64 with --pids-limit 256
+# stops a 100-child fork burst cleanly at 62 children (pids.peak=155) without AS-090 or OOM, while
+# keeping one equal limit across every benchmark harness.
+HELD_NPROC_LIMIT = 64
+# The most that a client with an entry in registry.HARNESS_LIMITS can get (ADR-0013). At 96 a burst peaks at 224 of the
+# 256 host tasks and the sandbox lives on. At 128 it reaches 256 and dies.
+MAX_NPROC_LIMIT = 96
 HELD_PIDS_LIMIT = 256
 # Memory limit of the client's container, a setting of the run (ADR-0009). The verifier's own limit is fixed.
 DEFAULT_MEMORY_MIB, MIN_MEMORY_MIB, MAX_MEMORY_MIB = 512, 64, 65_536
@@ -199,6 +203,8 @@ class RunConfig:
     verifier_judge: dict | None = None  # orchestrator/judge.py. Replaces the test runner, the test path and the baseline.
     workspace_max_mib: int = 16
     memory_mib: int = DEFAULT_MEMORY_MIB
+    nproc_limit: int = HELD_NPROC_LIMIT
+    calls_in_flight: int = 1  # on the relay route
     cleanup_workspace_on_close: bool = False
     extra_docker_args: tuple[str, ...] = ()
     # Escape hatch used ONLY by tests/test_e2e_docker.py to prove pre-key attestation
@@ -238,6 +244,8 @@ class RunConfig:
         if type(self.workspace_max_mib) is not int or not 1 <= self.workspace_max_mib <= 1024:
             raise ValueError("workspace_max_mib must be an integer in 1..1024")
         validate_memory_mib(self.memory_mib)
+        if not HELD_NPROC_LIMIT <= self.nproc_limit <= MAX_NPROC_LIMIT or self.calls_in_flight not in (1, 2):
+            raise ValueError(f"nproc_limit must be in {HELD_NPROC_LIMIT}..{MAX_NPROC_LIMIT}, and calls_in_flight 1 or 2")
         if self.command is not None:
             if (type(self.command) is not tuple or not self.command
                     or not all(type(c) is str and c and "\x00" not in c for c in self.command)):
@@ -805,6 +813,7 @@ class DockerCLI:
         run_id: str,
         task_id: str,
         memory_mib: int,
+        nproc_limit: int,
         extra_args: tuple[str, ...] = (),
         timeout_s: float = 90.0,
     ) -> str:
@@ -821,7 +830,7 @@ class DockerCLI:
             "--security-opt=no-new-privileges:true",
             "--user", f"{spec.uid}:{spec.gid}",
             "--pids-limit", str(HELD_PIDS_LIMIT),
-            "--ulimit", f"nproc={HELD_NPROC_LIMIT}:{HELD_NPROC_LIMIT}",
+            "--ulimit", f"nproc={nproc_limit}:{nproc_limit}",
             "--memory", f"{memory_mib}m",
             "--cpus", "2",
             "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={spec.tmp_mib}m",
@@ -1411,9 +1420,10 @@ class _SandboxRun:
                     or cfg.upstream_url or not cfg.seccheck or os.environ.get("LOCAL_AI_API_KEY")):
                 raise OrchestratorError("invalid private Pi route")
             gw_cfg["upstreams"]["local"]["pi_socket"] = cfg.pi_socket
-            # The host relay checks the model and ends a reply after LONGEST_REPLY_S. It takes one call at a time, so the second
-            # of the two calls in flight can wait as long for the first one. Never cut one earlier here.
-            gw_cfg["limits"].update(RELAY_LIMITS, upstream_timeout_s=2 * LONGEST_REPLY_S + 30)
+            # The host relay checks the model and ends a reply after LONGEST_REPLY_S. It takes one call at a time, so a second
+            # one in flight can wait as long for the first. Never cut one earlier here.
+            gw_cfg["limits"].update(RELAY_LIMITS, max_inflight_per_key=cfg.calls_in_flight,
+                                    upstream_timeout_s=cfg.calls_in_flight * LONGEST_REPLY_S + 30)
         if cfg.data_class == "internal" or cfg.upstream_url is not None:
             route_up = gw_cfg["logical_models"]["coder"][cfg.data_class][0]
             _check_local_upstream_binding(gw_cfg["upstreams"][route_up]["base_url"])
@@ -1452,6 +1462,7 @@ class _SandboxRun:
             run_id=self.run_id,
             task_id=cfg.task_id,
             memory_mib=cfg.memory_mib,
+            nproc_limit=cfg.nproc_limit,
             extra_args=(("--runtime=runsc",) if cfg.seccheck else ()) + cfg.extra_docker_args,
             timeout_s=cfg.timeout_s,
         )

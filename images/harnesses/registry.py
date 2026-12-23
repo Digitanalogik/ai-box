@@ -41,10 +41,15 @@ ANTIGRAVITY_TOOL_NAMES = (
     "write_file", "edit_file", "search_web", "run_workflow", "swarm", "ask_question",
 )
 GROK_BUILD_TOOL_NAMES = (
-    "Shell", "Glob", "CreateGoal", "UpdateGoal", "Grep", "Await", "Read", "Delete", "StrReplace", "Write", "EditNotebook",
-    "TodoWrite", "AskQuestion", "GetMcpTools", "ListMcpResources", "FetchMcpResource", "SwitchMode", "CallMcpTool",
+    "Shell", "Glob", "Grep", "Await", "Read", "Delete", "StrReplace", "Write", "EditNotebook", "TodoWrite",
     "session_title",  # the only tool of the extra call that names the session
 )
+# Tools for a user who answers, and for MCP servers. The sandbox has neither, and they are a fifth of every request.
+_GROK_BUILD_TOOLS_OFF = ("AskQuestion", "SwitchMode", "CreateGoal", "UpdateGoal",
+                         "GetMcpTools", "CallMcpTool", "ListMcpResources", "FetchMcpResource")
+# Limits of RunConfig in orchestrator/docker_driver.py that one client needs and no other gets (ADR-0013). Grok Build runs 66
+# processes and threads, and asks for the name of its session while it sends its first real call.
+HARNESS_LIMITS = {"grok-build": {"nproc_limit": 96, "calls_in_flight": 2}}
 ENV_REQUIRED = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 ENV_DEFAULTS = {"OPENAI_MODEL": MODEL_ALIAS}
 RUNTIME_DIR = "/opt/sandbox/harnesses"
@@ -99,7 +104,8 @@ HARNESS_TASK_ARGS = {
     "antigravity": ("--no-server", "--dangerously-skip-permissions", "--disable-slash-commands",
                     "--add-dir", "/input", "--settings", "/tmp/agy-config/settings.json",
                     "--model", "coder", "-p", DEFAULT_TASK_PROMPT),
-    "grok-build": ("-p", DEFAULT_TASK_PROMPT, "-m", "coder", "--always-approve"),
+    "grok-build": ("-p", DEFAULT_TASK_PROMPT, "-m", "coder", "--always-approve",
+                   "--disallowed-tools", ",".join(_GROK_BUILD_TOOLS_OFF)),
 }
 # The inference API each client speaks. The relay and the reports choose their
 # handling by this name, and results of different protocols stay apart.
@@ -136,6 +142,7 @@ def _build_spec(harness_id):
         "env_required": list(ENV_REQUIRED),
         "env_defaults": dict(ENV_DEFAULTS),
         "protocol": HARNESS_PROTOCOLS[harness_id],
+        "limits": dict(HARNESS_LIMITS.get(harness_id, {})),
         "runtime_verified": False,
     }
 

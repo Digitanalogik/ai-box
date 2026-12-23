@@ -1,5 +1,5 @@
 #!/bin/sh
-# Grok Build CLI launcher (ADR-0011). Read-only-rootfs safe: writes nothing outside /tmp. The pins in
+# Grok Build CLI launcher (ADR-0011, ADR-0013). Read-only-rootfs safe: writes nothing outside /tmp. The pins in
 # /etc/grok/requirements.toml outrank the environment, flags, this configuration and every file in the workspace.
 # Never pass --trust: it lets a repository's hooks, MCP servers and rules in.
 set -eu

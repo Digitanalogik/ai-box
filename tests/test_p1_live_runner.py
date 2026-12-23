@@ -53,7 +53,7 @@ class P1LiveRunnerTests(unittest.TestCase):
 
 
     def test_a_call_that_waits_is_not_sent_after_a_stop(self):
-        """ADR-0011: two calls may be in flight, and the relay sends one at a time. A stop closes the one that waits (I4)."""
+        """ADR-0013: two calls may be in flight, and the relay sends one at a time. A stop closes the one that waits (I4)."""
         from tools import m2_d1_spike as spike
         frames, first, release = [], threading.Event(), threading.Event()
         (guest_in, host_out), (host_in, guest_out) = os.pipe(), os.pipe()

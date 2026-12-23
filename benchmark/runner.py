@@ -643,6 +643,7 @@ class HarnessPlan:
     static_env: tuple[tuple[str, str], ...]
     extra_docker_args: tuple[str, ...]
     protocol: str
+    limits: dict  # of RunConfig, where this client needs more than the common ones
     runtime_verified: bool = False
 
 
@@ -805,6 +806,7 @@ def resolve_harness(
             static_env=(),
             extra_docker_args=(),
             protocol="chat",
+            limits={},
             runtime_verified=False,
         )
 
@@ -847,6 +849,7 @@ def resolve_harness(
         static_env=tuple(static_items),
         extra_docker_args=tuple(extra_args),
         protocol=spec["protocol"],
+        limits=spec["limits"],
         runtime_verified=False,
     )
 
@@ -2163,6 +2166,7 @@ def run_benchmark(
                 seccheck=cfg.seccheck,
                 pi_socket=cfg.pi_socket,
                 extra_docker_args=plan.extra_docker_args,
+                **plan.limits,
             )
 
             t0 = clock()

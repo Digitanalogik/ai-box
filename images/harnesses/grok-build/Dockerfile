@@ -32,12 +32,16 @@ COPY --chown=root:root launcher.py /opt/sandbox/harnesses/launcher.py
 COPY --chown=root:root grok-build/run.sh /opt/sandbox/harnesses/grok-build/run.sh
 RUN chmod 0444 /etc/grok/requirements.toml && chmod 0555 /opt/sandbox/harnesses/launcher.py /opt/sandbox/harnesses/grok-build/run.sh
 
-# One worker thread instead of four: the client starts several programs that each have such a pool (ADR-0011).
+# One worker thread for each pool: the client starts several programs that each have some. The two allocator settings, for
+# glibc (Node) and jemalloc (the main program), save about 100 MiB. Without them the kernel ends the client at 512 MiB (ADR-0013).
 ENV DO_NOT_TRACK=1 \
     GROK_BUILD_TELEMETRY_DISABLED=1 \
     GROK_BUILD_AUTO_UPDATE_DISABLED=1 \
     SANDBOX_DISABLE_WEB_FETCH=1 \
-    UV_THREADPOOL_SIZE=1
+    UV_THREADPOOL_SIZE=1 \
+    TOKIO_WORKER_THREADS=1 \
+    MALLOC_ARENA_MAX=1 \
+    MALLOC_CONF=narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0
 
 WORKDIR /workspace
 USER 10001:10001

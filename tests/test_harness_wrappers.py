@@ -712,7 +712,8 @@ class DockerfileSecurityTests(unittest.TestCase):
         directory = HARNESSES_DIR / "grok-build"
         image = (directory / "Dockerfile").read_text()
         for part in ("sha256sum --quiet -c SHA256SUMS", "setpriv --reuid=10001 --regid=10001 --clear-groups grok agent-host --help",
-                     "chown -R root:root /opt/grok-runtime", "chmod 0444 /etc/grok/requirements.toml", "UV_THREADPOOL_SIZE=1"):
+                     "chown -R root:root /opt/grok-runtime", "chmod 0444 /etc/grok/requirements.toml", "UV_THREADPOOL_SIZE=1",
+                     "TOKIO_WORKER_THREADS=1", "MALLOC_ARENA_MAX=1", "MALLOC_CONF=narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"):
             self.assertIn(part, image)
         pins = tomllib.loads((directory / "requirements.toml").read_text())
         self.assertEqual((pins.pop("fail_closed"), pins.pop("allow_hosted_models")), (True, False))
@@ -740,7 +741,8 @@ class DockerfileSecurityTests(unittest.TestCase):
                                       timeout=10, env={"PATH": os.environ["PATH"], "OPENAI_BASE_URL": url, "OPENAI_API_KEY": TEST_KEY})
             self.assertEqual(launch("http://10.0.0.5:8080/v1/").stdout.splitlines(), [
                 str(home), "--harness", "grok-build", "--binary", "/usr/local/bin/grok", "--workspace", "/workspace", "--",
-                "-p", registry.DEFAULT_TASK_PROMPT, "-m", "coder", "--always-approve"])
+                "-p", registry.DEFAULT_TASK_PROMPT, "-m", "coder", "--always-approve", "--disallowed-tools",
+                "AskQuestion,SwitchMode,CreateGoal,UpdateGoal,GetMcpTools,CallMcpTool,ListMcpResources,FetchMcpResource"])
             text = (home / ".grok/config.toml").read_text()
             self.assertNotIn(TEST_KEY, text)
             self.assertEqual(tomllib.loads(text), {

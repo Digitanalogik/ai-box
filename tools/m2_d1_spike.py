@@ -273,7 +273,7 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
             prefix = f"{self.headers['X-Task-ID']} {self.headers['X-Request-ID']} {size}\n"
             with lock:
                 if select.select([self.connection], [], [], 0)[0]:
-                    return  # the gateway closed this call while it waited, as it does after a stop (ADR-0011)
+                    return  # the gateway closed this call while it waited, as it does after a stop (ADR-0013)
                 sys.stdout.buffer.write(prefix.encode() + body)
                 sys.stdout.buffer.flush()
                 kind = sys.stdin.buffer.readline(8)

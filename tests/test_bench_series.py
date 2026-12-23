@@ -49,8 +49,8 @@ class ScheduleTests(unittest.TestCase):
         repeats = sum(a[3] == b[3] for a, b in zip(rows, rows[1:]))
         self.assertLessEqual(repeats, 2)  # only where a round starts can a model follow itself
         self.assertTrue(all(len(series.cell_name("bench12", *row)) < 40 for row in rows))
-        # C5: the default roster is LB1's Chat clients. Clients on another protocol, and Grok Build with its larger memory
-        # limit (ADR-0011), run only when named, so the size of the comparison and its protocol stay the same.
+        # C5: the default roster is LB1's Chat clients. Clients on another protocol, and Grok Build with limits of its own
+        # (ADR-0013), run only when named, so the size of the comparison and its protocol stay the same.
         self.assertEqual(set(series.ROSTER), {h for h in series.spike.RELAY_HARNESSES
                                               if series.registry.HARNESS_PROTOCOLS[h] == "chat"} - {"grok-build"})
         self.assertLessEqual({"codex", "claude-bare", "claude-normal", "grok-build"},

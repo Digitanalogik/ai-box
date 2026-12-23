@@ -1,6 +1,6 @@
 """Record what Grok Build sends, what it ignores and how long it waits. No model, no network, scripted replies (ADR-0011).
 
-  python3 -B reviews/grok-build/record_requests.py TEMPLATE [CHECK ...] > FILE     host; all checks take about 8 minutes
+  python3 -B reviews/grok-build/record_requests.py TEMPLATE [CHECK ...] > FILE     host; all checks take about 12 minutes
 
 Repeat it for every new pinned version, before a live model is involved. The exit status is 1 if a check did not turn
 out as expected. All checks run in one disposable VM without a network device. Each starts the pinned image under gVisor
@@ -24,7 +24,8 @@ from images.harnesses import registry  # noqa: E402
 from mockllm.mock_llm import _openai_sse  # noqa: E402
 
 VM, IMAGE, PINS = "ab-bench-record", registry.get("grok-build")["image"], "/etc/grok"  # the client refuses an empty pins file
-FIX, HOLD = base.FIX, 290  # seconds; the host gives up on a reply after 300
+LIMITS = registry.get("grok-build")["limits"]
+FIX, LONGEST = base.FIX, 610  # seconds; the host gives up on a reply after 600
 PLAN = [("Shell", dict(command="cat /input/TASK.md", description="Read the task")), ("Read", dict(path=FIX)),
         ("StrReplace", dict(path=FIX, old_string="return text.strip()", new_string='return " ".join(text.split()).lower()')),
         ("Write", dict(path="/tmp/note.txt", contents="ok\n")),
@@ -78,6 +79,10 @@ def given_up(run):
     return [r["given_up_s"] - r["at_s"] for r in run["requests"] if "given_up_s" in r]
 
 
+THOUGHT = ('data: {"id":"chatcmpl-0","object":"chat.completion.chunk","created":0,"model":"%s","choices":[{"index":0,'
+           '"delta":{"reasoning_content":"%s"},"finish_reason":null}]}\n\n')
+WORDS = "file test case line value spaces letters words module change rule reason check input output result name step".split()
+UNTUNED = dict(TOKIO_WORKER_THREADS="4", MALLOC_ARENA_MAX="", MALLOC_CONF="")  # as if the image did not set them
 BARE = ["env", "HOME=/tmp", "XAI_API_KEY=xai-recorder0000000000000000", "/usr/local/bin/grok", "-p", "hello", "--always-approve"]
 CHECKS = {  # name: (options, expected). A check with "without" shows that the one before it can fail
     "plain": ({}, lambda run: solved(run) and run["key_sent_as"] == ["authorization"] and not run["key_in_files"]
@@ -92,14 +97,17 @@ CHECKS = {  # name: (options, expected). A check with "without" shows that the o
     "budget_429": (dict(fault="429"), lambda run: stopped(run, 2, 30)),
     "down_503": (dict(fault="503", seconds=150), lambda run: stopped(run, 12, 100)),
     "cut": (dict(fault="cut", seconds=120), lambda run: stopped(run, 4, 70)),
-    "slow_title": (dict(title=HOLD), lambda run: solved(run) and any(20 < s < 30 for s in given_up(run))),  # in the real stack this ends the session
-    "slow_first_reply": (dict(first=HOLD, seconds=HOLD + 60), lambda run: solved(run) and not given_up(run)),
-    "silent_stream": (dict(gap=HOLD, seconds=HOLD + 60), lambda run: solved(run) and not given_up(run)),
-    "memory_512": (dict(memory=512), lambda run: run["exit_status"] == 137),
+    "slow_title": (dict(title=60, seconds=90), lambda run: solved(run) and any(20 < s < 30 for s in given_up(run))),  # in the real stack this ends the session
+    # The gateway passes every piece of a reply on at once, so a long reply is never silent. The client gives up a silent one.
+    "long_thinking": (dict(think=LONGEST, seconds=LONGEST + 60), lambda run: solved(run) and not given_up(run)),
+    "looping_thinking": (dict(think=60, loop=True, seconds=90), lambda run: run["exit_status"] == 1 and run["seconds"] < 80
+                         and [r["roles"] for r in run["requests"]].count("suuu") == 1),  # cuts the reply off, asks once more with a reminder, gives up
+    "silent_reply": (dict(first=330, seconds=335), lambda run: any(290 < s < 310 for s in given_up(run))),
+    "silent_stream": (dict(gap=330, seconds=335), lambda run: [r["roles"] for r in run["requests"]].count("suu") == 2),
+    "memory_512": (dict(memory=512), solved),
+    "memory_512_without_settings": (dict(memory=512, env=UNTUNED), lambda run: run["exit_status"] == 137),
+    # If this one works in a later version, its check fails, and the client can do with the common limit (ADR-0013).
     "processes_64": (dict(nproc=64), lambda run: not solved(run) or run["seconds"] > 25),  # a helper of the shell tool cannot start
-    # Two attempts to live with the old limits. If one works in a later version, its check fails and ADR-0011 can be relaxed.
-    "processes_64_fewer_threads": (dict(nproc=64, env=dict(TOKIO_WORKER_THREADS="1", NODE_OPTIONS="--v8-pool-size=1")),
-                                   lambda run: not solved(run) or run["seconds"] > 25),
     "named_by_command": (dict(prompt="/rename Fix the task"), lambda run: "su" in [r["roles"] for r in run["requests"]])}  # the title call
 
 
@@ -158,7 +166,8 @@ def serve(options, log):
             if self.closed(entry, options.get("title", 0.5) if title else options.get("first", 0) if not done else 0):
                 return
             step = ("session_title", dict(session_title="Fix the task")) if title else PLAN[done] if done < len(PLAN) else None
-            self.stream(body, step, done, broken, 0 if title or done else options.get("gap", 0))
+            first_reply = {} if title or done else options
+            self.stream(body, step, done, broken, first_reply)
             entry["answered_s"] = round(time.monotonic() - started, 2)
 
         def reply(self, status, obj):
@@ -169,7 +178,7 @@ def serve(options, log):
             self.end_headers()
             self.wfile.write(data)
 
-        def stream(self, body, step, done, cut, gap):
+        def stream(self, body, step, done, cut, slow):
             answer = dict(text="Next." if step else "Done.", chunk_size=4096, tools=[dict(name=step[0], arguments=step[1])] if step else [])
             frames = [frame for frame, _ in _openai_sse(answer, body["model"], len(json.dumps(body)) // 4, 30)]
             self.send_response(200)
@@ -177,10 +186,15 @@ def serve(options, log):
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
+            for n in range(slow.get("think", 0)):  # one piece of thinking each second
+                thought = "Hm. " if slow.get("loop") else " ".join(WORDS[(n * k + n // 7) % len(WORDS)] for k in (1, 3, 5, 7)) + f" {n}. "
+                self.wfile.write((THOUGHT % (body["model"], thought)).encode())
+                self.wfile.flush()
+                time.sleep(1)
             for n, frame in enumerate(frames[:2] if cut else frames):
                 self.wfile.write(frame.replace(b"call_0", b"call_0-%d" % done))
                 self.wfile.flush()
-                time.sleep(gap if n == 0 else 0)
+                time.sleep(slow.get("gap", 0) if n == 0 else 0)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -259,7 +273,7 @@ def run_check(name, tree):
         before = base.contents(staged.workspace_dir)
         mounts = {f"{staged.input_dir}": "/input,readonly", f"{staged.workspace_dir}": "/workspace", tree: "/opt/tree,readonly",
                   f"{tmp}/resolv.conf": "/etc/resolv.conf,readonly"} | ({} if options.get("pins", True) else {f"{tmp}/empty": PINS + ",readonly"})
-        nproc = options.get("nproc", 96)
+        nproc = options.get("nproc", LIMITS["nproc_limit"])
         with out.open("wb") as sink:
             run = subprocess.Popen([
                 "docker", "run", "--rm", "--name", box, "--runtime=runsc", "--network=none", "--ipc=none", "--read-only", "--cap-drop=ALL",
