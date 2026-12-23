@@ -6,7 +6,7 @@ later chapter. Whether the client really read all of it is measured (largest pro
 """
 import random
 
-from benchmark.hard.common import CHECKS, module, paragraph, sentence
+from benchmark.hard.common import module, paragraph, sentence
 
 SEED = 20261223
 
@@ -145,89 +145,83 @@ if __name__ == "__main__":
     unittest.main()
 '''
 
-_VERIFY = '''import json
-import os
-import unittest
-
+_PROBE = r'''
+import json, os
 from chronicle_engine.engine import charge, statement
 from chronicle_engine.models import Event
 from chronicle_engine.ordering import in_order
-from tests.checks import check, tearDownModule
 
 
 def event(amount, cohort="2025", tier=1, currency="EUR", seq=1, at=1, batch="S-1", kind="settlement", account="a"):
     return Event(seq, at, batch, account, cohort, tier, currency, amount, kind)
 
 
-class Verify(unittest.TestCase):
-    def fees(self, cases, **kind):
-        for amount, fee in cases.items():
-            with self.subTest(amount=amount, **kind):
-                self.assertEqual(charge(event(amount, **kind)), fee)
+def fees(*amounts, **kind):
+    return [charge(event(amount, **kind)) for amount in amounts]
 
-    @check
-    def test_1_tier_two(self):
-        self.fees({125: 0, 375: 2, 625: 2, 875: 4, 1125: 4, 1126: 5, 1375: 6}, tier=2)
-        self.fees({200: 1, 600: 2, 1000: 3}, tier=1)  # a half goes up everywhere else
-        self.fees({250: 2, 750: 5}, tier=3)
 
-    @check
-    def test_2_old_accounts(self):
-        for tier, cases in {1: {39_999: 99, 40_000: 100}, 2: {24_999: 99, 25_375: 101}, 3: {16_666: 99, 16_750: 100}}.items():
-            self.fees(cases, cohort="PRE-2024", tier=tier)
+def test_1_tier_two():
+    return [fees(125, 375, 625, 875, 1125, 1126, 1375, tier=2), fees(200, 600, 1000), fees(250, 750, tier=3)]
 
-    @check
-    def test_3_old_yen(self):
-        self.fees({40_001: 101, 40_000: 100}, cohort="PRE-2024", currency="JPY")
-        self.fees({24_999: 100, 25_001: 101}, cohort="PRE-2024", currency="JPY", tier=2)
-        self.fees({200: 1, 201: 1, 599: 1}, currency="JPY")
 
-    @check
-    def test_4_order(self):
-        rows = [event(1, seq=s, at=t, batch=b) for s, t, b in
-                [(1, 5, "R-1"), (2, 5, "R-1"), (3, 5, "R-1"), (4, 5, "S-1"), (5, 5, "S-1"), (6, 4, "R-1"), (7, 5, "Q-R-1"), (8, 5, "R-2")]]
-        for given in (rows, rows[::-1]):
-            self.assertEqual([e.event_seq for e in in_order(given)], [6, 7, 3, 2, 1, 8, 4, 5])
+def test_2_old_accounts():
+    return [fees(39_999, 40_000, cohort="PRE-2024"), fees(24_999, 25_375, cohort="PRE-2024", tier=2),
+            fees(16_666, 16_750, cohort="PRE-2024", tier=3)]
 
-    @check
-    def test_5_minimum_fee(self):
-        self.fees({999: 2, 400: 1, 100: 0}, cohort="PRE-2024")
-        self.fees({1000: 50, 1001: 50, 20_000: 50, 20_400: 51}, cohort="PRE-2024")
 
-    @check
-    def test_6_reversals(self):
-        self.fees({1000: 0, 40_000: 0}, kind="reversal")
-        self.fees({1000: 0, 40_000: 0}, kind="reversal", tier=2, cohort="PRE-2024")
-        self.fees({1000: 6, 250: 2}, kind="reversal", tier=3)
-        self.fees({1000: 50, 20_000: 120}, kind="reversal", tier=3, cohort="PRE-2024")
+def test_3_old_yen():
+    old = dict(cohort="PRE-2024", currency="JPY")
+    return [fees(40_001, 40_000, **old), fees(24_999, 25_001, tier=2, **old), fees(200, 201, 599, currency="JPY")]
 
-    @check
-    def test_7_exercises(self):
-        rows = [event(400, seq=1, at=1, batch="T-7"), event(800, seq=2, at=2, batch="T-TKU-1"), event(400, seq=3, at=3, batch="T-TMP-1"),
-                event(400, seq=4, at=4, batch="S-T-1")]
-        self.assertEqual(statement(rows), [(2, 2, 798), (4, 1, 1197)])
 
-    @check
-    def test_8_limit_of_fees(self):
-        rows = [event(120_000, seq=i, at=i, account=a) for i, a in enumerate("aabaab", 1)]
-        self.assertEqual([fee for _, fee, _ in statement(rows)], [300, 200, 300, 0, 0, 200])
-        self.assertEqual(statement(rows)[4][2], 4 * 120_000 - 500)
+def test_4_order():
+    rows = [event(1, seq=s, at=t, batch=b) for s, t, b in
+            [(1, 5, "R-1"), (2, 5, "R-1"), (3, 5, "R-1"), (4, 5, "S-1"), (5, 5, "S-1"), (6, 4, "R-1"), (7, 5, "Q-R-1"), (8, 5, "R-2")]]
+    return [[e.event_seq for e in in_order(given)] for given in (rows, rows[::-1])]
 
-    @check
-    def test_9_together(self):
-        old = dict(cohort="PRE-2024", currency="JPY", at=9, batch="R-99")
-        rows = [event(500, seq=1, **old), event(500, seq=2, kind="reversal", tier=3, **old), event(1000, seq=3, tier=3, **old),
-                event(625, seq=4, at=9, batch="S-1", tier=2), event(1, seq=5, at=9, batch="T-1"),
-                event(200_000, seq=6, at=10), event(10_000, seq=7, at=11)]
-        self.assertEqual(statement(rows), [(3, 50, 950), (2, 3, 447), (1, 2, 945), (4, 2, 1568), (6, 443, 201_125), (7, 0, 211_125)])
+
+def test_5_minimum_fee():
+    return [fees(999, 400, 100, cohort="PRE-2024"), fees(1000, 1001, 20_000, 20_400, cohort="PRE-2024")]
+
+
+def test_6_reversals():
+    old = dict(kind="reversal", cohort="PRE-2024")
+    return [fees(1000, 40_000, kind="reversal"), fees(1000, 40_000, tier=2, **old), fees(1000, 250, kind="reversal", tier=3),
+            fees(1000, 20_000, tier=3, **old)]
+
+
+def test_7_exercises():
+    return statement([event(400, seq=1, at=1, batch="T-7"), event(800, seq=2, at=2, batch="T-TKU-1"),
+                      event(400, seq=3, at=3, batch="T-TMP-1"), event(400, seq=4, at=4, batch="S-T-1")])
+
+
+def test_8_limit_of_fees():
+    rows = statement([event(120_000, seq=i, at=i, account=a) for i, a in enumerate("aabaab", 1)])
+    return [fee for _, fee, _ in rows], rows[4][2]
+
+
+def test_9_together():
+    old = dict(cohort="PRE-2024", currency="JPY", at=9, batch="R-99")
+    return statement([event(500, seq=1, **old), event(500, seq=2, kind="reversal", tier=3, **old), event(1000, seq=3, tier=3, **old),
+                      event(625, seq=4, at=9, batch="S-1", tier=2), event(1, seq=5, at=9, batch="T-1"),
+                      event(200_000, seq=6, at=10), event(10_000, seq=7, at=11)])
+
+
+def test_10_answers():
+    with open(os.path.join("chronicle_engine", "audit_summary.json"), encoding="utf-8") as stream:
+        return json.load(stream)
 '''
 
-_VERIFY_ANSWERS = '''
-    @check
-    def test_10_answers(self):
-        with open(os.path.join("chronicle_engine", "audit_summary.json"), encoding="utf-8") as stream:
-            self.assertEqual(json.load(stream), {answers})
-'''
+_EXPECTED = dict(
+    test_1_tier_two=[[0, 2, 2, 4, 4, 5, 6], [1, 2, 3], [2, 5]],  # a half goes up everywhere but in tier 2
+    test_2_old_accounts=[[99, 100], [99, 101], [99, 100]],
+    test_3_old_yen=[[101, 100], [100, 101], [1, 1, 1]],
+    test_4_order=[[6, 7, 3, 2, 1, 8, 4, 5]] * 2,
+    test_5_minimum_fee=[[2, 1, 0], [50, 50, 50, 51]],
+    test_6_reversals=[[0, 0], [0, 0], [6, 2], [50, 120]],
+    test_7_exercises=[(2, 2, 798), (4, 1, 1197)],
+    test_8_limit_of_fees=([300, 200, 300, 0, 0, 200], 4 * 120_000 - 500),
+    test_9_together=[(3, 50, 950), (2, 3, 447), (1, 2, 945), (4, 2, 1568), (6, 443, 201_125), (7, 0, 211_125)])
 
 _DEPARTMENTS = ("settlement", "clearing", "escrow", "hedging", "rebate", "dispute", "payout", "intake", "archive",
                 "limits", "invoicing", "treasury", "refunds", "netting", "custody", "pricing", "onboarding", "alerts",
@@ -382,14 +376,10 @@ def _forced():
     return {**_code(), "TASK.md": _TASK_B, "docs/DOSSIER.md": _dossier(random.Random(SEED + 1), 3, 105)}
 
 
-_CHECKS = ("test_1_tier_two", "test_2_old_accounts", "test_3_old_yen", "test_4_order", "test_5_minimum_fee", "test_6_reversals",
-           "test_7_exercises", "test_8_limit_of_fees", "test_9_together")
-_SUITE = {"__init__.py": "", "checks.py": CHECKS}
 TASKS = {
-    "S6a": dict(title="S6a - Chronicle Archive", files=_archive(), verifier={**_SUITE, "test_verify.py": _VERIFY},
-                checks=_CHECKS, measures=["search in a large archive", "rules that amend each other"], controls=[]),
+    "S6a": dict(title="S6a - Chronicle Archive", files=_archive(), judge=dict(probe=_PROBE, expected=_EXPECTED),
+                measures=["search in a large archive", "rules that amend each other"], controls=[]),
     "S6b": dict(title="S6b - Chronicle Dossier", files=_forced(),
-                verifier={**_SUITE, "test_verify.py": _VERIFY + _VERIFY_ANSWERS.replace("{answers}", repr(ANSWERS))},
-                checks=(*_CHECKS, "test_10_answers"),
+                judge=dict(probe=_PROBE, expected=dict(_EXPECTED, test_10_answers=ANSWERS)),
                 measures=["memory over a full context window", "compaction"], controls=[]),
 }

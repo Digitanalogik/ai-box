@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmark import fixtures  # noqa: E402
+from benchmark.judges import JUDGES  # noqa: E402
 from images.harnesses import registry  # noqa: E402
 from tools import m2_d1_spike as spike  # noqa: E402
 
@@ -229,11 +230,9 @@ def watch(interval=0.1):
 
 
 def _checks(scenario, record):
-    """{check: passed} from the line that the verifier's own suite prints. None if the task has no such suite or the
-    line is missing. Like the verdict, it comes from a process that also runs the client's code (P2.7)."""
-    names = fixtures.get(scenario)["checks"]
-    line = re.search(r"(?m)^CHECKS-PASSED( .*)? END$", (record.get("verifier_report") or {}).get("output_excerpt") or "")
-    return {name: name in (line[1] or "").split() for name in names} if names and line else None
+    """{check: passed}, as decided outside the verifier container. None if the verifier did not run."""
+    passed = (record.get("verifier_report") or {}).get("checks_passed")
+    return None if passed is None else {name: name in passed for name in JUDGES[scenario]["expected"]}
 
 
 def _changes(scenario, runs, record):

@@ -1,27 +1,6 @@
 """Shared by the hard tasks. All text is made from a seeded generator, so two builds are identical."""
 import textwrap
 
-# A file of the verifier's suites. It prints one line with the names of the checks that passed. The verifier keeps the
-# first 1,024 characters of the output, standard output first, so the line survives the report of a failed test.
-CHECKS = '''"""Records which checks passed."""
-import functools
-
-PASSED = []
-
-
-def check(test):
-    @functools.wraps(test)
-    def run(self):
-        test(self)
-        if self._outcome.success:  # false after a failed subTest, which does not raise
-            PASSED.append(test.__name__)
-    return run
-
-
-def tearDownModule():
-    print("CHECKS-PASSED", *PASSED, "END", flush=True)
-'''
-
 _PARTS = ("settlement relay", "clearing worker", "escrow reader", "rebate queue", "statement printer", "intake gate",
           "archive mover", "currency desk", "dispute inbox", "payout planner", "audit feed", "limit checker")
 _PEOPLE = ("operations", "the finance team", "the platform group", "support", "the auditors", "the Tampere office",

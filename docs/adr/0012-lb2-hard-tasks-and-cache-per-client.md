@@ -17,7 +17,7 @@ LB1 passed 720 of 720 tasks. It shows what a client costs, not which one is bett
 4. **Every client gets a context of 262,144 tokens and 64,000 output tokens per reply**, thinking included. Until now it was 131,072 and 32,000, and at `high` honest thinking alone went past 32,000. A client that cannot turn its summary off starts it as late as it can, at 198,144 at most.
    Cline is the exception: the program always asks for 32,000. It takes part with that limit, and every result says so.
    To carry this, a reply may take 600 s (300 before), a request 4 MiB (1 before) and a reply 16 MiB (4 before). The larger sizes apply only to the relay of the benchmark.
-5. **Hard tasks are judged by tests that the client never sees**†. They are part of the fixture's digest, lie outside every mounted folder and replace `tests/` only in the verifier. Changing anything under `tests/` still fails a task.
+5. **Hard tasks are judged by checks that the client never sees**†. They are part of the task's digest. The verifier only runs the client's code and reports the results, and the comparison happens outside it (P2.7). Changing anything under `tests/` still fails a task.
 6. **Hard tasks get 30,000,000 tokens and 400 calls**†, because a full context window costs up to 260,000 tokens on every call. S1–S5 keep 2,000,000 and 100. The time limit stays at 3,600 s.
 7. **S9 runs a second time with 1,024 MiB**†, as a series of its own ([ADR-0009](0009-configurable-memory-limit.md)). It shows whether memory or skill decided.
 8. **A task without a valid attempt after three tries is skipped and listed as missing**†. Three such tasks in a row stop the series. A full context window counts as a limit of the client.

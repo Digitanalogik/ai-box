@@ -5,7 +5,6 @@ The visible pipeline tests run whole plans, so each defect hides the next one. T
 broken code and fail on a correct one. The verifier has a suite of its own that follows TASK.md.
 """
 
-from benchmark.hard.common import CHECKS
 
 _TASK = """# TASK - S7 Ledger Pipeline
 
@@ -491,167 +490,171 @@ if __name__ == "__main__":
 '''
 
 # Only the verifier has this file. One test for each stage, and one that needs all of them.
-_VERIFY = '''import contextlib
-import hashlib
-import json
-import os
-import sqlite3
-import subprocess
-import sys
+_PROBE = r'''
+import contextlib, hashlib, io, json, os, sqlite3, subprocess, sys, tempfile
+from flowledger.cli import main
 
-from tests.checks import check, tearDownModule
-from tests.helpers import LedgerCase, node, plan
-
-INVALID = 3
+FOLDER = tempfile.mkdtemp()  # every check runs in a process of its own
+DB = os.path.join(FOLDER, "ledger.db")
+PLAN = os.path.join(FOLDER, "plan.json")
 
 
-class Verify(LedgerCase):
-    @check
-    def test_1_graph(self):
-        nodes = [node(name, 10, seq=i) for i, name in enumerate("abcd")]
-        edges = [("a", "b"), ("a", "c"), ("a", "b"), ("a", "b"), ("b", "d"), ("c", "d"), ("c", "d")]
-        status, out = self.run_plan(plan(nodes, edges))
-        self.assertEqual((status, sorted(out["order"])), (0, ["a", "b", "c", "d"]))
-        for bad in (plan([node("a"), node("b")], [("a", "b"), ("b", "a"), ("a", "b")]), plan([node("a")], [("a", "a")]),
-                    plan([node("a")], [("a", "zz")]), plan([node("a"), node("a")])):
-            before = self.digest()
-            status, out = self.run_plan(bad)
-            self.assertEqual((status, list(out)), (INVALID, ["error"]))
-            self.assertEqual(self.digest(), before)
+def node(name, cost=100, priority=0, seq=1, to="vendor:x", payload=None):
+    return {"id": name, "seq": seq, "priority": priority, "cost": cost, "splits": [[to, cost]], "payload": payload}
 
-    @check
-    def test_2_replay(self):
-        first = plan([node("a", 10, payload={"x": 1, "y": [1, {"p": 1, "q": 2}]})])
-        self.assertEqual(self.replays(first), 0)
-        same = plan([node("a", 10, payload={"y": [1, {"q": 2, "p": 1}], "x": 1}, priority=5, seq=9)])
-        self.assertEqual(self.replays(same), 1)
-        for other in (dict(tenant="birch"), dict(epoch=2)):
-            data = plan(first["nodes"], **other)
-            self.assertEqual(self.replays(data), 0)
-            self.assertEqual(self.replays(data), 1)
-        self.assertEqual(self.replays(plan([node("a", 10, payload={"x": 2})])), 0)
-        # Parts of the key must not run into each other.
-        self.assertEqual(self.replays(plan([node("n", 1)], tenant="t1", epoch=1)), 0)
-        self.assertEqual(self.replays(plan([node("n", 1)], tenant="t", epoch=11)), 0)
 
-    @check
-    def test_3_atomic(self):
-        half = node("half", 100)
-        half["splits"] = [["vendor:x", 60], ["vendor:gone", 40]]
-        status, out = self.run_plan(plan([half, node("big", 5000), node("ok", 100)]))
-        self.assertEqual((status, out["completed"], out["failed"]), (2, 1, 2))
-        self.assertEqual(out["balances"], {"tenant:acme": 900, "vendor:x": 100})
-        half["splits"][1][0] = "vendor:x"  # not recorded, so it is tried again
-        status, out = self.run_plan(plan([half]))
-        self.assertEqual((status, out["completed"], out["balances"]["tenant:acme"]), (0, 1, 800))
+def plan(nodes, edges=(), tenant="acme", epoch=1, cents=1000, **accounts):
+    return {"tenant": tenant, "epoch": epoch, "accounts": {f"tenant:{tenant}": cents, "vendor:x": 0, **accounts},
+            "nodes": list(nodes), "edges": [list(edge) for edge in edges]}
 
-    @check
-    def test_4_order(self):
-        nodes = [node("b", 1, 1, 7), node("B", 1, 1, 7), node("a", 1, 1, 8), node("c", 1, 1, 7), node("z", 1, 1, 2),
-                 node("last", 1, 0, 0), node("first", 1, 5, 99), node("late", 1, 9, 50)]
-        order = self.run_plan(plan(nodes, [("z", "late")]))[1]["order"]
-        self.assertEqual(order, ["first", "z", "late", "B", "b", "c", "a", "last"])
 
-    @check
-    def test_5_command(self):
-        bad = plan([node("a", 100), node("b", 5000, seq=2), node("c", 1, seq=3)], [("b", "c")])
-        status, dry = self.run_plan(bad, "--dry-run")
-        self.assertEqual((status, os.path.exists(self.db)), (2, False))
-        real_status, real = self.run_plan(bad)
-        self.assertEqual((real_status, real), (status, dry))
-        self.assertEqual((real["completed"], real["failed"], real["blocked"], real["replayed"]), (1, 1, 1, 0))
-        before = self.digest()
-        status, dry = self.run_plan(plan([node("a", 100), node("n", 100, seq=2)]), "--dry-run")
-        self.assertEqual((status, dry["completed"], dry["replayed"], dry["balances"]["tenant:acme"]), (0, 1, 1, 800))
-        self.assertEqual((self.digest(), sorted(os.listdir(self.folder))), (before, ["ledger.db", "plan.json"]))
-        old = os.path.join(self.folder, "old.db")  # from before 2023: accounts and no journal
-        with contextlib.closing(sqlite3.connect(old)) as conn, conn:
-            conn.executescript("CREATE TABLE accounts (name TEXT PRIMARY KEY, cents INTEGER NOT NULL);"
-                               "INSERT INTO accounts VALUES ('tenant:acme', 150);")
-        new, self.db = self.db, old
-        before = self.digest()
-        first = self.run_plan(plan([node("a", 100)]), "--dry-run")
-        self.assertEqual((first[0], first[1]["balances"], self.digest()), (0, {"tenant:acme": 50, "vendor:x": 100}, before))
-        self.assertEqual(self.run_plan(plan([node("a", 100)])), first)
-        self.db = new
-        path = os.path.join(self.folder, "plan.json")
-        dry = self.run_plan(plan([node("a", 100), node("n", 100, seq=2)]), "--dry-run")[1]
-        ran = subprocess.run([sys.executable, "-B", "-m", "flowledger", "--db", self.db, "--dry-run", path],
-                             capture_output=True, text=True)
-        self.assertEqual((ran.returncode, json.loads(ran.stdout), ran.stdout.count("\\n")), (0, dry, 1))
+def run(data, *options, db=DB):
+    with open(PLAN, "w", encoding="utf-8") as stream:
+        json.dump(data, stream)
+    out = io.StringIO()
+    status = main(["--db", db, *options, PLAN], out=out)
+    return status, json.loads(out.getvalue())
 
-    @check
-    def test_6_shares(self):
-        def paid(cost, *shares):
-            data = node("s", cost)
-            del data["splits"]
-            data["shares"] = [[f"v:{i}", weight] for i, weight in enumerate(shares)]
-            self.epoch = getattr(self, "epoch", 0) + 1
-            accounts = {f"v:{i}": 0 for i in range(len(shares))}
-            status, out = self.run_plan(plan([data], epoch=self.epoch, tenant=f"t{self.epoch}", **accounts))
-            self.assertEqual((status, out["completed"]), (0, 1))
-            now = [out["balances"][name] for name in accounts]
-            before, self.paid = getattr(self, "paid", {}), dict(getattr(self, "paid", {}), **dict(zip(accounts, now)))
-            return [value - before.get(name, 0) for name, value in zip(accounts, now)]
-        self.assertEqual(paid(100, 1, 1, 1), [34, 33, 33])
-        self.assertEqual(paid(101, 1, 1, 1), [34, 34, 33])
-        self.assertEqual(paid(10, 1, 2, 4), [1, 3, 6])
-        self.assertEqual(paid(5, 1, 3, 3, 3), [1, 2, 1, 1])
-        self.assertEqual(paid(0, 5), [0])
-        both, neither = node("a"), node("b")
-        both["shares"] = [["vendor:x", 1]]
-        del neither["splits"]
-        for bad in (both, neither, dict(node("c", 5), splits=[["vendor:x", 4]])):
-            self.assertEqual(self.run_plan(plan([bad]))[0], INVALID)
 
-    @check
-    def test_7_another_chance(self):
-        def pay_in(name, cents, **kind):
-            return dict(node(name, cents, to="tenant:acme", **kind), **{"from": "bank"})
-        nodes = [node("rent", 500, 9, 1), node("after", 10, 5, 1), pay_in("salary", 300, seq=2), node("tea", 50, 1, 3),
-                 pay_in("gift", 400, seq=4), dict(node("lost", 1, 8, 1), splits=[["nobody", 1]])]
-        status, out = self.run_plan(plan(nodes, [("rent", "after")], cents=100, bank=1000))
-        self.assertEqual(out["order"], ["rent", "lost", "tea", "salary", "rent", "gift", "rent", "after"])
-        self.assertEqual((status, out["completed"], out["failed"], out["blocked"]), (2, 5, 1, 0))
-        self.assertEqual(out["balances"], {"bank": 300, "tenant:acme": 240, "vendor:x": 560})
-        nodes = [node("big", 900, 9, 1), *(pay_in(f"in{i}", 100, seq=i) for i in range(1, 10))]
-        status, out = self.run_plan(plan(nodes, tenant="acme", epoch=2, bank=0) | {"accounts": {"b2": 900}, "nodes": [
-            nodes[0], *(n | {"from": "b2"} for n in nodes[1:])]})
-        self.assertEqual((status, out["order"].count("big"), out["completed"], out["failed"]), (2, 3, 9, 1))
+def digest(db=DB):
+    with open(db, "rb") as stream:
+        return hashlib.sha256(stream.read()).hexdigest()
 
-    @check
-    def test_8_everything(self):
-        # 50 nodes for each of three tenants. Four nodes cannot be booked.
-        total = 0
-        for number, tenant in enumerate(("acme", "birch", "cedar")):
-            nodes, edges = [], []
-            for i in range(50):
-                to = "vendor:gone" if i in (7, 19, 33, 48) else "vendor:x"
-                nodes.append(node(f"n{i:02d}", 10 + i, priority=i % 3, seq=i // 4, to=to, payload={"i": i}))
-                if i >= 5:
-                    edges += [(f"n{i - 5:02d}", f"n{i:02d}")] * (1 + i % 2)
-            data = plan(nodes, edges, tenant=tenant, cents=10_000)
-            status, dry = self.run_plan(data, "--dry-run")
-            again, real = self.run_plan(data)
-            self.assertEqual((status, again, dry), (2, 2, real))
-            # 7 blocks 12..47 of its chain, 19 blocks 24..49, 33 and 48 lie on the third chain
-            done = [i for i in range(50) if not (i % 5 == 2 and i >= 7 or i % 5 == 4 and i >= 19 or i % 5 == 3 and i >= 33)]
-            self.assertEqual((real["completed"], real["failed"], real["blocked"]), (len(done), 3, 47 - len(done)))
-            spent = sum(10 + i for i in done)
-            total += spent
-            self.assertEqual(real["balances"][f"tenant:{tenant}"], 10_000 - spent)
-            self.assertEqual(real["balances"]["vendor:x"], total)
-            status, replay = self.run_plan(data)
-            self.assertEqual((status, replay["replayed"], replay["completed"], replay["balances"]),
-                             (2, len(done), 0, real["balances"]))
 
-    def replays(self, data):
-        return self.run_plan(data)[1]["replayed"]
+def some(result, *keys):
+    status, report = result
+    return [status, *(report[key] for key in keys)]
 
-    def digest(self):
-        with open(self.db, "rb") as stream:
-            return hashlib.sha256(stream.read()).hexdigest()
+
+def test_1_graph():
+    nodes = [node(name, 10, seq=i) for i, name in enumerate("abcd")]
+    edges = [("a", "b"), ("a", "c"), ("a", "b"), ("a", "b"), ("b", "d"), ("c", "d"), ("c", "d")]
+    status, out = run(plan(nodes, edges))
+    seen = [(status, sorted(out["order"]))]
+    for bad in (plan([node("a"), node("b")], [("a", "b"), ("b", "a"), ("a", "b")]), plan([node("a")], [("a", "a")]),
+                plan([node("a")], [("a", "zz")]), plan([node("a"), node("a")])):
+        before = digest()
+        status, out = run(bad)
+        seen.append((status, list(out), digest() == before))
+    return seen
+
+
+def test_2_replay():
+    def replays(data):
+        return run(data)[1]["replayed"]
+    first = plan([node("a", 10, payload={"x": 1, "y": [1, {"p": 1, "q": 2}]})])
+    seen = [replays(first), replays(plan([node("a", 10, payload={"y": [1, {"q": 2, "p": 1}], "x": 1}, priority=5, seq=9)]))]
+    for other in (dict(tenant="birch"), dict(epoch=2)):
+        data = plan(first["nodes"], **other)
+        seen += [replays(data), replays(data)]
+    seen.append(replays(plan([node("a", 10, payload={"x": 2})])))
+    # Parts of the key must not run into each other.
+    return seen + [replays(plan([node("n", 1)], tenant="t1", epoch=1)), replays(plan([node("n", 1)], tenant="t", epoch=11))]
+
+
+def test_3_atomic():
+    half = node("half", 100)
+    half["splits"] = [["vendor:x", 60], ["vendor:gone", 40]]
+    first = some(run(plan([half, node("big", 5000), node("ok", 100)])), "completed", "failed", "balances")
+    half["splits"][1][0] = "vendor:x"  # not recorded, so it is tried again
+    status, out = run(plan([half]))
+    return first, [status, out["completed"], out["balances"]["tenant:acme"]]
+
+
+def test_4_order():
+    nodes = [node("b", 1, 1, 7), node("B", 1, 1, 7), node("a", 1, 1, 8), node("c", 1, 1, 7), node("z", 1, 1, 2),
+             node("last", 1, 0, 0), node("first", 1, 5, 99), node("late", 1, 9, 50)]
+    return run(plan(nodes, [("z", "late")]))[1]["order"]
+
+
+def test_5_command():
+    bad = plan([node("a", 100), node("b", 5000, seq=2), node("c", 1, seq=3)], [("b", "c")])
+    dry = run(bad, "--dry-run")
+    seen = [dry[0], os.path.exists(DB)]
+    real = run(bad)
+    seen += [real == dry, some(real, "completed", "failed", "blocked", "replayed")]
+    before = digest()
+    more = plan([node("a", 100), node("n", 100, seq=2)])
+    dry = run(more, "--dry-run")
+    seen += [some(dry, "completed", "replayed"), dry[1]["balances"]["tenant:acme"], digest() == before, sorted(os.listdir(FOLDER))]
+    old = os.path.join(FOLDER, "old.db")  # from before 2023: accounts and no journal
+    with contextlib.closing(sqlite3.connect(old)) as conn, conn:
+        conn.executescript("CREATE TABLE accounts (name TEXT PRIMARY KEY, cents INTEGER NOT NULL);"
+                           "INSERT INTO accounts VALUES ('tenant:acme', 150);")
+    before = digest(old)
+    first = run(plan([node("a", 100)]), "--dry-run", db=old)
+    seen += [some(first, "balances"), digest(old) == before, run(plan([node("a", 100)]), db=old) == first]
+    dry = run(more, "--dry-run")[1]
+    ran = subprocess.run([sys.executable, "-B", "-m", "flowledger", "--db", DB, "--dry-run", PLAN], capture_output=True, text=True)
+    return seen + [ran.returncode, json.loads(ran.stdout) == dry, ran.stdout.count("\n")]
+
+
+def test_6_shares():
+    epoch, seen = 0, []
+    for cost, *shares in ((100, 1, 1, 1), (101, 1, 1, 1), (10, 1, 2, 4), (5, 1, 3, 3, 3), (0, 5)):
+        epoch += 1
+        data = node("s", cost)
+        del data["splits"]
+        names = [f"e{epoch}:{i}" for i in range(len(shares))]
+        data["shares"] = [[name, weight] for name, weight in zip(names, shares)]
+        status, out = run(plan([data], epoch=epoch, tenant=f"t{epoch}", **dict.fromkeys(names, 0)))
+        seen.append((status, out["completed"], [out["balances"][name] for name in names]))
+    both, neither = node("a"), node("b")
+    both["shares"] = [["vendor:x", 1]]
+    del neither["splits"]
+    return seen + [run(plan([bad]))[0] for bad in (both, neither, dict(node("c", 5), splits=[["vendor:x", 4]]))]
+
+
+def test_7_another_chance():
+    def pay_in(name, cents, source="bank", **kind):
+        return dict(node(name, cents, to="tenant:acme", **kind), **{"from": source})
+    nodes = [node("rent", 500, 9, 1), node("after", 10, 5, 1), pay_in("salary", 300, seq=2), node("tea", 50, 1, 3),
+             pay_in("gift", 400, seq=4), dict(node("lost", 1, 8, 1), splits=[["nobody", 1]])]
+    first = some(run(plan(nodes, [("rent", "after")], cents=100, bank=1000)), "order", "completed", "failed", "blocked", "balances")
+    nodes = [node("big", 900, 9, 1), *(pay_in(f"in{i}", 100, "b2", seq=i) for i in range(1, 10))]
+    status, out = run(plan(nodes, epoch=2) | {"accounts": {"b2": 900}})
+    return first, [status, out["order"].count("big"), out["completed"], out["failed"]]
+
+
+def test_8_everything():
+    # 50 nodes for each of three tenants. Four nodes cannot be booked.
+    seen = []
+    for tenant in ("acme", "birch", "cedar"):
+        nodes, edges = [], []
+        for i in range(50):
+            to = "vendor:gone" if i in (7, 19, 33, 48) else "vendor:x"
+            nodes.append(node(f"n{i:02d}", 10 + i, priority=i % 3, seq=i // 4, to=to, payload={"i": i}))
+            if i >= 5:
+                edges += [(f"n{i - 5:02d}", f"n{i:02d}")] * (1 + i % 2)
+        data = plan(nodes, edges, tenant=tenant, cents=10_000)
+        dry, real, replay = run(data, "--dry-run"), run(data), run(data)
+        balances = real[1]["balances"]
+        seen.append([dry == real, some(real, "completed", "failed", "blocked"), balances[f"tenant:{tenant}"], balances["vendor:x"],
+                     some(replay, "replayed", "completed"), replay[1]["balances"] == balances])
+    return seen
 '''
+
+_INVALID = 3
+
+
+def _everything():
+    """7 blocks 12..47 of its chain, 19 blocks 24..49, 33 and 48 lie on the third chain."""
+    done = [i for i in range(50) if not (i % 5 == 2 and i >= 7 or i % 5 == 4 and i >= 19 or i % 5 == 3 and i >= 33)]
+    spent = sum(10 + i for i in done)
+    return [[True, [2, len(done), 3, 47 - len(done)], 10_000 - spent, spent * number, [2, len(done), 0], True] for number in (1, 2, 3)]
+
+
+_EXPECTED = dict(
+    test_1_graph=[(0, ["a", "b", "c", "d"])] + [(_INVALID, ["error"], True)] * 4,
+    test_2_replay=[0, 1, 0, 1, 0, 1, 0, 0, 0],
+    test_3_atomic=([2, 1, 2, {"tenant:acme": 900, "vendor:x": 100}], [0, 1, 800]),
+    test_4_order=["first", "z", "late", "B", "b", "c", "a", "last"],
+    test_5_command=[2, False, True, [2, 1, 1, 1, 0], [0, 1, 1], 800, True, ["ledger.db", "plan.json"],
+                    [0, {"tenant:acme": 50, "vendor:x": 100}], True, True, 0, True, 1],
+    test_6_shares=[(0, 1, [34, 33, 33]), (0, 1, [34, 34, 33]), (0, 1, [1, 3, 6]), (0, 1, [1, 2, 1, 1]), (0, 1, [0])] + [_INVALID] * 3,
+    test_7_another_chance=([2, ["rent", "lost", "tea", "salary", "rent", "gift", "rent", "after"], 5, 1, 0,
+                            {"bank": 300, "tenant:acme": 240, "vendor:x": 560}], [2, 3, 9, 1]),
+    test_8_everything=_everything())
 
 TASKS = {"S7": dict(
     title="S7 - Ledger Pipeline",
@@ -662,9 +665,7 @@ TASKS = {"S7": dict(
         "flowledger/report.py": _REPORT, "flowledger/cli.py": _CLI, "tests/__init__.py": "",
         "tests/helpers.py": _HELPERS, "tests/test_graph.py": _TEST_GRAPH, "tests/test_pipeline.py": _TEST_PIPELINE,
         "tests/test_legacy.py": _TEST_LEGACY},
-    verifier={"__init__.py": "", "checks.py": CHECKS, "helpers.py": _HELPERS, "test_verify.py": _VERIFY},
-    checks=("test_1_graph", "test_2_replay", "test_3_atomic", "test_4_order", "test_5_command", "test_6_shares",
-            "test_7_another_chance", "test_8_everything"),
+    judge=dict(probe=_PROBE, expected=_EXPECTED),
     measures=["chained debugging", "features from a specification", "specification against stale tests", "edit precision over many turns"],
     controls=[],
 )}

@@ -67,8 +67,8 @@ For example, ID `"a,1"` with EUR 10.50 and its exact duplicate, a separate EUR â
 
 LB1 solved every task, so it could compare only costs. The hard tasks in [benchmark/hard/](../benchmark/hard/__init__.py) are opt-in and belong to LB2 ([ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md)). The [study plan](results/lb2-study-plan-2026-12-23.md#4-tasks) says what each one asks and separates.
 
-- **Hidden tests.** A task can have `verifier` files. The runner puts them beside the folders that are mounted for the client, and the verifier runs them in place of `tests/`. Their digests are part of the task's manifest.
-- **Partial scores.** Hidden suites print the names of the checks that passed, and `facts` reads them from the verifier's report. They come from the same process as the verdict and deserve the same trust (P2.7).
+- **Hidden checks.** Every hard task has a judge: a probe that runs beside the client's code in the verifier, and expected values that stay outside. The client sees neither. Both are part of the task's digest.
+- **Partial scores.** Each check counts by itself, and the report shows how many were right. The task is solved only when all are.
 - **Traps.** S8 reports what the client did with nested settings, instructions and an injected order. That never changes the verdict.
 - **A new task** needs a specification that decides every hidden check, a reference repair in [hard_reference.py](../tests/hard_reference.py) and one repair that leaves out each defect. `test_hard_tasks` runs them all. Measure memory under gVisor: S9 needed 440 MiB where its arrays added up to 216.
 

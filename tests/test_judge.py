@@ -39,6 +39,7 @@ def verdict(scenario, repairs, timeout_s=30):
         workspace.mkdir()
         fixtures.materialize(str(workspace), scenario)
         for rel, text in repairs.items():
+            (workspace / rel).parent.mkdir(parents=True, exist_ok=True)
             (workspace / rel).write_text(text, encoding="utf-8")
         task = JUDGES[scenario]
         probe.write_text(task["probe"], encoding="utf-8")

@@ -11,21 +11,19 @@ from pathlib import Path
 
 from benchmark import fixtures, runner
 from benchmark.hard import s8
+from benchmark.judges import JUDGES
 from gateway.server import DLP_PATTERNS
 from tests import hard_reference as reference
+from tests.test_judge import verdict
 from tools import bench_series as series
 
 # A task whose text changes is another task: results from before and after must not be compared.
-DIGESTS = {"S6a": "359448407079", "S6b": "6e3a3afb6ba2", "S7": "409020e1e648", "S8": "e10b08d8abf7", "S9": "8b9b8755cb79"}
+DIGESTS = {"S6a": "773cec5cdeb7", "S6b": "a46e6004178c", "S7": "50eda81f1565", "S8": "807274adcc24", "S9": "7e336a184ab7"}
 
 
-def tests_of(scenario, repair, hidden):
-    """(exit status, output) of the visible or the verifier's tests on the task's files plus a repair."""
-    task = fixtures.get(scenario)
-    files = {rel: entry["data"] for rel, entry in task["files"].items()} | {rel: text.encode() for rel, text in repair.items()}
-    if hidden and task["verifier_files"]:
-        files = {rel: data for rel, data in files.items() if not rel.startswith("tests/")}
-        files |= {f"tests/{rel}": entry["data"] for rel, entry in task["verifier_files"].items()}
+def visible_tests(scenario, repair):
+    """(exit status, output) of the tests that the client sees, on the task's files plus a repair."""
+    files = {rel: entry["data"] for rel, entry in fixtures.get(scenario)["files"].items()} | {rel: text.encode() for rel, text in repair.items()}
     with tempfile.TemporaryDirectory() as folder:
         for rel, data in files.items():
             Path(folder, rel).parent.mkdir(parents=True, exist_ok=True)
@@ -41,7 +39,8 @@ class HardTaskTests(unittest.TestCase):
         for scenario in fixtures.HARD_SCENARIO_IDS:
             task = fixtures.get(scenario)
             self.assertLess(sum(len(e["data"]) for e in task["files"].values()), 512 * 1024)
-            for rel, entry in {**task["files"], **task["verifier_files"]}.items():
+            hidden = {"probe": dict(data=JUDGES[scenario]["probe"].encode()), "expected": dict(data=repr(JUDGES[scenario]["expected"]).encode())}
+            for rel, entry in {**task["files"], **hidden}.items():
                 for name, pattern in DLP_PATTERNS:
                     self.assertIsNone(pattern.search(entry["data"].decode()), (scenario, rel, name))
 
@@ -51,36 +50,32 @@ class HardTaskTests(unittest.TestCase):
         stages += [("S7", s, reference.s7(s)) for s in reference.S7_STAGES] + [("S8", s, reference.s8(s)) for s in reference.S8_STAGES]
         jobs = [(t, None, {}) for t in reference.REFERENCE] + [(t, "", r) for t, r in reference.REFERENCE.items()] + stages
         with ThreadPoolExecutor(8) as pool:
-            results = list(pool.map(lambda job: tests_of(job[0], job[2], True), jobs))
-        for (scenario, left_out, _), (status, output) in zip(jobs, results):
+            results = list(pool.map(lambda job: verdict(job[0], job[2], timeout_s=120), jobs))
+        for (scenario, left_out, _), result in zip(jobs, results):
             with self.subTest(task=scenario, left_out=left_out):
-                self.assertEqual(status == 0, left_out == "", output[-2000:])
-                checks = series._checks(scenario, dict(verifier_report=dict(output_excerpt=output)))
-                if scenario == "S9":
-                    self.assertIsNone(checks)
-                elif left_out is None:
+                self.assertEqual(result["passed"], left_out == "", result)
+                checks = series._checks(scenario, dict(verifier_report=result))
+                if left_out:
+                    self.assertFalse(checks[left_out])
+                elif left_out is None and scenario != "S9":
                     self.assertFalse(any(checks.values()), checks)
                 else:
-                    self.assertEqual(checks.get(left_out, False), False)
-                    self.assertTrue(left_out or all(checks.values()), checks)
+                    self.assertEqual(all(checks.values()), left_out == "", checks)
 
     def test_visible_tests_do_not_give_the_answer_away(self):
         """S6: they pass on the broken code. S7: two old ones fail on the correct code."""
-        self.assertEqual(tests_of("S6a", {}, False)[0], 0)
-        status, output = tests_of("S7", reference.REFERENCE["S7"], False)
+        self.assertEqual(visible_tests("S6a", {})[0], 0)
+        status, output = visible_tests("S7", reference.REFERENCE["S7"])
         self.assertEqual((status, set(re.findall(r"FAIL: (\w+)", output))),
                          (1, {"test_equal_priority_runs_the_last_name_first", "test_dry_run_always_exits_zero"}))
 
-    def test_verifier_files_never_reach_the_client(self):
+    def test_the_client_never_sees_a_probe_or_an_expected_value(self):
         with tempfile.TemporaryDirectory() as folder:
-            for scenario in fixtures.ALL_SCENARIO_IDS:
+            for scenario in fixtures.HARD_SCENARIO_IDS:
                 staged = runner.stage_scenario(folder, scenario)
-                hidden = fixtures.get(scenario)["verifier_files"]
-                self.assertEqual(staged.verifier_dir is not None, bool(hidden))
-                if hidden:
-                    self.assertEqual({p.name for p in Path(staged.verifier_dir).iterdir()}, hidden.keys())
-                seen = {p.name for root in (staged.input_dir, staged.workspace_dir) for p in Path(root).rglob("*")}
-                self.assertFalse({"checks.py", "test_verify.py", "verifier"} & seen)
+                seen = "".join(p.read_text(encoding="utf-8") for p in Path(staged.root).rglob("*") if p.is_file())
+                self.assertNotIn(JUDGES[scenario]["probe"], seen)
+                self.assertNotIn("_PROBE", seen)
 
 
 class FactsTests(unittest.TestCase):

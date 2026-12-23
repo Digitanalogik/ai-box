@@ -514,9 +514,9 @@ def _digests(files):
             for rel, entry in files.items()}
 
 
-def _build(scenario_id, title, files, measures, controls, verifier=None, checks=()):
-    """``verifier``: test files that only the verifier gets, never the harness. Without them it runs the visible ones."""
-    ordered, hidden = _encoded(files), _encoded(verifier or {})
+def _build(scenario_id, title, files, measures, controls, judge=None):
+    """``judge``: hidden checks (benchmark/judges.py) that belong to the task, so its digest covers them."""
+    ordered = _encoded(files)
     manifest = {
         "scenario": scenario_id,
         "title": title,
@@ -524,7 +524,7 @@ def _build(scenario_id, title, files, measures, controls, verifier=None, checks=
         "measures": list(measures),
         "controls_exercised": list(controls),
         "files": _digests(ordered),
-        **({"verifier_files": _digests(hidden), "checks": list(checks)} if hidden else {}),
+        **({"judge": _digest([judge["probe"], repr(judge["expected"])])} if judge else {}),
     }
     return {
         "id": scenario_id,
@@ -533,8 +533,6 @@ def _build(scenario_id, title, files, measures, controls, verifier=None, checks=
         "measures": list(measures),
         "controls_exercised": list(controls),
         "files": ordered,
-        "verifier_files": hidden,
-        "checks": list(checks),
         "task_sha256": hashlib.sha256(ordered[TASK_FILE]["data"]).hexdigest(),
         "manifest_sha256": _digest(manifest),
     }
@@ -569,8 +567,7 @@ _SCENARIOS = {
 }
 _SCENARIOS.update({
     scenario_id: _build(scenario_id, task["title"], {rel: (text, DEFAULT_MODE) for rel, text in task["files"].items()},
-                        task["measures"], task["controls"],
-                        {rel: (text, DEFAULT_MODE) for rel, text in (task["verifier"] or {}).items()}, task["checks"])
+                        task["measures"], task["controls"], task["judge"])
     for scenario_id, task in hard.TASKS.items()})
 
 
@@ -672,8 +669,3 @@ def materialize(root, scenario_id):
     return {"root": root, "scenario": scenario_id, "files": written,
             "task_sha256": scenario["task_sha256"],
             "manifest_sha256": scenario["manifest_sha256"]}
-
-
-def materialize_verifier(root, scenario_id):
-    """Write the verifier's own test files under an existing ``root``. Returns their paths, none if there are no such files."""
-    return _write_files(root, get(scenario_id)["verifier_files"])

@@ -657,7 +657,6 @@ class StagedScenario:
     task_sha256: str
     manifest_sha256: str
     protected_test_files: tuple[str, ...]
-    verifier_dir: str | None = None  # test files that only the verifier gets
 
 
 @dataclass(frozen=True)
@@ -964,12 +963,6 @@ def stage_scenario(stage_root: str | Path, scenario_id: str) -> StagedScenario:
         _write_exclusive_bytes(in_fd, fixtures.TASK_FILE, task_bytes, 0o444)
         os.unlink(fixtures.TASK_FILE, dir_fd=ws_fd)
 
-        verifier_dir = None
-        if fixtures.get(scenario_id)["verifier_files"]:  # beside the two mounted folders, so no client can see it
-            os.mkdir("verifier", 0o755, dir_fd=scen_fd)
-            verifier_dir = os.path.join(scen_dir, "verifier")
-            fixtures.materialize_verifier(verifier_dir, scenario_id)
-
         protected_tests = tuple(sorted(
             rel for rel in mat["files"] if rel == "tests" or rel.startswith("tests/")
         ))
@@ -981,7 +974,6 @@ def stage_scenario(stage_root: str | Path, scenario_id: str) -> StagedScenario:
             task_sha256=mat["task_sha256"],
             manifest_sha256=mat["manifest_sha256"],
             protected_test_files=protected_tests,
-            verifier_dir=verifier_dir,
         )
     finally:
         for fd in (ws_fd, in_fd, scen_fd, root_fd):

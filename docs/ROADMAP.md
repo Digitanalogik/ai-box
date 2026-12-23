@@ -32,7 +32,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
-| M3.22 | Now | LB2, `benchmark-v2.0.0`: all twelve subjects, S1 to S9, `qwen4` at `high` | Both series of the [study plan](results/lb2-study-plan-2026-12-23.md) are complete, every hypothesis has an answer, and report and data are published. LB1 ran with other process limits and cannot be compared. | L | Review of the hard tasks and of P2.7 |
+| M3.22 | Now | LB2, `benchmark-v2.0.0`: all twelve subjects, S1 to S9, `qwen4` at `high` | Both series of the [study plan](results/lb2-study-plan-2026-12-23.md) are complete, every hypothesis has an answer, and report and data are published. LB1 ran with other process limits and cannot be compared. | L | Review of the hard tasks and the judge |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |

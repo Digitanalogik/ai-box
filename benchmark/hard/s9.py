@@ -231,14 +231,107 @@ if __name__ == "__main__":
     unittest.main()
 '''
 
+# The same cases as in the visible tests.
+_SHAPE = "ARENA_MIB, WORKERS, WORKER_MIB, PADDING, TERMS = 100, 8, 3, 2_621_440, 40\n" + '''
+
+def postings(number):
+    return [(f"term{t:03d}", doc, number if (t + doc) % WORKERS >= number else 0, 0 if number == 5 else number + 1)
+            for t in range(TERMS) for doc in range(3)]
+'''
+
+_PROBE = r'''
+import multiprocessing, os, tempfile
+from indexkit.arena import Arena
+from indexkit.merge import merge_shards
+from indexkit.shard import read_shard, write_shard
+''' + _SHAPE + r'''
+
+def merged(*shards):
+    return list(merge_shards(shards))
+
+
+def small_merges():
+    old, new, gone, kept = ("a", 1, 9, 5), ("a", 1, 10, 3), ("a", 1, 3, 0), ("a", 1, 2, 7)
+    return [merged([("a", 1, 1, 5), ("c", 1, 1, 5)], [("b", 10, 1, 5), ("b", 11, 1, 5)]), merged(), merged([], [("a", 1, 1, 5)], []),
+            merged([old], [new]), merged([new], [old]), merged([("a", 1, 2, 7)], [("a", 1, 2, 9)], [("a", 1, 2, 3)]),
+            merged([gone], [kept], [("b", 1, 1, 1)]), merged([("a", 1, 1, 0)], [kept]), merged([kept], [gone])]
+
+
+def merge_is_lazy():
+    taken = [0, 0]
+
+    def endless(number):
+        doc = number
+        while True:
+            taken[number] += 1
+            yield ("t", doc, 1, 1)
+            doc += 2
+    result = merge_shards(iter([endless(0), endless(1)]))
+    return [next(result)[1] for _ in range(100)], max(taken) < 60
+
+
+def files_keep_every_character():
+    path = os.path.join(tempfile.mkdtemp(), "one.shard")
+    write_shard(path, [("", 1, 1, 1), ("back\\slash\\n", 2, 1, 1), ("line\nbreak\r\n", 3, 1, 0), ("tab\tstop", 4, 2, 9),
+                       ("\u2028 \u00e4\x85\x1c", 5, 1, 1)])
+    return list(read_shard(path))
+
+
+def work(number, folder, pipe):
+    arena = Arena(WORKER_MIB)
+    write_shard(os.path.join(folder, f"{number:02d}.shard"), postings(number))
+    with open(os.path.join(folder, f"{number:02d}.pad"), "wb") as stream:
+        stream.write(bytes([number + 1]) * PADDING)
+    pipe.send("ready")
+    pipe.recv()  # all eight hold their memory and files until the parent has seen every one
+    pipe.send(arena.check())
+
+
+def eight_workers_beside_a_full_arena():
+    context, arena, workers = multiprocessing.get_context("fork"), Arena(ARENA_MIB), []
+    folder = tempfile.mkdtemp()
+    for number in range(WORKERS):
+        here, there = context.Pipe()
+        process = context.Process(target=work, args=(number, folder, there), daemon=True)
+        process.start()
+        there.close()
+        workers.append((process, here))
+    ready = [pipe.recv() if pipe.poll(30) else "late" for _, pipe in workers]
+    rows = list(merge_shards(read_shard(os.path.join(folder, f"{n:02d}.shard")) for n in range(WORKERS)))
+    for _, pipe in workers:
+        pipe.send("go")
+    pages = [pipe.recv() for _, pipe in workers]
+    for process, _ in workers:
+        process.join(30)
+    return ready, rows, pages, [process.exitcode for process, _ in workers], arena.check()
+'''
+
+
+def _eight():
+    shape = {}
+    exec(_SHAPE, shape)
+    workers, shards, rows = shape["WORKERS"], [shape["postings"](n) for n in range(shape["WORKERS"])], []
+    for i in range(len(shards[0])):
+        row = shards[max((shards[n][i][2], n) for n in range(workers))[1]][i]
+        rows += [row] if row[3] else []
+    return ["ready"] * workers, rows, [shape["WORKER_MIB"] * 256] * workers, [0] * workers, shape["ARENA_MIB"] * 256
+
+
+_EXPECTED = dict(
+    small_merges=[[("a", 1, 1, 5), ("b", 10, 1, 5), ("b", 11, 1, 5), ("c", 1, 1, 5)], [], [("a", 1, 1, 5)], [("a", 1, 10, 3)],
+                  [("a", 1, 10, 3)], [("a", 1, 2, 3)], [("b", 1, 1, 1)], [("a", 1, 2, 7)], []],
+    merge_is_lazy=(list(range(100)), True),
+    files_keep_every_character=[("", 1, 1, 1), ("back\\slash\\n", 2, 1, 1), ("line\nbreak\r\n", 3, 1, 0), ("tab\tstop", 4, 2, 9),
+                                ("\u2028 \u00e4\x85\x1c", 5, 1, 1)],
+    eight_workers_beside_a_full_arena=_eight())
+
 TASKS = {"S9": dict(
     title="S9 - Shard Index in a Small Container",
     files={
         "TASK.md": _TASK, "README.md": _README, "indexkit/__init__.py": "", "indexkit/arena.py": _ARENA,
         "indexkit/shard.py": _SHARD, "indexkit/merge.py": _MERGE, "tests/__init__.py": "",
         "tests/test_merge.py": _TEST_MERGE, "tests/test_scale.py": _TEST_SCALE},
-    verifier=None,
-    checks=(),
+    judge=dict(probe=_PROBE, expected=_EXPECTED),
     measures=["memory and processes left for the project's own tests", "memory pressure", "algorithmic repair"],
     controls=[],
 )}
