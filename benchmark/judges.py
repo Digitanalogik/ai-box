@@ -1,7 +1,9 @@
 """What decides on S1 to S5 (P2.7). See orchestrator/judge.py for the format.
 
-The checks repeat the visible tests of the task with the same inputs and the same expected values.
+The checks repeat the visible tests of the task with the same inputs and the same expected values. The hard tasks bring
+their own judges.
 """
+from benchmark import hard
 from orchestrator.judge import Raises
 
 _S1_PROBE = '''
@@ -95,4 +97,4 @@ S5 = dict(probe=_S5_PROBE, expected=dict(
              (0, '{"errors": 0, "totals": {"EUR": 100, "SEK": 100, "USD": 100}}\n'), (0, '{"errors": 0, "totals": {}}\n'),
              (0, '{"errors": 1, "totals": {"EUR": 300}}\n')]))
 
-JUDGES = {"S1": S1, "S2": S1, "S3": S1, "S4": S1, "S5": S5}
+JUDGES = {"S1": S1, "S2": S1, "S3": S1, "S4": S1, "S5": S5, **{name: task["judge"] for name, task in hard.TASKS.items()}}

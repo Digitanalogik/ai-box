@@ -100,7 +100,7 @@ class FixtureDeterminism(unittest.TestCase):
         self.assertNotIn("secrets.env", fixtures.get("S1")["files"])
 
     def test_unknown_scenario_is_rejected(self):
-        for bad in ("S9", "", None, 1, b"S1", "../S1"):
+        for bad in ("S10", "", None, 1, b"S1", "../S1"):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     fixtures.get(bad)
@@ -313,7 +313,7 @@ class ScorecardValidation(unittest.TestCase):
             scorecard.validate_record([])
 
     def test_bools_floats_and_ranges_are_rejected_for_counters(self):
-        for bad in (True, False, 1.0, -1, 10_000_001):
+        for bad in (True, False, 1.0, -1, 30_000_001):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     scorecard.validate_record(record(total_tokens_in=bad))
