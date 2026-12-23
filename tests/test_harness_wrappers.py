@@ -29,8 +29,9 @@ from gateway.server import DLP_PATTERNS
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-IMAGE_NAMES = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "claude-code", "antigravity")
-HARNESS_IDS = (*IMAGE_NAMES[:-2], "claude-bare", "claude-normal", "antigravity")  # the two modes of Claude Code share an image
+IMAGE_NAMES = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "claude-code", "antigravity",
+               "grok-build")
+HARNESS_IDS = (*IMAGE_NAMES[:-3], "claude-bare", "claude-normal", *IMAGE_NAMES[-2:])  # the two modes of Claude Code share an image
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent", "vibe": "mistral-vibe"}
 OFFLINE_RELEASES = {
     "codex": ("0.179.0", "codex-x86_64-unknown-linux-musl.tar.gz",
@@ -51,6 +52,8 @@ OFFLINE_RELEASES = {
                     "b117921a1b74f2c6a3f97325ec3ca185cdc0180ab8d83eeba8441947632f831f"),
     "antigravity": ("1.6.2", "antigravity-cli-linux-x64-1.6.2.tar.gz",
                     "5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a"),
+    "grok-build": ("2.0.25", "agent-host-2.0.25-linux-x86_64",
+                   "beab55874d800d0c12946f349f2508e83c64cf4773c03f377611dafcf30e6f6f"),
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 CHAT_CONTEXT = 262144  # one declared context for every client (ADR-0012)
@@ -348,30 +351,31 @@ class DockerfileSecurityTests(unittest.TestCase):
     def test_chat_wrappers_share_one_context_without_automatic_summaries(self):
         """A context that differs by client, or a hidden summary request, would skew a comparison."""
         files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
-                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh"}
+                 "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh", "grok-build": "run.sh"}
         text = {hid: (HARNESSES_DIR / hid / name).read_text(encoding="utf-8") for hid, name in files.items()}
         pattern = {"pi": r'"contextWindow": (\d+)', "hermes": r'"context_length": (\d+)',
                    "opencode": r'"limit": \{"context": (\d+)', "goose": r"GOOSE_CONTEXT_LIMIT=(\d+)",
                    "deepseek": r"contextWindow: (\d+)", "vibe": r"max_context_length = (\d+)",
-                   "cline": r'"contextWindow": (\d+)'}
+                   "cline": r'"contextWindow": (\d+)', "grok-build": r"context_window = (\d+)"}
         declared = {hid: re.findall(rx, text[hid]) for hid, rx in pattern.items()}
         self.assertEqual(declared, dict.fromkeys(files, [str(CHAT_CONTEXT)]))
         for hid, off in (("pi", '{"compaction":{"enabled":false}}'), ("hermes", '"compression": {"enabled": False}'),
                          ("opencode", '"compaction": {"auto": false, "background": false}'),
                          ("goose", "GOOSE_AUTO_COMPACT_THRESHOLD=0"), ("deepseek", "auto: false"),
                          ("vibe", "auto_compact_threshold = 198144"),  # cannot be off; leaves room for 64,000
-                         ("cline", '"compactionStrategy": "off"')):
+                         ("cline", '"compactionStrategy": "off"'), ("grok-build", "auto_compact_threshold_percent = 100")):
             self.assertIn(off, text[hid], hid)
 
     def test_chat_wrappers_share_one_output_limit(self):
         """ADR-0005: one per-call output ceiling for every Chat client; Cline is the control."""
         files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
                  "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh",
-                 "qwen-code": "settings.json"}
+                 "qwen-code": "settings.json", "grok-build": "run.sh"}
         pattern = {"pi": r'"maxTokens": (\d+)', "hermes": r'"max_tokens": (\d+)',
                    "opencode": r'"output": (\d+)', "goose": r"GOOSE_MAX_TOKENS=(\d+)",
                    "deepseek": r"maxTokens: (\d+)", "vibe": r"agent_max_output_tokens = (\d+)",
-                   "cline": r'"maxTokens": (\d+)', "qwen-code": r'"max_tokens": (\d+)'}
+                   "cline": r'"maxTokens": (\d+)', "qwen-code": r'"max_tokens": (\d+)',
+                   "grok-build": r"max_completion_tokens = (\d+)"}
         for hid, rx in pattern.items():
             text = (HARNESSES_DIR / hid / files[hid]).read_text(encoding="utf-8")
             with self.subTest(harness=hid):
@@ -702,6 +706,51 @@ class DockerfileSecurityTests(unittest.TestCase):
                                      env={"PATH": os.environ["PATH"], "OPENAI_BASE_URL": "http://10.0.0.5:8080/v1",
                                           "OPENAI_API_KEY": TEST_KEY})
             self.assertNotEqual(refused.returncode, 0)
+
+    def test_grok_build_pins_unpacking_and_wrapper(self):
+        """ADR-0011: pins owned by root, a runtime checked against the vendor's list, and a configuration without the key."""
+        directory = HARNESSES_DIR / "grok-build"
+        image = (directory / "Dockerfile").read_text()
+        for part in ("sha256sum --quiet -c SHA256SUMS", "setpriv --reuid=10001 --regid=10001 --clear-groups grok agent-host --help",
+                     "chown -R root:root /opt/grok-runtime", "chmod 0444 /etc/grok/requirements.toml", "UV_THREADPOOL_SIZE=1"):
+            self.assertIn(part, image)
+        pins = tomllib.loads((directory / "requirements.toml").read_text())
+        self.assertEqual((pins.pop("fail_closed"), pins.pop("allow_hosted_models")), (True, False))
+        self.assertEqual((pins["sandbox"].pop("profile"), pins["harness"].pop("disable_workspace_teleport")), ("off", True))
+        compat = pins.pop("compat")
+        self.assertEqual({k: set(v) for k, v in compat.items()}, {
+            "cursor": {"agents", "hooks", "mcps", "rules", "skills"}, "claude": {"agents", "hooks", "mcps", "rules", "skills"},
+            "codex": {"hooks", "skills"}})
+        self.assertLessEqual({"telemetry", "remote_fetch", "managed_config", "cloud_agents", "codebase_indexing", "web_fetch",
+                              "writeback", "cursor_hook_entries", "cursor_project_policy"}, set(pins["features"]))
+        self.assertLessEqual({"cli", "telemetry", "diagnostics", "subagents", "session"}, set(pins))
+        self.assertEqual({value for table in (*pins.values(), *compat.values()) for value in table.values()}, {False})
+        self.assertNotIn("--trust", registry.HARNESS_TASK_ARGS["grok-build"])  # it lets the hooks of a repository in
+        script = (directory / "run.sh").read_text()
+        self.assertNotIn("--trust", script.replace("# Never pass --trust:", ""))
+        with tempfile.TemporaryDirectory() as tmp:
+            stub, copy, home = Path(tmp, "stub-launcher"), Path(tmp, "run.sh"), Path(tmp, "home")
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$HOME" "$@"\n')
+            stub.chmod(0o755)
+            copy.write_text(script.replace("/tmp/sandbox-home", str(home))
+                            .replace("exec python3 -B /opt/sandbox/harnesses/launcher.py", f"exec {stub}"))
+
+            def launch(url):
+                return subprocess.run(["sh", str(copy), *registry.HARNESS_TASK_ARGS["grok-build"]], capture_output=True, text=True,
+                                      timeout=10, env={"PATH": os.environ["PATH"], "OPENAI_BASE_URL": url, "OPENAI_API_KEY": TEST_KEY})
+            self.assertEqual(launch("http://10.0.0.5:8080/v1/").stdout.splitlines(), [
+                str(home), "--harness", "grok-build", "--binary", "/usr/local/bin/grok", "--workspace", "/workspace", "--",
+                "-p", registry.DEFAULT_TASK_PROMPT, "-m", "coder", "--always-approve"])
+            text = (home / ".grok/config.toml").read_text()
+            self.assertNotIn(TEST_KEY, text)
+            self.assertEqual(tomllib.loads(text), {
+                "models": {"default": "coder"}, "session": {"auto_compact_threshold_percent": 100},
+                "model": {"coder": {"model": "coder", "base_url": "http://10.0.0.5:8080/v1", "env_key": "OPENAI_API_KEY",
+                                    "api_backend": "chat_completions", "context_window": CHAT_CONTEXT,
+                                    "max_completion_tokens": CHAT_OUTPUT_LIMIT, "max_retries": 3}}})
+            for bad in ("", "file:///etc/passwd", "http://user:pass@10.0.0.5/v1", "http://10.0.0.5/v1\n[models]"):
+                with self.subTest(url=bad):
+                    self.assertEqual((launch(bad).returncode, launch(bad).stdout), (2, ""))
 
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.

@@ -1114,9 +1114,24 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
         self.assertEqual(clamped["limits"]["responses_default_max_tokens"], clamped["limits"]["max_tokens_cap"])
 
     def test_held_container_process_limits_stay_paired_and_common(self):
-        """L2 / M3.7: nproc=64 stays paired with --pids-limit 256 so runsc absorbs a burst without AS-090."""
-        self.assertEqual((docker_driver.HELD_NPROC_LIMIT, docker_driver.HELD_PIDS_LIMIT), (64, 256))
+        """ADR-0011: nproc=96 stays paired with --pids-limit 256 so runsc absorbs a burst without AS-090."""
+        self.assertEqual((docker_driver.HELD_NPROC_LIMIT, docker_driver.HELD_PIDS_LIMIT), (96, 256))
         self.assertGreaterEqual(docker_driver.HELD_PIDS_LIMIT, 2 * docker_driver.HELD_NPROC_LIMIT + 64)
+
+    def test_the_relay_route_has_room_and_time_for_a_second_call(self):
+        """ADR-0011: two calls in flight. The second one waits for the first reply, and each may take RESPONSE_S."""
+        from tools import m2_d1_spike as spike
+        profiles = json.loads((Path(__file__).resolve().parents[1] / "policy/profiles/profiles.json").read_text())
+        with (tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as resources, mock.patch.dict(os.environ, LOCAL_AI_API_KEY=""),
+              mock.patch.object(docker_driver, "_check_local_upstream_binding"),  # looks at the ports of this computer
+              mock.patch.object(docker_driver, "GatewayService") as service):
+            run = mock.Mock(owner=docker_driver.DockerOrchestrator(), profile_data=profiles["dev-strict"], control_dir=Path(tmp),
+                            run_id="r", cfg=docker_driver.RunConfig(
+                                task_id="t", data_class="internal", seccheck=True, upstream_model="qwen4", pi_socket=tmp + "/model.sock"))
+            docker_driver._SandboxRun._start_gateway(run, resources, None)
+        limits = service.call_args.kwargs["config"]["limits"]
+        self.assertEqual(limits["max_inflight_per_key"], 2)
+        self.assertGreater(limits["upstream_timeout_s"], 2 * spike.RESPONSE_S)
 
     def test_runs_that_start_together_get_different_networks(self):
         """Docker refuses a range that another run took after this one had looked. Any other failure ends the run."""

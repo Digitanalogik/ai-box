@@ -27,7 +27,7 @@ import urllib.parse
 
 BASE_IMAGE = "agent-sandbox/base:dev"
 HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code",
-               "claude-bare", "claude-normal", "antigravity")
+               "claude-bare", "claude-normal", "antigravity", "grok-build")
 # Claude Code is measured in two modes (ADR-0008). Each mode has an id of its own, so every result names it.
 # Both ids use one image, one wrapper directory and one binary.
 IMAGE_NAMES = {"claude-bare": "claude-code", "claude-normal": "claude-code"}
@@ -39,6 +39,11 @@ ANTIGRAVITY_TOOL_NAMES = (
     "read_file", "run_command", "manage_task", "update_steps", "send_message",
     "schedule", "invoke_subagent", "define_subagent", "manage_subagents",
     "write_file", "edit_file", "search_web", "run_workflow", "swarm", "ask_question",
+)
+GROK_BUILD_TOOL_NAMES = (
+    "Shell", "Glob", "CreateGoal", "UpdateGoal", "Grep", "Await", "Read", "Delete", "StrReplace", "Write", "EditNotebook",
+    "TodoWrite", "AskQuestion", "GetMcpTools", "ListMcpResources", "FetchMcpResource", "SwitchMode", "CallMcpTool",
+    "session_title",  # the only tool of the extra call that names the session
 )
 ENV_REQUIRED = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 ENV_DEFAULTS = {"OPENAI_MODEL": MODEL_ALIAS}
@@ -63,6 +68,7 @@ HARNESS_BINARIES = {
     "claude-bare": "/usr/local/bin/claude",
     "claude-normal": "/usr/local/bin/claude",
     "antigravity": "/usr/local/bin/agy",
+    "grok-build": "/usr/local/bin/grok",
 }
 DEFAULT_TASK_PROMPT = "Read /input/TASK.md and complete the task in /workspace."
 # "--setting-sources user" leaves out the settings, hooks, MCP servers and CLAUDE.md of the workspace. Such files can
@@ -93,13 +99,14 @@ HARNESS_TASK_ARGS = {
     "antigravity": ("--no-server", "--dangerously-skip-permissions", "--disable-slash-commands",
                     "--add-dir", "/input", "--settings", "/tmp/agy-config/settings.json",
                     "--model", "coder", "-p", DEFAULT_TASK_PROMPT),
+    "grok-build": ("-p", DEFAULT_TASK_PROMPT, "-m", "coder", "--always-approve"),
 }
 # The inference API each client speaks. The relay and the reports choose their
 # handling by this name, and results of different protocols stay apart.
 PROTOCOLS = ("chat", "responses", "messages", "gemini")
 HARNESS_PROTOCOLS = {"aimo": "chat", "hermes": "chat", "pi": "chat", "codex": "responses", "opencode": "chat", "goose": "chat",
                      "deepseek": "chat", "vibe": "chat", "cline": "chat", "qwen-code": "chat",
-                     "claude-bare": "messages", "claude-normal": "messages", "antigravity": "gemini"}
+                     "claude-bare": "messages", "claude-normal": "messages", "antigravity": "gemini", "grok-build": "chat"}
 
 
 def _static_env(image_name):

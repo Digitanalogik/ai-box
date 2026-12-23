@@ -17,7 +17,7 @@ import sys
 import urllib.parse
 
 HARNESS_IDS = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code",
-               "claude-code", "antigravity")
+               "claude-code", "antigravity", "grok-build")
 MODEL_ALIAS = "coder"
 DEFAULT_WORKSPACE = "/workspace"
 API_KEY_RX = re.compile(r"^sk-sbx-[A-Za-z0-9_\-]{20,}$")

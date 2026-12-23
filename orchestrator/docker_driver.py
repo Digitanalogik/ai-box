@@ -73,13 +73,12 @@ DEFAULT_IMAGE = "agent-sandbox/base:dev"
 DEFAULT_VERIFIER_IMAGE = "agent-sandbox/verifier:dev"
 PROBE_EXIT = 10  # as in images/verifier/verify.py
 DEFAULT_STATE_DIR = Path("out/sandbox-state")
-# L2 / M3.7: under runsc, --pids-limit counts the Sentry's host tasks (~27 at rest plus ~2 per
-# sandboxed process/thread), so RLIMIT_NPROC turns a fork burst into EAGAIN before the Sentry hits
-# its host pids cap or the 512 MiB memory ceiling. Codex 0.179 (Rust/Tokio) peaks at 30-37 guest
-# tasks on startup and hit EAGAIN at nproc=32; measured under runsc, nproc=64 with --pids-limit 256
-# stops a 100-child fork burst cleanly at 62 children (pids.peak=155) without AS-090 or OOM, while
-# keeping one equal limit across every benchmark harness.
-HELD_NPROC_LIMIT = 64
+# L2 / M3.7 / ADR-0011: under runsc, --pids-limit counts the Sentry's host tasks (~27 at rest plus ~2 per
+# sandboxed process/thread), so RLIMIT_NPROC turns a fork burst into EAGAIN before the Sentry hits its host
+# pids cap. Grok Build 2.0.25 runs 66 guest tasks, and at nproc=64 each of its shell commands waits 15 to 30 s.
+# Measured under runsc: at 96 a burst peaks at 224 of 256 host tasks and the sandbox lives on, at 128 it reaches
+# 256 and dies. The limit is the same for every benchmark harness.
+HELD_NPROC_LIMIT = 96
 HELD_PIDS_LIMIT = 256
 # Memory limit of the client's container, a setting of the run (ADR-0009). The verifier's own limit is fixed.
 DEFAULT_MEMORY_MIB, MIN_MEMORY_MIB, MAX_MEMORY_MIB = 512, 64, 65_536
@@ -1412,9 +1411,9 @@ class _SandboxRun:
                     or cfg.upstream_url or not cfg.seccheck or os.environ.get("LOCAL_AI_API_KEY")):
                 raise OrchestratorError("invalid private Pi route")
             gw_cfg["upstreams"]["local"]["pi_socket"] = cfg.pi_socket
-            gw_cfg["limits"]["max_inflight_per_key"] = 1
-            # The host relay checks the model and ends a reply after LONGEST_REPLY_S. Never cut one earlier here.
-            gw_cfg["limits"].update(RELAY_LIMITS, upstream_timeout_s=LONGEST_REPLY_S + 30)
+            # The host relay checks the model and ends a reply after LONGEST_REPLY_S. It takes one call at a time, so the second
+            # of the two calls in flight can wait as long for the first one. Never cut one earlier here.
+            gw_cfg["limits"].update(RELAY_LIMITS, upstream_timeout_s=2 * LONGEST_REPLY_S + 30)
         if cfg.data_class == "internal" or cfg.upstream_url is not None:
             route_up = gw_cfg["logical_models"]["coder"][cfg.data_class][0]
             _check_local_upstream_binding(gw_cfg["upstreams"][route_up]["base_url"])

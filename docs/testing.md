@@ -143,8 +143,8 @@ overridden.
    wire (`exec_command`, `write_stdin`, `request_user_input`; `tools=3` in
    `_responses_request_meta`) and proposed only `exec_command` across scripted S1+S5
    and live `qwen4:low` S1–S5 (`cdxp1`). Its Rust/Tokio startup tasks peak at 30–37
-   guest tasks and hit `EAGAIN` at `nproc=32`; the common held-container ceiling is now
-   `HELD_NPROC_LIMIT = 64` paired with `HELD_PIDS_LIMIT = 256` across all harnesses
+   guest tasks and hit `EAGAIN` at `nproc=32`. That raised the common held-container ceiling to
+   `nproc=64` (96 since ADR-0011), paired with `HELD_PIDS_LIMIT = 256` across all harnesses
    (`9/9` VM `make test-docker` pass, `pids.peak` 51–53 across Codex S1–S5). Check that
    automatic compaction never fires mid-task and that no workspace `AGENTS.md` or
    `.rules` file was loaded.
@@ -239,6 +239,39 @@ Repeat steps 1 to 3 before any live model run:
    [reviews/antigravity/live_controls.py](../reviews/antigravity/live_controls.py). Report bridged
    results separately from LB1 and keep `runtime_verified=false`.
 
+#### Grok Build on the Chat route (ADR-0011)
+
+Grok Build (`grok-build`, formerly Cursor CLI) is closed source and uses the same route as LB1's clients. It needs
+1024 MiB, and so does every other client in its series. Repeat steps 1 to 3 for every new version, before a live
+model is involved.
+
+1. **Record it.** [record_requests.py](../reviews/grok-build/record_requests.py) runs 17 checks in one VM, without a
+   model: what the client sends, whether a hostile repository or a vendor service gets anything, what it does when a
+   call is refused or cut, and how long it waits. Checks whose name contains `without` leave a protection out, to show
+   that the check before them can fail. The last two try to live with the old limits. If one of them reports a change,
+   ADR-0011 can perhaps be relaxed. Two checks hold a reply back for 290 s, so all of them take about eight minutes.
+
+   ```bash
+   python3 -B reviews/grok-build/record_requests.py TEMPLATE > out/bench/grok-requests.json
+   ```
+
+2. **Rehearse S1–S5** in the complete stack:
+
+   ```bash
+   python3 -B reviews/live-benchmark/rehearse.py run --series grk1 --pilot --rounds 1 --template TEMPLATE \
+       --harnesses grok-build --models qwen4:low --memory-mib 1024
+   ```
+
+3. **Run `make test-docker`** in a VM if the process limit or the image changed. It includes a burst of forks.
+4. **Run the live controls, then the pilot.** Both need the GPU. The controls are `secret`, `sensor`, `cut` and
+   `hostile`, as for Claude Code.
+
+   ```bash
+   python3 -B reviews/grok-build/live_controls.py TEMPLATE qwen4:low > out/bench/grok-controls.json
+   python3 -B tools/bench_series.py run --series grkp1 --pilot --rounds 1 --template TEMPLATE \
+       --harnesses grok-build --memory-mib 1024
+   ```
+
 #### Live series
 
 [bench_series.py](../tools/bench_series.py) runs the comparison under [ADR-0006](adr/0006-cold-cache-series.md). [ADR-0007](adr/0007-models-and-reasoning-levels.md) adds the models and thinking levels. It needs `AIZEN_API_KEY` on the host, a clean checkout and a stopped template VM with all images.
@@ -261,6 +294,7 @@ python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.jso
 ```
 
 - **Choosing runs.** `--models qwen4:low qwen38:low,medium` picks models and levels, `--harnesses`, `--scenarios` and `--rounds` the rest. `--memory-mib` sets the memory limit of every client's container ([ADR-0009](adr/0009-configurable-memory-limit.md)). An attempt counts only if the kernel enforced that limit. A task that the kernel ends at the limit counts as failed, with the reason `memory limit`. `plan` takes the same options and prints the order. A series keeps the plan it started with.
+- **Memory.** Radiance holds up to 23 GB of the workstation's main memory. With four run VMs next to it, 4 GB went to swap. Two are fine.
 - **GPU.** The series loads `qwen4` and `qwen38` in turn. It stops if it finds any other model in memory between tasks. Starting one during a task evicts the model in use, which invalidates that attempt.
 - **Own checkout.** The series reads the committed files again for every VM. An edit or commit in its checkout stops it. Let no other benchmark, rehearsal or heavy job run meanwhile, since it would slow the clients down.
 - **Stopping.** Press Ctrl+C. The series deletes its VM, `ab-bench-SERIES`, and the same command resumes after the last finished task. If the tool itself was killed, the VM stays. The next start then refuses and prints the command that deletes it. No tool here deletes a VM that it did not create.

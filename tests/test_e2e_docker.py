@@ -325,10 +325,11 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
     def test_fork_burst_gets_eagain_and_sandbox_survives(self):
         # L2 / M3.7: a burst past HELD_NPROC_LIMIT from the harness exec must hit RLIMIT_NPROC (EAGAIN),
         # not end the sandbox. Runs under runsc when SANDBOX_RUN_SECCHECK=1 (offline VM), else under runc.
+        # The children become `sleep`: 94 copies of Python need 650 MiB and meet the memory limit first (ADR-0011).
         burst_n = docker_driver.HELD_NPROC_LIMIT + 32
         burst = ("import errno, os, signal\nkids = []\n"
                  f"try:\n    for _ in range({burst_n}):\n        pid = os.fork()\n"
-                 "        if pid == 0:\n            signal.pause()\n        kids.append(pid)\n"
+                 "        if pid == 0:\n            os.execvp('sleep', ['sleep', '60'])\n        kids.append(pid)\n"
                  "    code = 3\nexcept OSError as e:\n    code = 0 if e.errno == errno.EAGAIN else 2\n"
                  "for pid in kids:\n    os.kill(pid, signal.SIGKILL)\n    os.waitpid(pid, 0)\n"
                  "print('forked', len(kids), 'code', code, flush=True)\nraise SystemExit(code)")

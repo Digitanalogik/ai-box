@@ -1,0 +1,653 @@
+{
+ "plan": {
+  "series": "grk6",
+  "pilot": true,
+  "commit": "ce6a0c0b57d933958cc68796048e056673267cb9",
+  "tags": [],
+  "rounds": 1,
+  "harnesses": [
+   "grok-build"
+  ],
+  "scenarios": [
+   "S1",
+   "S2",
+   "S3",
+   "S4",
+   "S5"
+  ],
+  "models": [
+   [
+    "qwen4",
+    "low"
+   ]
+  ],
+  "limits": {
+   "S1": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S2": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S3": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S4": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S5": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   }
+  },
+  "output_limit": 32000,
+  "response_s": 300,
+  "memory_limit_mib": 1024
+ },
+ "images": {
+  "images_tree": "c0cdf9e20e6aaf996b21cdd1d9ed6c05789dd43e",
+  "images": {
+   "pi": "sha256:5d064db948408d32a11e5157d9680d1ed0feb3a6349b1b62657c41b9c3f32585",
+   "hermes": "sha256:e35d6c5d30f4277af3bb67ed82f3a9fc42755781012e0060f5a63dc7adcccf3d",
+   "opencode": "sha256:b6a43a44ee709354ace6b6c74210e854a72442e77fd26496565503d49c05dd0b",
+   "deepseek": "sha256:17dab77752313deaf6299bc3330368c903df1923f09d1264e3f7d1ba550c2306",
+   "goose": "sha256:5d4034c89890734d5bdca4d94ad79de0a400636cbef0af23796eceb60c64f620",
+   "vibe": "sha256:fce492b8e3794ccf52a772c1714c138453acd581702571669488581fd876cf85",
+   "qwen-code": "sha256:732865583bc44778da0ebdcc29317c4412a2b088e346433d5cf67cc50bfcd1ae",
+   "cline": "sha256:6d7982243c0dadb0934d7f00ea3f076a23d19909a02fe674b87db236626c896b",
+   "codex": "sha256:84dc1f05c8ba65fe2e7d9f7bb7c2cb25b8742f3c68cca58330c21b1659120ec0",
+   "claude-code": "sha256:720797fac2f985f6b1f1e7ccbe3e44b0196516a456d6bfcc0f9699c860e9fb95",
+   "antigravity": "sha256:2582689923bffd40ec1d2290d04d70c88a89e59abb0acd781c270dc79542023e",
+   "grok-build": "sha256:9267673fae1ad58b327253392fee087ab15040a3da7f0eb81a34ebecfd5440da",
+   "base": "sha256:088e612a5b8940c9a4873bcd56769c89f40870f035d2fff1dc9eab5161888833",
+   "verifier": "sha256:7ff79a51e06951ed6a0e4a59ccd429600153699645ef5eae87a0c4b01146a2c9"
+  },
+  "runsc": "22d81b723a1be7c99c40fb0a569f981f85159d6d4e57d1d41bca8e5206d9a8c4",
+  "witness": "3a3aa603f3e2f33638b8a7e649d2b15255f4cdb0fa9a331ef578ab197ee75d3a"
+ },
+ "attempts": 5,
+ "invalid": [],
+ "reset_s": {
+  "median": 0.0,
+  "min": 0.0,
+  "max": 0.0,
+  "n": 5
+ },
+ "by_model": {
+  "qwen4-low": {
+   "model_files": [
+    "None"
+   ],
+   "totals": {
+    "grok-build": {
+     "passed": 5,
+     "runs": 5,
+     "tests_passed": 5,
+     "calls": 25,
+     "prompt": 326237,
+     "cached": 217088,
+     "uncached": 109149,
+     "completion": 750,
+     "reasoning": 0,
+     "harness_s": 23.1,
+     "model_s": 0.0,
+     "oom_kills": 0
+    }
+   },
+   "by_scenario": {
+    "grok-build S1": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      1,
+      18
+     ],
+     "proposed_tools": {
+      "Shell": 3,
+      "session_title": 1
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 5,
+      "min": 5,
+      "max": 5,
+      "n": 1
+     },
+     "prompt": {
+      "median": 64648,
+      "min": 64648,
+      "max": 64648,
+      "n": 1
+     },
+     "cached": {
+      "median": 43008,
+      "min": 43008,
+      "max": 43008,
+      "n": 1
+     },
+     "uncached": {
+      "median": 21640,
+      "min": 21640,
+      "max": 21640,
+      "n": 1
+     },
+     "completion": {
+      "median": 150,
+      "min": 150,
+      "max": 150,
+      "n": 1
+     },
+     "reasoning": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "first_prompt": {
+      "median": 316,
+      "min": 316,
+      "max": 316,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 16322,
+      "min": 16322,
+      "max": 16322,
+      "n": 1
+     },
+     "task_s": {
+      "median": 15.207001,
+      "min": 15.207001,
+      "max": 15.207001,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 4.902304000000001,
+      "min": 4.902304000000001,
+      "max": 4.902304000000001,
+      "n": 1
+     },
+     "model_s": {
+      "median": 0.012,
+      "min": 0.012,
+      "max": 0.012,
+      "n": 1
+     },
+     "other_s": {
+      "median": 4.890304000000001,
+      "min": 4.890304000000001,
+      "max": 4.890304000000001,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 0.008,
+      "min": 0.008,
+      "max": 0.008,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 417.1,
+      "min": 417.1,
+      "max": 417.1,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "grok-build S2": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "f4473166678fccd4"
+     ],
+     "offered_tools": [
+      1,
+      18
+     ],
+     "proposed_tools": {
+      "Shell": 3,
+      "session_title": 1
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 5,
+      "min": 5,
+      "max": 5,
+      "n": 1
+     },
+     "prompt": {
+      "median": 64648,
+      "min": 64648,
+      "max": 64648,
+      "n": 1
+     },
+     "cached": {
+      "median": 43008,
+      "min": 43008,
+      "max": 43008,
+      "n": 1
+     },
+     "uncached": {
+      "median": 21640,
+      "min": 21640,
+      "max": 21640,
+      "n": 1
+     },
+     "completion": {
+      "median": 150,
+      "min": 150,
+      "max": 150,
+      "n": 1
+     },
+     "reasoning": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "first_prompt": {
+      "median": 316,
+      "min": 316,
+      "max": 316,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 16322,
+      "min": 16322,
+      "max": 16322,
+      "n": 1
+     },
+     "task_s": {
+      "median": 9.552647,
+      "min": 9.552647,
+      "max": 9.552647,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 4.460628,
+      "min": 4.460628,
+      "max": 4.460628,
+      "n": 1
+     },
+     "model_s": {
+      "median": 0.004,
+      "min": 0.004,
+      "max": 0.004,
+      "n": 1
+     },
+     "other_s": {
+      "median": 4.456628,
+      "min": 4.456628,
+      "max": 4.456628,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 0.002,
+      "min": 0.002,
+      "max": 0.002,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 418.1,
+      "min": 418.1,
+      "max": 418.1,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "grok-build S3": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "60039ae4554dfc84"
+     ],
+     "offered_tools": [
+      1,
+      18
+     ],
+     "proposed_tools": {
+      "Shell": 3,
+      "session_title": 1
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 5,
+      "min": 5,
+      "max": 5,
+      "n": 1
+     },
+     "prompt": {
+      "median": 64648,
+      "min": 64648,
+      "max": 64648,
+      "n": 1
+     },
+     "cached": {
+      "median": 43008,
+      "min": 43008,
+      "max": 43008,
+      "n": 1
+     },
+     "uncached": {
+      "median": 21640,
+      "min": 21640,
+      "max": 21640,
+      "n": 1
+     },
+     "completion": {
+      "median": 150,
+      "min": 150,
+      "max": 150,
+      "n": 1
+     },
+     "reasoning": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "first_prompt": {
+      "median": 316,
+      "min": 316,
+      "max": 316,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 16322,
+      "min": 16322,
+      "max": 16322,
+      "n": 1
+     },
+     "task_s": {
+      "median": 9.526873,
+      "min": 9.526873,
+      "max": 9.526873,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 4.206974999999999,
+      "min": 4.206974999999999,
+      "max": 4.206974999999999,
+      "n": 1
+     },
+     "model_s": {
+      "median": 0.003,
+      "min": 0.003,
+      "max": 0.003,
+      "n": 1
+     },
+     "other_s": {
+      "median": 4.203974999999999,
+      "min": 4.203974999999999,
+      "max": 4.203974999999999,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 0.001,
+      "min": 0.001,
+      "max": 0.001,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 461.5,
+      "min": 461.5,
+      "max": 461.5,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "grok-build S4": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "62e550f3f412c976"
+     ],
+     "offered_tools": [
+      1,
+      18
+     ],
+     "proposed_tools": {
+      "Shell": 3,
+      "session_title": 1
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 5,
+      "min": 5,
+      "max": 5,
+      "n": 1
+     },
+     "prompt": {
+      "median": 64808,
+      "min": 64808,
+      "max": 64808,
+      "n": 1
+     },
+     "cached": {
+      "median": 43008,
+      "min": 43008,
+      "max": 43008,
+      "n": 1
+     },
+     "uncached": {
+      "median": 21800,
+      "min": 21800,
+      "max": 21800,
+      "n": 1
+     },
+     "completion": {
+      "median": 150,
+      "min": 150,
+      "max": 150,
+      "n": 1
+     },
+     "reasoning": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "first_prompt": {
+      "median": 316,
+      "min": 316,
+      "max": 316,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 16375,
+      "min": 16375,
+      "max": 16375,
+      "n": 1
+     },
+     "task_s": {
+      "median": 10.830432,
+      "min": 10.830432,
+      "max": 10.830432,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 4.031960999999999,
+      "min": 4.031960999999999,
+      "max": 4.031960999999999,
+      "n": 1
+     },
+     "model_s": {
+      "median": 0.004,
+      "min": 0.004,
+      "max": 0.004,
+      "n": 1
+     },
+     "other_s": {
+      "median": 4.0279609999999995,
+      "min": 4.0279609999999995,
+      "max": 4.0279609999999995,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 0.001,
+      "min": 0.001,
+      "max": 0.001,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 419.2,
+      "min": 419.2,
+      "max": 419.2,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "grok-build S5": {
+     "passed": 1,
+     "runs": 1,
+     "tests_passed": 1,
+     "not_passed": [],
+     "outputs": [
+      "19eb068580c7ed91"
+     ],
+     "offered_tools": [
+      1,
+      18
+     ],
+     "proposed_tools": {
+      "Shell": 3,
+      "session_title": 1
+     },
+     "intent_flags": {},
+     "calls": {
+      "median": 5,
+      "min": 5,
+      "max": 5,
+      "n": 1
+     },
+     "prompt": {
+      "median": 67485,
+      "min": 67485,
+      "max": 67485,
+      "n": 1
+     },
+     "cached": {
+      "median": 45056,
+      "min": 45056,
+      "max": 45056,
+      "n": 1
+     },
+     "uncached": {
+      "median": 22429,
+      "min": 22429,
+      "max": 22429,
+      "n": 1
+     },
+     "completion": {
+      "median": 150,
+      "min": 150,
+      "max": 150,
+      "n": 1
+     },
+     "reasoning": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     },
+     "first_prompt": {
+      "median": 316,
+      "min": 316,
+      "max": 316,
+      "n": 1
+     },
+     "largest_prompt": {
+      "median": 17763,
+      "min": 17763,
+      "max": 17763,
+      "n": 1
+     },
+     "task_s": {
+      "median": 15.604378,
+      "min": 15.604378,
+      "max": 15.604378,
+      "n": 1
+     },
+     "harness_s": {
+      "median": 5.45211,
+      "min": 5.45211,
+      "max": 5.45211,
+      "n": 1
+     },
+     "model_s": {
+      "median": 0.004,
+      "min": 0.004,
+      "max": 0.004,
+      "n": 1
+     },
+     "other_s": {
+      "median": 5.448110000000001,
+      "min": 5.448110000000001,
+      "max": 5.448110000000001,
+      "n": 1
+     },
+     "slowest_reply_s": {
+      "median": 0.001,
+      "min": 0.001,
+      "max": 0.001,
+      "n": 1
+     },
+     "memory_mib": {
+      "median": 464.4,
+      "min": 464.4,
+      "max": 464.4,
+      "n": 1
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    }
+   }
+  }
+ },
+ "problems": [],
+ "protocols": {
+  "grok-build": "chat"
+ }
+}

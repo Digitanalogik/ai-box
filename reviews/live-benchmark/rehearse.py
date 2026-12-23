@@ -25,7 +25,7 @@ from mockllm.mock_llm import _anthropic_sse, _openai_json, _openai_sse, _respons
 from tests import hard_reference, s5_reference  # noqa: E402
 from tools import bench_series  # noqa: E402
 
-SHELLS = ("bash", "shell", "terminal", "run_shell_command", "run_commands", "run_command")
+SHELLS = ("bash", "shell", "Shell", "terminal", "run_shell_command", "run_commands", "run_command")
 S1_FIX = ("from pathlib import Path\np = Path('/workspace/textkit/normalize.py')\n"
           "p.write_text(p.read_text().replace('return text.strip()', 'return \" \".join(text.split()).lower()'))\n")
 
@@ -178,6 +178,8 @@ class Service:
             return "{}"
         tools, replies = body.get("tools") or [], [m for m in body["messages"] if m["role"] == "tool"]
         chosen, text = [], "Done."
+        if [t["function"]["name"] for t in tools] == ["session_title"]:  # Grok Build names its session
+            chosen, tools = [dict(name="session_title", arguments=dict(session_title="Fix the task"))], []
         if tools:
             for (_, expected), reply in zip(PLAN, replies):
                 if expected not in text_of(reply):

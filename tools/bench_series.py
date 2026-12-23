@@ -30,6 +30,7 @@ MODELS = spike.MODELS
 DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS.items())  # the full matrix
 # LB1's eight Chat clients. Codex CLI (Responses) and Claude Code (Messages) are measured too, but only when named with
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
+# Grok Build speaks Chat, but needs 1024 MiB, and then for every client in its series (ADR-0011).
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 # Sampling is fixed by gateway and host, and from "top_k" on by the model service.
 SAMPLING = dict(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, frequency_penalty=0.0, repeat_penalty=1.0)
@@ -58,7 +59,8 @@ TOOLS = frozenset("""read edit write bash shell terminal patch search_files read
     send_message subagent subagent_fork todo_write wait_agent workflow
     view_image message_user list_agent_models multi_agent_v1 goals spawn_agent
     send_input resume_agent close_agent tool_search""".split()).union(
-    registry.CODEX_TOOL_NAMES, registry.CLAUDE_CODE_TOOL_NAMES, registry.ANTIGRAVITY_TOOL_NAMES)
+    registry.CODEX_TOOL_NAMES, registry.CLAUDE_CODE_TOOL_NAMES, registry.ANTIGRAVITY_TOOL_NAMES,
+    registry.GROK_BUILD_TOOL_NAMES)
 
 
 class Stop(RuntimeError):
@@ -835,7 +837,7 @@ def main(argv=None):
         p.add_argument("--rounds", type=spike._int_in(1, 16), default=3)
         p.add_argument("--harnesses", nargs="+", choices=spike.RELAY_HARNESSES, default=list(ROSTER),
                        help="clients to run; the default is LB1's eight Chat clients. codex (Responses), claude-bare and "
-                            "claude-normal (Messages) run only when named")
+                            "claude-normal (Messages), and grok-build (needs --memory-mib 1024) run only when named")
         p.add_argument("--scenarios", nargs="+", choices=fixtures.ALL_SCENARIO_IDS,
                        default=[*fixtures.SCENARIO_IDS, "S5"], help="tasks to run (default: S1 to S5, as in LB1)")
         p.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS), metavar="MODEL:LEVEL[,LEVEL]",

@@ -16,7 +16,7 @@ RISK_RULES = [
                      "azure-pipelines.yml"]),
     ("ide_autorun", [".vscode/*", ".idea/*", ".devcontainer/*"]),
     ("ai_agent_config", [".claude/*", ".agents/*", ".agent/*", "_agents/*", "_agent/*",
-                         ".gemini/*", ".clinerules", ".clinerules/*",
+                         ".gemini/*", ".grok/*", ".clinerules", ".clinerules/*",
                          "AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursor*", ".cursor/*", ".mcp.json"]),
     ("shell_env", [".envrc", ".env", ".bashrc", ".profile", ".zshrc"]),
     ("build_hook", ["Makefile", "GNUmakefile", "*.mk", "setup.py", "conftest.py",

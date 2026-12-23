@@ -235,7 +235,7 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 
 # Harnesses the host relay may run. Each needs its wrapper image in the run VM.
 RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex",
-                   "claude-bare", "claude-normal", "antigravity")
+                   "claude-bare", "claude-normal", "antigravity", "grok-build")
 # Per-task limits of the standard series. A larger task raises them on the command line, and
 # the host ledger records the values used. The budget reserves one token per request byte.
 BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
@@ -247,7 +247,7 @@ RESPONSE_S = LONGEST_REPLY_S  # longest single reply; the gateway waits a little
 
 def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S, model="qwen4", memory=DEFAULT_MEMORY_MIB):
     """Private, one-run gateway endpoint. Stdout carries only framed requests."""
-    import threading
+    import select, threading
     from http.server import BaseHTTPRequestHandler
     from benchmark.runner import BenchmarkConfig, run_benchmark
     from gateway.server import publish_unix_server
@@ -272,6 +272,8 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
                 return self.send_error(400)
             prefix = f"{self.headers['X-Task-ID']} {self.headers['X-Request-ID']} {size}\n"
             with lock:
+                if select.select([self.connection], [], [], 0)[0]:
+                    return  # the gateway closed this call while it waited, as it does after a stop (ADR-0011)
                 sys.stdout.buffer.write(prefix.encode() + body)
                 sys.stdout.buffer.flush()
                 kind = sys.stdin.buffer.readline(8)

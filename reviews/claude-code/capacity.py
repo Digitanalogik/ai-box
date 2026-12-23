@@ -2,6 +2,7 @@
 
   python3 -B reviews/claude-code/capacity.py TEMPLATE claude-normal 1 2 5 10 > FILE                    scripted, no GPU
   python3 -B reviews/claude-code/capacity.py TEMPLATE claude-normal 1 5 10 --live qwen4:low > FILE     needs the GPU
+  python3 -B reviews/claude-code/capacity.py TEMPLATE grok-build 1 2 5 --memory-mib 1024 > FILE        a larger limit
 
 Starts one VM with 16 CPUs and 24 GiB and runs N complete sessions in it at the same time. Each has its own relay,
 gateway, sensor, gVisor sandbox and verifier. Scripted sessions run S1 and stretch the last reply, so that all N are up
@@ -16,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tools import bench_series as series  # noqa: E402
+from tools import bench_series as series, m2_d1_spike as spike  # noqa: E402
 
 VM, SLOW_S = "ab-bench-capacity", 12
 SIZE = {"limits.cpu": "16", "limits.memory": "24GiB"}
@@ -26,7 +27,7 @@ from unittest import mock
 sys.path[:0] = [".", "reviews/live-benchmark"]
 import rehearse
 from tools import bench_series as series, m2_d1_spike as spike
-vm, run_id, harness, scenario, model, level, live = sys.argv[1:]
+vm, run_id, harness, scenario, model, level, live, memory = sys.argv[1:]
 scripted = mock.patch("http.client.HTTPConnection", rehearse.Service) if live == "no" else contextlib.nullcontext()
 with scripted:
     if live == "no":
@@ -34,7 +35,7 @@ with scripted:
         series.cold_load(model, "")
     limits = series.LIMITS[scenario]
     try:
-        ledger = spike.run_pi(run_id, False, vm, harness, limits["budget"], limits["max_calls"], limits["timeout"], (scenario,), model, level)
+        ledger = spike.run_pi(run_id, False, vm, harness, limits["budget"], limits["max_calls"], limits["timeout"], (scenario,), model, level, int(memory))
     except spike.SessionAborted as exc:
         ledger = exc.ledger
 rows = ledger["requests"]
@@ -70,7 +71,7 @@ print(json.dumps(dict(together=max(r[1] for r in rows), vm_idle_mib=mib(idle), v
 """
 
 
-def measure(harness, count, live, name):
+def measure(harness, count, live, name, memory):
     model, level = (live or "qwen4:low").split(":")
     scenario = "S5" if live else "S1"
     if live:
@@ -80,7 +81,7 @@ def measure(harness, count, live, name):
 
     def session(index):
         run_id = f"cap{name}-{index}"
-        done = subprocess.run([sys.executable, "-B", "-c", SESSION, VM, run_id, harness, scenario, model, level, "yes" if live else "no"],
+        done = subprocess.run([sys.executable, "-B", "-c", SESSION, VM, run_id, harness, scenario, model, level, "yes" if live else "no", str(memory)],
                               cwd=ROOT, env=env, capture_output=True, text=True)
         if done.returncode:
             return dict(matched=False, error=done.stderr[-200:], calls=0, tokens=[], model_s=0, ttft_ms=[]), None
@@ -109,15 +110,16 @@ def main():
     parser.add_argument("harness")
     parser.add_argument("sessions", type=int, nargs="+")
     parser.add_argument("--live", metavar="MODEL:LEVEL")
+    parser.add_argument("--memory-mib", type=int, default=spike.DEFAULT_MEMORY_MIB, help="limit of each client (default: %(default)s)")
     args = parser.parse_args()
     big, out = f"{args.template}-big", []
     settings = [part for item in SIZE.items() for part in ("-c", "=".join(item))]
     with series.copied(args.template, big, *settings), series.run_vm(big, VM, args.harness):
-        measure(args.harness, 1, None, "warm")  # the first session also loads files that later ones find in memory
+        measure(args.harness, 1, None, "warm", args.memory_mib)  # the first session also loads files that later ones find in memory
         for count in args.sessions:
-            out.append(measure(args.harness, count, args.live, str(count)))
+            out.append(measure(args.harness, count, args.live, str(count), args.memory_mib))
             print(json.dumps(out[-1]), file=sys.stderr, flush=True)
-    print(json.dumps(dict(harness=args.harness, live=args.live, vm=SIZE, runs=out), indent=1))
+    print(json.dumps(dict(harness=args.harness, live=args.live, memory_limit_mib=args.memory_mib, vm=SIZE, runs=out), indent=1))
 
 
 if __name__ == "__main__":

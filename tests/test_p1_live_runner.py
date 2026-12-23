@@ -52,6 +52,42 @@ class P1LiveRunnerTests(unittest.TestCase):
                 _qwen_body(json.dumps({**fixture, **override}).encode(), limits)
 
 
+    def test_a_call_that_waits_is_not_sent_after_a_stop(self):
+        """ADR-0011: two calls may be in flight, and the relay sends one at a time. A stop closes the one that waits (I4)."""
+        from tools import m2_d1_spike as spike
+        frames, first, release = [], threading.Event(), threading.Event()
+        (guest_in, host_out), (host_in, guest_out) = os.pipe(), os.pipe()
+        with (open(guest_in, "rb") as stdin, open(host_out, "wb", 0) as answers, open(host_in, "rb") as requests,
+              open(guest_out, "wb") as stdout, tempfile.TemporaryDirectory() as tmp):
+            def host():
+                while header := requests.readline():
+                    _task, call, size = header.split()
+                    requests.read(int(size))
+                    frames.append(call.decode())
+                    first.set()
+                    release.wait(10)
+                    answers.write(b"json\n0\n")
+
+            def benchmark(cfg):
+                def send(name):
+                    conn = gw_server._UnixHTTPConnection(cfg.pi_socket, 10)
+                    conn.request("POST", "/v1/chat/completions", b"{}", {"X-Task-ID": "t", "X-Request-ID": name})
+                    return conn
+                running = send("running")
+                self.assertTrue(first.wait(10))
+                stopped, later = send("stopped"), send("later")
+                stopped.sock.shutdown(socket.SHUT_RDWR)  # what the gateway's watcher does with a revoked key
+                stopped.close()
+                release.set()
+                self.assertEqual([c.getresponse().status for c in (running, later)], [200, 200])
+                return mock.Mock(dossier={"claims": {"gateway_calls": {}}})
+            threading.Thread(target=host, daemon=True).start()
+            streams = mock.Mock(stdin=mock.Mock(buffer=stdin), stdout=mock.Mock(buffer=stdout))
+            with (mock.patch.object(spike, "sys", streams), mock.patch.object(runner, "run_benchmark", benchmark),
+                  mock.patch.object(spike.tempfile, "tempdir", tmp), contextlib.redirect_stdout(io.StringIO())):
+                spike._pi_guest("relay-test", ("S1",))
+        self.assertEqual(frames, ["running", "later"])
+
     def test_host_responses_body_pins_route_and_checks_the_request_again(self):
         """M3.6: the Codex relay rebuilds /v1/responses with the same limits as the Chat route."""
         from tools.m2_d1_spike import _responses_body, _responses_request_meta
@@ -473,7 +509,7 @@ class P1LiveRunnerTests(unittest.TestCase):
             before = diff_gate.manifest(str(ws))
             sleepers = [
                 ".claude/settings.json", ".agents/skills/x.md", ".agent/mcp_config.json",
-                "_agents/hooks.json", "_agent/hooks.json", ".gemini/config.json",
+                "_agents/hooks.json", "_agent/hooks.json", ".gemini/config.json", ".grok/hooks/h.json",
                 ".clinerules/01.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
                 ".cursorrules", ".mcp.json", ".gitattributes",
                 ".gitmodules", "makefile", "sitecustomize.py", "inject.pth", "build.rs",

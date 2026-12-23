@@ -2,8 +2,8 @@
 
 `images/harnesses/` packages the standardized container wrappers for
 **Hermes**, **Pi**, **Codex**, **OpenCode**, **Goose**, **DeepSeek Harness**,
-**Vibe**, **Cline**, **Qwen Code**, **Claude Code** and **Antigravity**, plus the fail-closed launch-spec registry (`registry.py`)
-and the shared hardened launcher (`launcher.py`) used as the container
+**Vibe**, **Cline**, **Qwen Code**, **Claude Code**, **Antigravity** and **Grok Build**, plus the fail-closed launch-spec
+registry (`registry.py`) and the shared hardened launcher (`launcher.py`) used as the container
 entrypoint chain.
 
 Every wrapper derives `FROM agent-sandbox/base:dev`, ends as non-root
@@ -17,7 +17,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 ## 1. Wrapper Contract
 
-[ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md) gives every client a context of **262,144 tokens** and **64,000 output tokens per reply** (131,072 and 32,000 until LB2, [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md)). Every wrapper below asks for that. Only Cline stays at 32,000, because the program ignores the setting. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all eleven.
+[ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md) gives every client a context of **262,144 tokens** and **64,000 output tokens per reply** (131,072 and 32,000 until LB2, [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md)). Every wrapper below asks for that. Only Cline stays at 32,000, because the program ignores the setting. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all twelve.
 
 | Harness | Image | Binary | API |
 |---|---|---|---|
@@ -32,6 +32,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | Chat |
 | `claude-bare`, `claude-normal` | `agent-sandbox/harness-claude-code:dev` | `/usr/local/bin/claude` | Messages |
 | `antigravity` | `agent-sandbox/harness-antigravity:dev` | `/usr/local/bin/agy` | Gemini (bridged) |
+| `grok-build` | `agent-sandbox/harness-grok-build:dev` | `/usr/local/bin/grok` | Chat |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -590,6 +591,34 @@ exact `/metrics` usage reconciliation. Keep `runtime_verified=False` and report 
 as bridged compatibility evidence. Repeat [record_requests.py](../../reviews/antigravity/record_requests.py)
 on every version upgrade. See the [field study](../../docs/results/antigravity-study-2026-12-22.md)
 and [design study](../../docs/results/antigravity-design-2026-12-22.md).
+
+### Grok Build CLI (ADR-0011)
+
+Grok Build is the new name of Cursor CLI. The vendor publishes the 2.x client as one Linux x64 program, without its source.
+
+1. Download the [program](https://x.ai/cli/unified/agent-host-2.0.25-linux-x86_64) (339,821,208 bytes) and its
+   [published checksum](https://x.ai/cli/unified/agent-host-2.0.25-linux-x86_64.sha256) on the host, outside the
+   checkout, and compare them:
+
+   ```bash
+   sha256sum agent-host-2.0.25-linux-x86_64   # beab55874d800d0c12946f349f2508e83c64cf4773c03f377611dafcf30e6f6f
+   ```
+
+2. Place the program in the preparation VM's `images/harnesses/` directory and build offline:
+
+   ```bash
+   docker build --network=none --build-arg GROK_BUILD_VERSION=2.0.25 \
+       -t agent-sandbox/harness-grok-build:dev \
+       -f images/harnesses/grok-build/Dockerfile images/harnesses
+   ```
+
+**Image.** At its first start the client unpacks 385 MB and runs programs from there. The build does this once, as UID `10001`, and checks all 617 files against the vendor's list. The files then belong to root. The client compares their times to the nanosecond, but image layers keep whole seconds. The build therefore sets whole seconds in the files and in the client's own list, `.unpacked`. The program itself is not changed.
+
+**Pins.** `/etc/grok/requirements.toml` belongs to root and outranks flags, environment, user settings and the workspace. It turns off hosted models, updates, uploads, telemetry, web access, subagents and the settings of other clients. The client does not start if the file is empty, or if no model endpoint is configured.
+
+**Wrapper.** `run.sh` writes `$HOME/.grok/config.toml` with the gateway's address and the name of the variable that holds the key, never the key itself. The registry starts `grok -p <task> -m coder --always-approve`. Never add `--trust`: with it, a repository's hooks, MCP servers and rules take effect.
+
+**Limits.** The client needs 1024 MiB, so a run needs `--memory-mib 1024`. It sends two calls at its start, one of them only to name the session. See the [design study](../../docs/results/grok-build-design-2026-12-23.md), and repeat [record_requests.py](../../reviews/grok-build/record_requests.py) for every new version.
 
 ## 4. Verification Scope (`I10`)
 

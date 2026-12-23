@@ -1,0 +1,75 @@
+# Pins of the image, owned by root. They outrank flags, the environment, user settings and every file in the workspace.
+fail_closed = true
+allow_hosted_models = false
+
+[cli]
+auto_update = false
+
+[features]
+telemetry = false
+remote_fetch = false
+managed_config = false
+campaigns = false
+feedback = false
+daemon_feedback_drafts = false
+send_feedback_tool = false
+cloud_agents = false
+codebase_indexing = false
+title_refresh = false
+web_fetch = false
+writeback = false
+image_gen = false
+video_gen = false
+voice_mode = false
+shared_daemon = false
+cursor_hook_entries = false
+cursor_project_policy = false
+
+[telemetry]
+trace_upload = false
+otel_enabled = false
+
+[diagnostics]
+error_reporting = false
+
+[harness]
+disable_workspace_teleport = true
+
+[memory]
+enabled = false
+
+[memory_v2]
+enabled = false
+
+[subagents]
+enabled = false
+
+[workflows]
+enabled = false
+
+[relay]
+enabled = false
+
+[session]
+load_envrc = false
+
+[sandbox]
+profile = "off"
+
+[compat.cursor]
+agents = false
+hooks = false
+mcps = false
+rules = false
+skills = false
+
+[compat.claude]
+agents = false
+hooks = false
+mcps = false
+rules = false
+skills = false
+
+[compat.codex]
+hooks = false
+skills = false
