@@ -30,6 +30,7 @@ DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 OUTPUT_LIMIT = 32_000
+CONTEXT, CONTEXT_SLACK = 131_072, 8_192  # the window that every client declares, and what their own estimates may add
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
 # not run into them (ADR-0007). The budget counts every resent prompt.
 LIMITS = {**dict.fromkeys(fixtures.ALL_SCENARIO_IDS, dict(budget=2_000_000, max_calls=100, timeout=3600)),
@@ -405,6 +406,13 @@ def _recorded_limit(req, harness):
     return req[key]
 
 
+def _output_limit_ok(row, harness):
+    """The common limit, or less when the declared window has no room for it: Pi then asks for what is left."""
+    limit = _recorded_limit(row["req"], harness)
+    return limit == OUTPUT_LIMIT or (type(limit) is int and 0 < limit < OUTPUT_LIMIT
+                                     and row["tokens"][0] + OUTPUT_LIMIT + CONTEXT_SLACK > CONTEXT)
+
+
 def _other_client(gap, inflight):
     """Whether the model service counted more than this session's calls. A call that was cut off leaves one more request
     and its tokens in the counters."""
@@ -417,8 +425,8 @@ def _judge(cell):
     limits = (LIMITS if "model" in cell else PILOT_LIMITS)[cell["scenario"]]
     model, level = condition(cell)
     bad = []
-    if any((_recorded_limit(r["req"], cell["harness"]), r["req"]["temperature"], r["req"]["top_p"],
-            r["req"]["reasoning_effort"]) != (OUTPUT_LIMIT, 0, 1, level) for r in rows):
+    if any((r["req"]["temperature"], r["req"]["top_p"], r["req"]["reasoning_effort"]) != (0, 1, level)
+           or not _output_limit_ok(r, cell["harness"]) for r in rows):
         bad.append("request settings differ from the common ones")
     reset = cell["reset"]
     if type(reset.get("loads_total")) is not float or reset.get("model", model) != model:
@@ -579,6 +587,7 @@ def measure(cell):
     prompts = [r["tokens"][0] for r in rows]
     out["compactions"] = sum(b < 0.75 * a for a, b in zip(prompts, prompts[1:]) if a > 20_000)  # a long prompt that shrinks
     out["largest_growth"] = max((b - a for a, b in zip(prompts, prompts[1:])), default=None)
+    out["short_limits"] = sum((_recorded_limit(r["req"], cell["harness"]) or 0) < OUTPUT_LIMIT for r in rows)
     out["gpu_wh"] = cell["host"].get("gpu_wh")
     found = cell["facts"] or {}
     out["tool_calls"] = sum(found["tools"].values()) if "tools" in found else None
@@ -602,7 +611,7 @@ def measure(cell):
 
 
 # Added for LB2. Older attempts lack the evidence for some of them, and then the value is None.
-METERS = ("tool_calls", "programs", "checks_passed", "lines_changed", "compactions", "largest_growth", "ttft_ms",
+METERS = ("short_limits", "tool_calls", "programs", "checks_passed", "lines_changed", "compactions", "largest_growth", "ttft_ms",
           "tokens_per_s", "gpu_wh", "cpu_s", "major_faults", "memory_stall_some_ms", "memory_stall_full_ms")
 
 
@@ -636,6 +645,32 @@ def _economy(cells):
            if solved and all(m.get(k) is not None for _, m in cells) else None
            for k in ("prompt", "uncached", "completion", "harness_s", "tool_calls", "gpu_wh")}
     return dict(out, cold_starts=sum(bool(m["cold_start"]) for _, m in cells), solved=solved)
+
+
+def _pairwise(cells, harnesses, draws=2000):
+    """Solved tasks of every two clients, compared cell by cell (same task, level and round).
+
+    `clear` follows the rule fixed in the LB2 study plan: the 95 % interval of the difference, drawn over whole tasks
+    because runs of one task resemble each other, excludes zero, and no round points the other way."""
+    import itertools, random
+    solved = {(c["harness"], c["scenario"], *condition(c), c["round"]): _tests_passed(c) for c in cells}
+    out = {}
+    for a, b in itertools.combinations(harnesses, 2):
+        shared = [(k[1], k[-1], solved[k] - solved[(b, *k[1:])]) for k in solved if k[0] == a and (b, *k[1:]) in solved]
+        by_task, by_round = {}, {}
+        for task, number, diff in shared:
+            by_task.setdefault(task, []).append(diff)
+            by_round[number] = by_round.get(number, 0) + diff
+        if not shared:
+            continue
+        rng, groups = random.Random(0), list(by_task.values())
+        means = sorted(sum(map(sum, pick)) / sum(map(len, pick)) for pick in (
+            rng.choices(groups, k=len(groups)) for _ in range(draws)))
+        low, high = means[int(0.025 * draws)], means[int(0.975 * draws) - 1]
+        total = sum(d for _, _, d in shared)
+        out[f"{a} - {b}"] = dict(cells=len(shared), difference=round(total / len(shared), 3), interval=[round(low, 3), round(high, 3)],
+                                 clear=(low > 0 or high < 0) and all(d * total >= 0 for d in by_round.values()))
+    return out
 
 
 def _turns(cells):
@@ -702,7 +737,7 @@ def report(folder):
     out = dict(plan=plan, images=cells[0]["images"] if cells else None, attempts=len(cells),
                invalid=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c in cells if c["status"] == "invalid"],
                reset_s=_span([c["reset"]["seconds"] for c in cells if c["reset"].get("fresh", True)]),
-               wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
+               pairwise=_pairwise(valid, plan["harnesses"]), wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
                protocols={h: registry.HARNESS_PROTOCOLS[h] for h in plan["harnesses"]})
     if len(pairs) > 1:
         # Token counts are left out: two models can split the same text differently.

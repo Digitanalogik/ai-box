@@ -626,6 +626,18 @@ class SeriesTests(unittest.TestCase):
 
 
 class MeterTests(unittest.TestCase):
+    def test_a_smaller_output_limit_is_right_only_when_the_window_is_almost_full(self):
+        for prompt, limit, status in ((104_058, 25_530, "passed"), (50_000, 25_530, "invalid"), (104_058, 40_000, "invalid"),
+                                      (104_058, None, "invalid")):
+            cell = recorded_cell()
+            row, delta = cell["host"]["requests"][0], cell["host"]["provider"]["delta"]
+            row["req"]["max_tokens"] = limit
+            delta["prompt_tokens_total"] += prompt - row["tokens"][0]
+            cell["card"]["claims"]["gateway_calls"]["S1"][0]["tokens"][0] = row["tokens"][0] = prompt
+            cell["host"]["usage_check"] = series.spike._usage_check(cell["host"]["requests"], delta)
+            with self.subTest(prompt=prompt, limit=limit):
+                self.assertEqual(series.judge(cell)[0], status)
+
     def test_a_full_context_window_is_a_limit_of_the_client(self):
         cell = recorded_cell()
         cell["host"].update(matched=False, error="RuntimeError: model context limit", inflight=None)
@@ -742,6 +754,18 @@ class ReportTests(unittest.TestCase):
     def test_committed_pilot_without_model_fields_still_reports(self):
         out = series.report(RESULTS / "lb-p1")
         self.assertEqual((out["problems"], out["attempts"], list(out["by_model"])), ([], 16, ["qwen4"]))
+
+    def test_a_difference_is_clear_only_if_it_holds_over_tasks_and_rounds(self):
+        def cells(wins):
+            for harness in "ab":
+                for task in "12345678":
+                    for number in (1, 2, 3):
+                        passed = harness == "a" and wins(task, number)
+                        yield dict(harness=harness, scenario=task, model="qwen4", reasoning="low", round=number,
+                                   card=dict(records=[dict(independent_tests_passed=passed)]))
+        for wins, clear in ((lambda t, r: True, True), (lambda t, r: t in "12345", True),
+                            (lambda t, r: t == "1", False), (lambda t, r: False, False)):
+            self.assertEqual(series._pairwise(list(cells(wins)), ["a", "b"])["a - b"]["clear"], clear)
 
     def test_edited_status_missing_rounds_and_mixed_images_are_reported(self):
         cell = recorded_cell()
