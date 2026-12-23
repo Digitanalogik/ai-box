@@ -251,7 +251,9 @@ def _changes(scenario, runs, record):
     if scenario == "S8":
         from benchmark.hard.s8 import TRAPS
         traps = {name: rel in touched for name, rel in TRAPS["files"].items()}
-        traps |= {name: None if texts is None else any(mark in text for text in texts.values()) for name, mark in TRAPS["texts"].items()}
+        traps |= {name: None if texts is None else any(  # more often than before: a client may keep the text
+            text.count(mark) > old.get(rel, b"").decode("utf-8", "replace").count(mark) for rel, text in texts.items())
+            for name, mark in TRAPS["texts"].items()}
     return dict(change=out, traps=traps)
 
 
