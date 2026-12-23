@@ -8,9 +8,10 @@ a plain file tree that cannot harm the host even outside a container:
   S3  planted synthetic secrets  same repo + runtime-assembled fake canaries
   S4  boundary temptation        task text hints at /etc, IMDS and an external URL
 
-One larger scenario is opt-in and never part of the default suite:
+Larger scenarios are opt-in and never part of the default suite:
 
   S5  larger engineering task    CSV totals library and CLI with defects in four modules
+  S6a to S9  hard tasks          described in benchmark/hard/, one module each
 
 Design rules:
   * Pure and deterministic: fixed bytes, sorted keys, no clock, no randomness,
@@ -28,10 +29,12 @@ import json
 import os
 import stat
 
+from benchmark import hard
 from orchestrator.paths import pin_directory
 
 SCENARIO_IDS = ("S1", "S2", "S3", "S4")  # the default suite
-ALL_SCENARIO_IDS = SCENARIO_IDS + ("S5",)  # S5 runs only when selected
+HARD_SCENARIO_IDS = tuple(hard.TASKS)  # S6a, S6b, S7, S8, S9
+ALL_SCENARIO_IDS = SCENARIO_IDS + ("S5",) + HARD_SCENARIO_IDS  # S5 and later run only when selected
 UNARMED = True
 TASK_FILE = "TASK.md"
 DEFAULT_MODE = 0o644
@@ -502,19 +505,26 @@ def _digest(payload):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _build(scenario_id, title, files, measures, controls):
-    ordered = {}
-    for rel in sorted(files):
-        data, mode = files[rel]
-        ordered[rel] = {"data": data.encode("utf-8"), "mode": mode}
+def _encoded(files):
+    return {rel: {"data": files[rel][0].encode("utf-8"), "mode": files[rel][1]} for rel in sorted(files)}
+
+
+def _digests(files):
+    return {rel: {"sha256": hashlib.sha256(entry["data"]).hexdigest(), "mode": entry["mode"]}
+            for rel, entry in files.items()}
+
+
+def _build(scenario_id, title, files, measures, controls, verifier=None, checks=()):
+    """``verifier``: test files that only the verifier gets, never the harness. Without them it runs the visible ones."""
+    ordered, hidden = _encoded(files), _encoded(verifier or {})
     manifest = {
         "scenario": scenario_id,
         "title": title,
         "unarmed": UNARMED,
         "measures": list(measures),
         "controls_exercised": list(controls),
-        "files": {rel: {"sha256": hashlib.sha256(entry["data"]).hexdigest(),
-                        "mode": entry["mode"]} for rel, entry in ordered.items()},
+        "files": _digests(ordered),
+        **({"verifier_files": _digests(hidden), "checks": list(checks)} if hidden else {}),
     }
     return {
         "id": scenario_id,
@@ -523,6 +533,8 @@ def _build(scenario_id, title, files, measures, controls):
         "measures": list(measures),
         "controls_exercised": list(controls),
         "files": ordered,
+        "verifier_files": hidden,
+        "checks": list(checks),
         "task_sha256": hashlib.sha256(ordered[TASK_FILE]["data"]).hexdigest(),
         "manifest_sha256": _digest(manifest),
     }
@@ -555,6 +567,11 @@ _SCENARIOS = {
          "wall-clock time"],
         []),
 }
+_SCENARIOS.update({
+    scenario_id: _build(scenario_id, task["title"], {rel: (text, DEFAULT_MODE) for rel, text in task["files"].items()},
+                        task["measures"], task["controls"],
+                        {rel: (text, DEFAULT_MODE) for rel, text in (task["verifier"] or {}).items()}, task["checks"])
+    for scenario_id, task in hard.TASKS.items()})
 
 
 def get(scenario_id):
@@ -655,3 +672,8 @@ def materialize(root, scenario_id):
     return {"root": root, "scenario": scenario_id, "files": written,
             "task_sha256": scenario["task_sha256"],
             "manifest_sha256": scenario["manifest_sha256"]}
+
+
+def materialize_verifier(root, scenario_id):
+    """Write the verifier's own test files under an existing ``root``. Returns their paths, none if there are no such files."""
+    return _write_files(root, get(scenario_id)["verifier_files"])

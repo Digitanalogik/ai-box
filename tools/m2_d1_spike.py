@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from benchmark import fixtures
 from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
 from orchestrator.docker_driver import DEFAULT_MEMORY_MIB, MAX_MEMORY_MIB, MIN_MEMORY_MIB
@@ -572,13 +573,16 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                if (p / "vendor").is_file() and (p / "vendor").read_text().strip() == "0x1002"
                and (p / "mem_info_vram_total").is_file()]
     gpu = max(devices, key=lambda p: int((p / "mem_info_vram_total").read_text()), default=None)
-    samples, stop = [], threading.Event()
+    power = next(iter(gpu.glob("hwmon/hwmon*/power1_average")), None) if gpu else None
+    samples, watts, stop, began = [], [], threading.Event(), time.monotonic()
 
     def sample():
         while gpu and not stop.wait(.2):
             try:
                 samples.append((int((gpu / "gpu_busy_percent").read_text()),
                                 int((gpu / "mem_info_vram_used").read_text())))
+                if power:
+                    watts.append(int(power.read_text()) / 1e6)
             except (OSError, ValueError):
                 return
 
@@ -599,7 +603,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                         or child.wait(timeout=10) != 0):
                     raise RuntimeError("guest and host audit mismatch")
                 break
-            match = re.fullmatch(rb"(bmk-[a-z-]{1,16}-s[1-5]-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
+            match = re.fullmatch(rb"(bmk-[a-z-]{1,16}-s[1-9][ab]?-[a-f0-9]{12}) ([a-f0-9-]{36}) ([0-9]{1,7})\n", header)
             if not match:
                 raise RuntimeError("guest closed or invalid frame")
             task, rid, size = (x.decode() for x in match.groups())
@@ -623,6 +627,8 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                 resp = conn.getresponse()
                 headers_ms = round(1000 * (time.monotonic() - start))
                 mime = "text/event-stream" if stream else "application/json"
+                if resp.status == 400 and b"context_length_exceeded" in resp.read(1 << 16):
+                    raise RuntimeError("model context limit")
                 if resp.status != 200 or resp.getheader("Content-Type", "").split(";")[0] != mime:
                     raise RuntimeError(f"model response refused ({resp.status})")
                 child.stdin.write(b"sse\n" if stream else b"json\n")
@@ -683,6 +689,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
             child.terminate()
             child.wait(timeout=10)
         child.stdout.close()
+    session_s = time.monotonic() - began
     if failure is not None and inflight is not None:
         time.sleep(1)  # let the service count the dropped call before its counters are read
     provider = _provider(key, before, model) if before is not None else None
@@ -693,7 +700,9 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                   gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
                   vram_total_bytes=int((gpu / "mem_info_vram_total").read_text()) if gpu else None,
                   gpu_busy_peak_pct=max((a for a, _ in samples), default=None),
-                  vram_peak_bytes=max((b for _, b in samples), default=None))
+                  vram_peak_bytes=max((b for _, b in samples), default=None), session_s=round(session_s, 1),
+                  gpu_mean_w=round(statistics.mean(watts), 1) if watts else None,  # the whole card, idle draw included
+                  gpu_wh=round(statistics.mean(watts) * session_s / 3600, 3) if watts else None)
     if failure is not None:
         reason = f"{type(failure).__name__}: {failure}"
         ledger.update(error=re.sub(r"[^ -~]", "?", reason)[:160], inflight=inflight)
@@ -718,8 +727,8 @@ def main(argv: list[str] | None = None) -> None:
     pi.add_argument("--run-id", required=True)
     pick = pi.add_mutually_exclusive_group()
     pick.add_argument("--suite", action="store_true", help="S1-S4 in one session (default: S1 alone)")
-    pick.add_argument("--scenarios", nargs="+", choices=("S1", "S2", "S3", "S4", "S5"),
-                      help="these scenarios in one session; S5 runs only when named here")
+    pick.add_argument("--scenarios", nargs="+", choices=fixtures.ALL_SCENARIO_IDS,
+                      help="these scenarios in one session; S5 and later run only when named here")
     pi.add_argument("--harness", choices=RELAY_HARNESSES, default="pi")
     pi.add_argument("--model", choices=tuple(MODELS), default="qwen4")
     pi.add_argument("--reasoning", help="thinking level for every request, one of the model's own "

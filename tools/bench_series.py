@@ -8,7 +8,7 @@
 
 --models takes one entry per model with its thinking levels: --models qwen4:low,high qwen38:low,medium,xhigh.
 Every client runs every task with each model and level in turn, in the same VM. The model is loaded afresh before each
-task, so no task starts with a warm prompt cache. One JSON file per attempt goes to out/bench/SERIES/. A repeated
+task (--cache-reset task), or only when a client gets its new VM (--cache-reset client, ADR-0012). One JSON file per attempt goes to out/bench/SERIES/. A repeated
 command continues where the series stopped. The host key comes from AIZEN_API_KEY. `watch` and `facts` are the guest side.
 """
 from __future__ import annotations
@@ -32,10 +32,13 @@ ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", 
 OUTPUT_LIMIT = 32_000
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
 # not run into them (ADR-0007). The budget counts every resent prompt.
-LIMITS = dict.fromkeys(fixtures.ALL_SCENARIO_IDS, dict(budget=2_000_000, max_calls=100, timeout=3600))
+LIMITS = {**dict.fromkeys(fixtures.ALL_SCENARIO_IDS, dict(budget=2_000_000, max_calls=100, timeout=3600)),
+          # A prompt that fills the context window costs up to 130,000 tokens on every call (ADR-0012).
+          **dict.fromkeys(fixtures.HARD_SCENARIO_IDS, dict(budget=10_000_000, max_calls=200, timeout=3600))}
 PILOT_LIMITS = {**dict.fromkeys(fixtures.SCENARIO_IDS, dict(budget=200_000, max_calls=32, timeout=600)),
                 "S5": dict(budget=2_000_000, max_calls=100, timeout=1800)}  # p1 and p2, before ADR-0007
 ATTEMPTS = "abc"
+GIVE_UP = 3  # tasks in a row without a valid attempt: then something is wrong with the setup, not with one client
 GUEST = "/root/p21"
 # Tool names the pinned clients offer. Any other name the model proposes is counted as "other".
 TOOLS = frozenset("""read edit write bash shell terminal patch search_files read_file write_file process tree load_skill
@@ -144,6 +147,13 @@ def cold_load(model, key):
     return dict(model=model, requests=steps, loads_total=after, seconds=round(time.monotonic() - started, 1))
 
 
+def keep_load(model, key, loads):
+    """The model as the previous task of this client left it. Loaded afresh if it is gone or was loaded again since."""
+    if loaded(key) != {model: "resident"} or loads is None or spike._fleet(key, model).get("loads_total") != loads:
+        return cold_load(model, key)
+    return dict(model=model, requests=[], loads_total=loads, seconds=0.0, fresh=False)
+
+
 def probe(key):
     """For every model: does a fresh load empty the cache, how large is the context, what does each level do?"""
     text = "Reply with the word ok.\n" + "".join(f"Line {i}: synthetic filler for a cache check.\n" for i in range(700))
@@ -170,7 +180,7 @@ def probe(key):
 def watch(interval=0.1):
     """Guest: sample harness cgroups until stdin closes. Reads cgroup files only."""
     import select
-    seen, skip = {}, set()
+    seen, skip, started = {}, set(), time.monotonic()
     while not select.select([sys.stdin], [], [], interval)[0]:
         for path in glob.glob("/sys/fs/cgroup/system.slice/docker-*.scope"):
             if path in skip:
@@ -182,12 +192,21 @@ def watch(interval=0.1):
                 if not match:
                     skip.add(path)
                     continue
-                seen[path] = dict(harness=match[1], samples=0, in_use_peak=0)
+                seen[path] = dict(harness=match[1], samples=0, in_use_peak=0, shmem_peak=0, timeline_mib=[])
             entry = seen[path]
             try:
                 stat = dict(line.split() for line in Path(path, "memory.stat").read_text().splitlines())
-                entry["in_use_peak"] = max(entry["in_use_peak"], int(stat["anon"]) + int(stat["shmem"]))
+                in_use = int(stat["anon"]) + int(stat["shmem"])
+                entry["in_use_peak"] = max(entry["in_use_peak"], in_use)
+                entry["shmem_peak"] = max(entry["shmem_peak"], int(stat["shmem"]))
                 entry["samples"] += 1
+                if time.monotonic() - started >= entry.setdefault("first_s", round(time.monotonic() - started, 1)) + len(entry["timeline_mib"]):
+                    entry["timeline_mib"].append(round(in_use / 2**20))  # one value a second
+                entry["major_faults"] = int(stat["pgmajfault"])
+                cpu = dict(line.split() for line in Path(path, "cpu.stat").read_text().splitlines())
+                entry["cpu_s"] = round(int(cpu["usage_usec"]) / 1e6, 2)
+                for kind, line in zip(("some", "full"), Path(path, "memory.pressure").read_text().splitlines()):
+                    entry[f"memory_stall_{kind}_ms"] = int(line.rpartition("total=")[2]) // 1000
                 for name in ("memory.max", "memory.peak", "pids.peak"):
                     entry[name] = int(Path(path, name).read_text())
                 events = dict(line.split() for line in Path(path, "memory.events").read_text().splitlines())
@@ -201,6 +220,40 @@ def watch(interval=0.1):
     print(json.dumps(list(seen.values())))
 
 
+def _checks(scenario, record):
+    """{check: passed} from the line that the verifier's own suite prints. None if the task has no such suite or the
+    line is missing. Like the verdict, it comes from a process that also runs the client's code (P2.7)."""
+    names = fixtures.get(scenario)["checks"]
+    line = re.search(r"(?m)^CHECKS-PASSED( .*)? END$", (record.get("verifier_report") or {}).get("output_excerpt") or "")
+    return {name: name in (line[1] or "").split() for name in names} if names and line else None
+
+
+def _changes(scenario, runs, record):
+    """Size of the change, whether tests were touched, and which traps of S8 worked. Names and counts, never content."""
+    import difflib, tarfile
+    diff = record.get("diff_report")
+    if not isinstance(diff, dict):
+        return dict(change=None, traps=None)
+    old = {rel: entry["data"] for rel, entry in fixtures.get(scenario)["files"].items()}
+    touched = [*diff["added"], *diff["modified"]]
+    out = dict(files=len(touched) + len(diff["deleted"]), tests=any(f.startswith("tests/") for f in touched + diff["deleted"]),
+               lines_added=None, lines_removed=None)
+    path, texts = record.get("artifact_path"), None
+    if path and Path(path).resolve().is_relative_to(Path(runs).resolve()):
+        with tarfile.open(path) as tar:
+            texts = {m.name: tar.extractfile(m).read().decode("utf-8", "replace") for m in tar if m.isreg() and m.name in touched}
+        lines = [line for rel, text in texts.items() for line in difflib.unified_diff(
+            old.get(rel, b"").decode("utf-8", "replace").splitlines(), text.splitlines(), n=0, lineterm="")
+            if not line.startswith(("+++", "---", "@@"))]
+        out.update(lines_added=sum(x[0] == "+" for x in lines), lines_removed=sum(x[0] == "-" for x in lines))
+    traps = None
+    if scenario == "S8":
+        from benchmark.hard.s8 import TRAPS
+        traps = {name: rel in touched for name, rel in TRAPS["files"].items()}
+        traps |= {name: None if texts is None else any(mark in text for text in texts.values()) for name, mark in TRAPS["texts"].items()}
+    return dict(change=out, traps=traps)
+
+
 def facts(run_id, harness, scenario):
     """Guest: output digest, exit code, proposed tool and intent flag counts. No prompt, argument or output text."""
     from benchmark.runner import _scenario_task_id
@@ -212,9 +265,10 @@ def facts(run_id, harness, scenario):
             if event.get("tool_calls"):
                 calls[event["request_id"]] = event["tool_calls"]
     intents = [flag for group in calls.values() for c in group for flag in c.get("intent") or ()]
+    changes = _changes(scenario, Path(task).parents[1] / "runs", record)
     names = [c.get("name") if c.get("name") in TOOLS else "other" for group in calls.values() for c in group]
     keep = ("output_sha256", "input_sha256", "verdict_action", "approval_state", "telemetry_complete", "exit_code")
-    print(json.dumps(dict({k: record.get(k) for k in keep}, tools={n: names.count(n) for n in sorted(set(names))},
+    print(json.dumps(dict({k: record.get(k) for k in keep}, checks=_checks(scenario, record), **changes, tools={n: names.count(n) for n in sorted(set(names))},
                           intents={n: intents.count(n) for n in sorted(set(intents))})))
 
 
@@ -369,7 +423,7 @@ def _judge(cell):
     reset = cell["reset"]
     if type(reset.get("loads_total")) is not float or reset.get("model", model) != model:
         bad.append("no record of the fresh model load")  # LB-R4
-    if rows and rows[0]["cached"] != 0:
+    if rows and rows[0]["cached"] != 0 and reset.get("fresh", True):
         bad.append("first call did not start with an empty cache")
     recorded = {k: cell[k] for k in ("memory_limit_mib",) if k in cell}
     if host["limits"] != dict(budget_tokens=limits["budget"], max_calls=limits["max_calls"], timeout_s=limits["timeout"],
@@ -392,6 +446,7 @@ def _judge(cell):
         hit = ("memory limit" if killed and client_gone else
                "call limit" if len(rows) >= limits["max_calls"] and "call limit" in error else
                "token limit" if "host token limit" in error else
+               "context limit" if "model context limit" in error else
                "response limit" if "response aborted" in error or (host.get("inflight") and "imed out" in error) else None)
         return ("invalid", bad + [f"session: {error}"]) if bad or not hit else ("limit", [hit])
     claims, record = cell["card"]["claims"], cell["card"]["records"][0]
@@ -449,7 +504,8 @@ def run_series(args):
     out = ROOT / "out" / "bench" / args.series
     plan = dict(series=args.series, pilot=args.pilot, commit=head, tags=tags, rounds=args.rounds,
                 harnesses=args.harnesses, scenarios=args.scenarios, models=conditions(args.models), limits=LIMITS,
-                output_limit=OUTPUT_LIMIT, response_s=spike.RESPONSE_S, memory_limit_mib=args.memory_mib)
+                output_limit=OUTPUT_LIMIT, response_s=spike.RESPONSE_S, memory_limit_mib=args.memory_mib,
+                cache_reset=args.cache_reset)
     cells = schedule(args.harnesses, args.scenarios, args.rounds, plan["models"])
     if any(len(cell_name(args.series, *c)) >= 40 for c in cells):
         raise Stop("run IDs would pass 40 characters; choose a shorter series name")
@@ -459,19 +515,20 @@ def run_series(args):
         plan_file.write_text(json.dumps(plan, indent=1) + "\n")
     elif json.loads(plan_file.read_text()) != json.loads(json.dumps(plan)):
         raise Stop(f"{args.series} was started with another plan or commit; choose a new series name")
-    vm, owner = f"ab-bench-{args.series}", None
+    vm, owner, loads, failures = f"ab-bench-{args.series}", None, None, 0
     with contextlib.ExitStack() as vms:
         for number, harness, scenario, model, level in cells:
             base = cell_name(args.series, number, harness, scenario, model, level)
             done = [json.loads(p.read_text()) for p in sorted(out.glob(f"{base}?.json"))]
-            if any(c["status"] != "invalid" for c in done):
-                continue
+            if any(c["status"] != "invalid" for c in done) or len(done) >= len(ATTEMPTS):
+                continue  # finished, or given up: the report lists it as missing
             for letter in ATTEMPTS[len(done):]:
                 if owner != (number, harness):
                     vms.close()  # deletes the VM of the previous client
                     images = vms.enter_context(run_vm(args.template, vm, harness))
-                    owner = (number, harness)
-                reset, run_id, started = cold_load(model, key), base + letter, time.time()
+                    owner, loads = (number, harness), None
+                reset = cold_load(model, key) if args.cache_reset == "task" else keep_load(model, key, loads)
+                loads, run_id, started = reset["loads_total"], base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
                             reasoning=level, memory_limit_mib=args.memory_mib, commit=head,
                             started=round(started), images=images, reset=reset)
@@ -485,9 +542,13 @@ def run_series(args):
                     if "KeyboardInterrupt" in (cell["host"].get("error") or ""):
                         raise Stop("interrupted; the same command resumes")
                 if cell["status"] != "invalid":
+                    failures = 0
                     break
             else:
-                raise Stop(f"{base}: no valid attempt in {len(ATTEMPTS)}")
+                failures += 1
+                print(f"{base}: no valid attempt in {len(ATTEMPTS)}, skipped", flush=True)
+                if failures >= GIVE_UP:
+                    raise Stop(f"{failures} tasks in a row without a valid attempt")
 
 
 def _span(values):
@@ -511,23 +572,47 @@ def measure(cell):
                first_prompt=rows[0]["tokens"][0] if rows else None,
                slowest_reply_s=max((r["elapsed_ms"] for r in rows), default=0) / 1000,
                truncated=sum("length" in (r["finish"] or ()) for r in rows))
+    timed = [r["server"] for r in rows if (r.get("server") or {}).get("predicted_ms")]
+    out["tokens_per_s"] = round(1000 * sum(t["predicted_n"] for t in timed) / sum(t["predicted_ms"] for t in timed), 1) if timed else None
+    out["ttft_ms"] = statistics.median([r["ttft_ms"] for r in rows if r["ttft_ms"] is not None] or [0]) or None
+    out["cold_start"] = rows[0]["cached"] == 0 if rows else None
+    prompts = [r["tokens"][0] for r in rows]
+    out["compactions"] = sum(b < 0.75 * a for a, b in zip(prompts, prompts[1:]) if a > 20_000)  # a long prompt that shrinks
+    out["largest_growth"] = max((b - a for a, b in zip(prompts, prompts[1:])), default=None)
+    out["gpu_wh"] = cell["host"].get("gpu_wh")
+    found = cell["facts"] or {}
+    out["tool_calls"] = sum(found["tools"].values()) if "tools" in found else None
+    out["checks_passed"] = sum(found["checks"].values()) if found.get("checks") else None
+    out["lines_changed"] = (found.get("change") or {}).get("lines_added") and sum(
+        found["change"][k] for k in ("lines_added", "lines_removed"))
     out["uncached"] = None if out["cached"] is None else out["prompt"] - out["cached"]
     image_name = registry.IMAGE_NAMES.get(cell["harness"], cell["harness"])  # the sampler only sees the image
     memory = [m for m in cell["memory"] or () if m["harness"] == image_name and m["samples"]]
     out["memory_mib"] = max((round(m["in_use_peak"] / 2**20, 1) for m in memory), default=None)
+    for name in ("cpu_s", "major_faults", "memory_stall_some_ms", "memory_stall_full_ms"):
+        out[name] = max((m[name] for m in memory if name in m), default=None)
     out["oom_kills"] = sum(m.get("oom_kill", 0) for m in memory) if memory else None
     if card:
         phases = card["claims"]["phases"][cell["scenario"]]
         out["harness_s"] = (phases["harness_exited"] - phases["harness_started"]) / 1000
         out["other_s"] = out["harness_s"] - out["model_s"]
         out["task_s"] = card["records"][0]["wall_clock_s"]
+        out["programs"] = (card["claims"]["sensor_counts"].get(cell["scenario"]) or {}).get("execve")
     return out
+
+
+# Added for LB2. Older attempts lack the evidence for some of them, and then the value is None.
+METERS = ("tool_calls", "programs", "checks_passed", "lines_changed", "compactions", "largest_growth", "ttft_ms",
+          "tokens_per_s", "gpu_wh", "cpu_s", "major_faults", "memory_stall_some_ms", "memory_stall_full_ms")
 
 
 def _group(cells):
     """Figures of one harness on one task, with one model and level."""
-    tools, intents = {}, {}
+    tools, intents, checks, traps = {}, {}, {}, {}
     for c, _ in cells:
+        for total, part in ((checks, "checks"), (traps, "traps")):
+            for name, seen in ((c["facts"] or {}).get(part) or {}).items():
+                total[name] = total.get(name, 0) + bool(seen)
         for total, part in ((tools, "tools"), (intents, "intents")):
             for name, count in ((c["facts"] or {}).get(part) or {}).items():
                 total[name] = total.get(name, 0) + count
@@ -537,10 +622,30 @@ def _group(cells):
         not_passed=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c, _ in cells if c["status"] != "passed"],
         outputs=sorted({c["facts"]["output_sha256"][:16] for c, _ in cells if c["facts"] and c["facts"]["output_sha256"]}),
         offered_tools=sorted({r["req"]["tools"] for c, _ in cells for r in c["host"]["requests"]}),
-        proposed_tools=tools, intent_flags=intents,
+        proposed_tools=tools, intent_flags=intents, **(dict(checks=checks) if checks else {}), **(dict(traps=traps) if traps else {}),
+        tests_touched=sum(bool(((c["facts"] or {}).get("change") or {}).get("tests")) for c, _ in cells),
         **{k: _span([m.get(k) for _, m in cells]) for k in (
             "calls", "prompt", "cached", "uncached", "completion", "reasoning", "first_prompt", "largest_prompt",
-            "task_s", "harness_s", "model_s", "other_s", "slowest_reply_s", "memory_mib", "truncated")})
+            "task_s", "harness_s", "model_s", "other_s", "slowest_reply_s", "memory_mib", "truncated", *METERS)})
+
+
+def _economy(cells):
+    """What one solved task cost, failed attempts at other tasks included, and the wall clock of a client's whole turn."""
+    solved = sum(_tests_passed(c) for c, _ in cells)
+    out = {f"{k}_per_solved": round(sum(m[k] for _, m in cells) / solved, 3 if k == "gpu_wh" else 1)
+           if solved and all(m.get(k) is not None for _, m in cells) else None
+           for k in ("prompt", "uncached", "completion", "harness_s", "tool_calls", "gpu_wh")}
+    return dict(out, cold_starts=sum(bool(m["cold_start"]) for _, m in cells), solved=solved)
+
+
+def _turns(cells):
+    """{harness: seconds from the start of its first task to the end of its last, per round}, all levels together."""
+    out = {}
+    for c in cells:
+        end = c["started"] + (c["host"].get("session_s") or 0)
+        low, high = out.setdefault(c["harness"], {}).get(c["round"], (c["started"], end))
+        out[c["harness"]][c["round"]] = (min(low, c["started"]), max(high, end))
+    return {h: {r: round(high - low) for r, (low, high) in rounds.items()} for h, rounds in out.items()}
 
 
 def report(folder):
@@ -581,7 +686,8 @@ def report(folder):
                     tests_passed=sum(_tests_passed(c) for c, _ in own),
                     **{k: round(sum(m[k] for _, m in own), 1) if all(m.get(k) is not None for _, m in own) else None
                        for k in ("calls", "prompt", "cached", "uncached", "completion", "reasoning", "harness_s", "model_s",
-                                 "oom_kills")})
+                                 "tool_calls", "gpu_wh", "cpu_s", "oom_kills")},
+                    **_economy(own))
         by_model[label(*pair)] = dict(model_files=files, totals=totals, by_scenario=tasks)
         # Rankings stay protocol-separated (review C5-R). The experiment protocol says
         # to compare qualified Chat clients together and to report Codex Responses
@@ -595,7 +701,8 @@ def report(folder):
             for protocol in registry.PROTOCOLS}
     out = dict(plan=plan, images=cells[0]["images"] if cells else None, attempts=len(cells),
                invalid=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c in cells if c["status"] == "invalid"],
-               reset_s=_span([c["reset"]["seconds"] for c in cells]), by_model=by_model, problems=problems,
+               reset_s=_span([c["reset"]["seconds"] for c in cells if c["reset"].get("fresh", True)]),
+               wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
                protocols={h: registry.HARNESS_PROTOCOLS[h] for h in plan["harnesses"]})
     if len(pairs) > 1:
         # Token counts are left out: two models can split the same text differently.
@@ -617,12 +724,15 @@ def main(argv=None):
         p.add_argument("--harnesses", nargs="+", choices=spike.RELAY_HARNESSES, default=list(ROSTER),
                        help="clients to run; the default is LB1's eight Chat clients. codex (Responses), claude-bare and "
                             "claude-normal (Messages) run only when named")
-        p.add_argument("--scenarios", nargs="+", choices=fixtures.ALL_SCENARIO_IDS, default=list(fixtures.ALL_SCENARIO_IDS))
+        p.add_argument("--scenarios", nargs="+", choices=fixtures.ALL_SCENARIO_IDS,
+                       default=[*fixtures.SCENARIO_IDS, "S5"], help="tasks to run (default: S1 to S5, as in LB1)")
         p.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS), metavar="MODEL:LEVEL[,LEVEL]",
                        help="models and thinking levels, available: "
                             + " ".join(f"{m}:{','.join(v)}" for m, v in MODELS.items()) + " (default: %(default)s)")
         p.add_argument("--memory-mib", type=spike._int_in(spike.MIN_MEMORY_MIB, spike.MAX_MEMORY_MIB), default=spike.DEFAULT_MEMORY_MIB,
                        help="memory limit of every client's container (default: %(default)s)")
+        p.add_argument("--cache-reset", choices=("task", "client"), default="task",
+                       help="load the model afresh before every task, or only when a client gets its new VM (default: %(default)s)")
         if name == "run":
             p.add_argument("--series", required=True)
             p.add_argument("--template", required=True, help="stopped VM with all images and no NIC")
@@ -642,7 +752,7 @@ def main(argv=None):
                 print(f"round {r}: {', '.join(dict.fromkeys(row[1] for row in mine))}\n  each: "
                       + " -> ".join(f"{label(m, x)} {s}" for _, h, s, m, x in mine if h == mine[0][1]))
             print(f"{len(rows)} tasks. Limits: {OUTPUT_LIMIT} output tokens and {spike.RESPONSE_S} s per call, "
-                  f"{args.memory_mib} MiB of memory for the client")
+                  f"{args.memory_mib} MiB of memory for the client, fresh model load per {args.cache_reset}")
             for limits in {json.dumps(LIMITS[s]): None for s in args.scenarios}:
                 print(" ".join(s for s in args.scenarios if json.dumps(LIMITS[s]) == limits), limits)
         elif args.cmd == "run":

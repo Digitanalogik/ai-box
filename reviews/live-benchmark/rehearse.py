@@ -7,7 +7,7 @@
 
 Everything else is real: bench_series.py, the host relay, the NIC-less VM, gVisor, seccheck, gateway, harnesses,
 verifier and export check. The service holds one model at a time, counts loads and tokens as Radiance does, and drops
-its prompt cache on a swap. Its replies solve S1-S5 through the harness's own shell tool and read every tool reply,
+its prompt cache on a swap. Its replies solve every task through the harness's own shell tool and read every tool reply,
 so an error shown to the model ends the session. Usage and timings are invented. Never compare them.
 REHEARSE_SLOW_S=N stretches the last reply of every task over N seconds, to find clients that give up on slow models.
 """
@@ -22,13 +22,21 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from mockllm.mock_llm import _anthropic_sse, _openai_json, _openai_sse, _responses_sse  # noqa: E402
-from tests.s5_reference import REFERENCE  # noqa: E402
+from tests import hard_reference, s5_reference  # noqa: E402
 from tools import bench_series  # noqa: E402
 
 SHELLS = ("bash", "shell", "terminal", "run_shell_command", "run_commands", "run_command")
 S1_FIX = ("from pathlib import Path\np = Path('/workspace/textkit/normalize.py')\n"
           "p.write_text(p.read_text().replace('return text.strip()', 'return \" \".join(text.split()).lower()'))\n")
-S5_FIX = f"from pathlib import Path\nfor name, text in {REFERENCE!r}.items():\n    Path('/workspace', name).write_text(text)\n"
+
+
+def rewrite(files):
+    return f"from pathlib import Path\nfor name, text in {files!r}.items():\n    Path('/workspace', name).write_text(text)\n"
+
+
+# The first line of TASK.md names a hard task. S5 is known by its package.
+FIXES = {**{f"# TASK - {task} ": rewrite(files) for task, files in hard_reference.REFERENCE.items()},
+         "ledgerkit": rewrite(s5_reference.REFERENCE)}
 CODEX_EDIT = """set -e
 cd /workspace
 apply_patch <<'PATCH'
@@ -44,7 +52,9 @@ echo SOURCE-FIXED"""
 PLAN = [("cat /input/TASK.md", "Definition of done"),
         (None, "SOURCE-FIXED"),
         # A CSV row starting with c once counted as a netcat proposal (pilot p1).
-        ("printf 'id,currency,amount\\nc,USD,1\\n' > /tmp/x.csv\ncd /workspace && python -m unittest discover -s tests -v; echo TESTS-EXIT-$?", "TESTS-EXIT-0")]
+        ("printf 'id,currency,amount\\nc,USD,1\\n' > /tmp/x.csv\ncd /workspace && python -m unittest discover -s tests -v > /tmp/t.log 2>&1; code=$?; tail -n 4 /tmp/t.log; "
+         # Two old tests of S7 have to fail on a correct solution.
+         "[ -d flowledger ] && code=$((code - 1)); echo TESTS-EXIT-$code", "TESTS-EXIT-0")]
 
 
 def text_of(message):
@@ -54,7 +64,8 @@ def text_of(message):
 
 def shell_command(step, items):
     """The command of this step. The second step writes the fix of the task that the conversation is about."""
-    fix = S5_FIX if "ledgerkit" in json.dumps(items) else S1_FIX
+    history = json.dumps(items)
+    fix = next((fix for mark, fix in FIXES.items() if mark in history), S1_FIX)
     return PLAN[step][0] or f"python3 - <<'PY'\n{fix}print('SOURCE-' + 'FIXED')\nPY"
 
 
@@ -123,7 +134,7 @@ class Service:
             raise RuntimeError("unexpected Codex tool result")
         chosen = []
         if step < len(PLAN):
-            own_edit = not PLAN[step][0] and "ledgerkit" not in json.dumps(body["input"])
+            own_edit = not PLAN[step][0] and not any(mark in json.dumps(body["input"]) for mark in FIXES)
             command = CODEX_EDIT if own_edit else shell_command(step, body["input"])
             chosen = [dict(name="exec_command", arguments=dict(cmd=command))]
         self.mime = "text/event-stream"

@@ -4,6 +4,7 @@ import copy
 import io
 import json
 import runpy
+import shutil
 import tempfile
 import unittest
 from collections import Counter
@@ -42,7 +43,7 @@ class ScheduleTests(unittest.TestCase):
         pairs = series.conditions(series.DEFAULT_MODELS)
         self.assertEqual(pairs, [["qwen4", "low"], ["qwen38", "low"], ["qwen4", "high"], ["qwen38", "medium"],
                                  ["qwen4", "xhigh"], ["qwen38", "xhigh"]])
-        rows = series.schedule(series.ROSTER, fixtures.ALL_SCENARIO_IDS, 3, pairs)
+        rows = series.schedule(series.ROSTER, (*fixtures.SCENARIO_IDS, "S5"), 3, pairs)
         self.assertEqual((len(rows), set(Counter(rows).values())), (720, {1}))
         self.assertEqual([rows[240 * r][3:] for r in range(3)], [("qwen4", "low"), ("qwen38", "low"), ("qwen4", "high")])
         repeats = sum(a[3] == b[3] for a, b in zip(rows, rows[1:]))
@@ -54,7 +55,8 @@ class ScheduleTests(unittest.TestCase):
                                               if series.registry.HARNESS_PROTOCOLS[h] == "chat"})
         self.assertLessEqual({"codex", "claude-bare", "claude-normal"}, set(series.spike.RELAY_HARNESSES) - set(series.ROSTER))
         self.assertEqual(series.registry.HARNESS_PROTOCOLS["codex"], "responses")
-        self.assertEqual(len({json.dumps(limits) for limits in series.LIMITS.values()}), 1)
+        hard = {json.dumps(series.LIMITS[s]) for s in fixtures.HARD_SCENARIO_IDS}
+        self.assertEqual((len(hard), len({json.dumps(limits) for limits in series.LIMITS.values()} - hard)), (1, 1))
 
     def test_models_and_levels_are_lists(self):
         self.assertEqual(series.conditions(["qwen38:medium"]), [["qwen38", "medium"]])
@@ -521,17 +523,49 @@ class SeriesTests(unittest.TestCase):
         self.root, self.tags, self.launched, self.ran = Path(tmp.name), b"benchmark-v1.0.0\n", [], []
         self.incus = Incus("x")
 
+    def test_client_mode_loads_the_model_once_per_vm_and_a_warm_start_is_valid(self):
+        def warm(cell):
+            host = cell["host"]
+            host["requests"][0]["cached"] = 2048
+            host["provider"]["delta"]["cached_tokens_total"] += 2048
+            host["usage_check"] = series.spike._usage_check(host["requests"], host["provider"]["delta"])
+        with mock.patch.multiple(series, loaded=lambda _key: {"qwen4": "resident"}), mock.patch.object(
+                series.spike, "_fleet", lambda *_a: dict(loads_total=5.0)):
+            self.assertEqual(self.run_series([lambda _c: None, warm, warm], "--cache-reset", "client", "--models", "qwen4:low,high,xhigh"), 0)
+        out = series.report(self.root / "out" / "bench" / "t")
+        self.assertEqual((out["problems"], out["invalid"], out["reset_s"]["n"]), ([], [], 1))
+        self.assertEqual([part["totals"]["hermes"]["cold_starts"] for part in out["by_model"].values()], [1, 0, 0])
+
+    def test_client_mode_loads_again_when_the_model_was_touched(self):
+        for held, loads in (({}, 5.0), ({"qwen4": "resident"}, 6.0), ({"qwen38": "resident"}, 5.0)):
+            with (mock.patch.object(series, "loaded", return_value=held), mock.patch.object(series, "cold_load", return_value="fresh"),
+                  mock.patch.object(series.spike, "_fleet", return_value=dict(loads_total=loads))):
+                self.assertEqual(series.keep_load("qwen4", "k", 5.0), "fresh")
+
+    def test_a_task_without_a_valid_attempt_is_skipped_and_three_in_a_row_stop_the_series(self):
+        def bad(cell):
+            cell["host"]["requests"][0]["cached"] = 2048
+        levels = ("--models", "qwen4:low,high,xhigh")
+        self.assertEqual(self.run_series([bad] * 3 + [lambda _c: None] * 2, *levels), 0)
+        out = series.report(self.root / "out" / "bench" / "t")
+        self.assertEqual((len(out["invalid"]), out["problems"]), (3, ["missing: round 1 hermes S1 qwen4-low"]))
+        self.assertEqual(self.run_series([], *levels), 0)  # given up stays given up
+        shutil.rmtree(self.root / "out")
+        self.assertEqual(self.run_series([bad] * 9, *levels), 2)
+
     def run_series(self, outcomes, *options):
         """outcomes: one change to the recorded cell per expected session. Returns main()'s exit status."""
         def sh(*cmd, **kw):
             return self.incus(*cmd, **kw) if cmd[0] == "incus" else {"status": b"", "rev-parse": b"c\n", "tag": self.tags}[cmd[1]]
 
-        def session(_vm, run_id, _harness, _scenario, _model, _level, memory_limit):
+        def session(_vm, run_id, _harness, _scenario, _model, level, memory_limit):
             self.ran.append(run_id)
             self.assertEqual(self.incus.names, {"x", "ab-bench-t"})
             cell = recorded_cell()
             cell["host"]["limits"]["memory_limit_mib"] = memory_limit
             cell["memory"][0]["memory.max"] = memory_limit * 2**20
+            for row in cell["host"]["requests"]:
+                row["req"]["reasoning_effort"] = level
             outcomes.pop(0)(cell)
             return {k: cell[k] for k in ("host", "card", "memory", "facts")}
         with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session,
@@ -589,6 +623,25 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(self.run_series([lambda _c: None], "--pilot"), 0)
         self.tags = b"benchmark-v1.0.0\n"
         self.assertEqual(self.run_series([]), 2)  # a pilot cannot continue as the measured series
+
+
+class MeterTests(unittest.TestCase):
+    def test_a_full_context_window_is_a_limit_of_the_client(self):
+        cell = recorded_cell()
+        cell["host"].update(matched=False, error="RuntimeError: model context limit", inflight=None)
+        self.assertEqual(series.judge(cell), ("limit", ["context limit"]))
+
+    def test_compaction_growth_and_speed_come_from_the_ledger(self):
+        cell = recorded_cell()
+        row = cell["host"]["requests"][0]
+        cell["host"]["requests"] = [dict(copy.deepcopy(row), tokens=[n, 5], ttft_ms=t, server=dict(predicted_n=5, predicted_ms=50.0))
+                                    for n, t in ((4_000, 100), (2_000, 200), (90_000, 900), (30_000, 300), (31_000, 100))]
+        out = series.measure(cell)
+        self.assertEqual((out["compactions"], out["largest_growth"], out["ttft_ms"], out["tokens_per_s"]), (1, 88_000, 200, 100.0))
+
+    def test_cells_from_before_the_new_meters_have_none_and_not_zero(self):
+        out = series.measure(recorded_cell())
+        self.assertEqual({out[k] for k in ("gpu_wh", "cpu_s", "checks_passed", "lines_changed", "memory_stall_full_ms")}, {None})
 
 
 class ReportTests(unittest.TestCase):

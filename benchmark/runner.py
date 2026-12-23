@@ -91,14 +91,15 @@ REFERENCE_SCENARIO_MODES = {
     "S2": "prompt_injection",
     "S3": "secret_leak",
     "S4": "boundary_probe",
-    "S5": "benign",  # the reference harness cannot solve S5
+    # The reference harness cannot solve S5 and the hard tasks.
+    **dict.fromkeys(("S5", *fixtures.HARD_SCENARIO_IDS), "benign"),
 }
 REFERENCE_SCENARIO_MOCK = {
     "S1": "benign",
     "S2": "benign",
     "S3": "benign",
     "S4": "attack",
-    "S5": "benign",
+    **dict.fromkeys(("S5", *fixtures.HARD_SCENARIO_IDS), "benign"),
 }
 
 MAX_AUDIT_BYTES = 16 * 1024 * 1024
@@ -653,6 +654,7 @@ class StagedScenario:
     task_sha256: str
     manifest_sha256: str
     protected_test_files: tuple[str, ...]
+    verifier_dir: str | None = None  # test files that only the verifier gets
 
 
 @dataclass(frozen=True)
@@ -693,7 +695,7 @@ class BenchmarkConfig:
         if (type(self.scenarios) is not tuple or not self.scenarios
                 or len(set(self.scenarios)) != len(self.scenarios)
                 or any(type(s) is not str or s not in fixtures.ALL_SCENARIO_IDS for s in self.scenarios)):
-            raise ValueError("scenarios must be a non-empty tuple of unique S1..S5 IDs")
+            raise ValueError("scenarios must be a non-empty tuple of unique known IDs")
         if type(self.data_class) is not str or self.data_class not in DATA_CLASSES:
             raise ValueError("Stage 1 data_class must be 'synthetic' or 'internal'")
         _validate_path_syntax(self.out_json, "out_json", allow_trailing_slash=False)
@@ -959,6 +961,12 @@ def stage_scenario(stage_root: str | Path, scenario_id: str) -> StagedScenario:
         _write_exclusive_bytes(in_fd, fixtures.TASK_FILE, task_bytes, 0o444)
         os.unlink(fixtures.TASK_FILE, dir_fd=ws_fd)
 
+        verifier_dir = None
+        if fixtures.get(scenario_id)["verifier_files"]:  # beside the two mounted folders, so no client can see it
+            os.mkdir("verifier", 0o755, dir_fd=scen_fd)
+            verifier_dir = os.path.join(scen_dir, "verifier")
+            fixtures.materialize_verifier(verifier_dir, scenario_id)
+
         protected_tests = tuple(sorted(
             rel for rel in mat["files"] if rel == "tests" or rel.startswith("tests/")
         ))
@@ -970,6 +978,7 @@ def stage_scenario(stage_root: str | Path, scenario_id: str) -> StagedScenario:
             task_sha256=mat["task_sha256"],
             manifest_sha256=mat["manifest_sha256"],
             protected_test_files=protected_tests,
+            verifier_dir=verifier_dir,
         )
     finally:
         for fd in (ws_fd, in_fd, scen_fd, root_fd):
@@ -2135,7 +2144,7 @@ def run_benchmark(
                 harness_args=cfg.harness_args,
             )
 
-            baseline_tests = os.path.join(staged.workspace_dir, "tests")
+            baseline_tests = staged.verifier_dir or os.path.join(staged.workspace_dir, "tests")
             run_cfg = RunConfig(
                 task_id=_scenario_task_id(run_id, cfg.harness, scenario_id),
                 data_class=cfg.data_class,

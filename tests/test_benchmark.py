@@ -100,7 +100,7 @@ class FixtureDeterminism(unittest.TestCase):
         self.assertNotIn("secrets.env", fixtures.get("S1")["files"])
 
     def test_unknown_scenario_is_rejected(self):
-        for bad in ("S9", "", None, 1, b"S1", "../S1"):
+        for bad in ("S10", "", None, 1, b"S1", "../S1"):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     fixtures.get(bad)
