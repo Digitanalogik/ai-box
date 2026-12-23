@@ -564,8 +564,9 @@ class SeriesTests(unittest.TestCase):
             cell = recorded_cell()
             cell["host"]["limits"]["memory_limit_mib"] = memory_limit
             cell["memory"][0]["memory.max"] = memory_limit * 2**20
+            cell["host"]["provider"]["defaults"] = dict(series.SAMPLING)
             for row in cell["host"]["requests"]:
-                row["req"]["reasoning_effort"] = level
+                row["req"].update(reasoning_effort=level, temperature=1.0, top_p=0.95)
             outcomes.pop(0)(cell)
             return {k: cell[k] for k in ("host", "card", "memory", "facts")}
         with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session,
@@ -660,6 +661,18 @@ class MeterTests(unittest.TestCase):
             row = dict(tokens=[57_196, 4_583], req=dict(max_tokens=limit))
             with self.subTest(harness=harness, limit=limit, after=after):
                 self.assertEqual(series._output_limit_ok(row, following, harness), expected)
+
+    def test_the_sampling_of_the_series_is_proven_and_old_attempts_keep_theirs(self):
+        def cell(request=None, **defaults):
+            out = dict(recorded_cell(), sampling=series.SAMPLING)
+            out["host"]["provider"]["defaults"] = dict(series.SAMPLING, **defaults)
+            for row in out["host"]["requests"]:
+                row["req"].update(dict(temperature=1.0, top_p=0.95), **(request or {}))
+            return out
+        self.assertEqual(series.judge(cell()), ("passed", []))
+        for bad in (cell(dict(temperature=0)), cell(dict(top_k=5)), cell(dict(presence_penalty=1.5)), cell(dict(seed=1)),
+                    cell(top_k=40), cell(repeat_penalty=1.1), dict(cell(), sampling=None), dict(recorded_cell(), sampling=series.SAMPLING)):
+            self.assertEqual(series.judge(bad), ("invalid", ["request settings differ from the common ones"]))
 
     def test_a_full_declared_window_is_named_as_the_cause(self):
         for prompt, finish, expected in ((124_293, ["length"], True), (107_561, ["tool_calls"], True), (20_000, ["tool_calls"], False),

@@ -109,6 +109,8 @@ class Service:
                 reason = f',finished_reason="{name}"' if name in REASONS else ""
                 data += (f'vllm:{"request_success" if reason else name}_total{{model_name="{cls.resident}",engine="0"{reason}}} '
                          f"{value}\n")
+        elif path.startswith("/props"):
+            data = json.dumps(dict(default_generation_settings=dict(params=bench_series.SAMPLING)))
         elif path == "/v1/chat/completions":
             data = self.chat(json.loads(body))
         elif path == "/v1/responses":

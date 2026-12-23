@@ -30,6 +30,8 @@ DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 OUTPUT_LIMIT = 32_000
+# Fixed by gateway and host, and from "top_k" on by the model service. Attempts from before ADR-0012 ran at temperature 0.
+SAMPLING = dict(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, frequency_penalty=0.0, repeat_penalty=1.0)
 SUMMARY_LIMITS = {"antigravity": 16_384, "qwen-code": 20_000}  # what a client asks for when it sums up its own conversation
 CONTEXT, CONTEXT_SLACK = 131_072, 12_288  # the window that every client declares, and what one may keep free (Qwen Code: 10,000)
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
@@ -437,12 +439,22 @@ def _other_client(gap, inflight):
     return bool(gap) and not (inflight and requests <= 1 and min(gap.values()) >= 0)
 
 
+def _sampling_ok(cell):
+    """Every request had the two pinned values and none of its own for the rest, and the service's defaults are the expected ones."""
+    want = cell.get("sampling") or dict(temperature=0, top_p=1)
+    served = {k: v for k, v in want.items() if k not in ("temperature", "top_p")}
+    defaults = (cell["host"].get("provider") or {}).get("defaults") or {}
+    return all((r["req"]["temperature"], r["req"]["top_p"]) == (want["temperature"], want["top_p"])
+               and not any(served and r["req"].get(k) is not None for k in (*served, "seed")) for r in cell["host"]["requests"]
+               ) and all(defaults.get(k) == v for k, v in served.items())
+
+
 def _judge(cell):
     host, rows = cell["host"], cell["host"]["requests"]
     limits = (LIMITS if "model" in cell else PILOT_LIMITS)[cell["scenario"]]
     model, level = condition(cell)
     bad = []
-    if any((r["req"]["temperature"], r["req"]["top_p"], r["req"]["reasoning_effort"]) != (0, 1, level)
+    if not _sampling_ok(cell) or any(r["req"]["reasoning_effort"] != level
            or not _output_limit_ok(r, after, cell["harness"]) for r, after in zip(rows, [*rows[1:], None])):
         bad.append("request settings differ from the common ones")
     reset = cell["reset"]
@@ -560,7 +572,7 @@ def run_series(args):
                 loads, run_id, started = reset["loads_total"], base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
                             reasoning=level, memory_limit_mib=args.memory_mib, commit=head,
-                            started=round(started), images=images, reset=reset)
+                            started=round(started), images=images, reset=reset, sampling=SAMPLING)
                 cell.update(run_cell(vm, run_id, harness, scenario, model, level, args.memory_mib))
                 cell["status"], cell["reasons"] = judge(cell)
                 (out / f"{run_id}.json").write_text(json.dumps(cell, indent=1) + "\n")

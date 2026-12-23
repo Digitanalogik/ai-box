@@ -485,7 +485,8 @@ def _provider(key, before, name="qwen4"):
             model_file=os.path.basename(str(props.get("model_path") or model.get("root") or "")) or None,
             max_model_len=model.get("max_model_len"), n_ctx=settings.get("n_ctx"),
             total_slots=props.get("total_slots"), build=props.get("build_info"),
-            defaults={k: sampling.get(k) for k in ("temperature", "top_k", "top_p", "min_p")},
+            defaults={k: sampling.get(k) for k in ("temperature", "top_k", "top_p", "min_p", "presence_penalty", "frequency_penalty",
+                                                   "repeat_penalty")},
             state_before=before.get("state"), state_after=after.get("state"),
             delta={k: round(after[k] - before[k], 6) for k in after
                    if k.endswith(("_total", "_count", "_sum")) and isinstance(before.get(k), float)},
