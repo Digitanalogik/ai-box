@@ -616,9 +616,16 @@ Grok Build is the new name of Cursor CLI. The vendor publishes the 2.x client as
 
 **Pins.** `/etc/grok/requirements.toml` belongs to root and outranks flags, environment, user settings and the workspace. It turns off hosted models, updates, uploads, telemetry, web access, subagents and the settings of other clients. The client does not start if the file is empty, or if no model endpoint is configured.
 
-**Wrapper.** `run.sh` writes `$HOME/.grok/config.toml` with the gateway's address and the name of the variable that holds the key, never the key itself. The registry starts `grok -p <task> -m coder --always-approve`. Never add `--trust`: with it, a repository's hooks, MCP servers and rules take effect.
+**Wrapper.** `run.sh` writes `$HOME/.grok/config.toml` with the gateway's address and the name of the variable that holds the key, never the key itself. The registry starts `grok -p <task> -m coder --always-approve`. Never add `--trust`: with it, a repository's hooks, MCP servers and rules take effect. `--disallowed-tools` leaves out eight of its 18 tools, which need a user who answers or an MCP server.
 
-**Limits.** The client needs 1024 MiB, so a run needs `--memory-mib 1024`. It sends two calls at its start, one of them only to name the session. See the [design study](../../docs/results/grok-build-design-2026-12-23.md), and repeat [record_requests.py](../../reviews/grok-build/record_requests.py) for every new version.
+**Limits.** This client has limits of its own ([ADR-0013](../../docs/adr/0013-own-limits-for-grok-build.md)), and nobody else gets them:
+
+- 96 processes and threads instead of 64. It runs 62 to 66 of them before a test starts.
+- Two calls in flight instead of one. It asks for a name for the session while it sends the first real call.
+
+The usual 512 MiB are enough, but only with four settings in the image: one worker thread for Tokio and for libuv, and small pools for glibc and jemalloc. Programs that the client starts inherit them. The client strips `NODE_OPTIONS` before it starts Node, so limits for Node's memory or threads have no effect.
+
+**Patience.** It gives up a reply after 300 s without a single byte, and the name of the session after 25 s. No documented setting changes that. It also cuts off a reply that repeats itself. The relay of the benchmark cannot leave out one reply and go on, so each of these ends the task. Repeat [record_requests.py](../../reviews/grok-build/record_requests.py) for every new version.
 
 ## 4. Verification Scope (`I10`)
 
