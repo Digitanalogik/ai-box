@@ -534,7 +534,7 @@ explains both modes and lists what it took.
 
 ### Antigravity CLI (ADR-0010)
 
-Antigravity (`agy`) is the first client on the Gemini `generateContent` / `streamGenerateContent`
+Antigravity (`agy`) is the first client on the Gemini streaming `streamGenerateContent`
 route ([ADR-0010](../../docs/adr/0010-antigravity-gemini-route.md)). Google publishes the compiled
 Linux binary (`cli_linux_x64.tar.gz`) via its official auto-updater manifest, not as source. By
 owner decision (2026-12-22), the image stages the official `1.6.2` release offline with dual
@@ -566,25 +566,26 @@ regular file and verifying `agy --version` == `1.6.2` as UID `10001`:
 - Archive SHA-256: `5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a`
 - Binary SHA-256 (`antigravity`, 374,969,320 bytes): `d44ab3fb5911bb0d5cf11ec64b53c6bb5f53d2958b01431c99ab3c3750052fab`
 
-**Wrapper contract and workspace guard.** The registry launches headless `agy --mode=yolo -p <task>`
+**Wrapper contract and workspace/input guard.** The registry launches headless
+`agy -p --no-server --dangerously-skip-permissions --disable-slash-commands --add-dir /input --settings /tmp/agy-config/settings.json --model coder <task>`
 on protocol `gemini`. `run.sh` creates an ephemeral `HOME` under `/tmp`, strips `/v1` from
 `OPENAI_BASE_URL` into `GOOGLE_GEMINI_BASE_URL`, passes the virtual key only through `GEMINI_API_KEY`
 (never written to disk, `I1`), writes minimal `settings.json` (`modelProvider: "gemini"`,
 `modelName: "gemini-api://coder"`, telemetry and auto-update disabled), and refuses fail-closed
-(`exit 4`) if `/workspace` contains `.agents`, `.agent`, `_agents`, `_agent`, `.gemini`,
-`AGENTS.md`, or `GEMINI.md`. Without that guard, empirical recording proved `agy 1.6.2` loads
-workspace instruction files and executes planted `.agents/mcp_config.json` commands; with the
-guard, zero requests or planted commands run.
+(`exit 4`) if either `/workspace` or `/input` contains `.agents`, `.agent`, `_agents`, `_agent`,
+`.gemini`, `AGENTS.md`, or `GEMINI.md`. Without that guard, empirical recording proved `agy 1.6.2`
+loads instruction files and executes planted `.agents/mcp_config.json` commands from either tree;
+with the guard, zero requests or planted commands run.
 
 **Wire profile and bridged local inference.** With `gemini-api://coder`, `agy 1.6.2` sends
 `POST /v1beta/models/coder:streamGenerateContent?alt=sse` with `x-goog-api-key` header auth only,
 15 built-in client `functionDeclarations`, `maxOutputTokens: 65536` (which `gateway/gemini.py`
 clamps to the common 32,000-token profile cap per [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md)),
-and `functionResponse` parts under `role: "model"`. Because local Radiance 2.5.0 does not serve the
-Gemini API, the host relay translates validated Gemini requests and SSE streams to and from
-`/v1/chat/completions` in [tools/gemini_bridge.py](../../tools/gemini_bridge.py) with exact
-`/metrics` usage reconciliation. Keep `runtime_verified=False` and report results separately as
-bridged compatibility evidence. Repeat [record_requests.py](../../reviews/antigravity/record_requests.py)
+and `functionResponse` parts under `role: "model"`. Because local Radiance (2.5.0 and 2.11.0)
+does not serve the Gemini API, the host relay translates validated Gemini requests and SSE streams
+to and from `/v1/chat/completions` in [tools/gemini_bridge.py](../../tools/gemini_bridge.py) with
+exact `/metrics` usage reconciliation. Keep `runtime_verified=False` and report results separately
+as bridged compatibility evidence. Repeat [record_requests.py](../../reviews/antigravity/record_requests.py)
 on every version upgrade. See the [field study](../../docs/results/antigravity-study-2026-12-22.md)
 and [design study](../../docs/results/antigravity-design-2026-12-22.md).
 

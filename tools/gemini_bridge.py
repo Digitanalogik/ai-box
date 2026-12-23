@@ -1,8 +1,9 @@
 """Host-side Gemini <-> OpenAI Chat Completions translator (ADR-0010).
 
 Allows unmodified Antigravity CLI (`agy`) speaking the Gemini Developer API
-inside the NIC-less VM to run against local Radiance 2.5.0 `/v1/chat/completions`
-on the workstation, with exact token and finish-reason reconciliation against
+inside the NIC-less VM to run against local Radiance (2.5.0 / 2.11.0, neither
+of which exposes a native Gemini route) `/v1/chat/completions` on the
+workstation, with exact token and finish-reason reconciliation against
 Radiance's `/metrics` counters.
 
 Standard library only. Every function stays at <= 20 decision points (M3.32).
@@ -98,20 +99,14 @@ def _match_call_id(fr: dict, pending_calls: list[tuple[str, str]], counter: list
 
 def _responses_turn_to_chat(parts: list[dict], pending_calls: list[tuple[str, str]], counter: list[int]) -> list[dict]:
     msgs: list[dict] = []
-    extra_texts: list[str] = []
     for part in parts:
-        if "functionResponse" in part:
-            fr = part["functionResponse"]
-            cid = _match_call_id(fr, pending_calls, counter)
-            msgs.append({
-                "role": "tool",
-                "tool_call_id": cid,
-                "content": json.dumps(fr.get("response", {}), ensure_ascii=False),
-            })
-        elif "text" in part and not part.get("thought"):
-            extra_texts.append(part["text"])
-    if extra_texts:
-        msgs.append({"role": "user", "content": "\n".join(extra_texts)})
+        fr = part["functionResponse"]
+        cid = _match_call_id(fr, pending_calls, counter)
+        msgs.append({
+            "role": "tool",
+            "tool_call_id": cid,
+            "content": json.dumps(fr.get("response", {}), ensure_ascii=False),
+        })
     return msgs
 
 
@@ -273,12 +268,29 @@ class ChatToGeminiStream:
     def _build_tool_parts(self) -> list[dict]:
         parts: list[dict] = []
         for idx, (cid, name, raw_args) in sorted(self._tools.items()):
-            parsed = json.loads(raw_args) if raw_args.strip() else {}
-            if type(parsed) is not dict:
-                raise ValueError(f"tool call {name!r} arguments must decode to a JSON object")
-            fc: dict = {"name": name, "args": parsed}
-            fc["id"] = cid or f"call_{idx}"
-            parts.append({"functionCall": fc})
+            parsed = None
+            if not raw_args.strip():
+                parsed = {}
+            else:
+                try:
+                    decoded = json.loads(raw_args)
+                    if type(decoded) is dict:
+                        parsed = decoded
+                except ValueError:
+                    parsed = None
+            if parsed is None:
+                # Pass malformed/truncated tool JSON back to the client instead of
+                # aborting the relay as a platform error (F3), so the run counts.
+                if name:
+                    parts.append({"functionCall": {
+                        "id": cid or f"call_{idx}",
+                        "name": name,
+                        "args": {"_malformed_json_arguments": raw_args[:512]},
+                    }})
+                else:
+                    parts.append({"text": "[malformed tool call]"})
+                continue
+            parts.append({"functionCall": {"id": cid or f"call_{idx}", "name": name, "args": parsed}})
         return parts
 
     def finish(self) -> list[bytes]:

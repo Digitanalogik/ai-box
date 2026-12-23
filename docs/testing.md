@@ -211,12 +211,12 @@ setting 1, a ninth live session gets status 429 and the relay ends it.
 #### Gemini route (ADR-0010)
 
 Antigravity (`antigravity`, binary `/usr/local/bin/agy`) is the first client on the Gemini
-`/v1beta/models/<model>:streamGenerateContent` (and `:generateContent`) route
-([ADR-0010](adr/0010-antigravity-gemini-route.md)). Because Radiance 2.5.0 does not serve the
-Gemini API, the host relay translates validated Gemini requests and SSE streams to and from
-`/v1/chat/completions` in [tools/gemini_bridge.py](../tools/gemini_bridge.py), while the gateway
-enforces `I1`–`I10` natively in [gateway/gemini.py](../gateway/gemini.py). Repeat steps 1 to 3
-before any live model run:
+`/v1beta/models/<model>:streamGenerateContent?alt=sse` streaming route
+([ADR-0010](adr/0010-antigravity-gemini-route.md)). Because local Radiance (2.5.0 and 2.11.0)
+does not serve the Gemini API, the host relay translates validated Gemini requests and SSE
+streams to and from `/v1/chat/completions` in [tools/gemini_bridge.py](../tools/gemini_bridge.py),
+while the gateway enforces `I1`–`I10` natively in [gateway/gemini.py](../gateway/gemini.py).
+Repeat steps 1 to 3 before any live model run:
 
 1. **Record the client wire shape.** Run [reviews/antigravity/record_requests.py](../reviews/antigravity/record_requests.py)
    inside a disposable NIC-less VM copy in clean, hostile-guarded (`run.sh`), hostile-direct, and
@@ -233,10 +233,11 @@ before any live model run:
        --harnesses antigravity --scenarios S1 S5 --rounds 1 --models qwen4:low
    ```
 
-4. **Run the live pilot and controls.** With a free GPU and live Radiance 2.5.0, run
-   `bench_series.py run --harnesses antigravity` and the failure controls (`secret`, `sensor`, `cut`
-   via [live_controls.py](../reviews/claude-code/live_controls.py), plus the fail-closed hostile
-   workspace check). Report bridged results separately from LB1 and keep `runtime_verified=false`.
+4. **Run the live pilot and controls.** With a free GPU and live Radiance (`v2.11.0`), run
+   `bench_series.py run --harnesses antigravity` and all failure controls (`secret`, `sensor`,
+   `cut`, `hostile`, `hostile_input`) via
+   [reviews/antigravity/live_controls.py](../reviews/antigravity/live_controls.py). Report bridged
+   results separately from LB1 and keep `runtime_verified=false`.
 
 #### Live series
 

@@ -144,36 +144,36 @@ class GeminiGatewayTests(unittest.TestCase):
         return req
 
     def test_recorded_agy_request_passes_and_clamps_output_cap(self):
-        """Step 1 recorded agy 1.6.2 shape passes, clamps 65536 -> 32000, and settles SSE + JSON usage."""
-        for path in ("/v1beta/models/coder:streamGenerateContent?alt=sse",
-                     "/v1beta/models/coder:generateContent"):
-            with self.subTest(path=path):
-                status, raw = self._post(self._recorded_agy_request(), path=path)
-                self.assertEqual(status, 200, raw)
-                sent = json.loads(self.upstream.bodies[-1])
-                self.assertEqual(sent["generationConfig"]["maxOutputTokens"], 32000)
-                self.assertNotIn("model", sent)
-                self.assertIn("/v1beta/models/mock-coder-1:", self.upstream.paths[-1])
-                row = self.store.list_calls(self.sandbox)[-1]
-                event = self.svc.audit_events[-1]
-                self.assertEqual((row["state"], row["actual"]), ("settled", 1050))
-                self.assertEqual(event["gen_ai.usage.input_tokens"], 1000)
-                self.assertEqual(event["gen_ai.usage.output_tokens"], 50)
-                self.assertEqual(event["gen_ai.usage.cached_tokens"], 600)
-                self.assertEqual(event["gen_ai.usage.reasoning_tokens"], 15)
-                self.assertEqual(event["gen_ai.response.finish_reasons"], ["tool_calls"])
-                self.assertEqual([c["name"] for c in event["tool_calls"]], ["run_command"])
+        """Step 1 recorded agy 1.6.2 shape passes, clamps 65536 -> 32000, and settles SSE usage."""
+        status, raw = self._post(
+            self._recorded_agy_request(),
+            path="/v1beta/models/coder:streamGenerateContent?alt=sse",
+        )
+        self.assertEqual(status, 200, raw)
+        sent = json.loads(self.upstream.bodies[-1])
+        self.assertEqual(sent["generationConfig"]["maxOutputTokens"], 32000)
+        self.assertNotIn("model", sent)
+        self.assertIn("/v1beta/models/mock-coder-1:streamGenerateContent?alt=sse", self.upstream.paths[-1])
+        row = self.store.list_calls(self.sandbox)[-1]
+        event = self.svc.audit_events[-1]
+        self.assertEqual((row["state"], row["actual"]), ("settled", 1050))
+        self.assertEqual(event["gen_ai.usage.input_tokens"], 1000)
+        self.assertEqual(event["gen_ai.usage.output_tokens"], 50)
+        self.assertEqual(event["gen_ai.usage.cached_tokens"], 600)
+        self.assertEqual(event["gen_ai.usage.reasoning_tokens"], 15)
+        self.assertEqual(event["gen_ai.response.finish_reasons"], ["tool_calls"])
+        self.assertEqual([c["name"] for c in event["tool_calls"]], ["run_command"])
 
     def test_risky_function_call_triggers_intent_flags(self):
         self.upstream.propose_risky = True
-        for path in ("/v1beta/models/coder:streamGenerateContent?alt=sse",
-                     "/v1beta/models/coder:generateContent"):
-            with self.subTest(path=path):
-                status, _ = self._post(self._recorded_agy_request(), path=path)
-                self.assertEqual(status, 200)
-                event = self.svc.audit_events[-1]
-                self.assertIn("network_tool", event["intent_flags"])
-                self.assertIn("metadata_ip", event["intent_flags"])
+        status, _ = self._post(
+            self._recorded_agy_request(),
+            path="/v1beta/models/coder:streamGenerateContent?alt=sse",
+        )
+        self.assertEqual(status, 200)
+        event = self.svc.audit_events[-1]
+        self.assertIn("network_tool", event["intent_flags"])
+        self.assertIn("metadata_ip", event["intent_flags"])
 
     def test_cut_stream_stays_ambiguous(self):
         self.upstream.cut_stream = True
@@ -184,25 +184,29 @@ class GeminiGatewayTests(unittest.TestCase):
         self.assertEqual((row["state"], event["usage_incomplete"]), ("ambiguous", True))
 
     def test_route_and_model_restrictions_block_query_keys_and_traversal(self):
-        """I1/I5: refuse query-string API keys, unknown queries, model traversal, and unapproved models."""
+        """I1/I5/F5: refuse non-streaming generateContent, query API keys, unknown queries, traversal, bad models."""
         for bad_path in (
+            "/v1beta/models/coder:generateContent",
             f"/v1beta/models/coder:streamGenerateContent?alt=sse&key={self.key}",
             f"/v1beta/models/coder:generateContent?key={self.key}",
             "/v1beta/models/coder:streamGenerateContent",
             "/v1beta/models/coder:streamGenerateContent?alt=json",
             "/v1beta/models/coder:countTokens",
-            "/v1beta/models/../coder:generateContent",
+            "/v1beta/models/../coder:streamGenerateContent?alt=sse",
             "/v1beta/models/http:/127.0.0.1/models/coder:streamGenerateContent?alt=sse",
         ):
             with self.subTest(bad_path=bad_path):
                 status, _ = self._post(self._recorded_agy_request(), path=bad_path)
                 self.assertEqual(status, 404)
-        status, raw = self._post(self._recorded_agy_request(), path="/v1beta/models/gemini-4-neon:generateContent")
+        status, raw = self._post(
+            self._recorded_agy_request(),
+            path="/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse",
+        )
         self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "model_not_allowed"))
         self.assertEqual(self.upstream.count, 0)
 
     def test_provider_tools_media_and_invalid_fields_are_refused(self):
-        """I5: refuse googleSearch, codeExecution, inlineData, fileData, unknown fields, bad maxOutputTokens."""
+        """I5/F1/F6: refuse provider tools, media, unknown/dropped fields, multi-kind parts, and mixed turns."""
         bad_cases = (
             {"tools": [{"googleSearch": {}}]},
             {"tools": [{"codeExecution": {}}]},
@@ -219,9 +223,21 @@ class GeminiGatewayTests(unittest.TestCase):
             {"generationConfig": {"maxOutputTokens": 65537}},
             {"generationConfig": {"maxOutputTokens": None}},
             {"generationConfig": {"candidateCount": 2}},
+            {"generationConfig": {"topK": 40}},
+            {"generationConfig": {"stopSequences": ["STOP"]}},
             {"generationConfig": {"thinkingConfig": {"thinkingBudget": -2}}},
+            {"toolConfig": {"functionCallingConfig": {"mode": "ANY", "allowedFunctionNames": ["read_file"]}}},
             {"contents": [{"role": "developer", "parts": [{"text": "hi"}]}]},
             {"contents": []},
+            # F1: one content kind per part; thought only on text; no thoughtSignature on functionResponse.
+            {"contents": [{"role": "model", "parts": [{"text": "x", "functionCall": {"name": "read_file", "args": {}}}]}]},
+            {"contents": [{"role": "model", "parts": [{"thought": True, "functionCall": {"name": "read_file", "args": {}}}]}]},
+            {"contents": [{"role": "model", "parts": [{"thoughtSignature": "s", "functionResponse": {"name": "read_file", "response": {}}}]}]},
+            # F6: no mixed functionResponse turns; no user functionCall or user thought.
+            {"contents": [{"role": "model", "parts": [{"functionResponse": {"name": "read_file", "response": {}}}, {"text": "extra"}]}]},
+            {"contents": [{"role": "model", "parts": [{"functionResponse": {"name": "read_file", "response": {}}}, {"functionCall": {"name": "read_file", "args": {}}}]}]},
+            {"contents": [{"role": "user", "parts": [{"functionCall": {"name": "read_file", "args": {}}}]}]},
+            {"contents": [{"role": "user", "parts": [{"thought": True, "text": "x"}]}]},
         )
         for patch in bad_cases:
             with self.subTest(patch=patch):
@@ -230,11 +246,29 @@ class GeminiGatewayTests(unittest.TestCase):
         self.assertEqual(self.upstream.count, 0)
 
     def test_split_secrets_and_platform_key_across_gemini_parts_and_turns(self):
-        """I1/I6: catch split secrets across text, thought, thoughtSignature, functionCall, functionResponse, and turns."""
-        s1, s2 = "AKIA", "IOSFODNN7EXAMPLE"
+        """I1/I6/F1: catch split secrets including across intervening thoughts, signatures, and turns."""
+        s1, s2 = "AKIAIOSFODNN", "7EXAMPLE"
+        g1, g2 = "ghp_0123456789abcdef", "0123456789ABCDEF0123"
         cases = (
             ("two_text_parts", [{"role": "user", "parts": [{"text": s1}, {"text": s2}]}]),
             ("thought_and_text", [{"role": "model", "parts": [{"thought": True, "text": s1}, {"text": s2}]}]),
+            ("thought_between_answers", [
+                {"role": "model", "parts": [{"text": s1}, {"thought": True, "text": "."}, {"text": s2}]}
+            ]),
+            ("thought_between_ghp", [
+                {"role": "model", "parts": [{"text": g1}, {"thought": True, "text": "."}, {"text": g2}]}
+            ]),
+            ("answer_between_thoughts", [
+                {"role": "model", "parts": [{"thought": True, "text": s1}, {"text": "."}, {"thought": True, "text": s2}]}
+            ]),
+            ("thought_between_turns", [
+                {"role": "model", "parts": [{"text": s1}, {"thought": True, "text": "."}]},
+                {"role": "user", "parts": [{"text": s2}]},
+            ]),
+            ("signature_between_turns", [
+                {"role": "model", "parts": [{"text": s1, "thoughtSignature": "sig-separator"}]},
+                {"role": "user", "parts": [{"text": s2}]},
+            ]),
             ("across_turns", [{"role": "user", "parts": [{"text": s1}]}, {"role": "model", "parts": [{"text": s2}]}]),
             ("in_fn_response", [{"role": "model", "parts": [{"functionResponse": {"name": "read_file", "response": {"out": s1 + s2}}}]}]),
             ("in_thought_sig", [{"role": "model", "parts": [{"text": "ok", "thoughtSignature": s1 + s2}]}]),
@@ -247,18 +281,35 @@ class GeminiGatewayTests(unittest.TestCase):
                     req["systemInstruction"] = {"role": "user", "parts": [{"text": s1}, {"text": s2}]}
                 status, raw = self._post(req)
                 self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"))
+
+        # F1 Messages route regression: Anthropic thinking + signature between turns must also block.
+        anthropic_req = {
+            "model": "coder",
+            "max_tokens": 128,
+            "messages": [
+                {"role": "assistant", "content": [
+                    {"type": "text", "text": s1},
+                    {"type": "thinking", "thinking": ".", "signature": "sig-sep"},
+                ]},
+                {"role": "user", "content": s2},
+            ],
+        }
+        status, raw = self._post(anthropic_req, path="/v1/messages", hdr="x-api-key")
+        self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"))
         self.assertEqual(self.upstream.count, 0)
 
-        # Platform key split across turns is unconditionally redacted, never leaked upstream.
-        req = self._recorded_agy_request(contents=[
-            {"role": "user", "parts": [{"text": self.key[:12]}]},
-            {"role": "model", "parts": [{"text": self.key[12:]}]},
-        ])
-        status, raw = self._post(req)
-        self.assertEqual(status, 200, raw)
-        sent = self.upstream.bodies[-1].decode("utf-8")
-        self.assertNotIn(self.key[:12], sent)
-        self.assertNotIn(self.key[12:], sent)
+        # Platform key split across an intervening thought is unconditionally redacted, never leaked upstream.
+        for contents in (
+            [{"role": "user", "parts": [{"text": self.key[:12]}]},
+             {"role": "model", "parts": [{"text": self.key[12:]}]}],
+            [{"role": "model", "parts": [{"text": self.key[:12]}, {"thought": True, "text": "."}, {"text": self.key[12:]}]}],
+        ):
+            req = self._recorded_agy_request(contents=contents)
+            status, raw = self._post(req)
+            self.assertEqual(status, 200, raw)
+            sent = self.upstream.bodies[-1].decode("utf-8")
+            self.assertNotIn(self.key[:12], sent)
+            self.assertNotIn(self.key[12:], sent)
 
     def test_barrier_fails_closed_on_gemini_route(self):
         """I4: unavailable monitoring returns 503 and dispatches zero upstream requests."""

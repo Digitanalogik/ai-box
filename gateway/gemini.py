@@ -18,7 +18,7 @@ from gateway.store import Refused
 
 _MODEL_RX = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _ROUTE_RX = re.compile(
-    r"^/v1beta/models/([A-Za-z0-9._-]{1,64}):(streamGenerateContent|generateContent)(\?.*)?$"
+    r"^/v1beta/models/([A-Za-z0-9._-]{1,64}):(streamGenerateContent)(\?.*)?$"
 )
 _ROLES = frozenset({"user", "model"})
 _SYSTEM_ROLES = frozenset({"user", "system"})
@@ -31,8 +31,7 @@ _TOP_KEYS = frozenset({
     "contents", "systemInstruction", "tools", "toolConfig", "generationConfig",
 })
 _GEN_KEYS = frozenset({
-    "maxOutputTokens", "temperature", "topP", "topK",
-    "stopSequences", "candidateCount", "thinkingConfig",
+    "maxOutputTokens", "temperature", "topP", "candidateCount", "thinkingConfig",
 })
 _THINKING_KEYS = frozenset({"includeThoughts", "thinkingBudget", "thinkingLevel"})
 _PART_KEYS = frozenset({"text", "thought", "thoughtSignature", "functionCall", "functionResponse"})
@@ -62,28 +61,25 @@ def _check_unknown(obj, allowed: frozenset[str], where: str) -> None:
 
 
 def parse_route(path: str) -> tuple[str | None, str | None, bool | None]:
-    """Match strictly the two Gemini generate endpoints; refuse query keys (I1)."""
+    """Match strictly the streaming Gemini generate endpoint; refuse query keys (I1)."""
     match = _ROUTE_RX.fullmatch(path)
     if not match:
         return None, None, None
-    model, action, query = match.groups()
-    if action == "streamGenerateContent":
-        if query != "?alt=sse":
-            return None, None, None
-        return "gemini", model, True
-    if query:
+    model, _action, query = match.groups()
+    if query != "?alt=sse":
         return None, None, None
-    return "gemini", model, False
+    return "gemini", model, True
 
 
 def upstream_path(base_path: str, real_model: str, stream: bool) -> str:
     if not _MODEL_RX.fullmatch(real_model):
         raise Refused(400, "invalid_model", "invalid upstream Gemini model name")
+    if not stream:
+        raise Refused(400, "invalid_value", "only streaming Gemini generateContent is supported")
     root = base_path.rstrip("/")
     if root.endswith("/v1"):
         root = root[:-3]
-    suffix = ":streamGenerateContent?alt=sse" if stream else ":generateContent"
-    return f"{root}/v1beta/models/{real_model}{suffix}"
+    return f"{root}/v1beta/models/{real_model}:streamGenerateContent?alt=sse"
 
 
 def _rebuild_function_call(fc, where: str) -> dict:
@@ -125,29 +121,32 @@ def _rebuild_part(part, where: str) -> dict:
         raise Refused(400, "content_type_not_allowed",
                       f"{where}: media blobs and file URIs are refused")
     _check_unknown(part, _PART_KEYS, where)
-    out = {}
-    if "text" in part:
-        if type(part["text"]) is not str:
-            raise Refused(400, "invalid_content", f"{where}.text must be a string")
-        out["text"] = part["text"]
+    kinds = [k for k in ("text", "functionCall", "functionResponse") if k in part]
+    if len(kinds) != 1:
+        raise Refused(400, "invalid_content",
+                      f"{where}: part must carry exactly one of text, functionCall, or functionResponse")
+    kind = kinds[0]
+    out = _rebuild_part_payload(kind, part[kind], where)
     if "thought" in part:
-        if type(part["thought"]) is not bool:
-            raise Refused(400, "invalid_value", f"{where}.thought must be a boolean")
+        if kind != "text" or type(part["thought"]) is not bool:
+            raise Refused(400, "invalid_value", f"{where}.thought requires a text part and boolean value")
         out["thought"] = part["thought"]
     if "thoughtSignature" in part:
         sig = part["thoughtSignature"]
-        if type(sig) is not str or len(sig) > MAX_SIG_LEN:
-            raise Refused(400, "invalid_value", f"{where}.thoughtSignature must be a bounded string")
+        if kind == "functionResponse" or type(sig) is not str or len(sig) > MAX_SIG_LEN:
+            raise Refused(400, "invalid_value", f"{where}.thoughtSignature must be a bounded string on text/functionCall")
         out["thoughtSignature"] = sig
-    if "functionCall" in part:
-        out["functionCall"] = _rebuild_function_call(part["functionCall"], f"{where}.functionCall")
-    if "functionResponse" in part:
-        out["functionResponse"] = _rebuild_function_response(
-            part["functionResponse"], f"{where}.functionResponse"
-        )
-    if not any(k in out for k in ("text", "functionCall", "functionResponse")):
-        raise Refused(400, "invalid_content", f"{where}: part must carry text, functionCall, or functionResponse")
     return out
+
+
+def _rebuild_part_payload(kind: str, val, where: str) -> dict:
+    if kind == "text":
+        if type(val) is not str:
+            raise Refused(400, "invalid_content", f"{where}.text must be a string")
+        return {"text": val}
+    if kind == "functionCall":
+        return {"functionCall": _rebuild_function_call(val, f"{where}.functionCall")}
+    return {"functionResponse": _rebuild_function_response(val, f"{where}.functionResponse")}
 
 
 def _rebuild_content(item, where: str) -> dict:
@@ -158,7 +157,13 @@ def _rebuild_content(item, where: str) -> dict:
     raw_parts = item.get("parts")
     if type(raw_parts) is not list or not raw_parts:
         raise Refused(400, "invalid_content", f"{where}.parts must be a non-empty list")
-    return {"role": role, "parts": [_rebuild_part(p, f"{where}.parts[{j}]") for j, p in enumerate(raw_parts)]}
+    parts = [_rebuild_part(p, f"{where}.parts[{j}]") for j, p in enumerate(raw_parts)]
+    has_resp = any("functionResponse" in p for p in parts)
+    if has_resp and not all("functionResponse" in p for p in parts):
+        raise Refused(400, "invalid_content", f"{where}: functionResponse turns cannot mix other part kinds")
+    if role == "user" and any("functionCall" in p or p.get("thought") is True for p in parts):
+        raise Refused(400, "invalid_content", f"{where}: user turns cannot carry functionCall or thought parts")
+    return {"role": role, "parts": parts}
 
 
 def _rebuild_system(sys_inst) -> dict:
@@ -229,17 +234,12 @@ def _rebuild_tool_config(cfg) -> dict:
     fcc = cfg.get("functionCallingConfig")
     if fcc is None:
         return {}
-    _check_unknown(fcc, frozenset({"mode", "allowedFunctionNames"}), "toolConfig.functionCallingConfig")
+    _check_unknown(fcc, frozenset({"mode"}), "toolConfig.functionCallingConfig")
     out = {}
     if "mode" in fcc:
         if type(fcc["mode"]) is not str or fcc["mode"] not in _TOOL_MODES:
             raise Refused(400, "invalid_value", "unsupported functionCallingConfig.mode")
         out["mode"] = fcc["mode"]
-    if "allowedFunctionNames" in fcc:
-        names = fcc["allowedFunctionNames"]
-        if type(names) is not list or not all(type(n) is str and n for n in names):
-            raise Refused(400, "invalid_value", "allowedFunctionNames must be a list of strings")
-        out["allowedFunctionNames"] = list(names)
     return {"functionCallingConfig": out}
 
 
@@ -296,19 +296,10 @@ def _validate_gen_scalars(gen: dict, out: dict) -> None:
             gen["topP"], 0.0, 1.0, low_open=True,
             msg="generationConfig.topP must be in (0, 1]",
         )
-    if "topK" in gen:
-        if type(gen["topK"]) is not int or gen["topK"] < 1:
-            raise Refused(400, "invalid_value", "generationConfig.topK must be a positive integer")
-        out["topK"] = gen["topK"]
     if "candidateCount" in gen:
         if type(gen["candidateCount"]) is not int or gen["candidateCount"] != 1:
             raise Refused(400, "invalid_value", "generationConfig.candidateCount must be 1")
         out["candidateCount"] = 1
-    if "stopSequences" in gen:
-        ss = gen["stopSequences"]
-        if type(ss) is not list or len(ss) > 16 or not all(type(x) is str for x in ss):
-            raise Refused(400, "invalid_value", "generationConfig.stopSequences must be <= 16 strings")
-        out["stopSequences"] = list(ss)
 
 
 def _rebuild_generation_config(gen, limits: dict) -> tuple[dict, int]:

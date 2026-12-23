@@ -434,19 +434,24 @@ class OwnedVmTests(unittest.TestCase):
     def test_the_review_scripts_leave_other_instances_alone(self):
         """Each script against an Incus where all its names are already taken."""
         folder = Path(series.ROOT, "reviews", "claude-code")
-        for script, options, taken in (("record_all", ["template"], "ab-bench-record"),
-                                       ("capacity", ["template", "claude-bare", "1"], "template-big"),
-                                       ("capacity", ["template", "claude-bare", "1"], "ab-bench-capacity"),
-                                       ("live_controls", ["template", "claude-bare", "qwen4:low", "cut"], "ab-bench-ctlcut")):
-            with self.subTest(script=script, taken=taken):
-                tool, incus = runpy.run_path(str(folder / f"{script}.py")), Incus("template", taken)
+        for script, options, taken in ((folder / "record_all.py", ["template"], "ab-bench-record"),
+                                       (folder / "capacity.py", ["template", "claude-bare", "1"], "template-big"),
+                                       (folder / "capacity.py", ["template", "claude-bare", "1"], "ab-bench-capacity"),
+                                       (folder / "live_controls.py", ["template", "claude-bare", "qwen4:low", "cut"], "ab-bench-ctlcut"),
+                                       (Path(series.ROOT, "reviews", "antigravity", "live_controls.py"),
+                                        ["template", "antigravity", "qwen4:low", "hostile"], "ab-bench-ctlhostile")):
+            with self.subTest(script=script.name, taken=taken):
+                tool, incus = runpy.run_path(str(script)), Incus("template", taken)
                 with (mock.patch.object(series, "_sh", incus), mock.patch.object(series.subprocess, "run", side_effect=AssertionError),
-                      mock.patch.dict("os.environ", AIZEN_API_KEY="sk-test-not-real"), mock.patch("sys.argv", [script, *options]),
+                      mock.patch.dict("os.environ", AIZEN_API_KEY="sk-test-not-real"), mock.patch("sys.argv", [script.stem, *options]),
                       contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
                     with self.assertRaisesRegex(series.Stop, "already exists"):
                         tool["main"]()
                 self.assertEqual(incus.names, {"template", taken})
                 self.assertNotIn(taken, incus.changed)
+        agy_tool = runpy.run_path(str(Path(series.ROOT, "reviews", "antigravity", "live_controls.py")))
+        agy_ctl = json.loads((RESULTS / "agy-controls.json").read_text())["controls"]["hostile"]
+        self.assertTrue(agy_tool["held_hostile"](agy_ctl))
 
 
 class RecordingTests(unittest.TestCase):

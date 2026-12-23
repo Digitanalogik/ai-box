@@ -252,7 +252,6 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
 
     allowed_paths = {wire.path for wire in WIRES.values()} | {
         f"/v1beta/models/{model}:streamGenerateContent?alt=sse",
-        f"/v1beta/models/{model}:generateContent",
     }
 
     class Adapter(BaseHTTPRequestHandler):

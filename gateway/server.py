@@ -949,13 +949,47 @@ CONVERSATION = ("system", "instructions", "messages", "input", "systemInstructio
 LABELS = frozenset(("type", "role", "id", "name", "tool_use_id", "tool_call_id", "call_id", "status"))  # they separate no texts
 
 
-def _texts(node, keys):
+_THOUGHT_KEYS = frozenset(("thinking", "thoughtSignature", "signature"))
+
+
+def _is_thought_block(node) -> bool:
+    return type(node) is dict and (
+        node.get("thought") is True or node.get("type") in ("thinking", "reasoning")
+    )
+
+
+def _texts(node, keys, *, skip_thoughts: bool = False):
     """(container, key) of every text below these keys, in order."""
     for key in keys:
+        if skip_thoughts and key in _THOUGHT_KEYS:
+            continue
         value = node[key]
+        if skip_thoughts and _is_thought_block(value):
+            continue
         if type(value) in (dict, list):
-            yield from _texts(value, value if type(value) is dict else range(len(value)))
+            yield from _texts(
+                value,
+                value if type(value) is dict else range(len(value)),
+                skip_thoughts=skip_thoughts,
+            )
         elif type(value) is str and key not in LABELS:
+            yield node, key
+
+
+def _thought_texts(node, keys):
+    """(container, key) of every thought/thinking text below these keys, in order."""
+    for key in keys:
+        value = node[key]
+        if type(value) is dict:
+            if value.get("thought") is True and type(value.get("text")) is str:
+                yield value, "text"
+            elif type(value.get("thinking")) is str:
+                yield value, "thinking"
+            else:
+                yield from _thought_texts(value, value)
+        elif type(value) is list:
+            yield from _thought_texts(value, range(len(value)))
+        elif type(value) is str and key == "thinking":
             yield node, key
 
 
@@ -1041,18 +1075,32 @@ def scan_and_redact_body(
         if type(node) is dict:
             cleaned = {walk(k): walk(v) for k, v in node.items()}
             # Re-scan every multi-part text array (Chat/Anthropic content & system,
-            # Responses message.content, function_call_output.output, reasoning.summary).
-            # The engine joins the thinking blocks of a message apart from its text.
+            # Responses message.content, function_call_output.output, reasoning.summary,
+            # Gemini parts[]). Scan thought/thinking parts separately from answer text
+            # so a thought between two halves cannot mask a split secret (F1).
             for parts in cleaned.values():
                 if type(parts) is list and len(parts) > 1:
-                    for field in ("text", "thinking"):
-                        redact_split([(p, field) for p in parts if type(p) is dict and type(p.get(field)) is str])
+                    redact_split([
+                        (p, "text") for p in parts
+                        if type(p) is dict and type(p.get("text")) is str and p.get("thought") is not True
+                    ])
+                    redact_split([
+                        (p, "text") for p in parts
+                        if type(p) is dict and type(p.get("text")) is str and p.get("thought") is True
+                    ])
+                    redact_split([
+                        (p, "thinking") for p in parts
+                        if type(p) is dict and type(p.get("thinking")) is str
+                    ])
             return cleaned
         return node
 
     cleaned_body = walk(obj)
     if type(cleaned_body) is dict:
-        redact_split(list(_texts(cleaned_body, [key for key in CONVERSATION if key in cleaned_body])))
+        conv_keys = [key for key in CONVERSATION if key in cleaned_body]
+        redact_split(list(_texts(cleaned_body, conv_keys)))
+        redact_split(list(_texts(cleaned_body, conv_keys, skip_thoughts=True)))
+        redact_split(list(_thought_texts(cleaned_body, conv_keys)))
     return cleaned_body, findings, redacted_count
 
 

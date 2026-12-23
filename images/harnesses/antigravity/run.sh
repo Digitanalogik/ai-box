@@ -4,14 +4,16 @@
 # to the shared hardened launcher (I1, I2, I5, I8).
 set -eu
 # Antigravity discovers hooks, MCP servers, plugins, rules and skills from
-# workspace customization paths (docs/customization-discovery.md). Refuse them
-# fail-closed before launching the client.
-for path in /workspace/.agents /workspace/.agent /workspace/_agents /workspace/_agent \
-            /workspace/.gemini /workspace/AGENTS.md /workspace/GEMINI.md; do
-    if [ -e "$path" ] || [ -L "$path" ]; then
-        printf '%s\n' '{"diagnostic_only":true,"error_message":"Workspace Antigravity customization files are not allowed","error_type":"workspace_config","harness":"antigravity","ok":false,"schema":"sandbox.harness_wrapper.v1","trust":"self-reported"}'
-        exit 4
-    fi
+# customization paths in both /workspace and /input (--add-dir /input;
+# docs/customization-discovery.md). Refuse them fail-closed before launching.
+for root in /workspace /input; do
+    for name in .agents .agent _agents _agent .gemini AGENTS.md GEMINI.md; do
+        path="$root/$name"
+        if [ -e "$path" ] || [ -L "$path" ]; then
+            printf '%s\n' '{"diagnostic_only":true,"error_message":"Workspace or input Antigravity customization files are not allowed","error_type":"workspace_config","harness":"antigravity","ok":false,"schema":"sandbox.harness_wrapper.v1","trust":"self-reported"}'
+            exit 4
+        fi
+    done
 done
 
 # Translate platform contract into Antigravity's documented Gemini API env.

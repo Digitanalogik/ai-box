@@ -17,7 +17,7 @@ Evidence: [full live round report](agy-p1-report.json) · [live plan](agy-p1/pla
 | How does it reach local Radiance without cloud keys? | A 4th protocol (`gemini`) in the hardened gateway ([gateway/gemini.py](../../gateway/gemini.py)) paired with a host-side Gemini ↔ Chat Completions bridge ([tools/gemini_bridge.py](../../tools/gemini_bridge.py)) targeting loopback Radiance `/v1/chat/completions` ([Section 3](#3-architecture-and-clean-code-modularization)). |
 | Do token counts and reasoning tokens reconcile? | Yes. **228 / 228 calls** settled with `0` unaccounted tokens across prompt (`2,722,903`), cached (`2,013,184`, **73.9%**), completion (`65,178`), and reasoning (`27,838`). |
 | How much memory and how many tasks does `agy` need? | **180.7–210.4 MiB** in use (`222.2 MiB` kernel `memory.peak` under the 512 MiB limit, `0` OOM kills) and `pids.peak` **41–48** (under 256) ([Section 5](#5-resource-profile-and-client-overhead)). |
-| How fast is the client itself? | **~1.1–1.5 s** of client overhead per task; **88–96%** of wall time is the model. |
+| How fast is the client itself? | **0.96–2.51 s** of client overhead per task; the model accounts for **77.2–98.2%** of each task's wall time (**93.7%** aggregate across all 30 tasks). |
 | Do the security controls hold? | Yes. All four live controls triggered and held: DLP `403` on planted secrets, `503` fail-closed on dead sensor, unsettled `IncompleteRead` on mid-stream cut, and fail-closed `exit 4` (`0` requests, `0` `execve`) on a hostile workspace ([Section 7](#7-four-live-failure-controls)). |
 | Did existing protocols regress? | No. `pi` (Chat), `codex` (Responses), `claude-bare` (Messages), and `antigravity` (Gemini) passed **4 / 4** in the VM regression rehearsal ([agy-reg1-report.json](agy-reg1-report.json)), and `SANDBOX_RUN_SECCHECK=1 make test-docker` passed **9 / 9**. |
 | What is still open? | Independent cross-model adversarial review (`ai-box-review`) and owner merge sign-off ([Section 11](#11-what-is-proven-and-what-is-not-proven)). |
@@ -58,7 +58,7 @@ agy 1.6.2 ---> GatewayService (gateway/gemini.py) ---> model.sock === pipes ===>
 Following Tatu's modularity decision and `M3.32` (`<= 20` AST decision points per function, one-way imports enforced by `tests/test_traceability.py`):
 
 1. **Behavior-preserving extraction first (`559a359`):** Extracted `_extract_route`, `_upstream_path`, and `_reply_details` in [gateway/server.py](../../gateway/server.py) as an isolated commit leaving Chat, Responses, and Messages behavior unchanged (728/728 tests green).
-2. **Isolated protocol module (`e90ffea`):** All Gemini validation, allowlist rebuilding, `65536 → 32000` cap clamping, `usageMetadata` extraction, and SSE tool-call sniffing live in [gateway/gemini.py](../../gateway/gemini.py) (**24 functions, max 15 decision points**, zero functions over 20). Untrusted JSON keys cannot spoof routing because `path_model` and `path_stream` are returned separately from the decoded JSON dict.
+2. **Isolated protocol module (`e90ffea`, hardened after review):** All Gemini validation, allowlist rebuilding, `65536 → 32000` cap clamping, `usageMetadata` extraction, and SSE tool-call sniffing live in [gateway/gemini.py](../../gateway/gemini.py) (**max 14 decision points**, zero functions over 20). Untrusted JSON keys cannot spoof routing because `path_model` and `path_stream` are returned separately from the decoded JSON dict. Only `:streamGenerateContent?alt=sse` is accepted; `:generateContent`, multi-kind parts, mixed `functionResponse` turns, and dropped fields (`topK`, `stopSequences`, `allowedFunctionNames`) are refused fail-closed.
 3. **Isolated host bridge (`5d93d02`):** All Gemini ↔ Chat Completions translation (`gemini_request_to_chat`, `ChatToGeminiStream`) lives in [tools/gemini_bridge.py](../../tools/gemini_bridge.py) (**15 functions, max 14 decision points**, zero functions over 20). `ChatToGeminiStream` defers emitting the terminal `finishReason` + `usageMetadata` chunk until upstream SSE finishes cleanly, so a cut stream can never synthesize a complete Gemini reply (`I9`).
 4. **Table-driven relay registration:** [tools/m2_d1_spike.py](../../tools/m2_d1_spike.py) adds one `WIRES["gemini"]` entry with an optional `translate=ChatToGeminiStream` hook, keeping all shared host checks (VM admission, request size, re-validation, DLP, token accounting, `/metrics` settlement) in one place.
 
@@ -90,9 +90,9 @@ Measured across all 30 live tasks in [agy-p1](agy-p1/plan.json) under the common
 | OOM kills | **0** | 0 |
 | `pids.peak` (incl. gVisor sentry tasks) | **41 – 48** | 256 |
 | `/tmp noexec` compatibility | **Clean** (0 failures) | `noexec` |
-| Client overhead (`harness_s - model_s`) | **1.0 – 2.5 s** per task | — |
+| Client overhead (`harness_s - model_s`) | **0.96 – 2.51 s** per task | — |
 | First prompt size (15 tool schemas + system) | **9,986 – 10,112 tokens** | 131,072 |
-| Largest prompt size (S5) | **~16,200 tokens** | 131,072 |
+| Largest prompt size (S5) | **21,349 tokens** | 131,072 |
 
 Antigravity uses ~3× more RAM than Claude Code (`54–69 MiB`) or Codex (`51–55 MiB`) because of its bundled local server runtime, yet sits comfortably below 45% of the common `512 MiB` container ceiling with zero OOM kills. Its larger initial system + 15-tool prompt (~10k tokens) is amortized by **73.9% prefix cache reuse** on local Radiance.
 
@@ -119,9 +119,9 @@ Executed on commit `5b431ba` against local **Radiance `v2.11.0`** (`qwen4-35b-a3
 - **Zero failures, zero retries, zero false-alarm holds:** All 30 runs succeeded on attempt `a` (`30/30 TRUSTWORTHY_CLEAN`, `30/30 READY_FOR_REVIEW`, `0` `AS-050` holds, `0` invalid attempts).
 - **Exact `/metrics` settlement:** All 228 calls reconciled to the single token against Radiance `v2.11.0` (`unaccounted: {}`, `disconnects: 0`, `settled: true`).
 - **Both models work cleanly (including `qwen38`):** Unlike Codex over `/v1/responses` (where `qwen3.8-27b-iq4r-v4.rad` refused `instructions` + `developer` with HTTP 400), the Gemini→Chat bridge emits a clean single `system` message followed by `user`/`assistant`/`tool` turns, so `qwen38` passed **15 / 15** across `low`, `medium`, and `xhigh`.
-- **Reasoning tokens preserved end-to-end:** `tools/gemini_bridge.py` translates OpenAI `reasoning_content` to Gemini `{"thought": true, "text": ...}` parts and maps `completion_tokens_details.reasoning_tokens` to `thoughtsTokenCount` while preserving `candidatesTokenCount + thoughtsTokenCount == completion_tokens`.
+- **Reasoning tokens counted accurately (not echoed back):** `tools/gemini_bridge.py` translates OpenAI `reasoning_content` to Gemini `{"thought": true, "text": ...}` parts and maps `completion_tokens_details.reasoning_tokens` to `thoughtsTokenCount` while preserving `candidatesTokenCount + thoughtsTokenCount == completion_tokens`. Note that `agy 1.6.2` does **not** echo its prior thought blocks back into subsequent requests (unlike Codex and the Chat clients), so cross-harness prompt-size comparisons must account for this difference.
 - **Parallel tool calling verified live:** Multiple live turns (e.g., `qwen38-low` S1 call 3) emitted parallel tool calls (`messages` jumped `6 → 9`), cleanly matched by `id` across `ChatToGeminiStream` and `agy 1.6.2`.
-- **Tool surface actually used (291 proposals across 228 calls):** `read_file` (114), `run_command` (86), `write_file` (47), `edit_file` (40), `update_steps` (4). Zero `"other"` proposals, zero `search_web`/`swarm`/`invoke_subagent` calls.
+- **Tool surface actually used (291 proposals across 228 calls):** `bench_series.py` (`facts.tools`) resolves all 291 tool proposals to Antigravity's native names: `read_file` (114), `run_command` (86), `write_file` (47), `edit_file` (40), `update_steps` (4) — zero `search_web`/`swarm`/`invoke_subagent` calls. Note that the underlying scorecard (`benchmark/runner.py`) buckets only `read`/`bash`/`edit`/`write`, so its raw `proposed` field records these 291 calls as `"other"`.
 - **Sensor completeness:** `199,786` `runsc_seccheck` frames across 30 runs, **`0` dropped, `0` sink_dropped, `0` decode_errors**, `nic_devices: []` on every cell.
 - **Monotonic conversation integrity:** Every one of the 30 cells was verified to have strictly increasing message counts (`msgs[i] < msgs[i+1]`), cold-start call 1 (`cache_state == "cold"`), pinned `max_tokens == 32000`, `temperature == 0.0`, `top_p == 1.0`, and `runtime_verified == false`.
 
@@ -148,7 +148,7 @@ Each control ran in its own fresh NIC-less VM copy of `local:ib-agy-p01` against
 | `SANDBOX_RUN_SECCHECK=1 make test-docker` in NIC-less VM | `5b431ba` | **9 / 9 OK** (27.8 s) |
 | 4-protocol scripted S1 regression (`agyreg1`: `pi`, `codex`, `claude-bare`, `antigravity`) | `5b431ba` | **4 / 4 passed**, `0` problems ([agy-reg1-report.json](agy-reg1-report.json)) |
 | Scripted S1 + S5 rehearsal (`agydry1`, `antigravity`) | `5d93d02` | **2 / 2 passed**, `0` problems ([agy-dry1-report.json](agy-dry1-report.json)) |
-| 1,500-mutation deterministic Gemini fuzzer (`tests/test_gateway_gemini.py`) | `e90ffea` | **1,500 / 1,500** clean 400 refusals (0 uncaught exceptions) |
+| 1,500-mutation deterministic Gemini fuzzer (`tests/test_gateway_gemini.py`) | `e90ffea` + review fix | **1,286 refused (`Refused`), 214 rebuilt cleanly, 0 crashes** |
 
 ---
 
@@ -183,7 +183,7 @@ Each control ran in its own fresh NIC-less VM copy of `local:ib-agy-p01` against
    ```bash
    python3 -B tools/bench_series.py run --series agyp1 --pilot --template ib-agy-p01 \
        --harnesses antigravity --rounds 1
-   python3 -B reviews/claude-code/live_controls.py ib-agy-p01 antigravity qwen4:low secret sensor cut
+   python3 -B reviews/antigravity/live_controls.py ib-agy-p01 antigravity qwen4:low secret sensor cut hostile hostile_input
    ```
 
 ---
@@ -200,6 +200,6 @@ Each control ran in its own fresh NIC-less VM copy of `local:ib-agy-p01` against
 
 - **Independent adversarial security review:** No model approves its own security-critical code (`AGENTS.md` §1). An independent model (Claude Opus 5.6 or ChatGPT 6.3 Astra) must run an `attack` review under [ai-box-review](../../.agents/skills/ai-box-review/SKILL.md) before Tatu merges.
 - **Native Gemini cloud models:** No Google cloud API or account was used; all live runs used local Radiance Chat Completions through `tools/gemini_bridge.py` (`bridged compatibility evidence`, kept separate from LB1).
-- **Long-context exhaustion & multi-instance concurrency:** Largest observed prompt was ~16k of 131k tokens; behavior near context saturation and N-concurrent `agy` sessions in one VM remain unmeasured.
+- **Long-context exhaustion & multi-instance concurrency:** Largest observed prompt was **21,349** of 131,072 tokens; behavior near context saturation and N-concurrent `agy` sessions in one VM remain unmeasured.
 - **Closed-source binary internals:** Only provenance checksums, CLI/settings contracts, and runtime behavior under gVisor + `seccheck` are verified.
 - **Release gate:** Remains closed (`runtime_verified=false`, `release_gate_opened=false`, export approvals `PENDING`).

@@ -103,6 +103,33 @@ class GeminiBridgeTests(unittest.TestCase):
         self.assertEqual(sniff.finish, ["tool_calls"])
         self.assertEqual(sniff.calls(), [("run_command", '{"CommandLine": "echo ok"}')])
 
+    def test_malformed_or_truncated_tool_json_passes_to_client_without_abort(self):
+        """F3: broken or cut-off tool arguments do not raise or trigger a platform retry."""
+        for label, raw_args, finish_reason in (
+            ("truncated", '{"Path": "/workspace/a', "length"),
+            ("non_dict", '[1, 2, 3]', "tool_calls"),
+        ):
+            with self.subTest(case=label):
+                tr = ChatToGeminiStream()
+                sniff = gw_server.StreamSniffer("gemini")
+                events = [
+                    {"choices": [{"index": 0, "delta": {"tool_calls": [
+                        {"index": 0, "id": "call_bad", "type": "function",
+                         "function": {"name": "read_file", "arguments": raw_args}}
+                    ]}}]},
+                    {"choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}]},
+                    {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}},
+                ]
+                for ev in events:
+                    for chunk in tr.feed(f"data: {json.dumps(ev)}\n\n".encode("utf-8")):
+                        sniff.feed(chunk)
+                for chunk in tr.finish():
+                    sniff.feed(chunk)
+                self.assertTrue(sniff.complete)
+                self.assertEqual(sniff.usage, {"in": 100, "out": 20})
+                self.assertEqual(sniff.calls()[0][0], "read_file")
+                self.assertIn("_malformed_json_arguments", sniff.calls()[0][1])
+
     def test_unmocked_end_to_end_gateway_bridge_and_mock_llm_settle_identically(self):
         """Unmocked cross-module proof: Gemini req -> GatewayService -> Bridge -> MockLLMServer -> Gemini SSE."""
         with tempfile.TemporaryDirectory() as tmp:

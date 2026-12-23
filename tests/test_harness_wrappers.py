@@ -448,26 +448,36 @@ class DockerfileSecurityTests(unittest.TestCase):
                                  ("qwen-code", ".sandbox-no-context", "workspace_config"),
                                  ("qwen-code", ".qwen", "workspace_config"),
                                  ("antigravity", ".agents", "workspace_config"),
+                                 ("antigravity", ".agent", "workspace_config"),
+                                 ("antigravity", "_agents", "workspace_config"),
+                                 ("antigravity", "_agent", "workspace_config"),
                                  ("antigravity", ".gemini", "workspace_config"),
                                  ("antigravity", "AGENTS.md", "workspace_config"),
                                  ("antigravity", "GEMINI.md", "workspace_config")):
             script = (HARNESSES_DIR / hid / "run.sh").read_text()
-            with tempfile.TemporaryDirectory() as tmp:
-                path, copy = Path(tmp, name), Path(tmp, "run.sh")
-                copy.write_text(script.replace("/workspace/", tmp + "/"))
-                for kind, make in (("file", lambda: path.write_text("A=1\n")), ("directory", path.mkdir),
-                                   ("dangling-symlink", lambda: path.symlink_to("missing"))):
-                    with self.subTest(harness=hid, name=name, kind=kind):
-                        make()
-                        proc = subprocess.run(["sh", str(copy), "task"], capture_output=True, text=True,
-                                              env={"PATH": os.environ["PATH"]}, timeout=10)
-                        report = json.loads(proc.stdout)
-                        self.assertEqual((proc.returncode, proc.stderr), (launcher.EXIT_WORKSPACE, ""))
-                        self.assertEqual(report["error_type"], error)
-                        self.assertEqual({k: report[k] for k in ("schema", "trust", "diagnostic_only", "harness", "ok")},
-                                         {"schema": launcher.SCHEMA, "trust": "self-reported", "diagnostic_only": True,
-                                          "harness": hid, "ok": False})
-                    path.rmdir() if kind == "directory" else path.unlink()
+            roots = ("/workspace", "/input") if hid == "antigravity" else ("/workspace",)
+            for target_root in roots:
+                with tempfile.TemporaryDirectory() as tmp:
+                    ws_dir, in_dir = Path(tmp, "ws"), Path(tmp, "inp")
+                    ws_dir.mkdir()
+                    in_dir.mkdir()
+                    base = ws_dir if target_root == "/workspace" else in_dir
+                    path, copy = base / name, Path(tmp, "run.sh")
+                    rewritten = script.replace("/workspace", str(ws_dir)).replace("/input", str(in_dir))
+                    copy.write_text(rewritten)
+                    for kind, make in (("file", lambda: path.write_text("A=1\n")), ("directory", path.mkdir),
+                                       ("dangling-symlink", lambda: path.symlink_to("missing"))):
+                        with self.subTest(harness=hid, root=target_root, name=name, kind=kind):
+                            make()
+                            proc = subprocess.run(["sh", str(copy), "task"], capture_output=True, text=True,
+                                                  env={"PATH": os.environ["PATH"]}, timeout=10)
+                            report = json.loads(proc.stdout)
+                            self.assertEqual((proc.returncode, proc.stderr), (launcher.EXIT_WORKSPACE, ""))
+                            self.assertEqual(report["error_type"], error)
+                            self.assertEqual({k: report[k] for k in ("schema", "trust", "diagnostic_only", "harness", "ok")},
+                                             {"schema": launcher.SCHEMA, "trust": "self-reported", "diagnostic_only": True,
+                                              "harness": hid, "ok": False})
+                        path.rmdir() if kind == "directory" else path.unlink()
 
     def test_vibe_uses_per_run_home_and_env_key_indirection(self):
         directory = HARNESSES_DIR / "vibe"
