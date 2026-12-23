@@ -426,8 +426,8 @@ def _output_limit_ok(row, following, harness):
 
 
 def _window_full(rows):
-    """The last reply was cut off because the declared window had no room left for the common output limit."""
-    return bool(rows) and "length" in (rows[-1]["finish"] or ()) and rows[-1]["tokens"][0] + OUTPUT_LIMIT > CONTEXT
+    """The client broke off, by a cut reply or after a tool call, when the declared window had no room for another full one."""
+    return bool(rows) and "stop" not in (rows[-1]["finish"] or ()) and sum(rows[-1]["tokens"]) + OUTPUT_LIMIT > CONTEXT
 
 
 def _other_client(gap, inflight):

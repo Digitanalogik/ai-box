@@ -660,7 +660,8 @@ class MeterTests(unittest.TestCase):
                 self.assertEqual(series._output_limit_ok(row, following, harness), expected)
 
     def test_a_full_declared_window_is_named_as_the_cause(self):
-        for prompt, finish, expected in ((124_293, ["length"], True), (124_293, ["stop"], False), (20_000, ["length"], False)):
+        for prompt, finish, expected in ((124_293, ["length"], True), (107_561, ["tool_calls"], True), (20_000, ["tool_calls"], False),
+                                         (124_293, ["stop"], False), (20_000, ["length"], False)):
             self.assertEqual(series._window_full([dict(tokens=[prompt, 191], finish=finish)]), expected)
 
     def test_compaction_growth_and_speed_come_from_the_ledger(self):
