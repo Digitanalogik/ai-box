@@ -315,7 +315,7 @@ def in_vm(names):
 # --- on the host ---------------------------------------------------------------------------------------------------
 
 def problems(runs):
-    wrong = [f"{name}: not as expected" for name, run in runs.items() if "error" in run and name != "memory_512" or not CHECKS[name][1](run)]
+    wrong = [f"{name}: not as expected" for name, run in runs.items() if "error" in run and name != "memory_512_without_settings" or not CHECKS[name][1](run)]
     sent = [sorted(r["content_sha256"] for r in runs[name].get("requests", ())) for name in ("plain", "again") if name in runs]
     if len(sent) == 2 and sent[0] != sent[1]:
         wrong.append("again: two equal runs sent different requests")
