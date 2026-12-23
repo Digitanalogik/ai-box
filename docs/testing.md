@@ -99,8 +99,10 @@ Use the [M3.19 implementation map](adr/0005-common-chat-output-limit.md#implemen
 
 #### Responses route (M3.6, M3.7)
 
-Codex CLI is the first client wired to the OpenAI `/v1/responses` route; every other
-roster client uses Chat Completions. The gateway rebuilds only the observed stateless
+Codex CLI was the first client on the OpenAI `/v1/responses` route, and
+[Grok Build](#grok-build-on-the-responses-route) is the second. Grok sends messages without a
+`type`, which the gateway writes out in full before any check, and describes one tool in
+11,898 characters of the 16,384 allowed. The gateway rebuilds only the observed stateless
 subset and refuses the rest with a distinct code (a non-null `previous_response_id`,
 `store: true`, provider-side tools such as `web_search`, nested namespaces,
 custom/freeform tools, non-text content parts, `input_file`/`input_image`/
@@ -129,8 +131,8 @@ overridden.
    with HTTP 400 (`System message must be at the beginning`), because Radiance maps both
    to `system` messages without merging. The live DLP, sensor-outage and cut-stream
    controls on `/v1/responses` held on 2026-12-22 ([data](results/cc-controls.json)).
-2. **Relay.** `tools/m2_d1_spike.py` selects `api="responses"` for `--harness codex`
-   and rebuilds the request through the same strict `rebuild_responses` and multi-part
+2. **Relay.** `tools/m2_d1_spike.py` selects `api="responses"` for every client that the
+   registry lists with this protocol, and rebuilds the request through the same strict `rebuild_responses` and multi-part
    DLP scanner (`content`/`output`/`summary`) the gateway uses. Its ledger row records
    `input_items`, `tools`, `tool_names` and `max_output_tokens` instead of `messages`,
    and reads `usage.input_tokens`/`usage.output_tokens` from the response object. A
@@ -240,13 +242,14 @@ Repeat steps 1 to 3 before any live model run:
    [reviews/antigravity/live_controls.py](../reviews/antigravity/live_controls.py). Report bridged
    results separately from LB1 and keep `runtime_verified=false`.
 
-#### Grok Build on the Chat route (ADR-0011)
+#### Grok Build on the Responses route
 
-Grok Build (`grok-build`, formerly Cursor CLI) is closed source and uses the same route as LB1's clients, with limits of
-its own ([ADR-0013](adr/0013-own-limits-for-grok-build.md)). Repeat steps 1 to 3 for every new version, before a live
-model is involved.
+Grok Build (`grok-build`, formerly Cursor CLI) is closed source. It uses the route of Codex, so that the model keeps its
+thinking ([ADR-0014](adr/0014-grok-build-over-responses.md)), and has limits of its own
+([ADR-0013](adr/0013-own-limits-for-grok-build.md)). Repeat steps 1 to 3 for every new version, before a live model is
+involved.
 
-1. **Record it.** [record_requests.py](../reviews/grok-build/record_requests.py) runs 19 checks in one VM, without a
+1. **Record it.** [record_requests.py](../reviews/grok-build/record_requests.py) runs 20 checks in one VM, without a
    model: what the client sends, whether a hostile repository or a vendor service gets anything, what it does when a
    call is refused or cut, and how long it waits. Checks whose name contains `without` leave a protection out, to show
    that the check before them can fail. If `processes_64` reports a change, the client may do with the common limit.

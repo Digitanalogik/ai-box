@@ -1,7 +1,7 @@
 # ADR-0011 — Add Grok Build, formerly Cursor CLI, and raise two limits for every client
 
 - **Date** 2026-12-23
-- **Status** Accepted by Tatu on 2026-12-23 for the branch `feat/adapter-cursor` ([study and plan](../results/grok-build-design-2026-12-23.md)). Built and measured there, not merged. Whether AI Box supports the client is open ([results](../results/grok-build-study-2026-12-23.md)), and so is point 7. [ADR-0013](0013-own-limits-for-grok-build.md) replaces points 2 and 3.
+- **Status** Accepted by Tatu on 2026-12-23 for the branch `feat/adapter-cursor` ([study and plan](../results/grok-build-design-2026-12-23.md)). Built and measured there, not merged. Whether AI Box supports the client is open ([results](../results/grok-build-study-2026-12-23.md)), and so is point 7. [ADR-0013](0013-own-limits-for-grok-build.md) replaces points 2 and 3, and [ADR-0014](0014-grok-build-over-responses.md) the API and the unchanged gateway in point 1.
 
 ## Context
 

@@ -49,10 +49,10 @@ class ScheduleTests(unittest.TestCase):
         repeats = sum(a[3] == b[3] for a, b in zip(rows, rows[1:]))
         self.assertLessEqual(repeats, 2)  # only where a round starts can a model follow itself
         self.assertTrue(all(len(series.cell_name("bench12", *row)) < 40 for row in rows))
-        # C5: the default roster is LB1's Chat clients. Clients on another protocol, and Grok Build with limits of its own
-        # (ADR-0013), run only when named, so the size of the comparison and its protocol stay the same.
+        # C5: the default roster is LB1's Chat clients. Clients on another protocol run only when named, so the size
+        # of the comparison and its protocol stay the same.
         self.assertEqual(set(series.ROSTER), {h for h in series.spike.RELAY_HARNESSES
-                                              if series.registry.HARNESS_PROTOCOLS[h] == "chat"} - {"grok-build"})
+                                              if series.registry.HARNESS_PROTOCOLS[h] == "chat"})
         self.assertLessEqual({"codex", "claude-bare", "claude-normal", "grok-build"},
                              set(series.spike.RELAY_HARNESSES) - set(series.ROSTER))
         self.assertEqual(series.registry.HARNESS_PROTOCOLS["codex"], "responses")
@@ -526,17 +526,20 @@ class RecordingTests(unittest.TestCase):
                 self.assertEqual(found, set())
 
     def test_the_recording_of_grok_build_supports_the_study_and_a_silent_control_is_reported(self):
-        """ADR-0011: a protection counts as shown only if the run without it was caught, and if every wait really happened."""
+        """ADR-0013: a protection counts as shown only if the run without it was caught, and if every wait really happened."""
         tool = runpy.run_path(str(Path(series.ROOT, "reviews", "grok-build", "record_requests.py")))
-        published = json.loads(Path(series.ROOT, "docs", "results", "grok-requests.json").read_text())["checks"]
+        published = json.loads(Path(series.ROOT, "docs", "results", "grok-requests-2.json").read_text())["checks"]
         self.assertEqual((set(published), tool["problems"](published)), (set(tool["CHECKS"]), []))
         for name, change in (
                 ("hostile", lambda r: r.update(traps=["TRAP-hook"])), ("hostile", lambda r: r.update(planted_text=True)),
                 ("hostile_without_protection", lambda r: r.update(traps=[], planted_text=False)),
                 ("vendor", lambda r: r.update(lookups=["api.x.ai"])), ("vendor_without_pins", lambda r: r.update(lookups=[])),
-                ("budget_429", lambda r: r.update(refused=30)), ("memory_512", lambda r: r.update(exit_status=0)),
+                ("budget_429", lambda r: r.update(refused=30)), ("without_memory_settings", lambda r: r.update(exit_status=0)),
                 ("slow_title", lambda r: [row.pop("given_up_s", None) for row in r["requests"]]),
-                ("processes_64_fewer_threads", lambda r: r.update(seconds=5, exit_status=0, task_solved=True)),
+                ("long_thinking", lambda r: r["requests"][-1].update(given_up_s=700.0)), ("looping_thinking", lambda r: r.update(exit_status=0)),
+                ("plain", lambda r: [row.update(roles=row["roles"].replace("r", "")) for row in r["requests"]]),  # the thinking is lost
+                ("leftover", lambda r: r.update(exit_status=1)), ("leftover_without_bound", lambda r: r.update(seconds=70, exit_status=0)),
+                ("processes_64", lambda r: r.update(seconds=5, exit_status=0, task_solved=True)),
                 ("named_by_command", lambda r: r.update(requests=[row for row in r["requests"] if row["roles"] != "su"])),
                 ("again", lambda r: r["requests"][-1].update(content_sha256="0" * 16)), ("plain", lambda r: r.update(error="container failed"))):
             runs = copy.deepcopy(published)

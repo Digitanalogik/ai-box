@@ -1,5 +1,5 @@
 #!/bin/sh
-# Grok Build CLI launcher (ADR-0011, ADR-0013). Read-only-rootfs safe: writes nothing outside /tmp. The pins in
+# Grok Build CLI launcher (ADR-0011, ADR-0013, ADR-0014). Read-only-rootfs safe: writes nothing outside /tmp. The pins in
 # /etc/grok/requirements.toml outrank the environment, flags, this configuration and every file in the workspace.
 # Never pass --trust: it lets a repository's hooks, MCP servers and rules in.
 set -eu
@@ -16,8 +16,9 @@ if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.usern
     raise SystemExit(2)
 if any(ord(c) < 0x20 or ord(c) == 0x7F or c.isspace() for c in base_url):
     raise SystemExit(2)
-# The virtual key stays in the environment. The file names only the variable. Without max_retries the client repeats a
-# refused call for minutes. 100 percent turns automatic summaries off.
+# The virtual key stays in the environment. The file names only the variable. Without supports_reasoning_text_replay, which
+# needs the Responses API, the model never sees its earlier thinking again. Without max_retries the client repeats a refused
+# call for minutes. 100 percent turns automatic summaries off.
 Path(os.environ["HOME"], ".grok", "config.toml").write_text(f"""[models]
 default = "coder"
 

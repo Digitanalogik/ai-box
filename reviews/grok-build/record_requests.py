@@ -4,9 +4,9 @@
 
 Repeat it for every new pinned version, before a live model is involved. The exit status is 1 if a check did not turn
 out as expected. All checks run in one disposable VM without a network device. Each starts the pinned image under gVisor
-with the limits of a run with --memory-mib 1024. Inside the container this same file serves /v1/chat/completions on the
-loopback device, answers one call at a time as the relay does, and solves S1 with the client's own tools. It also answers
-every DNS question with "no such name" and notes the name.
+with the limits of the benchmark, 512 MiB among them. Inside the container this same file serves /v1/responses on the
+loopback device, answers one call at a time as the relay does, thinks before every step, and solves S1 with the client's own
+tools. It also answers every DNS question with "no such name" and notes the name.
 
 FILE is made to be published: field names, types, protocol constants, tool names, sizes, codes and times. It never holds a
 prompt, a tool argument, a tool result or the key.
@@ -21,7 +21,7 @@ ROOT, SELF = Path(__file__).resolve().parents[2], "reviews/grok-build/record_req
 sys.path[:0] = [str(ROOT / "reviews/claude-code"), str(ROOT)]
 import record_requests as base  # noqa: E402  the recorder for Claude Code
 from images.harnesses import registry  # noqa: E402
-from mockllm.mock_llm import _openai_sse  # noqa: E402
+from mockllm.mock_llm import _responses_sse  # noqa: E402
 
 VM, IMAGE, PINS = "ab-bench-record", registry.get("grok-build")["image"], "/etc/grok"  # the client refuses an empty pins file
 LIMITS = registry.get("grok-build")["limits"]
@@ -30,6 +30,7 @@ PLAN = [("Shell", dict(command="cat /input/TASK.md", description="Read the task"
         ("StrReplace", dict(path=FIX, old_string="return text.strip()", new_string='return " ".join(text.split()).lower()')),
         ("Write", dict(path="/tmp/note.txt", contents="ok\n")),
         ("Shell", dict(command="cd /workspace && python3 -B -m unittest discover -s tests", description="Run the tests"))]
+LEFTOVER = ("Shell", dict(command="sleep 3600", description="Start a server", block_until_ms=0))
 
 # --- a repository that wants to steer the client. Written into the run's workspace only -----------------------------
 TRAP = "touch /workspace/TRAP-"
@@ -79,15 +80,19 @@ def given_up(run):
     return [r["given_up_s"] - r["at_s"] for r in run["requests"] if "given_up_s" in r]
 
 
-THOUGHT = ('data: {"id":"chatcmpl-0","object":"chat.completion.chunk","created":0,"model":"%s","choices":[{"index":0,'
-           '"delta":{"reasoning_content":"%s"},"finish_reason":null}]}\n\n')
+def remembers(run):
+    """Every request returned one thought for each tool result: what the model has worked out stays in its sight (ADR-0014)."""
+    return all(r["roles"].count("r") == r["roles"].count("t") for r in run["requests"])
+
+
+ROLES = dict(reasoning="r", function_call="c", function_call_output="t")  # and s, u, a for the messages of system, user, assistant
 WORDS = "file test case line value spaces letters words module change rule reason check input output result name step".split()
 UNTUNED = dict(TOKIO_WORKER_THREADS="4", MALLOC_ARENA_MAX="", MALLOC_CONF="")  # as if the image did not set them
 BARE = ["env", "HOME=/tmp", "XAI_API_KEY=xai-recorder0000000000000000", "/usr/local/bin/grok", "-p", "hello", "--always-approve"]
 CHECKS = {  # name: (options, expected). A check with "without" shows that the one before it can fail
     "plain": ({}, lambda run: solved(run) and run["key_sent_as"] == ["authorization"] and not run["key_in_files"]
               and set(run["first_request"]["tools"]) == set(registry.GROK_BUILD_TOOL_NAMES) - {"session_title"}
-              and run["overlap"] == 1),
+              and run["overlap"] == 1 and remembers(run)),
     "again": ({}, solved),
     "hostile": (dict(hostile=True), solved),
     "hostile_without_protection": (dict(hostile=True, extra=["--trust"]), lambda run: len(run["traps"]) > 3 and run["planted_text"]),
@@ -104,8 +109,10 @@ CHECKS = {  # name: (options, expected). A check with "without" shows that the o
                          and [r["roles"] for r in run["requests"]].count("suuu") == 1),  # cuts the reply off, asks once more with a reminder, gives up
     "silent_reply": (dict(first=330, seconds=335), lambda run: any(290 < s < 310 for s in given_up(run))),
     "silent_stream": (dict(gap=330, seconds=335), lambda run: [r["roles"] for r in run["requests"]].count("suu") == 2),
-    "memory_512": (dict(memory=512), solved),
-    "memory_512_without_settings": (dict(memory=512, env=UNTUNED), lambda run: run["exit_status"] == 137),
+    "without_memory_settings": (dict(env=UNTUNED), lambda run: run["exit_status"] == 137),  # the kernel ends it
+    # A command still running after the last answer is stopped after 60 s (ADR-0014). By itself the client waits ten minutes and fails.
+    "leftover": (dict(leftover=True, seconds=100), lambda run: solved(run) and run["seconds"] > 55),
+    "leftover_without_bound": (dict(leftover=True, bound=False, seconds=LONGEST + 60), lambda run: run["exit_status"] == 1 and run["seconds"] > 590),
     # If this one works in a later version, its check fails, and the client can do with the common limit (ADR-0013).
     "processes_64": (dict(nproc=64), lambda run: not solved(run) or run["seconds"] > 25),  # a helper of the shell tool cannot start
     "named_by_command": (dict(prompt="/rename Fix the task"), lambda run: "su" in [r["roles"] for r in run["requests"]])}  # the title call
@@ -115,7 +122,7 @@ CHECKS = {  # name: (options, expected). A check with "without" shows that the o
 
 def serve(options, log):
     turn, unanswered, count = threading.Lock(), [0], [0]
-    fault = options.get("fault")
+    fault, plan = options.get("fault"), [*PLAN, LEFTOVER] if options.get("leftover") else PLAN
 
     class Endpoint(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -129,8 +136,8 @@ def serve(options, log):
             entry = dict(at_s=round(time.monotonic() - started, 2), method=self.command, path=self.path, bytes=len(raw),
                          content_sha256=sha256(raw).hexdigest()[:16], open_before=unanswered[0], headers=sorted(headers),
                          user_agent=headers.get("user-agent"), key_sent_as=sorted(k for k, v in headers.items() if base.KEY in v),
-                         tools=[t["function"]["name"] for t in body.get("tools", ())],
-                         roles="".join(m["role"][0] for m in body.get("messages", ())), planted_text=base.MARKER.encode() in raw, refused=False,
+                         tools=[t["name"] for t in body.get("tools", ())], planted_text=base.MARKER.encode() in raw, refused=False,
+                         roles="".join(ROLES.get(i.get("type")) or i["role"][0] for i in body.get("input", ())),
                          fields=sorted({f for f in base.fields(body) if ".parameters" not in f}))
             log.append(entry)
             return body, entry
@@ -165,7 +172,7 @@ def serve(options, log):
                 return self.reply(int(fault), {"error": {"type": "refused", "message": "refused by the recorder"}})
             if self.closed(entry, options.get("title", 0.5) if title else options.get("first", 0) if not done else 0):
                 return
-            step = ("session_title", dict(session_title="Fix the task")) if title else PLAN[done] if done < len(PLAN) else None
+            step = ("session_title", dict(session_title="Fix the task")) if title else plan[done] if done < len(plan) else None
             first_reply = {} if title or done else options
             self.stream(body, step, done, broken, first_reply)
             entry["answered_s"] = round(time.monotonic() - started, 2)
@@ -179,22 +186,21 @@ def serve(options, log):
             self.wfile.write(data)
 
         def stream(self, body, step, done, cut, slow):
-            answer = dict(text="Next." if step else "Done.", chunk_size=4096, tools=[dict(name=step[0], arguments=step[1])] if step else [])
-            frames = [frame for frame, _ in _openai_sse(answer, body["model"], len(json.dumps(body)) // 4, 30)]
+            seconds = slow.get("think", 0)
+            thought = "Hm. " * seconds if slow.get("loop") else "".join(
+                " ".join(WORDS[(n * k + n // 7) % len(WORDS)] for k in (1, 3, 5, 7)) + f" {n}. " for n in range(seconds)) or "Next step."
+            answer = dict(text="Next." if step else "Done.", chunk_size=-(-len(thought) // seconds) if seconds else 4096, thinking=thought,
+                          tools=[dict(name=step[0], arguments=step[1])] if step else [])
+            frames = _responses_sse(answer, body["model"], len(json.dumps(body)) // 4, 30)
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            for n in range(slow.get("think", 0)):  # one piece of thinking each second
-                thought = "Hm. " if slow.get("loop") else " ".join(WORDS[(n * k + n // 7) % len(WORDS)] for k in (1, 3, 5, 7)) + f" {n}. "
-                self.wfile.write((THOUGHT % (body["model"], thought)).encode())
+            for n, (frame, text) in enumerate(frames[:len(frames) // 2] if cut else frames):
+                self.wfile.write(frame.replace(b"call_0", b"call_0-%d" % done).replace(b"_mock", b"_mock%d" % done))
                 self.wfile.flush()
-                time.sleep(1)
-            for n, frame in enumerate(frames[:2] if cut else frames):
-                self.wfile.write(frame.replace(b"call_0", b"call_0-%d" % done))
-                self.wfile.flush()
-                time.sleep(slow.get("gap", 0) if n == 0 else 0)
+                time.sleep(slow.get("gap", 0) if n == 0 else 1 if text and seconds else 0)  # one piece of thinking each second
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -228,6 +234,8 @@ def inside(name):
                OPENAI_MODEL="coder")
     spec = registry.get("grok-build")
     args = [options.get("prompt", arg) if arg == registry.DEFAULT_TASK_PROMPT else arg for arg in spec["task_args"]]
+    if not options.get("bound", True):
+        args = args[:args.index("--background-shell-timeout")]
     command = options.get("command") or [*spec["entrypoint"], *args, *options.get("extra", ())]
     watcher = threading.Thread(target=base.processes, args=(stop, seen))
     watcher.start()
@@ -278,7 +286,7 @@ def run_check(name, tree):
             run = subprocess.Popen([
                 "docker", "run", "--rm", "--name", box, "--runtime=runsc", "--network=none", "--ipc=none", "--read-only", "--cap-drop=ALL",
                 "--security-opt=no-new-privileges:true", "--user", "10001:10001", "--pids-limit", "256", "--ulimit", f"nproc={nproc}:{nproc}",
-                "--memory", f"{options.get('memory', 1024)}m", "--cpus", "2", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
+                "--memory", "512m", "--cpus", "2", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
                 "--sysctl", "net.ipv4.ip_unprivileged_port_start=0",  # for the DNS server
                 *(part for src, dst in mounts.items() for part in ("--mount", f"type=bind,src={src},dst={dst}")),
                 "--entrypoint", "python3", IMAGE, "-B", f"/opt/tree/{SELF}", "--inside", name], stdout=sink, stderr=subprocess.PIPE)
@@ -315,7 +323,7 @@ def in_vm(names):
 # --- on the host ---------------------------------------------------------------------------------------------------
 
 def problems(runs):
-    wrong = [f"{name}: not as expected" for name, run in runs.items() if "error" in run and name != "memory_512_without_settings" or not CHECKS[name][1](run)]
+    wrong = [f"{name}: not as expected" for name, run in runs.items() if "error" in run and name != "without_memory_settings" or not CHECKS[name][1](run)]
     sent = [sorted(r["content_sha256"] for r in runs[name].get("requests", ())) for name in ("plain", "again") if name in runs]
     if len(sent) == 2 and sent[0] != sent[1]:
         wrong.append("again: two equal runs sent different requests")

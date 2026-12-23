@@ -32,7 +32,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 | `qwen-code` | `agent-sandbox/harness-qwen-code:dev` | `/usr/local/bin/qwen` | Chat |
 | `claude-bare`, `claude-normal` | `agent-sandbox/harness-claude-code:dev` | `/usr/local/bin/claude` | Messages |
 | `antigravity` | `agent-sandbox/harness-antigravity:dev` | `/usr/local/bin/agy` | Gemini (bridged) |
-| `grok-build` | `agent-sandbox/harness-grok-build:dev` | `/usr/local/bin/grok` | Chat |
+| `grok-build` | `agent-sandbox/harness-grok-build:dev` | `/usr/local/bin/grok` | Responses |
 
 The only inference interface a wrapper ever sees is the standard platform
 contract: `OPENAI_BASE_URL` (single logical endpoint), `OPENAI_API_KEY`
@@ -614,9 +614,13 @@ Grok Build is the new name of Cursor CLI. The vendor publishes the 2.x client as
 
 **Image.** At its first start the client unpacks 385 MB and runs programs from there. The build does this once, as UID `10001`, and checks all 617 files against the vendor's list. The files then belong to root. The client compares their times to the nanosecond, but image layers keep whole seconds. The build therefore sets whole seconds in the files and in the client's own list, `.unpacked`. The program itself is not changed.
 
-**Pins.** `/etc/grok/requirements.toml` belongs to root and outranks flags, environment, user settings and the workspace. It turns off hosted models, updates, uploads, telemetry, web access, subagents and the settings of other clients. The client does not start if the file is empty, or if no model endpoint is configured.
+**Pins.** `/etc/grok/requirements.toml` belongs to root and outranks flags, environment, user settings and the workspace. It turns off hosted models, updates, uploads, telemetry, web search and fetch, subagents and the settings of other clients. The client does not start if the file is empty, or if no model endpoint is configured.
 
 **Wrapper.** `run.sh` writes `$HOME/.grok/config.toml` with the gateway's address and the name of the variable that holds the key, never the key itself. The registry starts `grok -p <task> -m coder --always-approve`. Never add `--trust`: with it, a repository's hooks, MCP servers and rules take effect. `--disallowed-tools` leaves out eight of its 18 tools, which need a user who answers or an MCP server.
+
+**API.** The client speaks Responses with `supports_reasoning_text_replay` ([ADR-0014](../../docs/adr/0014-grok-build-over-responses.md)). Only then does it send the model's thinking back. Over Chat the model forgets after every tool call what it has worked out.
+
+**Leftover commands.** `--background-shell-timeout 60` stops a command that is still running 60 s after the last answer. By itself the client waits for ten minutes and then reports a failure, although the task is solved. A command that ends within the 60 s still wakes the model.
 
 **Limits.** This client has limits of its own ([ADR-0013](../../docs/adr/0013-own-limits-for-grok-build.md)), and nobody else gets them:
 

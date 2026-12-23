@@ -30,7 +30,6 @@ MODELS = spike.MODELS
 DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS.items())  # the full matrix
 # LB1's eight Chat clients. Codex CLI (Responses) and Claude Code (Messages) are measured too, but only when named with
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
-# Grok Build speaks Chat, but has limits of its own (ADR-0013), so it runs only when named, too.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 # Sampling is fixed by gateway and host, and from "top_k" on by the model service.
 SAMPLING = dict(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, frequency_penalty=0.0, repeat_penalty=1.0)

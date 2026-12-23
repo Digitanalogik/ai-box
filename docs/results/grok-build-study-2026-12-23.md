@@ -109,7 +109,7 @@ The recorder repeats 17 checks without a model ([data](grok-requests.json)). In 
 Everything needed is public or in this branch. The client is one file, and its version and checksum are pinned.
 
 1. **Get the program**: `https://x.ai/cli/unified/agent-host-2.0.25-linux-x86_64`, 339,821,208 bytes, SHA-256 `beab55874d800d0c12946f349f2508e83c64cf4773c03f377611dafcf30e6f6f`. Build the images offline as in the [instructions](../../images/harnesses/README.md#grok-build-cli-adr-0011).
-2. **Record, rehearse, break it, run it**: the [runbook](../testing.md#grok-build-on-the-chat-route-adr-0011) has every command. The live series was
+2. **Record, rehearse, break it, run it**: the [runbook](../testing.md#grok-build-on-the-responses-route) has every command. The live series was
 
    ```bash
    python3 -B tools/bench_series.py run --series grk1 --pilot --rounds 3 --template TEMPLATE \
