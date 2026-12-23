@@ -1,7 +1,7 @@
 # AI Box Harness Benchmark (S1–S9 / ”S1–S10”): Testitapaukset, mittausarkkitehtuuri ja suoja benchmaxingia vastaan
 
 > **Dokumentin tila:** Arkkitehtuuri- ja menetelmäselonteko lähdekoodin (`v1.3.0` / `feat/lb2`) pohjalta · **Päiväys:** 23.12.2026
-> **Analyysin laatija:** **Gemini 4 Carbon** (`high`-ajattelutaso)
+> **Analyysin laati** **Gemini 4 Carbon** (`high`-ajattelutaso) **ja korjasi Claude Opus 5.6 (max-tasolla)**
 > **Tekniset lähteet:** [harness-benchmark.md](../harness-benchmark.md) · [LB2-tutkimussuunnitelma](../results/lb2-study-plan-2026-12-23.md) · [ADR-0012](../adr/0012-lb2-hard-tasks-and-cache-per-client.md) · [fixtures.py](../../benchmark/fixtures.py) · [benchmark/hard/](../../benchmark/hard/__init__.py) · [judge.py](../../orchestrator/judge.py)
 > **Todennustila (`I10`):** `runtime_verified=false`, `release_gate_opened=false`. LB1 on julkaistu; LB2:n vaikeille tehtäville on ajettu 72 tehtävän esipilotti, ja varsinainen tagitettu LB2-sarja odottaa riippumatonta ristiinkatselmointia (M3.22).
 
@@ -163,4 +163,4 @@ Projektin kymmenes turvainvariantti ([SECURITY.md](../../SECURITY.md)) kieltää
 
 ---
 
-*Analyysin ja menetelmäselonteon tuotti projektin lähdekoodin, ADR-päätösten ja yksikkötestatun tuomariarkkitehtuurin pohjalta **Gemini 4 Carbon** (`high`-ajattelutasolla), 23.12.2026. Claude Opus 5.6 tarkisti väitteet koodia vasten ja täsmensi kohtia 4 (`S6b`, `S9`), 6.2, 6.3, 6.4 ja 6.6.*
+*Analyysin ja menetelmäselonteon tuotti projektin lähdekoodin, ADR-päätösten ja yksikkötestatun tuomariarkkitehtuurin pohjalta **Gemini 4 Carbon** (`high`-ajattelutasolla) ja korjasi **Claude Opus 5.6 (max-tasolla)**, 23.12.2026. Korjaukset koskevat kohtia 4 (`S6b`, `S9`), 6.2, 6.3, 6.4 ja 6.6.*
