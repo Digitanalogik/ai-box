@@ -2,6 +2,19 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
+## v1.3.0 · 2026-12-23 · Antigravity (`agy` 1.6.2) over the Gemini API
+
+[Field study](docs/results/antigravity-study-2026-12-22.md) · [Design study](docs/results/antigravity-design-2026-12-22.md) · [ADR-0010](docs/adr/0010-antigravity-gemini-route.md)
+
+**Added**
+- Google Antigravity CLI (`agy` 1.6.2, harness ID `antigravity`) runs unmodified in the NIC-less gVisor sandbox over a fourth protocol (`gemini`: `/v1beta/models/<model>:streamGenerateContent?alt=sse`), bringing the roster to eleven agents across four APIs.
+- Modular gateway validator and SSE sniffer ([gateway/gemini.py](gateway/gemini.py)) paired with a host-side Gemini-to-Chat bridge ([tools/gemini_bridge.py](tools/gemini_bridge.py)) targeting local Radiance `/v1/chat/completions` with exact `/metrics` usage settlement.
+- Live VM verification against Radiance `v2.11.0`: **60 of 60** live tasks across two full S1–S5 rounds (`agyp1` pre-fix + `agyp2` on the final commit) on `qwen4` (`low`/`high`/`xhigh`) and `qwen38` (`low`/`medium`/`xhigh`) passed on the first attempt (`60/60 TRUSTWORTHY_CLEAN`, `60/60 READY_FOR_REVIEW`, `458/458` exact-settled calls, `408,459` `seccheck` frames with `0` dropped), plus **5 of 5** live failure controls (`secret`, `sensor`, `cut`, `hostile`, `hostile_input`) and **9/9** `make test-docker` (`SANDBOX_RUN_SECCHECK=1`). Results remain bridged compatibility evidence (`runtime_verified=false`, `release_gate_opened=false`).
+
+**Fixed, for every client**
+- Secret scan now scans thought/thinking blocks apart from visible answers and skips thought/signature boundaries in a dedicated conversation pass, closing a split-secret gap on both Gemini and Messages. The deliberate thought/text reordering limit is documented in [SECURITY.md](SECURITY.md) (owner decision, 2026-12-23).
+- Export diff gate (`export/diff_gate.py`) now flags `.agent/*`, `_agents/*`, `_agent/*`, `.gemini/*`, and `GEMINI.md` under `ai_agent_config`.
+
 ## v1.2.1 · 2026-12-22 · A repository that is easy to find your way in
 
 [Project review](docs/results/project-review-2026-12-22.md), checked by two other models. The product code is the same as in `v1.2.0`.

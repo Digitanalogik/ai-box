@@ -6,21 +6,22 @@ AI Box runs coding agents in disposable virtual machines against a local languag
 
 ## Results
 
-Ten agents have run unmodified, with local models on one workstation:
+Eleven agents have run unmodified, with local models on one workstation:
 
 | Series | Agents | API | Passed the tests | Held by an alert |
 |---|---|---|---|---|
 | **[LB1](https://git.viest.in/lb1-v1/)**, 20 December 2026 | Pi, Hermes, OpenCode, DeepSeek Harness, Goose, Mistral Vibe, Qwen Code, Cline CLI | Chat Completions | 720 of 720 | 25 |
 | **[Codex CLI](docs/results/codex-responses-2026-12-21.md)**, 21 December 2026 | Codex CLI 0.179.0 | Responses | 45 of 45 | 0 |
 | **[Claude Code](docs/results/claude-code-study-2026-12-22.md)**, 22 December 2026 | Claude Code 2.1.355, bare and normal mode | Messages | 180 of 180 | 12 |
+| **[Antigravity](docs/results/antigravity-study-2026-12-22.md)**, 22–23 December 2026 | Antigravity CLI (`agy`) 1.6.2 | Gemini (bridged) | 60 of 60 | 0 |
 
-LB1 ran from a published tag and is our benchmark. The Codex and Claude Code series are pilots with the same tasks. Compare agents within a series, not across them: another API and another process limit change what is measured. The data of LB1 is in [ai-box-results](https://github.com/Digitanalogik/ai-box-results), everything else in [docs/results/](docs/results/README.md).
+LB1 ran from a published tag and is our benchmark. The Codex, Claude Code and Antigravity series are pilots with the same tasks. Compare agents within a series, not across them: another API and another process limit change what is measured. The data of LB1 is in [ai-box-results](https://github.com/Digitanalogik/ai-box-results), everything else in [docs/results/](docs/results/README.md).
 
 Because every run passed, these five small tasks show what an agent costs, not which one is better. They say nothing about security in general or about production use. What we learned beyond the numbers is in our [lessons](docs/LESSONS.md).
 
 ## How it works
 
-- **The agent sees an ordinary Linux workstation:** a repository in `/workspace`, a task in `/input/TASK.md` and a model that speaks [three APIs](docs/architecture.md#inference-protocols-in-the-offline-vm), with a temporary key for this run.
+- **The agent sees an ordinary Linux workstation:** a repository in `/workspace`, a task in `/input/TASK.md` and a model that speaks [four APIs](docs/architecture.md#inference-protocols-in-the-offline-vm), with a temporary key for this run.
 - **Before the start,** the sandbox is checked from outside. Only then is the key issued.
 - **Every request to the model** passes a gateway. It rebuilds the request from known fields, blocks the secrets it recognizes, counts tokens, and lets nothing through once monitoring has failed or a run was stopped.
 - **After the run,** the workspace is frozen, compared, and tested in a second container without a network. Nothing leaves without a person's approval for exactly this result.
