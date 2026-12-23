@@ -386,7 +386,7 @@ def _responses_request_meta(body):
     names = [fn["name"] for tool in req.get("tools", ())
              for fn in (tool["tools"] if tool["type"] == "namespace" else (tool,))]
     return dict(bytes=len(body), input_items=len(req["input"]), tools=len(names),
-                tool_names=sorted({n if n in registry.CODEX_TOOL_NAMES else "other" for n in names}),
+                tool_names=sorted({n if n in registry.CODEX_TOOL_NAMES + registry.GROK_BUILD_TOOL_NAMES else "other" for n in names}),
                 max_output_tokens=req["max_output_tokens"], stream=bool(req.get("stream")),
                 **{k: req.get(k) for k in ("temperature", "top_p")},
                 reasoning_effort=(req.get("reasoning") or {}).get("effort"))

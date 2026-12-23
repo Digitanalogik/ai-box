@@ -105,14 +105,16 @@ HARNESS_TASK_ARGS = {
                     "--add-dir", "/input", "--settings", "/tmp/agy-config/settings.json",
                     "--model", "coder", "-p", DEFAULT_TASK_PROMPT),
     "grok-build": ("-p", DEFAULT_TASK_PROMPT, "-m", "coder", "--always-approve",
-                   "--disallowed-tools", ",".join(_GROK_BUILD_TOOLS_OFF)),
+                   "--disallowed-tools", ",".join(_GROK_BUILD_TOOLS_OFF),
+                   # A command that never ends would hold the run for 10 minutes after the last answer, and then fail it.
+                   "--background-shell-timeout", "60"),
 }
 # The inference API each client speaks. The relay and the reports choose their
 # handling by this name, and results of different protocols stay apart.
 PROTOCOLS = ("chat", "responses", "messages", "gemini")
 HARNESS_PROTOCOLS = {"aimo": "chat", "hermes": "chat", "pi": "chat", "codex": "responses", "opencode": "chat", "goose": "chat",
                      "deepseek": "chat", "vibe": "chat", "cline": "chat", "qwen-code": "chat",
-                     "claude-bare": "messages", "claude-normal": "messages", "antigravity": "gemini", "grok-build": "chat"}
+                     "claude-bare": "messages", "claude-normal": "messages", "antigravity": "gemini", "grok-build": "responses"}
 
 
 def _static_env(image_name):

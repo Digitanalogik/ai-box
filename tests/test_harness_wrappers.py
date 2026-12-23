@@ -716,7 +716,7 @@ class DockerfileSecurityTests(unittest.TestCase):
                      "TOKIO_WORKER_THREADS=1", "MALLOC_ARENA_MAX=1", "MALLOC_CONF=narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"):
             self.assertIn(part, image)
         pins = tomllib.loads((directory / "requirements.toml").read_text())
-        self.assertEqual((pins.pop("fail_closed"), pins.pop("allow_hosted_models")), (True, False))
+        self.assertEqual((pins.pop("fail_closed"), pins.pop("allow_hosted_models"), pins.pop("disable_web_search")), (True, False, True))
         self.assertEqual((pins["sandbox"].pop("profile"), pins["harness"].pop("disable_workspace_teleport")), ("off", True))
         compat = pins.pop("compat")
         self.assertEqual({k: set(v) for k, v in compat.items()}, {
@@ -742,13 +742,14 @@ class DockerfileSecurityTests(unittest.TestCase):
             self.assertEqual(launch("http://10.0.0.5:8080/v1/").stdout.splitlines(), [
                 str(home), "--harness", "grok-build", "--binary", "/usr/local/bin/grok", "--workspace", "/workspace", "--",
                 "-p", registry.DEFAULT_TASK_PROMPT, "-m", "coder", "--always-approve", "--disallowed-tools",
-                "AskQuestion,SwitchMode,CreateGoal,UpdateGoal,GetMcpTools,CallMcpTool,ListMcpResources,FetchMcpResource"])
+                "AskQuestion,SwitchMode,CreateGoal,UpdateGoal,GetMcpTools,CallMcpTool,ListMcpResources,FetchMcpResource",
+                "--background-shell-timeout", "60"])
             text = (home / ".grok/config.toml").read_text()
             self.assertNotIn(TEST_KEY, text)
             self.assertEqual(tomllib.loads(text), {
                 "models": {"default": "coder"}, "session": {"auto_compact_threshold_percent": 100},
                 "model": {"coder": {"model": "coder", "base_url": "http://10.0.0.5:8080/v1", "env_key": "OPENAI_API_KEY",
-                                    "api_backend": "chat_completions", "context_window": CHAT_CONTEXT,
+                                    "api_backend": "responses", "supports_reasoning_text_replay": True, "context_window": CHAT_CONTEXT,
                                     "max_completion_tokens": CHAT_OUTPUT_LIMIT, "max_retries": 3}}})
             for bad in ("", "file:///etc/passwd", "http://user:pass@10.0.0.5/v1", "http://10.0.0.5/v1\n[models]"):
                 with self.subTest(url=bad):
@@ -803,7 +804,7 @@ class RegistrySpecTests(unittest.TestCase):
                 self.assertEqual(tuple(spec["env_required"]),
                                  ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"))
                 self.assertEqual(spec["env_defaults"], {"OPENAI_MODEL": "coder"})
-                self.assertEqual(spec["protocol"], {"codex": "responses", "claude-code": "messages", "antigravity": "gemini"}.get(image_name, "chat"))
+                self.assertEqual(spec["protocol"], {"codex": "responses", "grok-build": "responses", "claude-code": "messages", "antigravity": "gemini"}.get(image_name, "chat"))
                 self.assertIs(spec["runtime_verified"], False)
 
     def test_all_specs_are_ordered_deep_copies_and_isolated(self):

@@ -1,6 +1,7 @@
 # Pins of the image, owned by root. They outrank flags, the environment, user settings and every file in the workspace.
 fail_closed = true
 allow_hosted_models = false
+disable_web_search = true
 
 [cli]
 auto_update = false

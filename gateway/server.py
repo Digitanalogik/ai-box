@@ -375,7 +375,7 @@ _RESPONSES_SERVICE_TIERS = ("auto", "default", "flex", "priority", "scale")
 # client from turning the request into an unbounded prompt or schema dump; the
 # body-size limit still applies on top of them.
 _RESPONSES_TOOL_NAME_MAX = 64
-_RESPONSES_TOOL_TEXT_MAX = 8192
+_RESPONSES_TOOL_TEXT_MAX = 16384  # Grok Build describes its shell tool in 11,898 characters
 _RESPONSES_TOOLS_MAX = 32
 _RESPONSES_TOOLS_PER_NAMESPACE = 16
 _RESPONSES_REASONING_PARTS = 16
@@ -672,6 +672,13 @@ def _responses_input_item(item: dict, where: str) -> dict:
     if type(item) is not dict:
         raise Refused(400, "invalid_input", f"{where}: must be an object")
     kind = item.get("type")
+    if kind is None and "role" in item:
+        # OpenAI's short form of a message, as Grok Build sends it (ADR-0014): no type, and the content may be one text.
+        # It is written out in full here, so that all later checks and the secret scan see a message like any other.
+        kind = "message"
+        if type(item.get("content")) is str:
+            part = "output_text" if item["role"] == "assistant" else "input_text"
+            item = dict(item, content=[{"type": part, "text": item["content"]}])
     if kind == "message":
         _check_unknown(item, {"type", "role", "content", "id", "status"}, where)
         _responses_bookkeeping(item, where)

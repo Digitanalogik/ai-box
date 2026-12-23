@@ -221,8 +221,11 @@ def _responses_prompt_tokens(body: dict) -> int:
 
 
 def _responses_output(reply: dict) -> list:
-    output = [{"type": "message", "id": "msg_mock", "role": "assistant",
-               "content": [{"type": "output_text", "text": reply["text"]}]}]
+    """A ``thinking`` text in the reply comes back as an item of its own, before the rest."""
+    output = [{"type": "reasoning", "id": "rs_mock", "summary": [],
+               "content": [{"type": "reasoning_text", "text": reply["thinking"]}]}] if reply.get("thinking") else []
+    output.append({"type": "message", "id": "msg_mock", "role": "assistant",
+                   "content": [{"type": "output_text", "text": reply["text"]}]})
     for i, t in enumerate(reply["tools"]):
         output.append({"type": "function_call", "id": f"fc_mock_{i}", "call_id": f"call_{i}",
                        "name": t["name"],
@@ -251,6 +254,8 @@ def _responses_frame(kind: str, obj: dict) -> bytes:
 
 def _responses_item_skeleton(item: dict) -> dict:
     """The ``output_item.added`` shape: text or arguments are filled by the deltas."""
+    if item["type"] == "reasoning":
+        return dict(item, content=[])
     if item["type"] == "message":
         return {"type": "message", "id": item["id"], "role": "assistant",
                 "content": [{"type": "output_text", "text": ""}]}
@@ -272,7 +277,14 @@ def _responses_sse(reply: dict, model: str, pt: int, ct: int) -> list:
         events.append((_responses_frame("response.output_item.added", {
             "type": "response.output_item.added", "output_index": index,
             "item": _responses_item_skeleton(item)}), False))
-        if item["type"] == "message":
+        if item["type"] == "reasoning":
+            text, where = item["content"][0]["text"], dict(item_id=item["id"], output_index=index, content_index=0)
+            for piece in _split_chunks(text, reply["chunk_size"]):
+                events.append((_responses_frame("response.reasoning_text.delta",
+                                                dict(where, type="response.reasoning_text.delta", delta=piece)), True))
+            events.append((_responses_frame("response.reasoning_text.done",
+                                            dict(where, type="response.reasoning_text.done", text=text)), False))
+        elif item["type"] == "message":
             text = item["content"][0]["text"]
             events.append((_responses_frame("response.content_part.added", {
                 "type": "response.content_part.added", "item_id": item["id"], "output_index": index,

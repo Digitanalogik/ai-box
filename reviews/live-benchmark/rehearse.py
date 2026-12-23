@@ -122,26 +122,34 @@ class Service:
         self.data = io.BytesIO(data if isinstance(data, bytes) else data.encode())
 
     def responses(self, body):
-        """Codex replays the full history with each result keyed to the preceding shell call."""
+        """Codex and Grok Build replay the full history, with each result keyed to the preceding shell call. Grok Build has
+        to return every thought too: a model that cannot see its own thinking forgets what it has worked out (ADR-0014)."""
         cls, model = type(self), body["model"]
+        names = [t["name"] for t in body["tools"] if t["type"] == "function"]
+        grok = names == ["session_title"] or "Shell" in names
         if (model != cls.resident or not body["stream"] or body.get("store", False)
                 or body["max_output_tokens"] != bench_series.SETUP["output"]
-                or body["reasoning"]["effort"] not in bench_series.MODELS[model]
-                or not any(t["type"] == "function" and t["name"] == "exec_command" for t in body["tools"])):
-            raise RuntimeError("unexpected Codex request")
+                or body["reasoning"]["effort"] not in bench_series.MODELS[model] or not (grok or "exec_command" in names)):
+            raise RuntimeError("unexpected request over Responses")
         replies = [i for i in body["input"] if i["type"] == "function_call_output"]
         step = len(replies)
         if step > len(PLAN) or any(r["call_id"] != f"call_0-{n}" or PLAN[n][1] not in json.dumps(r["output"])
                                    for n, r in enumerate(replies)):
-            raise RuntimeError("unexpected Codex tool result")
+            raise RuntimeError("unexpected tool result")
+        if grok and "Shell" in names and sum(i["type"] == "reasoning" for i in body["input"]) != step:
+            raise RuntimeError("Grok Build did not return the thinking")
         chosen = []
-        if step < len(PLAN):
+        if names == ["session_title"]:  # Grok Build names its session
+            chosen = [dict(name="session_title", arguments=dict(session_title="Fix the task"))]
+        elif step < len(PLAN) and grok:
+            chosen = [dict(name="Shell", arguments=dict(command=shell_command(step, body["input"]), description="Run a command"))]
+        elif step < len(PLAN):
             own_edit = not PLAN[step][0] and not any(mark in json.dumps(body["input"]) for mark in FIXES)
             command = CODEX_EDIT if own_edit else shell_command(step, body["input"])
             chosen = [dict(name="exec_command", arguments=dict(cmd=command))]
         self.mime = "text/event-stream"
         prompt, output, _, reply = self.account(body, body["input"], chosen, "Checking." if chosen else "Done.", step)
-        data = b"".join(chunk for chunk, _ in _responses_sse(reply, model, prompt, output))
+        data = b"".join(chunk for chunk, _ in _responses_sse(dict(reply, thinking="Looking." if grok else ""), model, prompt, output))
         return data.replace(b"call_0", b"call_0-%d" % step).replace(b"_mock", b"_mock%d" % step)
 
     def messages(self, body):

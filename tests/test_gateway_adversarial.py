@@ -950,6 +950,33 @@ class ResponsesRouteTests(_RouteTestCase):
                 self.assertEqual(self._post(dict(base, input=bad_input))[0], 400)
         self.assertEqual(self.upstream.count, 0)
 
+    def test_the_short_form_of_a_message_is_written_out_and_checked_like_any_other(self):
+        """ADR-0014: Grok Build sends messages without a type, and its system prompt as one text."""
+        text = [{"type": "input_text", "text": "go"}]
+        status, raw = self._post({"model": "coder", "input": [
+            {"role": "system", "content": "rules"}, {"role": "user", "content": text}, {"role": "assistant", "content": "done"}]})
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(json.loads(self.upstream.bodies[0])["input"], [
+            {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "rules"}]},
+            {"type": "message", "role": "user", "content": text},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]}])
+        for item in ({"content": "x"}, {"role": "tool", "content": "x"}, {"role": ["user"], "content": "x"}, {"role": "user"},
+                     {"role": "user", "content": None}, {"role": "user", "content": "x", "url": "u"}, {"role": "user", "content": "x", "call_id": "c"},
+                     {"role": "user", "content": [{"type": "input_image", "file_id": "f"}]}, {"type": "", "role": "user", "content": "x"},
+                     {"type": "input_file", "role": "user", "content": "x"}):
+            with self.subTest(refused=item):
+                self.assertEqual(self._post({"model": "coder", "input": [item]})[0], 400)
+        for items in ([{"role": "user", "content": "AKIAIOSFODNN7EXAMPLE"}],
+                      [{"role": "user", "content": "AKIA"}, {"role": "assistant", "content": "IOSFODNN7EXAMPLE"}],
+                      [{"role": "user", "content": "AKIA"}, {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "hm"}]},
+                       {"role": "user", "content": "IOSFODNN7EXAMPLE"}]):
+            with self.subTest(blocked=items):
+                status, raw = self._post({"model": "coder", "input": items})
+                self.assertEqual((status, json.loads(raw)["error"]["type"]), (403, "dlp_blocked"))
+        self.assertEqual(self.upstream.count, 1)
+        self.assertEqual(self._post({"model": "coder", "input": [{"role": "system", "content": f"key {self.key}"}]})[0], 200)
+        self.assertNotIn(self.key.encode(), self.upstream.bodies[1])
+
     def test_tool_result_completion_events_and_missing_usage(self):
         """M3.6 acceptance: tool results, completion events, refusals and a stream without usage."""
         turn = {"model": "coder", "stream": True,
