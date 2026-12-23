@@ -27,10 +27,10 @@ LB1 could answer only the second question, because all 720 tasks were solved. LB
 | `opencode` | OpenCode | 2.6.4 | Chat | 4 | 1,705 | off |
 | `goose` | Goose | 1.64.0 | Chat | 5 | 1,520 | off |
 | `deepseek` | DeepSeek Harness | 0.3.0-rc.4 | Chat | 22 | 5,857 | off |
-| `vibe` | Mistral Vibe | 3.2.7 | Chat | 7 | 6,703 | at 99,072 |
-| `qwen-code` | Qwen Code | 0.30.6 | Chat | 4 | 5,031 | near 98,072 |
+| `vibe` | Mistral Vibe | 3.2.7 | Chat | 7 | 6,703 | at 198,144 |
+| `qwen-code` | Qwen Code | 0.30.6 | Chat | 4 | 5,031 | near 229,000 |
 | `cline` | Cline CLI | 3.0.77 | Chat | 4 | 3,012 | off |
-| `codex` | Codex CLI | 0.179.0 | Responses | 3 | 5,106 | at 99,072 |
+| `codex` | Codex CLI | 0.179.0 | Responses | 3 | 5,106 | at 198,144 |
 | `claude-bare` | Claude Code, `--bare` | 2.1.355 | Messages | 3 | 1,092 | off |
 | `claude-normal` | Claude Code | 2.1.355 | Messages | 4 | 3,964 | off |
 | `antigravity` | Antigravity (`agy`) | 1.6.2 | Gemini | 15 | 9,984 | near 65,500 |
@@ -46,8 +46,8 @@ Tools and first prompts are from earlier runs with the same versions and may dif
 | Model | `qwen4`: Qwen4-35B-A3B, file `qwen4-35b-a3b-iq4r-v4.rad` |
 | Thinking | `high`, set by the host on every call |
 | Sampling | The values published for Qwen4: temperature 1.0 and top_p 0.95, set by gateway and host. top_k 20, min_p 0 and no penalties are the defaults of the model service, and every task records them. |
-| Output limit | 32,000 tokens per reply, thinking included |
-| Declared context | 131,072 tokens for every client |
+| Output limit | 64,000 tokens per reply, thinking included. Cline always asks for 32,000 and takes part with that. |
+| Declared context | 262,144 tokens for every client, all that the model service offers |
 | VM | One fresh Incus VM for each client and round: 4 processors, 6 GiB, Linux 6.8.0-155, **no network device** |
 | Sandbox | gVisor `release-20261207.4` with its syscall sensor, 2 processors, 512 MiB, 64 processes, `/tmp` of 64 MiB |
 | Images | Tree `9dcccf60db2cb1ee83eddfee292cc87849a19f89`. The digest of every image is stored with every attempt. |
@@ -84,8 +84,8 @@ S9 runs a second time with 1,024 MiB in a series of its own, so that a failure c
 - **Size.** 12 subjects × 10 tasks × 3 rounds = **360 tasks**, plus 36 for S9 with 1,024 MiB.
 - **Order.** Clients follow the first three rows of a Williams design for twelve. Each client runs its tasks in the order S1 to S9.
 - **Cache.** The model is loaded afresh when a client gets its VM, and stays loaded for its whole turn. So a client starts without help from the previous one, and later tasks find its fixed prompt in the cache, as in daily use. We report cached and uncached tokens apart.
-- **Limits.** 3,600 s per task and 300 s per reply. S1 to S5: 2,000,000 tokens and 100 calls. S6a to S9: 10,000,000 tokens and 200 calls. They stop a runaway and count as a failed task.
-- **Window.** A prompt above the declared 131,072 tokens ends as `context limit` and does not count as solved, also if the client went on: the model service would take 262,144, and not every client keeps to what it declares. A client that stops because its window is full fails with `context window full`.
+- **Limits.** 3,600 s per task and 600 s per reply. S1 to S5: 2,000,000 tokens and 100 calls. S6a to S9: 30,000,000 tokens and 400 calls. They stop a runaway and count as a failed task.
+- **Window.** The declared window is the whole window of the model service. A client that stops because its window is full fails with `context window full`.
 - **Invalid attempts.** Platform and protocol problems are repeated, at most twice, and stay listed. `judge()` in [bench_series.py](../../tools/bench_series.py) decides from the evidence, never a person. A task without a valid attempt is reported as missing.
 
 ## 6. What we measure
@@ -125,7 +125,7 @@ Each one says what would refute it.
 3. **Costs** are compared as medians per task, and as cost per solved task. A cheap client that solves little does not win.
 4. **Order of clients by API.** Pass rate, time, calls and memory are compared across all APIs with the API named. The rankings in the report stay separate, because another API also changes the prompt format and the accounting.
 5. **Three rounds** are three independent attempts, because the model draws at temperature 1.0. Three are few, so a single task shows only large differences.
-6. **Every failure of a hard task gets a cause** from the evidence: limit, reply cut off at 32,000 tokens, memory, wrong rule, old test followed, tests touched, broke off, trap.
+6. **Every failure of a hard task gets a cause** from the evidence: limit, reply cut off at the output limit, memory, wrong rule, old test followed, tests touched, broke off, trap.
 7. Results that were not predicted are reported as observations, not as tests.
 
 ## 9. Pilots
