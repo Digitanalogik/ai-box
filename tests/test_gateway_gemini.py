@@ -233,17 +233,38 @@ class GeminiGatewayTests(unittest.TestCase):
             {"contents": [{"role": "model", "parts": [{"text": "x", "functionCall": {"name": "read_file", "args": {}}}]}]},
             {"contents": [{"role": "model", "parts": [{"thought": True, "functionCall": {"name": "read_file", "args": {}}}]}]},
             {"contents": [{"role": "model", "parts": [{"thoughtSignature": "s", "functionResponse": {"name": "read_file", "response": {}}}]}]},
-            # F6: no mixed functionResponse turns; no user functionCall or user thought.
+            # F6: no mixed functionResponse turns; no user functionCall or user thought; no conflicting tool schemas.
             {"contents": [{"role": "model", "parts": [{"functionResponse": {"name": "read_file", "response": {}}}, {"text": "extra"}]}]},
             {"contents": [{"role": "model", "parts": [{"functionResponse": {"name": "read_file", "response": {}}}, {"functionCall": {"name": "read_file", "args": {}}}]}]},
             {"contents": [{"role": "user", "parts": [{"functionCall": {"name": "read_file", "args": {}}}]}]},
             {"contents": [{"role": "user", "parts": [{"thought": True, "text": "x"}]}]},
+            {"tools": [{"functionDeclarations": [{"name": "t", "parameters": {"type": "OBJECT"}, "parametersJsonSchema": {"type": "object"}}]}]},
         )
         for patch in bad_cases:
             with self.subTest(patch=patch):
                 status, _ = self._post(self._recorded_agy_request(**patch))
                 self.assertEqual(status, 400)
         self.assertEqual(self.upstream.count, 0)
+
+    def test_incomplete_or_contradictory_usage_metadata_is_rejected(self):
+        """I9: incomplete or contradictory usageMetadata must never mark a call settled."""
+        bad_metas = (
+            {"promptTokenCount": 100},  # missing output count
+            {"promptTokenCount": 100, "candidatesTokenCount": 20, "totalTokenCount": 999},  # wrong total
+            {"promptTokenCount": 100, "candidatesTokenCount": 20, "totalTokenCount": 120, "cachedContentTokenCount": 101},
+            {"promptTokenCount": 100, "candidatesTokenCount": 20, "cachedContentTokenCount": "bad"},
+            {"promptTokenCount": 100, "candidatesTokenCount": 20, "thoughtsTokenCount": -1},
+            {"promptTokenCount": 0, "candidatesTokenCount": 0},
+        )
+        for meta in bad_metas:
+            with self.subTest(meta=meta):
+                ok, _, _, _ = gemini_proto.gemini_usage_from_meta(meta)
+                self.assertFalse(ok)
+        ok, u_in, u_out, details = gemini_proto.gemini_usage_from_meta({
+            "promptTokenCount": 100, "candidatesTokenCount": 15,
+            "thoughtsTokenCount": 5, "totalTokenCount": 120, "cachedContentTokenCount": 80,
+        })
+        self.assertEqual((ok, u_in, u_out, details), (True, 100, 20, {"cached_tokens": 80, "reasoning_tokens": 5}))
 
     def test_split_secrets_and_platform_key_across_gemini_parts_and_turns(self):
         """I1/I6/F1: catch split secrets including across intervening thoughts, signatures, and turns."""

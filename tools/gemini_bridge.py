@@ -14,6 +14,7 @@ import json
 
 from gateway.gemini import rebuild_gemini
 from gateway.server import BENCHMARK_SAMPLING, scan_and_redact_body, strict_json_loads
+from gateway.store import Refused
 
 _GEMINI_TYPES = {
     "OBJECT": "object",
@@ -186,8 +187,13 @@ def _format_usage(usage: dict) -> dict:
     return meta
 
 
+def _safe_text(text: str) -> str:
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
 def _sse_chunk(obj: dict) -> bytes:
-    return b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n\n"
+    payload = json.dumps(obj, ensure_ascii=False, allow_nan=False)
+    return b"data: " + payload.encode("utf-8", "replace") + b"\n\n"
 
 
 class ChatToGeminiStream:
@@ -273,24 +279,31 @@ class ChatToGeminiStream:
                 parsed = {}
             else:
                 try:
-                    decoded = json.loads(raw_args)
+                    raw_bytes = raw_args.encode("utf-8")
+                    decoded = strict_json_loads(raw_bytes)
                     if type(decoded) is dict:
+                        # Ensure strict JSON serialization (reject lone surrogates / non-finite).
+                        json.dumps(decoded, ensure_ascii=False, allow_nan=False).encode("utf-8")
                         parsed = decoded
-                except ValueError:
+                except (ValueError, Refused, UnicodeEncodeError):
                     parsed = None
             if parsed is None:
                 # Pass malformed/truncated tool JSON back to the client instead of
                 # aborting the relay as a platform error (F3), so the run counts.
                 if name:
                     parts.append({"functionCall": {
-                        "id": cid or f"call_{idx}",
-                        "name": name,
-                        "args": {"_malformed_json_arguments": raw_args[:512]},
+                        "id": _safe_text(cid or f"call_{idx}"),
+                        "name": _safe_text(name),
+                        "args": {"_malformed_json_arguments": _safe_text(raw_args[:512])},
                     }})
                 else:
                     parts.append({"text": "[malformed tool call]"})
                 continue
-            parts.append({"functionCall": {"id": cid or f"call_{idx}", "name": name, "args": parsed}})
+            parts.append({"functionCall": {
+                "id": _safe_text(cid or f"call_{idx}"),
+                "name": _safe_text(name),
+                "args": parsed,
+            }})
         return parts
 
     def finish(self) -> list[bytes]:

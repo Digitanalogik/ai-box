@@ -1,9 +1,9 @@
 """Gemini Developer API protocol support for the hardened LLM gateway (ADR-0010).
 
 Allowlist-rebuilds the recorded Antigravity CLI (`agy`) subset of
-``/v1beta/models/<model>:streamGenerateContent?alt=sse`` and
-``:generateContent``, enforces strict input/output bounds (I5), extracts
-usage and tool-call intents for JSON and SSE (I4, I9, AS-050), and refuses
+``/v1beta/models/<model>:streamGenerateContent?alt=sse``, enforces strict
+input/output bounds (I5), extracts usage and tool-call intents for SSE
+(I4, I9, AS-050), and refuses non-streaming ``:generateContent``,
 provider-side tools, media blobs, file URIs, and unknown fields.
 
 Standard library only. Every function stays at <= 20 decision points (M3.32).
@@ -197,6 +197,9 @@ def _rebuild_declaration(decl, where: str) -> dict:
         if type(decl["description"]) is not str:
             raise Refused(400, "invalid_value", f"{where}.description must be a string")
         out["description"] = decl["description"]
+    if "parameters" in decl and "parametersJsonSchema" in decl:
+        raise Refused(400, "invalid_value",
+                      f"{where}: specify at most one of parameters or parametersJsonSchema")
     for schema_key in ("parameters", "parametersJsonSchema"):
         if schema_key in decl:
             if type(decl[schema_key]) is not dict:
@@ -343,21 +346,34 @@ def rebuild_gemini(req: dict, limits: dict) -> tuple[dict, int]:
 
 
 def gemini_usage_from_meta(meta) -> tuple[bool, int, int, dict]:
-    """Parse Gemini usageMetadata into (complete, in_tokens, out_tokens, details)."""
+    """Parse Gemini usageMetadata into (complete, in_tokens, out_tokens, details).
+
+    Requires explicit output counter presence and consistent total/cached counts
+    before a call may settle (I9).
+    """
     if type(meta) is not dict:
         return False, 0, 0, {}
     u_in = meta.get("promptTokenCount")
+    if not _is_nonneg_int(u_in) or ("candidatesTokenCount" not in meta and "thoughtsTokenCount" not in meta):
+        return False, 0, 0, {}
     cand = meta.get("candidatesTokenCount", 0)
     thoughts = meta.get("thoughtsTokenCount", 0)
-    if not (_is_nonneg_int(u_in) and _is_nonneg_int(cand) and _is_nonneg_int(thoughts)):
+    if not (_is_nonneg_int(cand) and _is_nonneg_int(thoughts)):
         return False, 0, 0, {}
     u_out = cand + thoughts
     if u_in + u_out <= 0:
         return False, 0, 0, {}
+    if "totalTokenCount" in meta:
+        total = meta["totalTokenCount"]
+        if not _is_nonneg_int(total) or total != u_in + u_out:
+            return False, 0, 0, {}
     details: dict = {}
-    if _is_nonneg_int(meta.get("cachedContentTokenCount")):
-        details["cached_tokens"] = meta["cachedContentTokenCount"]
-    if "thoughtsTokenCount" in meta and _is_nonneg_int(thoughts):
+    if "cachedContentTokenCount" in meta:
+        cached = meta["cachedContentTokenCount"]
+        if not _is_nonneg_int(cached) or cached > u_in:
+            return False, 0, 0, {}
+        details["cached_tokens"] = cached
+    if "thoughtsTokenCount" in meta:
         details["reasoning_tokens"] = thoughts
     return True, u_in, u_out, details
 

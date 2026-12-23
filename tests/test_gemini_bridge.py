@@ -108,6 +108,10 @@ class GeminiBridgeTests(unittest.TestCase):
         for label, raw_args, finish_reason in (
             ("truncated", '{"Path": "/workspace/a', "length"),
             ("non_dict", '[1, 2, 3]', "tool_calls"),
+            ("nan_value", '{"x": NaN}', "tool_calls"),
+            ("duplicate_key", '{"a": 1, "a": 2}', "tool_calls"),
+            ("lone_surrogate", '{"p": "\\ud800"}', "tool_calls"),
+            ("raw_surrogate", '{"p": "\ud800"}', "tool_calls"),
         ):
             with self.subTest(case=label):
                 tr = ChatToGeminiStream()
@@ -121,9 +125,15 @@ class GeminiBridgeTests(unittest.TestCase):
                     {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}},
                 ]
                 for ev in events:
-                    for chunk in tr.feed(f"data: {json.dumps(ev)}\n\n".encode("utf-8")):
+                    raw_ev = f"data: {json.dumps(ev)}\n\n".encode("utf-8", "surrogatepass")
+                    for chunk in tr.feed(raw_ev):
                         sniff.feed(chunk)
-                for chunk in tr.finish():
+                finished = tr.finish()
+                for chunk in finished:
+                    # Must be valid UTF-8 and strict standard JSON (no NaN/Infinity/surrogates).
+                    decoded_text = chunk.decode("utf-8")
+                    self.assertTrue(decoded_text.startswith("data: "))
+                    gw_server.strict_json_loads(decoded_text[6:].strip().encode("utf-8"))
                     sniff.feed(chunk)
                 self.assertTrue(sniff.complete)
                 self.assertEqual(sniff.usage, {"in": 100, "out": 20})

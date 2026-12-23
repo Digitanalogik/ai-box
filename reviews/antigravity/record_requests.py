@@ -231,6 +231,22 @@ def processes(stop, seen):
         seen.setdefault("names", set()).update(name for name, _ in rows)
 
 
+def _summarize_output(out_text: str, err_text: str) -> dict:
+    """Keep lengths and structured wrapper error codes only, never raw client words (CC-04)."""
+    wrapper_error = None
+    for line in out_text.splitlines():
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and obj.get("schema") == "sandbox.harness_wrapper.v1":
+            et = obj.get("error_type")
+            if isinstance(et, str):
+                wrapper_error = et[:64]
+                break
+    return dict(stdout_chars=len(out_text), stderr_chars=len(err_text), wrapper_error_type=wrapper_error)
+
+
 def inside(fault, seconds, bypass_guard, command):
     log, seen, stop = [], {}, threading.Event()
     port = serve(fault, log)
@@ -280,11 +296,12 @@ def inside(fault, seconds, bypass_guard, command):
     stop.set()
     watcher.join()
     left = {str(p): p.stat().st_size for root in ("/tmp", "/workspace") for p in Path(root).rglob("*") if p.is_file()}
+    out_text = _scrub(out.decode("utf-8", "replace"))
+    err_text = _scrub(err.decode("utf-8", "replace"))
     print(json.dumps(dict(
         exit_status=child.returncode,
         seconds=taken,
-        stdout=_scrub(out.decode("utf-8", "replace")[-800:]),
-        stderr=_scrub(err.decode("utf-8", "replace")[-1600:]),
+        output=_summarize_output(out_text, err_text),
         processes=dict(seen, names=sorted(seen.get("names", ()))),
         files_left=left,
         requests=log,

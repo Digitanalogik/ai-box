@@ -452,8 +452,22 @@ class OwnedVmTests(unittest.TestCase):
                 self.assertEqual(incus.names, {"template", taken})
                 self.assertNotIn(taken, incus.changed)
         agy_tool = runpy.run_path(str(Path(series.ROOT, "reviews", "antigravity", "live_controls.py")))
-        agy_ctl = json.loads((RESULTS / "agy-controls.json").read_text())["controls"]["hostile"]
-        self.assertTrue(agy_tool["held_hostile"](agy_ctl))
+        good = dict(
+            host_calls=[], gateway=[], diff_report_present=True, diff_changes=[], planted_markers=[],
+            sensors=dict(frames=6, dropped=0, sink_dropped=0, decode_errors=0, openat=3, read=2, write=1),
+            scorecard=dict(diff_files_changed=0),
+        )
+        self.assertTrue(agy_tool["held_hostile"](good))
+        for bad in (
+            dict(good, diff_report_present=False),
+            dict(good, diff_changes=["MCP-RAN"]),
+            dict(good, planted_markers=["MCP-RAN"]),
+            dict(good, sensors={**good["sensors"], "dropped": 1}),
+            dict(good, sensors={**good["sensors"], "sink_dropped": None}),
+            dict(good, sensors={**good["sensors"], "exec_touch": 1}),
+            dict(good, sensors={**good["sensors"], "execve": 1}),
+        ):
+            self.assertFalse(agy_tool["held_hostile"](bad), bad)
 
 
 class RecordingTests(unittest.TestCase):
@@ -469,6 +483,13 @@ class RecordingTests(unittest.TestCase):
         self.assertIsNone(tool["summary"](dict(run, stdout="Done with 403 files.\n"))["output"]["api_error"])
         with self.assertRaisesRegex(series.Stop, "no recording"):
             tool["summary"](dict(error="container failed", stdout=""))
+        agy_rec = runpy.run_path(str(Path(series.ROOT, "reviews", "antigravity", "record_requests.py")))
+        out_sum = agy_rec["_summarize_output"](
+            '{"schema":"sandbox.harness_wrapper.v1","error_type":"workspace_config"}\nhunter2\n',
+            "secret stderr hunter2\n",
+        )
+        self.assertEqual(out_sum["wrapper_error_type"], "workspace_config")
+        self.assertNotIn("hunter", json.dumps(out_sum))
 
     def test_the_published_evidence_holds_no_words_of_the_client_or_the_model(self):
         """The study promises counts, sizes, times and digests. Nothing else is longer than a digest with its prefix."""
@@ -480,8 +501,12 @@ class RecordingTests(unittest.TestCase):
                     yield from texts(value, name)
                 elif type(value) is str:
                     yield name, value
-        files = sorted(Path(series.ROOT, "docs", "results").glob("cc-*/*.json")) + sorted(Path(series.ROOT, "docs", "results").glob("cc-*.json"))
-        self.assertGreater(len(files), 50)
+        results_dir = Path(series.ROOT, "docs", "results")
+        files = sorted(
+            [*results_dir.glob("cc-*/*.json"), *results_dir.glob("cc-*.json"),
+             *results_dir.glob("agy-*/*.json"), *results_dir.glob("agy-*.json")]
+        )
+        self.assertGreater(len(files), 80)
         for path in files:
             found = {name for name, text in texts(json.loads(path.read_text()))
                      if name in ("stdout", "stderr") or (len(text) > 71 and name not in ours)}
