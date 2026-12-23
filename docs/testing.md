@@ -208,6 +208,37 @@ python3 -B reviews/claude-code/capacity.py TEMPLATE claude-normal 1 5 --live qwe
 Radiance makes `max-num-seqs` replies at a time and admits eight requests for each of them. With the
 setting 1, a ninth live session gets status 429 and the relay ends it.
 
+#### Gemini route (ADR-0010)
+
+Antigravity (`antigravity`, binary `/usr/local/bin/agy`) is the first client on the Gemini
+`/v1beta/models/<model>:streamGenerateContent?alt=sse` streaming route
+([ADR-0010](adr/0010-antigravity-gemini-route.md)). Because local Radiance (2.5.0 and 2.11.0)
+does not serve the Gemini API, the host relay translates validated Gemini requests and SSE
+streams to and from `/v1/chat/completions` in [tools/gemini_bridge.py](../tools/gemini_bridge.py),
+while the gateway enforces `I1`–`I10` natively in [gateway/gemini.py](../gateway/gemini.py).
+Repeat steps 1 to 3 before any live model run:
+
+1. **Record the client wire shape.** Run [reviews/antigravity/record_requests.py](../reviews/antigravity/record_requests.py)
+   inside a disposable NIC-less VM copy in clean, hostile-guarded (`run.sh`), hostile-direct, and
+   fault-injection (`403@2`, `503@2`) variants. Verify the exact path, `x-goog-api-key` header auth,
+   tool declarations, and fail-closed workspace refusal (`exit 4`) before updating `gateway/gemini.py`.
+2. **Validate the gateway and bridge offline.** Run `python3 -B -m unittest tests.test_gateway_gemini tests.test_gemini_bridge`
+   (including the 1,500-mutation deterministic fuzzer, split-secret DLP checks, `I4` barrier check,
+   and unmocked gateway-to-bridge-to-mock round-trip).
+3. **Rehearse S1 and S5** with scripted replies through the full `runsc` + `seccheck` + gateway +
+   host bridge + verifier stack:
+
+   ```bash
+   python3 -B reviews/live-benchmark/rehearse.py run --series agydry1 --pilot --template TEMPLATE \
+       --harnesses antigravity --scenarios S1 S5 --rounds 1 --models qwen4:low
+   ```
+
+4. **Run the live pilot and controls.** With a free GPU and live Radiance (`v2.11.0`), run
+   `bench_series.py run --harnesses antigravity` and all failure controls (`secret`, `sensor`,
+   `cut`, `hostile`, `hostile_input`) via
+   [reviews/antigravity/live_controls.py](../reviews/antigravity/live_controls.py). Report bridged
+   results separately from LB1 and keep `runtime_verified=false`.
+
 #### Live series
 
 [bench_series.py](../tools/bench_series.py) runs the comparison under [ADR-0006](adr/0006-cold-cache-series.md). [ADR-0007](adr/0007-models-and-reasoning-levels.md) adds the models and thinking levels. It needs `AIZEN_API_KEY` on the host, a clean checkout and a stopped template VM with all images.

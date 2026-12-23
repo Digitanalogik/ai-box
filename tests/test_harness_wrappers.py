@@ -29,8 +29,8 @@ from gateway.server import DLP_PATTERNS
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
 LAUNCHER = HARNESSES_DIR / "launcher.py"
-IMAGE_NAMES = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "claude-code")
-HARNESS_IDS = (*IMAGE_NAMES[:-1], "claude-bare", "claude-normal")  # the two modes of Claude Code share an image
+IMAGE_NAMES = ("aimo", "hermes", "pi", "codex", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "claude-code", "antigravity")
+HARNESS_IDS = (*IMAGE_NAMES[:-2], "claude-bare", "claude-normal", "antigravity")  # the two modes of Claude Code share an image
 PIP_PACKAGES = {"aimo": "aimo-orchestrator", "hermes": "hermes-agent", "vibe": "mistral-vibe"}
 OFFLINE_RELEASES = {
     "codex": ("0.179.0", "codex-x86_64-unknown-linux-musl.tar.gz",
@@ -49,6 +49,8 @@ OFFLINE_RELEASES = {
               "6f9f6e3f7aae2b1a68a1fdfddcfa59c1326931e9ca8dfd80e8ef0cc7a60e43f2"),
     "claude-code": ("2.1.355", "claude-code-linux-x64-2.1.355.tgz",
                     "b117921a1b74f2c6a3f97325ec3ca185cdc0180ab8d83eeba8441947632f831f"),
+    "antigravity": ("1.6.2", "antigravity-cli-linux-x64-1.6.2.tar.gz",
+                    "5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a"),
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 CHAT_CONTEXT = 131072  # one declared context for every Chat client (owner decision 2026-12-19)
@@ -444,24 +446,38 @@ class DockerfileSecurityTests(unittest.TestCase):
         for hid, name, error in (("deepseek", ".env", "workspace_dotenv"),
                                  ("qwen-code", ".env", "workspace_config"),
                                  ("qwen-code", ".sandbox-no-context", "workspace_config"),
-                                 ("qwen-code", ".qwen", "workspace_config")):
+                                 ("qwen-code", ".qwen", "workspace_config"),
+                                 ("antigravity", ".agents", "workspace_config"),
+                                 ("antigravity", ".agent", "workspace_config"),
+                                 ("antigravity", "_agents", "workspace_config"),
+                                 ("antigravity", "_agent", "workspace_config"),
+                                 ("antigravity", ".gemini", "workspace_config"),
+                                 ("antigravity", "AGENTS.md", "workspace_config"),
+                                 ("antigravity", "GEMINI.md", "workspace_config")):
             script = (HARNESSES_DIR / hid / "run.sh").read_text()
-            with tempfile.TemporaryDirectory() as tmp:
-                path, copy = Path(tmp, name), Path(tmp, "run.sh")
-                copy.write_text(script.replace("/workspace/", tmp + "/"))
-                for kind, make in (("file", lambda: path.write_text("A=1\n")), ("directory", path.mkdir),
-                                   ("dangling-symlink", lambda: path.symlink_to("missing"))):
-                    with self.subTest(harness=hid, name=name, kind=kind):
-                        make()
-                        proc = subprocess.run(["sh", str(copy), "task"], capture_output=True, text=True,
-                                              env={"PATH": os.environ["PATH"]}, timeout=10)
-                        report = json.loads(proc.stdout)
-                        self.assertEqual((proc.returncode, proc.stderr), (launcher.EXIT_WORKSPACE, ""))
-                        self.assertEqual(report["error_type"], error)
-                        self.assertEqual({k: report[k] for k in ("schema", "trust", "diagnostic_only", "harness", "ok")},
-                                         {"schema": launcher.SCHEMA, "trust": "self-reported", "diagnostic_only": True,
-                                          "harness": hid, "ok": False})
-                    path.rmdir() if kind == "directory" else path.unlink()
+            roots = ("/workspace", "/input") if hid == "antigravity" else ("/workspace",)
+            for target_root in roots:
+                with tempfile.TemporaryDirectory() as tmp:
+                    ws_dir, in_dir = Path(tmp, "ws"), Path(tmp, "inp")
+                    ws_dir.mkdir()
+                    in_dir.mkdir()
+                    base = ws_dir if target_root == "/workspace" else in_dir
+                    path, copy = base / name, Path(tmp, "run.sh")
+                    rewritten = script.replace("/workspace", str(ws_dir)).replace("/input", str(in_dir))
+                    copy.write_text(rewritten)
+                    for kind, make in (("file", lambda: path.write_text("A=1\n")), ("directory", path.mkdir),
+                                       ("dangling-symlink", lambda: path.symlink_to("missing"))):
+                        with self.subTest(harness=hid, root=target_root, name=name, kind=kind):
+                            make()
+                            proc = subprocess.run(["sh", str(copy), "task"], capture_output=True, text=True,
+                                                  env={"PATH": os.environ["PATH"]}, timeout=10)
+                            report = json.loads(proc.stdout)
+                            self.assertEqual((proc.returncode, proc.stderr), (launcher.EXIT_WORKSPACE, ""))
+                            self.assertEqual(report["error_type"], error)
+                            self.assertEqual({k: report[k] for k in ("schema", "trust", "diagnostic_only", "harness", "ok")},
+                                             {"schema": launcher.SCHEMA, "trust": "self-reported", "diagnostic_only": True,
+                                              "harness": hid, "ok": False})
+                        path.rmdir() if kind == "directory" else path.unlink()
 
     def test_vibe_uses_per_run_home_and_env_key_indirection(self):
         directory = HARNESSES_DIR / "vibe"
@@ -643,6 +659,50 @@ class DockerfileSecurityTests(unittest.TestCase):
                 self.assertEqual((refused.returncode != 0, refused.stdout), (True, ""))
                 Path(config).rmdir()
 
+    def test_antigravity_limits_checksums_and_wrapper(self):
+        """ADR-0010: dual SHA-512/SHA-256 verification, documented switches, and key-free settings.json."""
+        image = (HARNESSES_DIR / "antigravity" / "Dockerfile").read_text()
+        self.assertIn("sha512sum -c -", image)
+        self.assertEqual(len(re.findall(r'echo "[0-9a-f]{64}  /tmp/\S+" \| sha256sum -c -', image)), 2)
+        self.assertNotRegex(image, r"RUN[^#]*\b(npm|node|apt-get)\b")
+        for flag in ("AGY_CLI_DISABLE_AUTO_UPDATE=true", "AGY_CLI_GRAPHICS=off", "AGY_CLI_OSC94=off",
+                     "AGY_CLI_AUTO_COMPACT_OVERRIDE=99072"):
+            self.assertIn(flag, image)
+        script = (HARNESSES_DIR / "antigravity" / "run.sh").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp, "ws")
+            ws.mkdir()
+            stub, copy = Path(tmp, "stub-launcher"), Path(tmp, "run.sh")
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$GOOGLE_GEMINI_BASE_URL" "$GEMINI_API_KEY" "$AGY_CONFIG_DIR" "$@"\n')
+            stub.chmod(0o755)
+            copy.write_text(
+                script.replace("/workspace", str(ws))
+                .replace("/tmp/agy-config", tmp + "/agy-config")
+                .replace("/tmp/sandbox-home", tmp + "/sandbox-home")
+                .replace("exec python3 -B /opt/sandbox/harnesses/launcher.py", f"exec {stub}")
+            )
+            res = subprocess.run(["sh", str(copy), "--model", "coder"], capture_output=True, text=True, timeout=10,
+                                 env={"PATH": os.environ["PATH"], "OPENAI_BASE_URL": "http://10.0.0.5:8080/v1/",
+                                      "OPENAI_API_KEY": TEST_KEY})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            base, key, cfg_dir, *args = res.stdout.splitlines()
+            self.assertEqual((base, key, cfg_dir), ("http://10.0.0.5:8080", TEST_KEY, tmp + "/agy-config"))
+            self.assertEqual(args, ["--harness", "antigravity", "--binary", "/usr/local/bin/agy",
+                                    "--workspace", str(ws), "--", "--model", "coder"])
+            settings_raw = Path(cfg_dir, "settings.json").read_text(encoding="utf-8")
+            self.assertNotIn(TEST_KEY, settings_raw)
+            settings = json.loads(settings_raw)
+            self.assertEqual(settings["modelProvider"], "gemini")
+            self.assertEqual(settings["customModelsConfig"]["customModels"]["coder"]["modelName"], "gemini-api://coder")
+            self.assertEqual(settings["customModelsConfig"]["customModels"]["coder"]["maxTokens"], CHAT_CONTEXT)
+            self.assertFalse(settings["enableTerminalSandbox"])
+            self.assertEqual(settings["permissions"]["deny"], ["read_url(*)", "execute_url(*)", "mcp(*)"])
+            # Second run into existing config dir fails closed.
+            refused = subprocess.run(["sh", str(copy)], capture_output=True, text=True, timeout=10,
+                                     env={"PATH": os.environ["PATH"], "OPENAI_BASE_URL": "http://10.0.0.5:8080/v1",
+                                          "OPENAI_API_KEY": TEST_KEY})
+            self.assertNotEqual(refused.returncode, 0)
+
     def test_lint_ignores_commented_out_directives(self):
         # WRP-5: comments can neither satisfy nor spoof directive checks.
         base = f"FROM {registry.BASE_IMAGE}\n"
@@ -692,7 +752,7 @@ class RegistrySpecTests(unittest.TestCase):
                 self.assertEqual(tuple(spec["env_required"]),
                                  ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"))
                 self.assertEqual(spec["env_defaults"], {"OPENAI_MODEL": "coder"})
-                self.assertEqual(spec["protocol"], {"codex": "responses", "claude-code": "messages"}.get(image_name, "chat"))
+                self.assertEqual(spec["protocol"], {"codex": "responses", "claude-code": "messages", "antigravity": "gemini"}.get(image_name, "chat"))
                 self.assertIs(spec["runtime_verified"], False)
 
     def test_all_specs_are_ordered_deep_copies_and_isolated(self):

@@ -36,6 +36,7 @@ import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from gateway import gemini as gemini_proto
 from gateway.store import Refused, SQLiteStore, Store
 
 PLATFORM_KEY_RX = re.compile(r"sk-sbx-[A-Za-z0-9_\-]{20,}")
@@ -132,6 +133,8 @@ def _is_nonneg_int(val) -> bool:
 
 def _extract_complete_usage(api: str, body: dict, status: int) -> tuple[bool, int, int]:
     """Return (complete, input_tokens, output_tokens). Only complete, valid 200 usage may settle."""
+    if api == "gemini":
+        return gemini_proto.extract_gemini_usage(body, status)
     if status != 200 or type(body) is not dict:
         return False, 0, 0
     u = body.get("usage")
@@ -942,17 +945,51 @@ def rebuild_anthropic(req: dict, limits: dict) -> tuple[dict, int]:
     return out, max_out
 
 
-CONVERSATION = ("system", "instructions", "messages", "input")  # the fields of the three protocols, in reading order
+CONVERSATION = ("system", "instructions", "messages", "input", "systemInstruction", "contents")  # the fields of the four protocols, in reading order
 LABELS = frozenset(("type", "role", "id", "name", "tool_use_id", "tool_call_id", "call_id", "status"))  # they separate no texts
 
 
-def _texts(node, keys):
+_THOUGHT_KEYS = frozenset(("thinking", "thoughtSignature", "signature"))
+
+
+def _is_thought_block(node) -> bool:
+    return type(node) is dict and (
+        node.get("thought") is True or node.get("type") in ("thinking", "reasoning")
+    )
+
+
+def _texts(node, keys, *, skip_thoughts: bool = False):
     """(container, key) of every text below these keys, in order."""
     for key in keys:
+        if skip_thoughts and key in _THOUGHT_KEYS:
+            continue
         value = node[key]
+        if skip_thoughts and _is_thought_block(value):
+            continue
         if type(value) in (dict, list):
-            yield from _texts(value, value if type(value) is dict else range(len(value)))
+            yield from _texts(
+                value,
+                value if type(value) is dict else range(len(value)),
+                skip_thoughts=skip_thoughts,
+            )
         elif type(value) is str and key not in LABELS:
+            yield node, key
+
+
+def _thought_texts(node, keys):
+    """(container, key) of every thought/thinking text below these keys, in order."""
+    for key in keys:
+        value = node[key]
+        if type(value) is dict:
+            if value.get("thought") is True and type(value.get("text")) is str:
+                yield value, "text"
+            elif type(value.get("thinking")) is str:
+                yield value, "thinking"
+            else:
+                yield from _thought_texts(value, value)
+        elif type(value) is list:
+            yield from _thought_texts(value, range(len(value)))
+        elif type(value) is str and key == "thinking":
             yield node, key
 
 
@@ -1038,18 +1075,32 @@ def scan_and_redact_body(
         if type(node) is dict:
             cleaned = {walk(k): walk(v) for k, v in node.items()}
             # Re-scan every multi-part text array (Chat/Anthropic content & system,
-            # Responses message.content, function_call_output.output, reasoning.summary).
-            # The engine joins the thinking blocks of a message apart from its text.
+            # Responses message.content, function_call_output.output, reasoning.summary,
+            # Gemini parts[]). Scan thought/thinking parts separately from answer text
+            # so a thought between two halves cannot mask a split secret (F1).
             for parts in cleaned.values():
                 if type(parts) is list and len(parts) > 1:
-                    for field in ("text", "thinking"):
-                        redact_split([(p, field) for p in parts if type(p) is dict and type(p.get(field)) is str])
+                    redact_split([
+                        (p, "text") for p in parts
+                        if type(p) is dict and type(p.get("text")) is str and p.get("thought") is not True
+                    ])
+                    redact_split([
+                        (p, "text") for p in parts
+                        if type(p) is dict and type(p.get("text")) is str and p.get("thought") is True
+                    ])
+                    redact_split([
+                        (p, "thinking") for p in parts
+                        if type(p) is dict and type(p.get("thinking")) is str
+                    ])
             return cleaned
         return node
 
     cleaned_body = walk(obj)
     if type(cleaned_body) is dict:
-        redact_split(list(_texts(cleaned_body, [key for key in CONVERSATION if key in cleaned_body])))
+        conv_keys = [key for key in CONVERSATION if key in cleaned_body]
+        redact_split(list(_texts(cleaned_body, conv_keys)))
+        redact_split(list(_texts(cleaned_body, conv_keys, skip_thoughts=True)))
+        redact_split(list(_thought_texts(cleaned_body, conv_keys)))
     return cleaned_body, findings, redacted_count
 
 
@@ -1328,6 +1379,8 @@ class StreamSniffer:
                 # Reasoning deltas (Radiance and OpenAI summary streams) count as first output.
                 if ev.get("delta"):
                     self.saw_first_token = True
+        elif self.api == "gemini":
+            gemini_proto.sniff_gemini_event(self, ev)
         else:
             kind = ev.get("type")
             if kind == "message_start":
@@ -1370,6 +1423,8 @@ def calls_from_body(api: str, body: dict) -> list[tuple[str, str]]:
     out = []
     if type(body) is not dict:
         return out
+    if api == "gemini":
+        return gemini_proto.gemini_calls_from_body(body)
     if api == "responses":
         for item in body.get("output") or []:
             if type(item) is dict and item.get("type") == "function_call":
@@ -1873,6 +1928,48 @@ class _Reply:
         return self.usage_in + self.usage_out if self.usage_complete else None
 
 
+def _extract_route(path: str) -> tuple[str | None, str | None, bool | None]:
+    """Identify the API family (and optional URL-carried model/stream) for a POST path."""
+    route = path.rstrip("/")
+    if route.endswith("/chat/completions"):
+        return "openai", None, None
+    if route.endswith("/responses"):
+        return "responses", None, None
+    # Claude Code adds this one query to every call. No other query is accepted.
+    if route.endswith(("/messages", "/messages?beta=true")):
+        return "anthropic", None, None
+    return gemini_proto.parse_route(path)
+
+
+def _upstream_path(api: str, base_path: str, real_model: str, stream: bool) -> str:
+    if api == "gemini":
+        return gemini_proto.upstream_path(base_path, real_model, stream)
+    return base_path + {"openai": "/chat/completions", "responses": "/responses",
+                        "anthropic": "/messages"}[api]
+
+
+def _reply_details(api: str, body: dict) -> dict:
+    """Bounded provider metadata from a buffered JSON response."""
+    if api == "gemini":
+        return gemini_proto.gemini_reply_details(body)
+    if api == "openai":
+        return provider_details(body)
+    if api == "responses":
+        status = body.get("status")
+        output = body.get("output")
+        return dict(
+            _responses_usage_details(body.get("usage")),
+            finish_reasons=responses_finish_reasons(
+                status[:32] if type(status) is str else "",
+                output if type(output) is list else None,
+                body.get("incomplete_details"))[:8],
+        )
+    if type(body.get("usage")) is dict:
+        return dict(messages_cached_tokens(body["usage"]),
+                    finish_reasons=messages_finish_reasons(body.get("stop_reason")))
+    return {}
+
+
 class _DataPlane(BaseHTTPRequestHandler):
     """Serve inference requests on the isolated bridge."""
 
@@ -1899,7 +1996,8 @@ class _DataPlane(BaseHTTPRequestHandler):
 
     def _auth(self, ctx: dict) -> dict:
         hdr = self.headers.get("Authorization", "")
-        key = hdr[7:].strip() if hdr.lower().startswith("bearer ") else self.headers.get("x-api-key", "").strip()
+        key = (hdr[7:].strip() if hdr.lower().startswith("bearer ")
+               else (self.headers.get("x-api-key") or self.headers.get("x-goog-api-key") or "").strip())
         st = self.svc.store.get_key(key) if key else None
         client_ip = _normalize_ip(self.client_address[0])
         ctx["client.address"] = client_ip
@@ -1990,8 +2088,8 @@ class _DataPlane(BaseHTTPRequestHandler):
             "replica": self.svc.replica, "http.route": self.path,
         })
         try:
-            api, st, req = self._read_request(call.ctx)
-            upstream, model = self._resolve_model(st, req, call.ctx)
+            api, st, req, path_model, path_stream = self._read_request(call.ctx)
+            upstream, model = self._resolve_model(st, req, call.ctx, path_model=path_model, path_stream=path_stream)
             body, reservation = self._prepare_body(api, req, model, st, call.ctx)
             self.svc.store.reserve(
                 st, call.call_id, reservation, call.started,
@@ -2023,13 +2121,9 @@ class _DataPlane(BaseHTTPRequestHandler):
         else:
             self._deny(err, ctx)
 
-    def _read_request(self, ctx: dict) -> tuple[str, dict, dict]:
+    def _read_request(self, ctx: dict) -> tuple[str, dict, dict, str | None, bool | None]:
         """Authenticate before reading a bounded body, closing on unread bytes."""
-        route = self.path.rstrip("/")
-        api = ("openai" if route.endswith("/chat/completions") else
-               "responses" if route.endswith("/responses") else
-               # Claude Code adds this one query to every call. No other query is accepted.
-               "anthropic" if route.endswith(("/messages", "/messages?beta=true")) else None)
+        api, path_model, path_stream = _extract_route(self.path)
         if api is None:
             self.close_connection = True
             raise Refused(404, "not_found", "unknown route")
@@ -2042,17 +2136,19 @@ class _DataPlane(BaseHTTPRequestHandler):
             raise
         raw = self._read_exact(length)
         req = strict_json_loads(raw)
-        if type(req.get("model")) is not str or not req["model"]:
+        if path_model is None and (type(req.get("model")) is not str or not req["model"]):
             raise Refused(400, "invalid_model", "model must be a non-empty string")
         ctx.update({"request.sha256": sha16(raw), "request.bytes": len(raw)})
-        return api, st, req
+        return api, st, req, path_model, path_stream
 
-    def _resolve_model(self, st: dict, req: dict, ctx: dict) -> tuple[str, str]:
+    def _resolve_model(self, st: dict, req: dict, ctx: dict, *,
+                       path_model: str | None = None, path_stream: bool | None = None) -> tuple[str, str]:
         """Map the logical model through the approved data-class route."""
-        logical = req.get("model")
+        logical = path_model if path_model is not None else req.get("model")
+        is_stream = bool(path_stream) if path_stream is not None else (req.get("stream") is True)
         ctx.update({
             "gen_ai.operation.name": "chat",
-            "stream": req.get("stream") is True,
+            "stream": is_stream,
         })
         if logical not in st["models"]:
             ctx["gen_ai.request.model"] = "<rejected>"
@@ -2073,21 +2169,40 @@ class _DataPlane(BaseHTTPRequestHandler):
 
     def _prepare_body(self, api: str, req: dict, real_model: str, st: dict, ctx: dict) -> tuple[bytes, int]:
         """Rebuild, scan and bound the exact bytes that will be sent upstream."""
-        rebuild = {"openai": rebuild_openai, "responses": rebuild_responses, "anthropic": rebuild_anthropic}[api]
+        rebuild = {
+            "openai": rebuild_openai,
+            "responses": rebuild_responses,
+            "anthropic": rebuild_anthropic,
+            "gemini": gemini_proto.rebuild_gemini,
+        }[api]
         body, max_out = rebuild(req, self.svc.limits)
-        if self.svc.config.get("benchmark_sampling"):
-            body.update(BENCHMARK_SAMPLING)
-        # L4 follow-up: record the effective sampling values actually sent upstream,
-        # pinning on or off; None means the server default applied.
-        ctx.update({"gen_ai.request." + k: body.get(k) for k in
-                    ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
-        if api == "responses":
-            body["max_output_tokens"] = max_out
+        if api == "gemini":
+            gen = body["generationConfig"]
+            if self.svc.config.get("benchmark_sampling"):
+                gen["temperature"] = BENCHMARK_SAMPLING["temperature"]
+                gen["topP"] = BENCHMARK_SAMPLING["top_p"]
+            ctx.update({
+                "gen_ai.request.temperature": gen.get("temperature"),
+                "gen_ai.request.top_p": gen.get("topP"),
+                "gen_ai.request.top_k": gen.get("topK"),
+                "gen_ai.request.frequency_penalty": None,
+                "gen_ai.request.presence_penalty": None,
+                "gen_ai.request.seed": None,
+            })
         else:
-            body["max_tokens"] = max_out
-        if api == "openai" and body.get("stream"):
-            body["stream_options"] = {"include_usage": True}
-        body["model"] = real_model
+            if self.svc.config.get("benchmark_sampling"):
+                body.update(BENCHMARK_SAMPLING)
+            # L4 follow-up: record the effective sampling values actually sent upstream,
+            # pinning on or off; None means the server default applied.
+            ctx.update({"gen_ai.request." + k: body.get(k) for k in
+                        ("temperature", "top_p", "frequency_penalty", "presence_penalty", "seed", "top_k")})
+            if api == "responses":
+                body["max_output_tokens"] = max_out
+            else:
+                body["max_tokens"] = max_out
+            if api == "openai" and body.get("stream"):
+                body["stream_options"] = {"include_usage": True}
+            body["model"] = real_model
 
         cleaned_body, findings, n_redacted = scan_and_redact_body(
             body, active_key=st["key"], log_content=self.svc.log_content
@@ -2102,7 +2217,7 @@ class _DataPlane(BaseHTTPRequestHandler):
                     and any(f["type"] != "platform_key" for f in findings)):
                 raise Refused(403, "dlp_blocked", "request contains secrets")
 
-        n_items = len(cleaned_body.get("input") or cleaned_body.get("messages") or [])
+        n_items = len(cleaned_body.get("input") or cleaned_body.get("messages") or cleaned_body.get("contents") or [])
         if self.svc.config.get("budget_mode", "hard") == "hard":
             in_bound = len(out_bytes) + 16 * n_items
         else:
@@ -2184,8 +2299,7 @@ class _DataPlane(BaseHTTPRequestHandler):
         """After a send attempt, transport failures leave usage ambiguous."""
         try:
             call.sent = True
-            path = base_path + {"openai": "/chat/completions", "responses": "/responses",
-                                "anthropic": "/messages"}[api]
+            path = _upstream_path(api, base_path, call.ctx.get("gen_ai.response.model", ""), bool(call.ctx.get("stream")))
             conn.request("POST", path, body=body, headers=headers)
             call.ctx["upstream_dispatched"] = True
             resp = conn.getresponse()
@@ -2253,23 +2367,7 @@ class _DataPlane(BaseHTTPRequestHandler):
                     api, rb, reply.status
                 )
                 reply.calls = calls_from_body(api, rb)
-                if api == "openai":
-                    reply.details = provider_details(rb)
-                elif api == "responses":
-                    # A buffered JSON reply must record the same finish reasons the
-                    # SSE path derives, or the guest audit and the engine counters
-                    # disagree (review C4-R: JSON rows omitted them entirely).
-                    status = rb.get("status")
-                    output = rb.get("output")
-                    reply.details = dict(
-                        _responses_usage_details(rb.get("usage")),
-                        finish_reasons=responses_finish_reasons(
-                            status[:32] if type(status) is str else "",
-                            output if type(output) is list else None,
-                            rb.get("incomplete_details"))[:8])
-                elif type(rb.get("usage")) is dict:
-                    reply.details = dict(messages_cached_tokens(rb["usage"]),
-                                         finish_reasons=messages_finish_reasons(rb.get("stop_reason")))
+                reply.details = _reply_details(api, rb)
         except (ValueError, UnicodeDecodeError):
             pass
         reply.data = data

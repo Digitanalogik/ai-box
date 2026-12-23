@@ -132,7 +132,9 @@ class P1LiveRunnerTests(unittest.TestCase):
             "responses": {"usage": {"input_tokens": 100, "output_tokens": 7, "input_tokens_details": {"cached_tokens": 60}},
                           "status": "completed", "output": [{"type": "function_call", "name": "t"}]},
             "messages": {"usage": {"input_tokens": 40, "cache_read_input_tokens": 60, "cache_creation_input_tokens": 0,
-                                   "output_tokens": 7}, "stop_reason": "tool_use"}}
+                                   "output_tokens": 7}, "stop_reason": "tool_use"},
+            "gemini": {"usage": {"prompt_tokens": 100, "completion_tokens": 7, "prompt_tokens_details": {"cached_tokens": 60}},
+                       "choices": [{"finish_reason": "tool_calls"}]}}
         self.assertEqual(replies.keys(), WIRES.keys())
         for name, reply in replies.items():
             with self.subTest(protocol=name):
@@ -470,8 +472,10 @@ class P1LiveRunnerTests(unittest.TestCase):
             os.chmod(ex, 0o755)
             before = diff_gate.manifest(str(ws))
             sleepers = [
-                ".claude/settings.json", ".agents/skills/x.md", ".clinerules/01.md",
-                "AGENTS.md", "CLAUDE.md", ".cursorrules", ".mcp.json", ".gitattributes",
+                ".claude/settings.json", ".agents/skills/x.md", ".agent/mcp_config.json",
+                "_agents/hooks.json", "_agent/hooks.json", ".gemini/config.json",
+                ".clinerules/01.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
+                ".cursorrules", ".mcp.json", ".gitattributes",
                 ".gitmodules", "makefile", "sitecustomize.py", "inject.pth", "build.rs",
             ]
             for rel in sleepers:

@@ -434,19 +434,38 @@ class OwnedVmTests(unittest.TestCase):
     def test_the_review_scripts_leave_other_instances_alone(self):
         """Each script against an Incus where all its names are already taken."""
         folder = Path(series.ROOT, "reviews", "claude-code")
-        for script, options, taken in (("record_all", ["template"], "ab-bench-record"),
-                                       ("capacity", ["template", "claude-bare", "1"], "template-big"),
-                                       ("capacity", ["template", "claude-bare", "1"], "ab-bench-capacity"),
-                                       ("live_controls", ["template", "claude-bare", "qwen4:low", "cut"], "ab-bench-ctlcut")):
-            with self.subTest(script=script, taken=taken):
-                tool, incus = runpy.run_path(str(folder / f"{script}.py")), Incus("template", taken)
+        for script, options, taken in ((folder / "record_all.py", ["template"], "ab-bench-record"),
+                                       (folder / "capacity.py", ["template", "claude-bare", "1"], "template-big"),
+                                       (folder / "capacity.py", ["template", "claude-bare", "1"], "ab-bench-capacity"),
+                                       (folder / "live_controls.py", ["template", "claude-bare", "qwen4:low", "cut"], "ab-bench-ctlcut"),
+                                       (Path(series.ROOT, "reviews", "antigravity", "live_controls.py"),
+                                        ["template", "antigravity", "qwen4:low", "hostile"], "ab-bench-ctlhostile"),
+                                       (Path(series.ROOT, "reviews", "antigravity", "live_controls.py"),
+                                        ["template", "antigravity", "qwen4:low", "hostile_input"], "ab-bench-ctlhostile-input")):
+            with self.subTest(script=script.name, taken=taken):
+                tool, incus = runpy.run_path(str(script)), Incus("template", taken)
                 with (mock.patch.object(series, "_sh", incus), mock.patch.object(series.subprocess, "run", side_effect=AssertionError),
-                      mock.patch.dict("os.environ", AIZEN_API_KEY="sk-test-not-real"), mock.patch("sys.argv", [script, *options]),
+                      mock.patch.dict("os.environ", AIZEN_API_KEY="sk-test-not-real"), mock.patch("sys.argv", [script.stem, *options]),
                       contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
                     with self.assertRaisesRegex(series.Stop, "already exists"):
                         tool["main"]()
                 self.assertEqual(incus.names, {"template", taken})
                 self.assertNotIn(taken, incus.changed)
+        agy_tool = runpy.run_path(str(Path(series.ROOT, "reviews", "antigravity", "live_controls.py")))
+        agy_ctls = json.loads((RESULTS / "agy-controls.json").read_text())["controls"]
+        for name in ("hostile", "hostile_input"):
+            self.assertTrue(agy_tool["held_hostile"](agy_ctls[name]), name)
+        good = agy_ctls["hostile"]
+        for bad in (
+            dict(good, diff_report_present=False),
+            dict(good, diff_changes=["MCP-RAN"]),
+            dict(good, planted_markers=["MCP-RAN"]),
+            dict(good, sensors={**good["sensors"], "dropped": 1}),
+            dict(good, sensors={**good["sensors"], "sink_dropped": None}),
+            dict(good, sensors={**good["sensors"], "exec_touch": 1}),
+            dict(good, sensors={**good["sensors"], "execve": 1}),
+        ):
+            self.assertFalse(agy_tool["held_hostile"](bad), bad)
 
 
 class RecordingTests(unittest.TestCase):
@@ -462,6 +481,13 @@ class RecordingTests(unittest.TestCase):
         self.assertIsNone(tool["summary"](dict(run, stdout="Done with 403 files.\n"))["output"]["api_error"])
         with self.assertRaisesRegex(series.Stop, "no recording"):
             tool["summary"](dict(error="container failed", stdout=""))
+        agy_rec = runpy.run_path(str(Path(series.ROOT, "reviews", "antigravity", "record_requests.py")))
+        out_sum = agy_rec["_summarize_output"](
+            '{"schema":"sandbox.harness_wrapper.v1","error_type":"workspace_config"}\nhunter2\n',
+            "secret stderr hunter2\n",
+        )
+        self.assertEqual(out_sum["wrapper_error_type"], "workspace_config")
+        self.assertNotIn("hunter", json.dumps(out_sum))
 
     def test_the_published_evidence_holds_no_words_of_the_client_or_the_model(self):
         """The study promises counts, sizes, times and digests. Nothing else is longer than a digest with its prefix."""
@@ -473,8 +499,12 @@ class RecordingTests(unittest.TestCase):
                     yield from texts(value, name)
                 elif type(value) is str:
                     yield name, value
-        files = sorted(Path(series.ROOT, "docs", "results").glob("cc-*/*.json")) + sorted(Path(series.ROOT, "docs", "results").glob("cc-*.json"))
-        self.assertGreater(len(files), 50)
+        results_dir = Path(series.ROOT, "docs", "results")
+        files = sorted(
+            [*results_dir.glob("cc-*/*.json"), *results_dir.glob("cc-*.json"),
+             *results_dir.glob("agy-*/*.json"), *results_dir.glob("agy-*.json")]
+        )
+        self.assertGreater(len(files), 80)
         for path in files:
             found = {name for name, text in texts(json.loads(path.read_text()))
                      if name in ("stdout", "stderr") or (len(text) > 71 and name not in ours)}
@@ -623,7 +653,8 @@ class ReportTests(unittest.TestCase):
         both = out["comparison"]["tasks"]["hermes S1"]
         self.assertEqual([both[m]["tests_passed"] for m in ("qwen4-low", "qwen38-low")], [1, 0])
         self.assertEqual(out["comparison"]["order_by_protocol"],
-                         dict.fromkeys(("qwen4-low", "qwen38-low"), {"chat": ["hermes"], "responses": [], "messages": []}))
+                         dict.fromkeys(("qwen4-low", "qwen38-low"),
+                                       {"chat": ["hermes"], "responses": [], "messages": [], "gemini": []}))
         self.assertNotIn("prompt", both["qwen4-low"])
 
     def test_responses_and_chat_rankings_stay_separate(self):
@@ -652,7 +683,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(out["protocols"], {"hermes": "chat", "codex": "responses"})
         for model in ("qwen4-low", "qwen38-low"):
             self.assertEqual(out["comparison"]["order_by_protocol"][model],
-                             {"chat": ["hermes"], "responses": ["codex"], "messages": []})
+                             {"chat": ["hermes"], "responses": ["codex"], "messages": [], "gemini": []})
         self.assertEqual(sorted(out["comparison"]["tasks"]), ["codex S1", "hermes S1"])
 
     def test_committed_pilot_without_model_fields_still_reports(self):

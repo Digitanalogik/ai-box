@@ -34,7 +34,7 @@ The lessons that hold beyond one task, from all studies up to `v1.2.1`. Each one
 
 ## A new client
 
-20. **Record it before you build for it.** Documentation describes what a client can send. A recording against a scripted service shows what it does send, and becomes the test for its next version. [Study](results/claude-code-study-2026-12-22.md#10-lessons-for-the-next-client)
+20. **Record it before you build for it.** Documentation describes what a client can send. A recording against a scripted service shows what it does send — including undocumented quirks such as Antigravity `1.6.2` placing `functionResponse` under `role: "model"` and fixing `maxOutputTokens: 65536` — and becomes the test for its next version. [Claude Code](results/claude-code-study-2026-12-22.md#10-lessons-for-the-next-client) · [Antigravity](results/antigravity-study-2026-12-22.md#4-empirical-wire-discovery-and-hostile-workspace-proof)
 21. **Check the request, not the setting.** Cline accepted an output limit and ignored it. Hermes ignored the address of the model service. [Cline](results/cline-design-2026-12-19.md) · [Hermes](results/harness-compare-2026-12-18.md#findings-while-setting-up-hermes)
 22. **Quiet the client first, open the gateway second.** A switch in the client is easier to review than a new field in the gateway.
 23. **The workspace is input to the client, too.** A settings file in a repository can start commands or send all requests elsewhere. Test every client with a repository that tries. [Study, row 8](results/claude-code-study-2026-12-22.md#81-what-was-difficult-and-what-solved-it)
