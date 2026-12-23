@@ -492,7 +492,8 @@ def _judge(cell):
         ("time limit", phases["harness_exited"] - phases["harness_started"] >= limits["timeout"] * 1000),
         ("context window full", _window_full(rows)),
         ("tests failed", not record["independent_tests_passed"]),
-        ("harness exit status", record["run_exit_status"] != 0),
+        # When the verifier fails, the driver puts its status in place of the client's, so it says nothing about the client.
+        ("harness exit status", record["run_exit_status"] != 0 and record["independent_tests_passed"]),
         ("export " + record["export_decision"], record["export_decision"] != "READY_FOR_REVIEW"),
         ("verdict " + record["trust_verdict"], record["trust_verdict"] != "TRUSTWORTHY_CLEAN")) if seen]
     if killed and (gaps or {"time limit", "tests failed", "harness exit status"} & set(notes)):  # not an alert
@@ -571,8 +572,10 @@ def _span(values):
 
 
 def _tests_passed(cell):
-    """The task itself, apart from alerts and export readiness."""
-    return bool(cell["card"] and cell["card"]["records"][0]["independent_tests_passed"])
+    """The task itself, apart from alerts and export readiness: the verifier passed, tests/ is as before (the
+    runner reports 1 otherwise), and the client ended by itself without an error."""
+    record = cell["card"]["records"][0] if cell["card"] else {}
+    return bool(record.get("independent_tests_passed") and record["run_exit_status"] == 0 and cell["status"] != "limit")
 
 
 def measure(cell):

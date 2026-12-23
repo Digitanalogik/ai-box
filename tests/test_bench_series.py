@@ -643,6 +643,13 @@ class MeterTests(unittest.TestCase):
         cell["host"].update(matched=False, error="RuntimeError: model context limit", inflight=None)
         self.assertEqual(series.judge(cell), ("limit", ["context limit"]))
 
+    def test_solved_needs_the_tests_and_a_normal_end_but_no_clean_verdict(self):
+        for tests, code, status, expected in ((True, 0, "failed", True), (True, 1, "failed", False), (True, 0, "limit", False),
+                                              (False, 0, "failed", False)):
+            record = dict(independent_tests_passed=tests, run_exit_status=code)
+            self.assertEqual(series._tests_passed(dict(status=status, card=dict(records=[record]))), expected)
+        self.assertFalse(series._tests_passed(dict(status="limit", card=None)))
+
     def test_a_full_declared_window_is_named_as_the_cause(self):
         for prompt, finish, expected in ((124_293, ["length"], True), (124_293, ["stop"], False), (20_000, ["length"], False)):
             self.assertEqual(series._window_full([dict(tokens=[prompt, 191], finish=finish)]), expected)
@@ -766,7 +773,7 @@ class ReportTests(unittest.TestCase):
                     for number in (1, 2, 3):
                         passed = harness == "a" and wins(task, number)
                         yield dict(harness=harness, scenario=task, model="qwen4", reasoning="low", round=number,
-                                   card=dict(records=[dict(independent_tests_passed=passed)]))
+                                   status="failed", card=dict(records=[dict(independent_tests_passed=passed, run_exit_status=0)]))
         for wins, clear in ((lambda t, r: True, True), (lambda t, r: t in "12345", True),
                             (lambda t, r: t == "1", False), (lambda t, r: False, False)):
             self.assertEqual(series._pairwise(list(cells(wins)), ["a", "b"])["a - b"]["clear"], clear)
