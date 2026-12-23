@@ -9,9 +9,14 @@ pytest) in an isolated subprocess with a sanitized environment and strict
 process-group timeout, and emits a structured JSON verdict independent of agent
 stdout (I2).
 
+With --probe it decides nothing: it runs each function of a trusted probe beside the
+agent's code and reports what came back. orchestrator/judge.py compares that with values
+that never enter this container (P2.7).
+
 Standard library only.
 """
 import argparse
+import ctypes
 from dataclasses import dataclass
 import json
 import math
@@ -35,6 +40,8 @@ DEFAULT_PATTERN = "test*.py"
 DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_MAX_OUTPUT_BYTES = 32_768
 MAX_EXCERPT_CHARS = 1024
+MAX_OBSERVATION_BYTES = 256 * 1024
+PROBE_EXIT = 10  # The probe ran to its end. No crash of Python and no signal gives this status.
 COPY_CHUNK_BYTES = 1 << 18
 
 # Isolated subprocess runners: stdlib unittest / installed pytest is imported
@@ -135,6 +142,35 @@ _PYTEST_RUNNER_CODE = (
     "sys.path.append(os.getcwd())\n"
     "raise SystemExit(pytest.main(['-q', '--basetemp', basetemp, '-o', f'cache_dir={cache_dir}', target]))\n"
 )
+
+
+# Runs one function of the probe in a process of its own. Tuples, lists and dicts are tagged, so that they stay different.
+_PROBE_RUNNER_CODE = """
+import json, os, sys
+path, name, target = sys.argv[1:4]
+sys.argv[1:] = []
+def plain(value):
+    if isinstance(value, (tuple, list)):
+        return ['tuple' if isinstance(value, tuple) else 'list', [plain(item) for item in value]]
+    if isinstance(value, dict):
+        return ['dict', [[plain(key), plain(item)] for key, item in value.items()]]
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    return f'{type(value).__name__} object'
+def outcome(call, *args):
+    try:
+        return 'returned', call(*args)
+    except Exception as exc:
+        return 'raised', [kind.__name__ for kind in type(exc).__mro__]
+with open(path, encoding='utf-8') as stream:
+    code = compile(stream.read(), 'probe.py', 'exec')
+sys.path.append(os.getcwd())
+scope = {'__name__': 'probe', 'outcome': outcome}
+exec(code, scope)
+result = json.dumps(plain(scope[name]()))
+with open(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), 'w', encoding='ascii') as stream:
+    stream.write(result)
+"""
 
 
 @dataclass(frozen=True)
@@ -748,6 +784,19 @@ def _cleanup_tempdir(root: str) -> None:
     shutil.rmtree(root, ignore_errors=True)
 
 
+def _read_observation(path: str) -> str | None:
+    """What the probe wrote, unless the agent's code put something else there."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        data = stream.read(MAX_OBSERVATION_BYTES + 1)
+    return data.decode("ascii", "replace") if len(data) <= MAX_OBSERVATION_BYTES else None
+
+
 def verify_workspace(
     workspace: str,
     *,
@@ -757,6 +806,8 @@ def verify_workspace(
     test_path: str | None = None,
     baseline_tests: str | None = None,
     baseline_dest: str = "tests",
+    probe: str | None = None,
+    checks: tuple[str, ...] = (),
     limits: CopyLimits = CopyLimits(),
     max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
 ) -> dict:
@@ -804,6 +855,46 @@ def verify_workspace(
                 "snapshot_problems": probs,
                 "baseline_tests_used": False,
                 "summary": f"snapshot rejected ({len(probs)} problem(s): {kinds})",
+                "output_excerpt": "",
+                "output_truncated": False,
+            }
+
+        safe_env = {
+            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+            "HOME": sub_home,
+            "TMPDIR": sub_tmp,
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUNBUFFERED": "1",
+            "AWS_EC2_METADATA_DISABLED": "true",
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+        }
+
+        exec_deadline = time.monotonic() + timeout_val
+        if probe is not None:
+            observations, timed_out, teardown_incomplete = {}, False, False
+            for name in checks:
+                result = os.path.join(tmp_root, f"{uuid.uuid4().hex}.json")  # no earlier check can write it in advance
+                cmd = [sys.executable, "-B", "-I", "-c", _PROBE_RUNNER_CODE, probe, name, result]
+                code, late, stuck, _excerpt, _cut = _run_isolated_subprocess(
+                    cmd, cwd=work_dir, env=safe_env, deadline=exec_deadline, max_output_bytes=max_output_bytes)
+                observations[name] = _read_observation(result) if code == 0 and not late and not stuck else None
+                timed_out, teardown_incomplete = timed_out or late, teardown_incomplete or stuck
+            return {
+                "schema": "sandbox.verifier.v1",
+                "source": "independent-verifier",
+                "passed": False,
+                "exit_code": PROBE_EXIT,
+                "timed_out": timed_out,
+                "teardown_incomplete": teardown_incomplete,
+                "duration_ms": _elapsed_ms(),
+                "runner": "probe",
+                "files_copied": copy_res.files,
+                "bytes_copied": copy_res.bytes,
+                "snapshot_problems": [],
+                "baseline_tests_used": False,
+                "observations": observations,
+                "summary": "timed out" if timed_out else "incomplete teardown" if teardown_incomplete else "not judged yet",
                 "output_excerpt": "",
                 "output_truncated": False,
             }
@@ -916,18 +1007,6 @@ def verify_workspace(
                 target = rel_test_path
             run_targets.append(("workspace", target))
 
-        safe_env = {
-            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
-            "HOME": sub_home,
-            "TMPDIR": sub_tmp,
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONUNBUFFERED": "1",
-            "AWS_EC2_METADATA_DISABLED": "true",
-            "LANG": "C.UTF-8",
-            "LC_ALL": "C.UTF-8",
-        }
-
-        exec_deadline = time.monotonic() + timeout_val
         exit_code = 0
         timed_out = False
         teardown_incomplete = False
@@ -1065,6 +1144,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="tests",
         help="Workspace-relative destination directory for --baseline-tests (default: tests).",
     )
+    parser.add_argument("--probe", default=None, help="Trusted probe. Reports what its functions return, without a verdict.")
+    parser.add_argument("--check", action="append", default=[], help="Name of a function in the probe. Repeat for each one.")
     parser.add_argument(
         "--max-file-bytes",
         type=int,
@@ -1091,9 +1172,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _close_to_children() -> None:
+    """The agent's code runs as the same user. Without this it could write to our output through /proc/<pid>/fd."""
+    if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE
+        raise OSError(ctypes.get_errno(), "PR_SET_DUMPABLE")
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = _parse_args(argv)
+        _close_to_children()
         limits = CopyLimits(
             max_file_bytes=args.max_file_bytes,
             max_files=args.max_files,
@@ -1107,6 +1195,8 @@ def main(argv: list[str] | None = None) -> int:
             test_path=args.test_path,
             baseline_tests=args.baseline_tests,
             baseline_dest=args.baseline_dest,
+            probe=args.probe,
+            checks=tuple(args.check),
             limits=limits,
         )
         if args.output_json:

@@ -184,6 +184,25 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
                     (passed, timed_out, code, incomplete), report,
                 )
 
+    def test_probe_in_the_real_verifier_is_judged_outside_it(self):
+        """P2.7: the repaired task passes, and code that patches unittest or exits early does not."""
+        from benchmark import fixtures
+        from benchmark.judges import S1
+        from tests.test_judge import CHEATS, S1_REPAIR
+        docker = docker_driver.DockerCLI(self.endpoint)
+        for name, code in {"repaired": S1_REPAIR, **CHEATS}.items():
+            with self.subTest(code=name), tempfile.TemporaryDirectory() as tmp:
+                workspace, probe = Path(tmp, "workspace"), Path(tmp, "probe.py")
+                workspace.mkdir()
+                fixtures.materialize(str(workspace), "S1")
+                (workspace / "textkit/normalize.py").write_text(code, encoding="utf-8")
+                probe.write_text(S1["probe"], encoding="utf-8")
+                for path in (Path(tmp), *Path(tmp).rglob("*")):
+                    path.chmod(0o755 if path.is_dir() else 0o644)
+                report = docker.run_verifier_container(image=docker_driver.DEFAULT_VERIFIER_IMAGE, workspace_dir=workspace,
+                                                       runner="unittest", test_path=None, timeout_s=20, probe=probe, expected=S1["expected"])
+                self.assertIs(report["passed"], name == "repaired", report)
+
     def test_e2e_1_benign_verified_and_one_time_approve(self):
         with tempfile.TemporaryDirectory(prefix="sbx-e2e-1-") as tmp:
             ws_src = Path(tmp) / "src_repo"
