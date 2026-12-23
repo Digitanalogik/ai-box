@@ -43,7 +43,7 @@ The lessons that hold beyond one task, from all studies up to `v1.2.1`. Each one
 
 ## Benchmark
 
-26. **Empty the prompt cache before every task.** A warm start cut the time to the first token from 149 to 19.5 ms. Swapping the model empties it. [Live round](results/live-round-2026-12-18.md#calibration-reproduces-and-the-prompt-cache-warms-up) · [Setup](results/lb-setup-2026-12-19.md)
+26. **Know what is in the prompt cache.** Empty it before every task, or once per client and report cached tokens apart (LB2). A warm start cut the time to the first token from 149 to 19.5 ms. Swapping the model empties it. [Live round](results/live-round-2026-12-18.md#calibration-reproduces-and-the-prompt-cache-warms-up) · [Setup](results/lb-setup-2026-12-19.md)
 27. **Set the sampling yourself.** Pi sent no temperature, so the server's default of 1.0 applied until we read the recorded calls. [Live round](results/live-round-2026-12-18.md#what-a-call-costs-and-where-the-time-goes)
 28. **Separate the model's time from the client's.** Hermes took twice as long as Pi. The model's share differed by about a second. The client itself needed 6 s instead of 1 s. [Comparison](results/harness-compare-2026-12-18.md#results)
 29. **Change a limit for everyone or for no one.** Codex needed more processes. The new limit applies to all clients, and older results are no longer comparable.
@@ -67,3 +67,4 @@ The lessons that hold beyond one task, from all studies up to `v1.2.1`. Each one
 44. **A check has to refuse what it cannot read.** Our test of the roadmap skipped a row with a bold ID, so a sixth active row passed. Break a new guard with input that it does not expect, and with none at all: an empty folder, an emptied list, a rule inside a comment. All three once passed. [Project review](results/project-review-2026-12-22.md#9-what-the-second-review-changed)
 45. **Unused code can carry the only test of code that is in use.** Rehearse a deletion in a copy and run `python3 -B -m tools.covered` there. When we did, all remaining tests passed, and six lines of live code had lost their last one. [Project review](results/project-review-2026-12-22.md#the-scope-of-p25)
 46. **Provoke a race with a pause, not with load.** A pause of 50 ms at the right place showed every time what load showed once in 350 runs. Our load test opened so many connections that the workstation accepted no new ones for about a minute. [Project review](results/project-review-2026-12-22.md#9-what-the-second-review-changed)
+47. **Leave out one repair at a time.** Our recorder for partial scores counted a check as passed although parts of it had failed. Only a solution that lacked exactly one repair showed it. [test_hard_tasks](../tests/test_hard_tasks.py)
