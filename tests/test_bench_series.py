@@ -672,6 +672,10 @@ class MeterTests(unittest.TestCase):
                                     for n, t in ((4_000, 100), (2_000, 200), (90_000, 900), (30_000, 300), (31_000, 100))]
         out = series.measure(cell)
         self.assertEqual((out["compactions"], out["largest_growth"], out["ttft_ms"], out["tokens_per_s"]), (1, 88_000, 200, 100.0))
+        self.assertEqual((out["summaries"], out["window_pct"], out["calls_over_window"]), ([[90_000, 30_000]], 68.7, 0))
+        cell["host"]["requests"][-1]["tokens"][0] = 146_775
+        out = series.measure(cell)
+        self.assertEqual((out["window_pct"], out["calls_over_window"]), (112.0, 1))
 
     def test_cells_from_before_the_new_meters_have_none_and_not_zero(self):
         out = series.measure(recorded_cell())

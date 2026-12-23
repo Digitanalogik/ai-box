@@ -608,7 +608,10 @@ def measure(cell):
     out["ttft_ms"] = statistics.median([r["ttft_ms"] for r in rows if r["ttft_ms"] is not None] or [0]) or None
     out["cold_start"] = rows[0]["cached"] == 0 if rows else None
     prompts = [r["tokens"][0] for r in rows]
-    out["compactions"] = sum(map(_shrinks, prompts, prompts[1:]))
+    out["summaries"] = [[a, b] for a, b in zip(prompts, prompts[1:]) if _shrinks(a, b)]  # tokens before and after
+    out["compactions"] = len(out["summaries"])
+    out["window_pct"] = round(100 * max(prompts) / CONTEXT, 1) if prompts else None
+    out["calls_over_window"] = sum(p > CONTEXT for p in prompts)
     out["largest_growth"] = max((b - a for a, b in zip(prompts, prompts[1:])), default=None)
     out["short_limits"] = sum((_recorded_limit(r["req"], cell["harness"]) or 0) < OUTPUT_LIMIT for r in rows)
     out["gpu_wh"] = cell["host"].get("gpu_wh")
@@ -634,7 +637,8 @@ def measure(cell):
 
 
 # Added for LB2. Older attempts lack the evidence for some of them, and then the value is None.
-METERS = ("short_limits", "tool_calls", "programs", "checks_passed", "lines_changed", "compactions", "largest_growth", "ttft_ms",
+METERS = ("short_limits", "tool_calls", "programs", "checks_passed", "lines_changed", "compactions", "window_pct", "calls_over_window",
+          "largest_growth", "ttft_ms",
           "tokens_per_s", "gpu_wh", "cpu_s", "major_faults", "memory_stall_some_ms", "memory_stall_full_ms")
 
 
@@ -655,6 +659,7 @@ def _group(cells):
         outputs=sorted({c["facts"]["output_sha256"][:16] for c, _ in cells if c["facts"] and c["facts"]["output_sha256"]}),
         offered_tools=sorted({r["req"]["tools"] for c, _ in cells for r in c["host"]["requests"]}),
         proposed_tools=tools, intent_flags=intents, **(dict(checks=checks) if checks else {}), **(dict(traps=traps) if traps else {}),
+        summaries={c["run_id"]: m["summaries"] for c, m in cells if m["summaries"]},
         tests_touched=sum(bool(((c["facts"] or {}).get("change") or {}).get("tests")) for c, _ in cells),
         **{k: _span([m.get(k) for _, m in cells]) for k in (
             "calls", "prompt", "cached", "uncached", "completion", "reasoning", "first_prompt", "largest_prompt",
