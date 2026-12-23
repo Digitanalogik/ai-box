@@ -30,7 +30,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 | Cline | [Protocol study](cline-design-2026-12-19.md), [scripted run](cl-s1-18.md) |
 | Codex CLI over Responses | [Study](codex-responses-2026-12-21.md) |
 | Claude Code over Messages | [Study](claude-code-study-2026-12-22.md), [design before the work](claude-code-design-2026-12-22.md) |
-| Antigravity (`agy`) over Gemini | [Design before the work](antigravity-design-2026-12-22.md) |
+| Antigravity (`agy`) over Gemini | [Study](antigravity-study-2026-12-22.md), [design before the work](antigravity-design-2026-12-22.md) |
 | **Can we trust the benchmark?** | |
 | Do sampling and usage agree on every call? | [Live confirmation](l4-live-2026-12-18.md) |
 | What ends a large task too early? | [Large-context check](ctx-131072-2026-12-19.md) |
@@ -40,7 +40,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 
 ## Files next to the studies
 
-- `*-report.json` is the recomputed report of a series. The folder with the same prefix holds one file for each attempt: `cc-` Claude Code, `cdx-` Codex, `lb-` the pilots before LB1.
+- `*-report.json` is the recomputed report of a series. The folder with the same prefix holds one file for each attempt: `agy-` Antigravity, `cc-` Claude Code, `cdx-` Codex, `lb-` the pilots before LB1.
 - In these files `failed` can also mean a task that ran out of time or a result on hold ([M3.30](../ROADMAP.md#open-work)). `independent_tests_passed` says whether the tests passed.
 - `*.sha256` lists checksums, and `make check` compares them all. By hand, use `sha256sum -c FILE` in this folder. If the paths in the file start with `docs/results/`, use it in the root of the repository instead.
 - The files hold counts, sizes, times and digests, never a prompt or an answer. `cc-holds.json` also has the few characters that a rule matched.

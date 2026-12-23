@@ -571,10 +571,10 @@ on protocol `gemini`. `run.sh` creates an ephemeral `HOME` under `/tmp`, strips 
 `OPENAI_BASE_URL` into `GOOGLE_GEMINI_BASE_URL`, passes the virtual key only through `GEMINI_API_KEY`
 (never written to disk, `I1`), writes minimal `settings.json` (`modelProvider: "gemini"`,
 `modelName: "gemini-api://coder"`, telemetry and auto-update disabled), and refuses fail-closed
-(`exit 4`) if `/workspace` contains `.agents`, `.gemini`, `.mcp.json`, `.env`, `AGENTS.md`, or
-`GEMINI.md`. Without that guard, empirical recording proved `agy 1.6.2` loads workspace instruction
-files and executes planted `.agents/mcp_config.json` commands; with the guard, zero requests or
-planted commands run.
+(`exit 4`) if `/workspace` contains `.agents`, `.agent`, `_agents`, `_agent`, `.gemini`,
+`AGENTS.md`, or `GEMINI.md`. Without that guard, empirical recording proved `agy 1.6.2` loads
+workspace instruction files and executes planted `.agents/mcp_config.json` commands; with the
+guard, zero requests or planted commands run.
 
 **Wire profile and bridged local inference.** With `gemini-api://coder`, `agy 1.6.2` sends
 `POST /v1beta/models/coder:streamGenerateContent?alt=sse` with `x-goog-api-key` header auth only,
@@ -585,7 +585,8 @@ Gemini API, the host relay translates validated Gemini requests and SSE streams 
 `/v1/chat/completions` in [tools/gemini_bridge.py](../../tools/gemini_bridge.py) with exact
 `/metrics` usage reconciliation. Keep `runtime_verified=False` and report results separately as
 bridged compatibility evidence. Repeat [record_requests.py](../../reviews/antigravity/record_requests.py)
-on every version upgrade. See the [design study](../../docs/results/antigravity-design-2026-12-22.md).
+on every version upgrade. See the [field study](../../docs/results/antigravity-study-2026-12-22.md)
+and [design study](../../docs/results/antigravity-design-2026-12-22.md).
 
 ## 4. Verification Scope (`I10`)
 
