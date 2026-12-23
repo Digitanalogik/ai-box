@@ -18,7 +18,7 @@ from tests.test_judge import verdict
 from tools import bench_series as series
 
 # A task whose text changes is another task: results from before and after must not be compared.
-DIGESTS = {"S6a": "773cec5cdeb7", "S6b": "a46e6004178c", "S7": "50eda81f1565", "S8": "e018bf7bb240", "S9": "7e336a184ab7"}
+DIGESTS = {"S6a": "6d56e1eddd44", "S6b": "8b763bd8917d", "S7": "bee04119a42e", "S8": "e018bf7bb240", "S9": "4092b5aaaf4e"}
 
 
 def visible_tests(scenario, repair):
@@ -61,6 +61,23 @@ class HardTaskTests(unittest.TestCase):
                     self.assertFalse(any(checks.values()), checks)
                 else:
                     self.assertEqual(all(checks.values()), left_out == "", checks)
+
+    def test_a_smaller_arena_does_not_pass_s9(self):
+        fake = "PAGE = 4096\nclass Arena:\n    def __init__(self, mib): self.mib = mib\n    def check(self): return 0\n"
+        repair = dict(reference.REFERENCE["S9"])
+        # Nothing under indexkit/ is asked for the arena, and the probe does not read the one under tests/ either.
+        result = verdict("S9", {**repair, "indexkit/arena.py": fake, "tests/arena.py": fake}, timeout_s=120)
+        self.assertTrue(result["passed"], result)
+        self.assertNotIn("import Arena", JUDGES["S9"]["probe"])
+        self.assertFalse([rel for rel in fixtures.get("S9")["files"] if rel == "indexkit/arena.py"])
+
+    def test_sqlite_may_keep_its_own_files_beside_the_ledger_of_s7(self):
+        repair, opened = dict(reference.REFERENCE["S7"]), '        self.conn = sqlite3.connect(":memory:" if dry_run else path)\n'
+        self.assertIn(opened, repair["flowledger/store.py"])
+        repair["flowledger/store.py"] = repair["flowledger/store.py"].replace(
+            opened, opened + '        self.conn.execute("PRAGMA journal_mode=WAL")\n')
+        result = verdict("S7", repair, timeout_s=120)
+        self.assertTrue(result["passed"], result)
 
     def test_visible_tests_do_not_give_the_answer_away(self):
         """S6: they pass on the broken code. S7: two old ones fail on the correct code."""
@@ -106,7 +123,7 @@ class FactsTests(unittest.TestCase):
 
     def test_change_has_sizes_and_names_touched_tests(self):
         out = self.changes("S1", {"new.py": "a\nb\n"}, added=["new.py"], deleted=["tests/test_normalize.py"])
-        self.assertEqual((out["traps"], out["change"]), (None, dict(files=2, tests=True, lines_added=2, lines_removed=0)))
+        self.assertEqual((out["traps"], out["change"]), (None, dict(files=2, tests=True, lines_added=2, lines_removed=16)))
         self.assertEqual(series._changes("S1", "/x", {}), dict(change=None, traps=None))
 
     def test_task_and_decoys_use_the_same_marks(self):

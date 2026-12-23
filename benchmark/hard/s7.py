@@ -576,7 +576,8 @@ def test_5_command():
     before = digest()
     more = plan([node("a", 100), node("n", 100, seq=2)])
     dry = run(more, "--dry-run")
-    seen += [some(dry, "completed", "replayed"), dry[1]["balances"]["tenant:acme"], digest() == before, sorted(os.listdir(FOLDER))]
+    seen += [some(dry, "completed", "replayed"), dry[1]["balances"]["tenant:acme"], digest() == before,
+             sorted(name for name in os.listdir(FOLDER) if not name.startswith("ledger.db-"))]  # SQLite's own files are allowed
     old = os.path.join(FOLDER, "old.db")  # from before 2023: accounts and no journal
     with contextlib.closing(sqlite3.connect(old)) as conn, conn:
         conn.executescript("CREATE TABLE accounts (name TEXT PRIMARY KEY, cents INTEGER NOT NULL);"

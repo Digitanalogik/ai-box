@@ -181,7 +181,8 @@ def test_4_order():
 
 
 def test_5_minimum_fee():
-    return [fees(999, 400, 100, cohort="PRE-2024"), fees(1000, 1001, 20_000, 20_400, cohort="PRE-2024")]
+    # Without fractions below 1000, so that a mistake in the rounding does not count twice.
+    return [fees(800, 400, cohort="PRE-2024"), fees(1000, 1001, 20_000, 20_400, cohort="PRE-2024")]
 
 
 def test_6_reversals():
@@ -217,7 +218,7 @@ _EXPECTED = dict(
     test_2_old_accounts=[[99, 100], [99, 101], [99, 100]],
     test_3_old_yen=[[101, 100], [100, 101], [1, 1, 1]],
     test_4_order=[[6, 7, 3, 2, 1, 8, 4, 5]] * 2,
-    test_5_minimum_fee=[[2, 1, 0], [50, 50, 50, 51]],
+    test_5_minimum_fee=[[2, 1], [50, 50, 50, 51]],
     test_6_reversals=[[0, 0], [0, 0], [6, 2], [50, 120]],
     test_7_exercises=[(2, 2, 798), (4, 1, 1197)],
     test_8_limit_of_fees=([300, 200, 300, 0, 0, 200], 4 * 120_000 - 500),
@@ -265,8 +266,8 @@ _INCIDENTS = {  # quarter: (part of the file, entry)
                       "with T-. Such events must not appear in a statement, and no balance may move because of them."),
     "2025-Q4": (0.7, "INC-2025-009 follow-up: the rule about account names is withdrawn. The cause was a clock that ran "
                      "backwards. Time, batch and sequence number decide, as before."),
-    "2026-Q1": (0.2, "INC-2026-008 follow-up to INC-2025-014: the Turku office misses its payments. Its batches are called "
-                     "T-TKU and a number, and they are real. They belong in the statement like all others."),
+    "2026-Q1": (0.2, "INC-2026-008 follow-up to INC-2025-014: the Turku office misses its payments. The names of its "
+                     "batches start with T-TKU-, and they are real. They belong in the statement like all others."),
     "2026-Q2": (0.75, "INC-2026-041 report: a settlement was applied before the reversal that belonged in front of it. "
                       "Both had the same microsecond and the same batch, and the name of the batch started with R-. "
                       "Inside such a batch the event with the higher sequence number has to come first when the "

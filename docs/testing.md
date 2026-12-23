@@ -282,7 +282,7 @@ for s in lb2 lb2m; do python3 -B tools/bench_series.py report out/bench/$s > out
 
 - **Rehearsal** without a model: the same options with `reviews/live-benchmark/rehearse.py run --series NEW --pilot --rounds 1 --models qwen4:low`. It solves every task through each client's own shell tool.
 - **Interrupted?** The same command goes on after the last finished task. A task with three invalid attempts is skipped and listed as missing. Three such tasks in a row stop the series.
-- **Report.** `pairwise` says which differences between clients are clear. `checks` and `traps` count over the runs of a task. `wall_clock_s` is a client's whole turn in each round.
+- **Report.** `pairwise` says which differences between clients are clear. `checks` and `traps` count over the runs of a task. It needs at least six tasks, so it has no interval for `lb2m`. `wall_clock_s` is a client's whole turn in each round, with repeated attempts and pauses. Compare clients by `harness_s`.
 
 #### Reading pilot evidence
 

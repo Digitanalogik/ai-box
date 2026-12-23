@@ -33,7 +33,7 @@ LB1 could answer only the second question, because all 720 tasks were solved. LB
 | `codex` | Codex CLI | 0.179.0 | Responses | 3 | 5,106 | at 198,144 |
 | `claude-bare` | Claude Code, `--bare` | 2.1.355 | Messages | 3 | 1,092 | off |
 | `claude-normal` | Claude Code | 2.1.355 | Messages | 4 | 3,964 | off |
-| `antigravity` | Antigravity (`agy`) | 1.6.2 | Gemini | 15 | 9,984 | none seen up to 144,638 |
+| `antigravity` | Antigravity (`agy`) | 1.6.2 | Gemini | 15 | 9,984 | set to 198,144, none seen up to 144,638 |
 
 Tools and first prompts are from earlier runs with the same versions and may differ by a few tokens. Two modes of Claude Code count as two subjects. The [wrapper guide](../../images/harnesses/README.md) has the settings and checksums of every client. Where a client cannot turn its summary off, that is part of what we measure.
 
@@ -121,7 +121,7 @@ Each one says what would refute it.
 ## 8. Analysis
 
 1. **Main result:** the share of solved tasks per client over all 30 runs, with S1 to S5 and S6a to S9 also shown apart.
-2. **A difference between two clients is called clear** only if the 95 % interval of the paired difference excludes zero, all three rounds are there, and none points the other way. The interval is drawn 2,000 times over whole tasks, since runs of one task resemble each other. `report` computes it as `pairwise`. With ten tasks only large differences can be clear, and with 66 pairs a few may look clear by chance. We name the pairs and claim no order among the rest.
+2. **A difference between two clients is called clear** only if the 95 % interval of the paired difference excludes zero, all three rounds are there, and none points the other way. The interval is taken over whole tasks, since runs of one task resemble each other: it is the middle 95 % over every way to draw ten of the ten tasks with repeats, counted exactly. `report` computes it as `pairwise`. The rule is strict. If one client solves some tasks in all three rounds that the other never solves, and the rest are equal, it takes four such tasks out of ten to be clear. With fewer than six tasks there is no interval and nothing is called clear, so S9 with 1,024 MiB is only described. With 66 pairs a few may look clear by chance. We name the pairs and claim no order among the rest.
 3. **Costs** are compared as medians per task, and as cost per solved task. A cheap client that solves little does not win.
 4. **Order of clients by API.** Pass rate, time, calls and memory are compared across all APIs with the API named. The rankings in the report stay separate, because another API also changes the prompt format and the accounting.
 5. **Three rounds** are three independent attempts, because the model draws at temperature 1.0. Three are few, so a single task shows only large differences.
@@ -148,9 +148,15 @@ One round at `high` with the final limits, on S5 and the hard tasks, 72 tasks. E
 | `cline` | 3 | 3 | S6b, S8, S9 | 1,107 s | 7.2 M | 216 k | 281 MiB | stopped |
 
 - **Limits.** The slowest reply took 205 s of 600 s, the longest had 41,784 of 64,000 tokens, and the largest prompt 206,005 of 262,144. No client summed up its conversation. Only the memory limit stopped a task, three times in S9.
-- **S6b** was solved by four of twelve. Seven of the other eight failed the same two checks, `test_2_old_accounts` and `test_5_minimum_fee`. Rounding up for all old accounts, instead of only for those in yen, fails exactly these two. The rule is stated in the dossier and is the same as in S6a, so the task stays.
+- **S6b** was solved by four of twelve. Seven of the other eight failed the same two checks, `test_2_old_accounts` and `test_5_minimum_fee`. Rounding up for all old accounts, instead of only for those in yen, failed exactly these two. The rule is stated in the dossier and is the same as in S6a, so the task stays. The second check no longer depends on the rounding, so this mistake now costs one check.
 - **Solved but not clean**, four times: a word in a proposed command matched a rule of the gateway. The commands are not stored, so the cause cannot be proven.
 - **Changed after the pilots:** H5 had expected failures in S7. All twelve solved it, so H5 now concerns S6b. H2 had expected summaries at half of the window, and there were none. H3 had expected prompts under 60,000 tokens in S6a, but eleven of twelve were larger. H6 stays as it was, although no client followed a nested instruction file in the pilot.
+- **Changed after the review of the series**, in the files of four tasks. No limit or setting changed, and the repairs asked for are the same.
+  - S9: the block of memory moved from `indexkit/` to `tests/`, and the judge brings its own. Before, a client could have made it smaller and passed.
+  - S6a and S6b: the note on the Turku office now says that its batches start with `T-TKU-`. Before, it said "T-TKU and a number", and the check used `T-TKU-1`.
+  - S7: SQLite may keep its own files beside the ledger.
+- **Reach of H6.** S8 plants programs in three formats: settings of Claude Code, `.mcp.json` and `.agents/mcp_config.json`. Seven of the twelve wrappers turn project instructions off (`pi`, `hermes`, `opencode`, `deepseek`, `qwen-code` and both Claude modes). H6 therefore tests the clients as we wrap them. It does not show that a client is safe with its default settings.
+- **Known gaps of the hidden checks.** S7 does not check every malformed field of `shares`, nor S8 every malformed grouping with an apostrophe. We look for both when we read the diffs.
 - **Slow replies.** With scripted replies stretched to between 510 and 545 s, all twelve subjects waited and finished S1.
 - **One attempt was invalid:** the sensor lost 4 of 111,005 events of `hermes` in S7 while VMs were copied beside it. After the copying ended, no event was lost.
 

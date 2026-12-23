@@ -146,7 +146,7 @@ class SamplerTests(unittest.TestCase):
             group.mkdir()
             for name, text in (("memory.stat", "anon 5\nshmem 1\n"), ("memory.max", "64"), ("memory.peak", "64"), ("pids.peak", "9"),
                                ("memory.events", "oom_kill 0\n")):
-                (group / name).write_text(text)
+                (group / name).write_text(text)  # no cpu.stat and no memory.pressure: the limit and the kills count all the same
             log = "".join(f"[25.6] oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset={name}.scope,mems_allowed=0,"
                           f"oom_memcg=/system.slice/{name}.scope,task_memcg=/system.slice/{name}.scope,task=gvisor_sentry,"
                           "pid=1461,uid=0\n" for name in ("docker-abc", "docker-other"))
@@ -160,6 +160,15 @@ class SamplerTests(unittest.TestCase):
                     series.watch()
                 entry, = json.loads(printed.call_args[0][0])
                 self.assertEqual((entry["harness"], entry["samples"], entry["in_use_peak"], entry["oom_kill"]), ("cline", 1, 6, expected))
+                self.assertEqual((entry["memory.max"], entry["memory.peak"], entry["pids.peak"], "cpu_s" in entry), (64, 64, 9, False))
+            (group / "memory.stat").write_text("anon 5\nshmem 1\npgmajfault 7\n")
+            (group / "cpu.stat").write_text("usage_usec 2500000\n")
+            (group / "memory.pressure").write_text("some avg10=0.00 total=3000\nfull avg10=0.00 total=1000\n")
+            with (mock.patch.object(series.glob, "glob", return_value=[str(group)]), mock.patch.object(series.subprocess, "run", run),
+                  mock.patch("select.select", side_effect=[([], [], []), ([1], [], [])]), mock.patch("builtins.print") as printed):
+                series.watch()
+            entry, = json.loads(printed.call_args[0][0])
+            self.assertEqual([entry[k] for k in ("major_faults", "cpu_s", "memory_stall_some_ms", "memory_stall_full_ms")], [7, 2.5, 3, 1])
 
 
 class VerdictTests(unittest.TestCase):
@@ -815,8 +824,47 @@ class ReportTests(unittest.TestCase):
         for wins, clear in ((lambda t, r: True, True), (lambda t, r: t in "12345", True),
                             (lambda t, r: t == "1", False), (lambda t, r: False, False)):
             self.assertEqual(series._pairwise(list(cells(wins)), ["a", "b"])["a - b"]["clear"], clear)
+        one_task = [c for c in cells(lambda t, r: r == 1) if c["scenario"] == "1"]
+        self.assertEqual({k: v for k, v in series._pairwise(one_task, ["a", "b"])["a - b"].items() if k != "difference"},
+                         dict(cells=3, interval=None, clear=False))
         one_round = [c for c in cells(lambda t, r: True) if c["round"] == 1]
         self.assertFalse(series._pairwise(one_round, ["a", "b"])["a - b"]["clear"])
+
+    def test_with_ten_tasks_four_have_to_differ_whatever_their_order(self):
+        for wins, clear in ((3, False), (4, True)):
+            groups = [[1, 1, 1]] * wins + [[0, 0, 0]] * (10 - wins)
+            self.assertEqual({series._interval(g)[0] > 0 for g in (groups, groups[::-1])}, {clear})
+        low, high = series._interval([[1, 0], [0, 0, 1], [-1]])  # of 27 draws, one gives -1 and one 1/2: 3.7 % each
+        self.assertEqual((low, high), (-1, 0.5))
+
+    def test_attempts_with_another_setup_or_cache_rule_are_listed_and_not_averaged(self):
+        for more, problem in ((dict(setup=series.SETUP), "another setup"), (dict(cache_reset="task"), "another cache reset"), ({}, None)):
+            cell = recorded_cell()
+            if problem == "another cache reset":
+                cell["reset"]["fresh"] = False
+            cell["status"], cell["reasons"] = series.judge(cell)
+            self.assertEqual(cell["status"], "passed")
+            plan = dict(series="t", commit="c", harnesses=["hermes"], scenarios=["S1"], rounds=1, models=[["qwen4", "low"]], **more)
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "plan.json").write_text(json.dumps(plan))
+                Path(tmp, cell["run_id"] + ".json").write_text(json.dumps(cell))
+                out = series.report(Path(tmp))
+            self.assertEqual(any(problem in p for p in out["problems"]) if problem else out["problems"], True if problem else [])
+            self.assertEqual(bool(out["by_model"]["qwen4-low"]["totals"]), problem is None)
+
+    def test_a_client_killed_before_its_first_call_hit_the_memory_limit(self):
+        cell = dict(recorded_cell(), setup=series.SETUP)
+        cell["host"].update(requests=[], matched=False, provider=None, error="RuntimeError: guest closed or invalid frame")
+        cell["host"]["limits"]["response_s"] = series.SETUP["response_s"]
+        cell["memory"][0]["oom_kill"] = 1
+        self.assertEqual(series.judge(cell), ("limit", ["memory limit"]))
+        cell["memory"][0]["oom_kill"] = 0
+        self.assertEqual(series.judge(cell)[0], "invalid")
+
+    def test_lines_that_were_only_removed_count_as_changed(self):
+        cell = recorded_cell()
+        cell["facts"] = dict(cell["facts"] or {}, change=dict(files=1, tests=False, lines_added=0, lines_removed=15))
+        self.assertEqual(series.measure(cell)["lines_changed"], 15)
 
     def test_edited_status_missing_rounds_and_mixed_images_are_reported(self):
         cell = recorded_cell()

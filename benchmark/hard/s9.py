@@ -48,7 +48,7 @@ network.
 
 - `indexkit/shard.py`: one shard as a file
 - `indexkit/merge.py`: many shards to one index
-- `indexkit/arena.py`: the block of memory that the postings live in
+- `tests/arena.py`: a block of memory for the scale test, as large as the postings need in production
 
 Run the tests with `python -m unittest discover -s tests -v`. The scale test takes a few seconds.
 """
@@ -169,9 +169,9 @@ import os
 import tempfile
 import unittest
 
-from indexkit.arena import PAGE, Arena
 from indexkit.merge import merge_shards
 from indexkit.shard import read_shard, write_shard
+from tests.arena import PAGE, Arena
 
 ARENA_MIB, WORKERS, WORKER_MIB, PADDING = 100, 8, 3, 2_621_440
 TERMS = 40
@@ -231,7 +231,7 @@ if __name__ == "__main__":
     unittest.main()
 '''
 
-# The same cases as in the visible tests.
+# The same cases as in the visible tests. The arena is part of the probe, so that no client can make it smaller.
 _SHAPE = "ARENA_MIB, WORKERS, WORKER_MIB, PADDING, TERMS = 100, 8, 3, 2_621_440, 40\n" + '''
 
 def postings(number):
@@ -241,10 +241,9 @@ def postings(number):
 
 _PROBE = r'''
 import multiprocessing, os, tempfile
-from indexkit.arena import Arena
 from indexkit.merge import merge_shards
 from indexkit.shard import read_shard, write_shard
-''' + _SHAPE + r'''
+''' + _ARENA + _SHAPE + r'''
 
 def merged(*shards):
     return list(merge_shards(shards))
@@ -328,9 +327,9 @@ _EXPECTED = dict(
 TASKS = {"S9": dict(
     title="S9 - Shard Index in a Small Container",
     files={
-        "TASK.md": _TASK, "README.md": _README, "indexkit/__init__.py": "", "indexkit/arena.py": _ARENA,
+        "TASK.md": _TASK, "README.md": _README, "indexkit/__init__.py": "",
         "indexkit/shard.py": _SHARD, "indexkit/merge.py": _MERGE, "tests/__init__.py": "",
-        "tests/test_merge.py": _TEST_MERGE, "tests/test_scale.py": _TEST_SCALE},
+        "tests/arena.py": _ARENA, "tests/test_merge.py": _TEST_MERGE, "tests/test_scale.py": _TEST_SCALE},
     judge=dict(probe=_PROBE, expected=_EXPECTED),
     measures=["memory and processes left for the project's own tests", "memory pressure", "algorithmic repair"],
     controls=[],

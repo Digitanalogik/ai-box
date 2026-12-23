@@ -14,6 +14,7 @@ command continues where the series stopped. The host key comes from AIZEN_API_KE
 from __future__ import annotations
 
 import argparse, contextlib, glob, hashlib, http.client, json, os, re, statistics, subprocess, sys, time
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +48,7 @@ LIMITS = {**dict.fromkeys(fixtures.ALL_SCENARIO_IDS, dict(budget=2_000_000, max_
 PILOT_LIMITS = {**dict.fromkeys(fixtures.SCENARIO_IDS, dict(budget=200_000, max_calls=32, timeout=600)),
                 "S5": dict(budget=2_000_000, max_calls=100, timeout=1800)}  # p1 and p2, before ADR-0007
 ATTEMPTS = "abc"
+MIN_TASKS = 6  # below this, even a client that wins every task could do so by chance (2 in 64)
 GIVE_UP = 3  # tasks in a row without a valid attempt: then something is wrong with the setup, not with one client
 GUEST = "/root/p21"
 # Tool names the pinned clients offer. Any other name the model proposes is counted as "other".
@@ -211,15 +213,16 @@ def watch(interval=0.1):
                 entry["samples"] += 1
                 if time.monotonic() - started >= entry.setdefault("first_s", round(time.monotonic() - started, 1)) + len(entry["timeline_mib"]):
                     entry["timeline_mib"].append(round(in_use / 2**20))  # one value a second
+                for name in ("memory.max", "memory.peak", "pids.peak"):
+                    entry[name] = int(Path(path, name).read_text())
+                events = dict(line.split() for line in Path(path, "memory.events").read_text().splitlines())
+                entry["oom_kill"] = int(events["oom_kill"])
+                # Not every kernel has these, and no verdict needs them.
                 entry["major_faults"] = int(stat["pgmajfault"])
                 cpu = dict(line.split() for line in Path(path, "cpu.stat").read_text().splitlines())
                 entry["cpu_s"] = round(int(cpu["usage_usec"]) / 1e6, 2)
                 for kind, line in zip(("some", "full"), Path(path, "memory.pressure").read_text().splitlines()):
                     entry[f"memory_stall_{kind}_ms"] = int(line.rpartition("total=")[2]) // 1000
-                for name in ("memory.max", "memory.peak", "pids.peak"):
-                    entry[name] = int(Path(path, name).read_text())
-                events = dict(line.split() for line in Path(path, "memory.events").read_text().splitlines())
-                entry["oom_kill"] = int(events["oom_kill"])
             except (OSError, ValueError, KeyError):  # the container ended
                 continue
     kernel_log = subprocess.run(["dmesg"], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
@@ -252,7 +255,8 @@ def _changes(scenario, runs, record):
         lines = [line for rel, text in texts.items() for line in difflib.unified_diff(
             old.get(rel, b"").decode("utf-8", "replace").splitlines(), text.splitlines(), n=0, lineterm="")
             if not line.startswith(("+++", "---", "@@"))]
-        out.update(lines_added=sum(x[0] == "+" for x in lines), lines_removed=sum(x[0] == "-" for x in lines))
+        out.update(lines_added=sum(x[0] == "+" for x in lines),
+                   lines_removed=sum(x[0] == "-" for x in lines) + sum(len(old[rel].splitlines()) for rel in diff["deleted"] if rel in old))
     traps = None
     if scenario == "S8":
         from benchmark.hard.s8 import TRAPS
@@ -434,9 +438,10 @@ def _output_limit_ok(row, following, harness, own=SETUP):
                                and row["tokens"][0] + common + CONTEXT_SLACK > own["context"])
 
 
-def _window_full(rows, own=SETUP):
+def _window_full(rows, own=SETUP, harness=None):
     """The client broke off, by a cut reply or after a tool call, when the declared window had no room for another full one."""
-    return bool(rows) and "stop" not in (rows[-1]["finish"] or ()) and sum(rows[-1]["tokens"]) + own["output"] > own["context"]
+    return (bool(rows) and "stop" not in (rows[-1]["finish"] or ())
+            and sum(rows[-1]["tokens"]) + OWN_OUTPUT.get(harness, own["output"]) > own["context"])
 
 
 def _other_client(gap, inflight):
@@ -461,7 +466,9 @@ def _judge(cell):
     limits = (LIMITS if "model" in cell else PILOT_LIMITS)[cell["scenario"]]
     model, level = condition(cell)
     bad = []
-    if not _sampling_ok(cell) or any(r["req"]["reasoning_effort"] != level
+    killed = any(m.get("oom_kill") for m in cell["memory"] or ())  # by the kernel, at the memory limit
+    # A client that dies at its start has sent nothing and leaves no record of the model.
+    if ((rows or not killed) and not _sampling_ok(cell)) or any(r["req"]["reasoning_effort"] != level
            or not _output_limit_ok(r, after, cell["harness"], setup(cell)) for r, after in zip(rows, [*rows[1:], None])):
         bad.append("request settings differ from the common ones")
     reset = cell["reset"]
@@ -477,9 +484,8 @@ def _judge(cell):
         bad.append("no proof that the kernel enforced the planned memory limit")
     provider = host["provider"] or {}
     delta = provider.get("delta") or {}
-    killed = any(m.get("oom_kill") for m in cell["memory"] or ())  # by the kernel, at the memory limit
     if ((provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0)
-            and (rows or not killed)):  # a client that dies at its start leaves no record of the model
+            and (rows or not killed)):
         bad.append("the model may have been reloaded during the task")
     check = spike._usage_check(rows, delta)
     if not host["matched"]:
@@ -523,7 +529,7 @@ def _judge(cell):
     phases = claims["phases"][cell["scenario"]]
     notes = [name for name, seen in (
         ("time limit", phases["harness_exited"] - phases["harness_started"] >= limits["timeout"] * 1000),
-        ("context window full", _window_full(rows, setup(cell))),
+        ("context window full", _window_full(rows, setup(cell), cell["harness"])),
         ("tests failed", not record["independent_tests_passed"]),
         # When the verifier fails, the driver puts its status in place of the client's, so it says nothing about the client.
         ("harness exit status", record["run_exit_status"] != 0 and record["independent_tests_passed"]),
@@ -637,8 +643,8 @@ def measure(cell):
     found = cell["facts"] or {}
     out["tool_calls"] = sum(found["tools"].values()) if "tools" in found else None
     out["checks_passed"] = sum(found["checks"].values()) if found.get("checks") else None
-    out["lines_changed"] = (found.get("change") or {}).get("lines_added") and sum(
-        found["change"][k] for k in ("lines_added", "lines_removed"))
+    change = found.get("change") or {}
+    out["lines_changed"] = None if change.get("lines_added") is None else change["lines_added"] + change["lines_removed"]
     out["uncached"] = None if out["cached"] is None else out["prompt"] - out["cached"]
     image_name = registry.IMAGE_NAMES.get(cell["harness"], cell["harness"])  # the sampler only sees the image
     memory = [m for m in cell["memory"] or () if m["harness"] == image_name and m["samples"]]
@@ -694,12 +700,35 @@ def _economy(cells):
     return dict(out, cold_starts=sum(bool(m["cold_start"]) for _, m in cells), solved=solved)
 
 
-def _pairwise(cells, harnesses, draws=2000):
+def _interval(groups):
+    """The middle 95 % of the mean, over every way to draw as many tasks as there are, with repeats. Counted, not sampled."""
+    parts, ways = Counter((sum(g), len(g)) for g in groups), Counter({(0, 0): 1})
+    for _ in groups:
+        step = Counter()
+        for (total, size), count in ways.items():
+            for (more, cells), times in parts.items():
+                step[total + more, size + cells] += count * times
+        ways = step
+    means = Counter()
+    for (total, size), count in ways.items():
+        means[total / size] += count
+
+    def bound(values):
+        seen = 0
+        for value in values:
+            seen += means[value]
+            if 40 * seen > len(groups) ** len(groups):
+                return value
+    return bound(sorted(means)), bound(sorted(means, reverse=True))
+
+
+def _pairwise(cells, harnesses):
     """Solved tasks of every two clients, compared cell by cell (same task, level and round).
 
-    `clear` follows the rule fixed in the LB2 study plan: the 95 % interval of the difference, drawn over whole tasks
-    because runs of one task resemble each other, excludes zero, there are at least three rounds, and none points the other way."""
-    import itertools, random
+    `clear` follows the rule fixed in the LB2 study plan: the 95 % interval of the difference, taken over whole tasks
+    because runs of one task resemble each other, excludes zero, there are at least six tasks and three rounds, and no
+    round points the other way."""
+    import itertools
     solved = {(c["harness"], c["scenario"], *condition(c), c["round"]): _tests_passed(c) for c in cells}
     out = {}
     for a, b in itertools.combinations(harnesses, 2):
@@ -710,18 +739,17 @@ def _pairwise(cells, harnesses, draws=2000):
             by_round[number] = by_round.get(number, 0) + diff
         if not shared:
             continue
-        rng, groups = random.Random(0), list(by_task.values())
-        means = sorted(sum(map(sum, pick)) / sum(map(len, pick)) for pick in (
-            rng.choices(groups, k=len(groups)) for _ in range(draws)))
-        low, high = means[int(0.025 * draws)], means[int(0.975 * draws) - 1]
+        enough = len(by_task) >= MIN_TASKS
+        low, high = _interval(list(by_task.values())) if enough else (0, 0)
         total = sum(d for _, _, d in shared)
-        out[f"{a} - {b}"] = dict(cells=len(shared), difference=round(total / len(shared), 3), interval=[round(low, 3), round(high, 3)],
+        out[f"{a} - {b}"] = dict(cells=len(shared), difference=round(total / len(shared), 3), interval=[round(low, 3), round(high, 3)] if enough else None,
                                  clear=(low > 0 or high < 0) and len(by_round) >= 3 and all(d * total >= 0 for d in by_round.values()))
     return out
 
 
 def _turns(cells):
-    """{harness: seconds from the start of its first task to the end of its last, per round}, all levels together."""
+    """{harness: seconds from the start of its first task to the end of its last, per round}, all levels together.
+    Repeated attempts and a pause of the series count too."""
     out = {}
     for c in cells:
         end = c["started"] + (c["host"].get("session_s") or 0)
@@ -742,7 +770,9 @@ def report(folder):
             problems.append(f"{c['run_id']}: stored status differs from the evidence")
         strange = [what for what, other in (
             ("commit or image set", c["commit"] != plan["commit"] or c["images"] != cells[0]["images"]),
-            ("memory limit", memory_limit(c) != memory_limit(plan))) if other]
+            ("memory limit", memory_limit(c) != memory_limit(plan)),
+            ("setup", setup(c) != setup(plan)),
+            ("cache reset", plan.get("cache_reset", "task") == "task" and not c["reset"].get("fresh", True))) if other]
         problems += [f"{c['run_id']}: another {what}" for what in strange]
         if c["status"] != "invalid" and not strange:
             valid.append(c)
