@@ -30,6 +30,7 @@ DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 OUTPUT_LIMIT = 32_000
+SUMMARY_LIMITS = {"antigravity": 16_384}  # what a client asks for when it sums up its own conversation
 CONTEXT, CONTEXT_SLACK = 131_072, 8_192  # the window that every client declares, and what their own estimates may add
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
 # not run into them (ADR-0007). The budget counts every resent prompt.
@@ -408,9 +409,18 @@ def _recorded_limit(req, harness):
     return req[key]
 
 
-def _output_limit_ok(row, harness):
-    """The common limit, or less when the declared window has no room for it: Pi then asks for what is left."""
+def _shrinks(before, after):
+    """A long prompt followed by one at least a quarter shorter: the client summed up its conversation."""
+    return before > 20_000 and after < 0.75 * before
+
+
+def _output_limit_ok(row, following, harness):
+    """The common limit, or less when the declared window has no room for it: Pi then asks for what is left.
+    A request for a summary may have the client's own limit, if the conversation is shorter afterwards."""
     limit = _recorded_limit(row["req"], harness)
+    if type(limit) is int and limit == SUMMARY_LIMITS.get(harness):
+        if following is None or _shrinks(row["tokens"][0], following["tokens"][0]):
+            return True
     return limit == OUTPUT_LIMIT or (type(limit) is int and 0 < limit < OUTPUT_LIMIT
                                      and row["tokens"][0] + OUTPUT_LIMIT + CONTEXT_SLACK > CONTEXT)
 
@@ -433,7 +443,7 @@ def _judge(cell):
     model, level = condition(cell)
     bad = []
     if any((r["req"]["temperature"], r["req"]["top_p"], r["req"]["reasoning_effort"]) != (0, 1, level)
-           or not _output_limit_ok(r, cell["harness"]) for r in rows):
+           or not _output_limit_ok(r, after, cell["harness"]) for r, after in zip(rows, [*rows[1:], None])):
         bad.append("request settings differ from the common ones")
     reset = cell["reset"]
     if type(reset.get("loads_total")) is not float or reset.get("model", model) != model:
@@ -596,7 +606,7 @@ def measure(cell):
     out["ttft_ms"] = statistics.median([r["ttft_ms"] for r in rows if r["ttft_ms"] is not None] or [0]) or None
     out["cold_start"] = rows[0]["cached"] == 0 if rows else None
     prompts = [r["tokens"][0] for r in rows]
-    out["compactions"] = sum(b < 0.75 * a for a, b in zip(prompts, prompts[1:]) if a > 20_000)  # a long prompt that shrinks
+    out["compactions"] = sum(map(_shrinks, prompts, prompts[1:]))
     out["largest_growth"] = max((b - a for a, b in zip(prompts, prompts[1:])), default=None)
     out["short_limits"] = sum((_recorded_limit(r["req"], cell["harness"]) or 0) < OUTPUT_LIMIT for r in rows)
     out["gpu_wh"] = cell["host"].get("gpu_wh")

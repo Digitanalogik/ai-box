@@ -650,6 +650,15 @@ class MeterTests(unittest.TestCase):
             self.assertEqual(series._tests_passed(dict(status=status, card=dict(records=[record]))), expected)
         self.assertFalse(series._tests_passed(dict(status="limit", card=None)))
 
+    def test_only_the_summary_request_of_antigravity_may_have_its_own_limit(self):
+        for harness, limit, after, expected in (
+                ("antigravity", 16_384, 12_899, True), ("antigravity", 16_384, None, True), ("antigravity", 16_384, 58_000, False),
+                ("antigravity", 8_000, 12_899, False), ("pi", 16_384, 12_899, False)):
+            following = after and dict(tokens=[after, 1])
+            row = dict(tokens=[57_196, 4_583], req=dict(max_tokens=limit))
+            with self.subTest(harness=harness, limit=limit, after=after):
+                self.assertEqual(series._output_limit_ok(row, following, harness), expected)
+
     def test_a_full_declared_window_is_named_as_the_cause(self):
         for prompt, finish, expected in ((124_293, ["length"], True), (124_293, ["stop"], False), (20_000, ["length"], False)):
             self.assertEqual(series._window_full([dict(tokens=[prompt, 191], finish=finish)]), expected)
