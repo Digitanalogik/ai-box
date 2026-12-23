@@ -1,7 +1,7 @@
 # ADR-0012 — LB2: hard tasks, one thinking model, and a warm cache inside a client's turn
 
 - **Date** 2026-12-23
-- **Status** Points 1 to 4 requested by Tatu. Points marked † are Claude's additions. Publishing the tag accepts them. For LB2 it replaces the output limit of [ADR-0005](0005-common-chat-output-limit.md), the cache rule of [ADR-0006](0006-cold-cache-series.md) and the model list and limits of [ADR-0007](0007-models-and-reasoning-levels.md).
+- **Status** Accepted with the tag `benchmark-v2.0.0`. Points 1 to 4 requested by Tatu. Points marked † are Claude's additions. For LB2 it replaces the output limit of [ADR-0005](0005-common-chat-output-limit.md), the cache rule of [ADR-0006](0006-cold-cache-series.md) and the model list and limits of [ADR-0007](0007-models-and-reasoning-levels.md).
 
 ## Why
 

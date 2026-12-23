@@ -15,6 +15,6 @@ What Tatu decided, and why. Each page has 40 lines at most and is not rewritten:
 | [0009](0009-configurable-memory-limit.md) | The memory limit is a setting, the same for all clients | In force |
 | [0010](0010-antigravity-gemini-route.md) | Open the Gemini route and Antigravity (`agy`) as a benchmark subject | In force |
 | 0011 | Grok Build and shared limits | On its own branch, not merged |
-| [0012](0012-lb2-hard-tasks-and-cache-per-client.md) | LB2: hard tasks, one model, and the cache emptied once per client | Proposed with the tag. Until then 0006 and 0007 stand. |
+| [0012](0012-lb2-hard-tasks-and-cache-per-client.md) | LB2: hard tasks, one model, and the cache emptied once per client | Accepted with `benchmark-v2.0.0` |
 
 A new decision gets the next number. It names what was decided, why, and what follows from it.

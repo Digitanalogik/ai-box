@@ -2,12 +2,12 @@
 
 Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [studies](results/README.md). Every row that was closed up to `v1.2.0`, with its evidence, is in the [roadmap of that version](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md).
 
-**Where we are (2026-12-23, `v1.3.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). The first benchmark, LB1, is published. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
+**Where we are (2026-12-23, `v1.3.0`, series tag `benchmark-v2.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). The first benchmark, LB1, is published. The second, LB2, is reviewed, tagged and ready to start. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
 
 **The two largest gaps**
 
 1. **The newest part of the gateway has had no independent attack** (M3.8). Tatu decided on 2026-12-23 that it waits until the results of LB2 are in. [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
-2. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs, not which one is better. Five hard tasks are ready, and the series that uses them has not run yet (M3.22).
+2. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs, not which one is better. Five hard tasks are reviewed and tagged, and the series that uses them has not run yet (M3.22).
 
 ## Waiting for Tatu
 
@@ -16,7 +16,7 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 | Question | Recommendation |
 |---|---|
 | Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings, and a person signs off. Two rounds, then stop. |
-| Publish `benchmark-v2.0.0` and start LB2 (M3.22)? Another model has to review the hard tasks first. | Yes, after that review. The [study plan](results/lb2-study-plan-2026-12-23.md) is written, and the tag accepts [ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md). |
+| When does LB2 start (M3.22)? Gemini approved the tasks and the judge, and `benchmark-v2.0.0` is tagged. | On 2026-12-24, with about 11 hours in which nothing else uses the computer. The [commands](testing.md#lb2) are ready. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
 | Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
@@ -32,7 +32,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
-| M3.22 | Now | LB2, `benchmark-v2.0.0`: all twelve subjects, S1 to S9, `qwen4` at `high` | Both series of the [study plan](results/lb2-study-plan-2026-12-23.md) are complete, every hypothesis has an answer, and report and data are published. LB1 ran with other process limits and cannot be compared. | L | Review of the hard tasks and the judge |
+| M3.22 | Now | LB2, `benchmark-v2.0.0`: all twelve subjects, S1 to S9, `qwen4` at `high` | Both series of the [study plan](results/lb2-study-plan-2026-12-23.md) are complete, every hypothesis has an answer, and report and data are published. LB1 ran with other process limits and cannot be compared. | L | [Commands](testing.md#lb2) |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |

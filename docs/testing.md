@@ -274,7 +274,7 @@ python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.jso
 ```bash
 ALL="pi hermes opencode deepseek goose vibe qwen-code cline codex claude-bare claude-normal antigravity"
 LB2="--template agent-sandbox-lb2-04 --cache-reset client --harnesses $ALL --models qwen4:high --rounds 3"
-git clone --branch TAG . ../ai-box-lb2-run && cd ../ai-box-lb2-run
+git clone --branch benchmark-v2.0.0 . ../ai-box-lb2-run && cd ../ai-box-lb2-run
 python3 -B tools/bench_series.py run --series lb2 $LB2 --scenarios S1 S2 S3 S4 S5 S6a S6b S7 S8 S9
 python3 -B tools/bench_series.py run --series lb2m $LB2 --scenarios S9 --memory-mib 1024
 for s in lb2 lb2m; do python3 -B tools/bench_series.py report out/bench/$s > out/bench/$s-report.json; done
