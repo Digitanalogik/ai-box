@@ -4,11 +4,10 @@ Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [st
 
 **Where we are (2026-12-23, `v1.3.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). The first benchmark, LB1, is published. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
 
-**The three largest gaps**
+**The two largest gaps**
 
 1. **The newest part of the gateway has had no independent attack** (M3.8). Tatu decided on 2026-12-23 that it waits until the results of LB2 are in. [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
-2. **"Passed" is decided in a process that the agent's code shares** (P2.7). It is the headline number of every publication.
-3. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs, not which one is better. Five hard tasks are ready, and the series that uses them has not run yet (M3.22).
+2. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs, not which one is better. Five hard tasks are ready, and the series that uses them has not run yet (M3.22).
 
 ## Waiting for Tatu
 
@@ -33,9 +32,8 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
-| M3.22 | Now | LB2, `benchmark-v2.0.0`: all twelve subjects, S1 to S9, `qwen4` at `high` | Both series of the [study plan](results/lb2-study-plan-2026-12-23.md) are complete, every hypothesis has an answer, and report and data are published. LB1 ran with other process limits and cannot be compared. | L | P2.7, review of the hard tasks |
+| M3.22 | Now | LB2, `benchmark-v2.0.0`: all twelve subjects, S1 to S9, `qwen4` at `high` | Both series of the [study plan](results/lb2-study-plan-2026-12-23.md) are complete, every hypothesis has an answer, and report and data are published. LB1 ran with other process limits and cannot be compared. | L | Review of the hard tasks and of P2.7 |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
-| P2.7 | Now | Judge the tests outside the agent's interpreter | A workspace that patches `unittest` or exits early cannot produce a pass. S1–S5 keep their results. | M | I2, I10 |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |
 | M3.23 | Next | One record per client | Name, image, binary, arguments, API and tool names stand in one place. A test fails if another list appears. | S | M3.24 |

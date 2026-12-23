@@ -13,6 +13,10 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 
 **Unchanged:** S1 to S5, their limits, and everything that isolates a client.
 
+**Changed**
+- The benchmark's tasks are judged outside the container that runs the agent's code (P2.7). Until now a workspace that patched `unittest` could fake a pass.
+- Every client gets a context of 262,144 tokens and 64,000 output tokens per reply, and samples as Qwen4 is published. Cline alone stays at 32,000 per reply.
+
 ## v1.3.0 · 2026-12-23 · Antigravity (`agy` 1.6.2) over the Gemini API
 
 [Field study](docs/results/antigravity-study-2026-12-22.md) · [Design study](docs/results/antigravity-design-2026-12-22.md) · [ADR-0010](docs/adr/0010-antigravity-gemini-route.md)

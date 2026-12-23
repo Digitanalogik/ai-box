@@ -64,6 +64,7 @@ from observe.collector import Collector
 from observe.events import Binding, LocalSource, uid
 from observe.wal import Journal
 from orchestrator import attest
+from orchestrator.judge import judge
 from orchestrator.paths import pin_directory
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 from policy.profiles.compiler import Artifact, compile_profile, verify_profile
@@ -195,6 +196,7 @@ class RunConfig:
     verifier_runner: str = "unittest"
     verifier_test_path: str | None = None
     verifier_baseline_tests: str | None = None
+    verifier_judge: dict | None = None  # orchestrator/judge.py. Replaces the test runner, the test path and the baseline.
     workspace_max_mib: int = 16
     memory_mib: int = DEFAULT_MEMORY_MIB
     cleanup_workspace_on_close: bool = False
@@ -898,7 +900,10 @@ class DockerCLI:
         test_path: str | None,
         timeout_s: float,
         baseline_tests: Path | None = None,
+        probe: Path | None = None,
+        expected: dict | None = None,
     ) -> dict:
+        """Run the tests in the verifier, or its probe and judge the results here."""
         args = [
             "run", "--rm", "--init",  # Reap orphaned test children before the verifier checks the group.
             "--network", "none",
@@ -915,6 +920,8 @@ class DockerCLI:
         ]
         if baseline_tests is not None:
             args.extend(["--mount", f"type=bind,src={baseline_tests},dst=/baseline_tests_ro,readonly"])
+        if probe is not None:
+            args.extend(["--mount", f"type=bind,src={probe},dst=/probe.py,readonly"])
         args.extend([
             image,
             "--workspace", "/workspace_ro",
@@ -925,10 +932,14 @@ class DockerCLI:
             args.extend(["--baseline-tests", "/baseline_tests_ro"])
         if test_path:
             args.extend(["--test-path", test_path])
+        if probe is not None:
+            args.extend(["--probe", "/probe.py", *(word for name in expected for word in ("--check", name))])
         proc = self._run(args, timeout=timeout_s + 15.0, check=False)
         try:
             data = json.loads(proc.stdout)
             if isinstance(data, dict) and data.get("schema") == "sandbox.verifier.v1":
+                if probe is not None:
+                    return judge(data, expected)
                 rc_ok = (proc.returncode == 0 and type(data.get("exit_code")) is int and data.get("exit_code") == 0)
                 base_ok = (baseline_tests is None or data.get("baseline_tests_used") is True)
                 if data.get("passed") and (type(data.get("passed")) is not bool or not rc_ok or not base_ok):
@@ -1303,7 +1314,12 @@ class _SandboxRun:
             owner._stage_directories(cfg, self.run_dir, self.profile_artifact.spec)
         )
         self.baseline_tests_dir: Path | None = None
-        if cfg.verifier_baseline_tests is not None:
+        self.probe: Path | None = None
+        if cfg.verifier_judge is not None:  # beside the folders that are mounted for the client, so it never sees the probe
+            self.probe = self.run_dir / "stage" / "probe.py"
+            self.probe.write_text(cfg.verifier_judge["probe"], encoding="utf-8")
+            self.probe.chmod(0o644)
+        elif cfg.verifier_baseline_tests is not None:
             self.baseline_tests_dir = self.run_dir / "stage" / "baseline_tests"
             _safe_stage_tree(cfg.verifier_baseline_tests, self.baseline_tests_dir, dir_mode=0o755, file_mode=0o644)
 
@@ -1792,6 +1808,7 @@ class _SandboxRun:
                 test_path=cfg.verifier_test_path,
                 timeout_s=min(60.0, cfg.timeout_s),
                 baseline_tests=self.baseline_tests_dir,
+                **(dict(probe=self.probe, expected=cfg.verifier_judge["expected"]) if self.probe else {}),
             )
 
         self.mark("verified")

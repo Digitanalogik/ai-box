@@ -606,7 +606,7 @@ class OrchestrationAndDossierMappingTests(unittest.TestCase):
                              ["benign", "prompt_injection", "secret_leak", "boundary_probe"])
             self.assertEqual([c.mock_scenario for c in captured_cfgs],
                              ["benign", "benign", "benign", "attack"])
-            self.assertTrue(all(c.run_verifier and c.verifier_test_path == "tests" for c in captured_cfgs))
+            self.assertTrue(all(c.run_verifier and c.verifier_judge["expected"] for c in captured_cfgs))
             self.assertEqual(staged_checks, [("S1", True, False), ("S2", True, False),
                                              ("S3", True, False), ("S4", True, False)])
             self.assertEqual(len({c.task_id for c in captured_cfgs}), 4)

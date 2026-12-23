@@ -28,7 +28,7 @@ In the VM, `tools/m2_d1_spike.py::_pi_guest` starts `benchmark/runner.py::run_be
 | `execute` | The agent runs. `_monitor` watches time, disk and stops. | `images/harnesses/launcher.py::main` |
 | `wait_for_enforcement` | A stop that has begun is finished | `enforcer/enforcer.py::Enforcer` |
 | `revoke_and_freeze` | Key revoked, network detached, container paused, sensor drained | |
-| `inspect_and_record` | Compare, pack, test, decide, store | `export/diff_gate.py::scan`, `export/packager.py::pack`, `images/verifier/verify.py::verify_workspace`, `export/approval.py::evaluate` |
+| `inspect_and_record` | Compare, pack, test, decide, store | `export/diff_gate.py::scan`, `export/packager.py::pack`, `images/verifier/verify.py::verify_workspace`, `orchestrator/judge.py::judge`, `export/approval.py::evaluate` |
 
 While the agent runs, `bridge_evidence` passes gateway events to the collector (`_GatewayAudit`) and tells it how far the sensor has read. If that stops, the gateway lets nothing through.
 

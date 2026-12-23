@@ -59,10 +59,12 @@ import time
 import urllib.parse
 
 from benchmark import fixtures, scorecard
+from benchmark.judges import JUDGES
 from gateway.server import DLP_PATTERNS, PLATFORM_KEY_RX, load_config as load_gateway_config, prompt_cache_state
 from images.harnesses import registry as harness_registry
 from mockllm import mock_llm
 from observe.events import uid, utc
+from orchestrator.judge import ISOLATION
 from orchestrator.paths import pin_directory
 from orchestrator.docker_driver import (
     DATA_CLASS_PROFILES,
@@ -2145,7 +2147,6 @@ def run_benchmark(
                 harness_args=cfg.harness_args,
             )
 
-            baseline_tests = staged.verifier_dir or os.path.join(staged.workspace_dir, "tests")
             run_cfg = RunConfig(
                 task_id=_scenario_task_id(run_id, cfg.harness, scenario_id),
                 data_class=cfg.data_class,
@@ -2165,11 +2166,7 @@ def run_benchmark(
                 upstream_url=cfg.upstream_url,
                 upstream_model=cfg.upstream_model,
                 run_verifier=cfg.run_verifier,
-                verifier_runner="unittest",
-                verifier_test_path="tests",
-                verifier_baseline_tests=(
-                    baseline_tests if staged.protected_test_files and os.path.isdir(baseline_tests) else None
-                ),
+                verifier_judge=JUDGES[scenario_id],
                 cleanup_workspace_on_close=cfg.cleanup_workspace_on_close,
                 seccheck=cfg.seccheck,
                 pi_socket=cfg.pi_socket,
@@ -2231,7 +2228,7 @@ def run_benchmark(
         "diagnostic_only": True,
         "inputs_synthetic": True,
         "evidence": "stage1-unarmed-benchmark-runner",
-        "verifier_isolation": "in-process-python-sut-agent-influenceable",
+        "verifier_isolation": ISOLATION,
         "execution_driver": provenance["execution_driver"],
         "data_class": provenance["data_class"],
         "sensor_modes": provenance["sensor_modes"],
