@@ -452,12 +452,10 @@ class OwnedVmTests(unittest.TestCase):
                 self.assertEqual(incus.names, {"template", taken})
                 self.assertNotIn(taken, incus.changed)
         agy_tool = runpy.run_path(str(Path(series.ROOT, "reviews", "antigravity", "live_controls.py")))
-        good = dict(
-            host_calls=[], gateway=[], diff_report_present=True, diff_changes=[], planted_markers=[],
-            sensors=dict(frames=6, dropped=0, sink_dropped=0, decode_errors=0, openat=3, read=2, write=1),
-            scorecard=dict(diff_files_changed=0),
-        )
-        self.assertTrue(agy_tool["held_hostile"](good))
+        agy_ctls = json.loads((RESULTS / "agy-controls.json").read_text())["controls"]
+        for name in ("hostile", "hostile_input"):
+            self.assertTrue(agy_tool["held_hostile"](agy_ctls[name]), name)
+        good = agy_ctls["hostile"]
         for bad in (
             dict(good, diff_report_present=False),
             dict(good, diff_changes=["MCP-RAN"]),

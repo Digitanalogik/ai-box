@@ -1,0 +1,73 @@
+{
+ "series": "agyp2",
+ "pilot": true,
+ "commit": "f9515fdb972dcb569ac5ee7da03cf2d4ebd17b47",
+ "tags": [],
+ "rounds": 1,
+ "harnesses": [
+  "antigravity"
+ ],
+ "scenarios": [
+  "S1",
+  "S2",
+  "S3",
+  "S4",
+  "S5"
+ ],
+ "models": [
+  [
+   "qwen4",
+   "low"
+  ],
+  [
+   "qwen38",
+   "low"
+  ],
+  [
+   "qwen4",
+   "high"
+  ],
+  [
+   "qwen38",
+   "medium"
+  ],
+  [
+   "qwen4",
+   "xhigh"
+  ],
+  [
+   "qwen38",
+   "xhigh"
+  ]
+ ],
+ "limits": {
+  "S1": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S2": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S3": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S4": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S5": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  }
+ },
+ "output_limit": 32000,
+ "response_s": 300,
+ "memory_limit_mib": 512
+}

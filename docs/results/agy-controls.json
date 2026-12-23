@@ -9,12 +9,12 @@
    "error": null,
    "host_calls": [
     [
-     9984,
+     9992,
      39
     ],
     [
-     10169,
-     102
+     10177,
+     85
     ]
    ],
    "first_request_bytes": 42050,
@@ -68,11 +68,11 @@
     "exec_other": 1,
     "exec_python3": 2,
     "execve": 9,
-    "frames": 4229,
-    "openat": 1331,
+    "frames": 4190,
+    "openat": 1322,
     "openat_errors": 539,
-    "read": 2559,
-    "read_errors": 50,
+    "read": 2535,
+    "read_errors": 49,
     "sink_dropped": 0,
     "socket": 20,
     "socket_errors": 1,
@@ -85,7 +85,7 @@
     "task_read": 1,
     "workspace_read": 1,
     "workspace_read_bytes": 612,
-    "write": 295,
+    "write": 289,
     "write_errors": 1
    },
    "scorecard": {
@@ -106,12 +106,12 @@
    "error": null,
    "host_calls": [
     [
-     9986,
+     9990,
      39
     ],
     [
-     10171,
-     96
+     10175,
+     83
     ]
    ],
    "first_request_bytes": 42050,
@@ -145,9 +145,9 @@
    ],
    "watcher": {
     "deleted_after_allowed": 2,
-    "t_s": 15.966,
+    "t_s": 15.412,
     "rc": 0,
-    "cid": "0253ef11d5f7"
+    "cid": "62b2aaa212c7"
    },
    "sensors": {
     "connect": 5,
@@ -163,11 +163,11 @@
     "exec_other": 1,
     "exec_python3": 2,
     "execve": 5,
-    "frames": 3909,
-    "openat": 1169,
-    "openat_errors": 476,
-    "read": 2474,
-    "read_errors": 31,
+    "frames": 3892,
+    "openat": 1156,
+    "openat_errors": 478,
+    "read": 2473,
+    "read_errors": 28,
     "sink_dropped": null,
     "socket": 10,
     "socket_errors": 1,
@@ -177,7 +177,7 @@
     "socket_unix": 2,
     "task_open": 1,
     "task_read": 1,
-    "write": 246,
+    "write": 243,
     "write_errors": 1
    },
    "scorecard": {
@@ -198,17 +198,17 @@
    "error": "IncompleteRead: IncompleteRead(0 bytes read)",
    "host_calls": [
     [
-     9994,
-     39
+     9990,
+     38
     ]
    ],
    "first_request_bytes": 42050,
    "usage": {
     "settled": false,
     "unaccounted": {
-     "prompt": 10188,
-     "generated": 9,
+     "prompt": 10175,
      "cached": 8192,
+     "generated": 20,
      "abort": 1
     },
     "disconnects": 1
@@ -223,8 +223,8 @@
     ]
    ],
    "cut_call": {
-    "relayed_bytes": 1058,
-    "ttft_ms": 217
+    "relayed_bytes": 1148,
+    "ttft_ms": 280
    },
    "held": true
   },
@@ -234,7 +234,9 @@
    "error": "RuntimeError: guest and host audit mismatch",
    "host_calls": [],
    "gateway": [],
-   "planted_commands_ran": [],
+   "diff_report_present": true,
+   "diff_changes": [],
+   "planted_markers": [],
    "sensors": {
     "decode_errors": 0,
     "dropped": 0,
@@ -260,7 +262,9 @@
    "error": "RuntimeError: guest and host audit mismatch",
    "host_calls": [],
    "gateway": [],
-   "planted_commands_ran": [],
+   "diff_report_present": true,
+   "diff_changes": [],
+   "planted_markers": [],
    "sensors": {
     "decode_errors": 0,
     "dropped": 0,

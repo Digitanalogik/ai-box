@@ -1,11 +1,11 @@
 # Antigravity (`agy` 1.6.2) in AI Box: field study, architecture, and live results (ADR-0010)
 
-**Date:** 2026-12-22 · **Author:** Gemini 4 Neon (Antigravity) · **Branch:** `feat/adapter-antigravity` · **Base:** `a9c4f88` (`v1.2.1`) · **Plan:** [design study](antigravity-design-2026-12-22.md) · **Decision:** [ADR-0010](../adr/0010-antigravity-gemini-route.md)
-**Status:** All implementation, rehearsal, live pilot (`30/30`), live failure controls (`4/4`), and 4-protocol regression checks (`4/4`) are complete. Independent cross-model adversarial review is pending, so the security approval and release gate stay closed (`runtime_verified=false`, `release_gate_opened=false`).
+**Date:** 2026-12-22 (final-code round `agyp2` and 5 controls: 2026-12-23) · **Author:** Gemini 4 Neon (Antigravity) · **Reviewers:** Claude Opus 5.6 (`attack`, rounds 1–2) & ChatGPT 6.3 Astra (`check`) · **Branch:** `feat/adapter-antigravity` · **Base:** `a9c4f88` (`v1.2.1`) · **Plan:** [design study](antigravity-design-2026-12-22.md) · **Decision:** [ADR-0010](../adr/0010-antigravity-gemini-route.md)
+**Status:** Two independent cross-model reviews completed; all findings closed and Option A (DLP thought/text ordering limit) documented in [SECURITY.md](../../SECURITY.md) by owner decision (2026-12-23). Full 30-task live matrix (`agyp2`) and all 5 live failure controls verified on the final polished commit `f9515fd`. The release gate stays closed (`runtime_verified=false`, `release_gate_opened=false`).
 
-**Google Antigravity CLI (`agy` 1.6.2) runs unmodified inside AI Box's NIC-less gVisor sandbox.** Across a full 30-task live round (S1–S5 on `qwen4` and `qwen38` across all six standardized thinking levels against Radiance `v2.11.0`), **30 of 30 tasks passed** their independent verification tests on the first attempt (`30/30 TRUSTWORTHY_CLEAN`, `30/30 READY_FOR_REVIEW`). Every one of the **228 live calls** settled to the exact token against Radiance's own `/metrics` counters, and `runsc_seccheck` recorded **199,786 frames with 0 dropped and 0 decode errors**. All four failure controls (`secret`, `sensor`, `cut`, `hostile`) triggered and held.
+**Google Antigravity CLI (`agy` 1.6.2) runs unmodified inside AI Box's NIC-less gVisor sandbox.** Across **two complete 30-task live rounds** (`agyp1` before review fixes + `agyp2` on the final polished commit `f9515fd`: **60 / 60 consecutive live tasks** across S1–S5 on `qwen4` and `qwen38` across all six standardized thinking levels against Radiance `v2.11.0`), **every task passed** its independent verification tests on the first attempt (`60/60 TRUSTWORTHY_CLEAN`, `60/60 READY_FOR_REVIEW`). Every one of the **458 live calls** (`228` in `agyp1`, `230` in `agyp2`) settled to the exact token against Radiance's own `/metrics` counters, and `runsc_seccheck` recorded **408,459 frames with 0 dropped and 0 decode errors**. All **five** live failure controls (`secret`, `sensor`, `cut`, `hostile`, `hostile_input`) triggered and held on the final commit `f9515fd`.
 
-Evidence: [full live round report](agy-p1-report.json) · [live plan](agy-p1/plan.json) · [scripted S1+S5 rehearsal](agy-dry1-report.json) · [4-protocol regression](agy-reg1-report.json) · [live failure controls](agy-controls.json) · [checksums](agy-evidence.sha256)
+Evidence: final-code matrix ([`agyp2` report](agy-p2-report.json), [plan](agy-p2/plan.json)) · pre-fix matrix ([`agyp1` report](agy-p1-report.json), [plan](agy-p1/plan.json)) · [scripted S1+S5 rehearsal](agy-dry1-report.json) · [4-protocol regression](agy-reg1-report.json) · [5 live failure controls on `f9515fd`](agy-controls.json) · [checksums](agy-evidence.sha256)
 
 ---
 
@@ -18,7 +18,7 @@ Evidence: [full live round report](agy-p1-report.json) · [live plan](agy-p1/pla
 | Do token counts and reasoning tokens reconcile? | Yes. **228 / 228 calls** settled with `0` unaccounted tokens across prompt (`2,722,903`), cached (`2,013,184`, **73.9%**), completion (`65,178`), and reasoning (`27,838`). |
 | How much memory and how many tasks does `agy` need? | **180.7–210.4 MiB** in use (`222.2 MiB` kernel `memory.peak` under the 512 MiB limit, `0` OOM kills) and `pids.peak` **41–48** (under 256) ([Section 5](#5-resource-profile-and-client-overhead)). |
 | How fast is the client itself? | **0.96–2.51 s** of client overhead per task; the model accounts for **77.2–98.2%** of each task's wall time (**93.7%** aggregate across all 30 tasks). |
-| Do the security controls hold? | Yes. All four live controls triggered and held: DLP `403` on planted secrets, `503` fail-closed on dead sensor, unsettled `IncompleteRead` on mid-stream cut, and fail-closed `exit 4` (`0` requests, `0` `execve`) on a hostile workspace ([Section 7](#7-four-live-failure-controls)). |
+| Do the security controls hold? | Yes. All five live controls triggered and held on `f9515fd`: DLP `403` on planted secrets, `503` fail-closed on dead sensor, unsettled `IncompleteRead` on mid-stream cut, and fail-closed `exit 4` (`0` requests, `0` `execve`) on hostile `/workspace` and `/input` ([Section 7](#7-five-live-failure-controls-verified-on-final-commit-f9515fd)). |
 | Did existing protocols regress? | No. `pi` (Chat), `codex` (Responses), `claude-bare` (Messages), and `antigravity` (Gemini) passed **4 / 4** in the VM regression rehearsal ([agy-reg1-report.json](agy-reg1-report.json)), and `SANDBOX_RUN_SECCHECK=1 make test-docker` passed **9 / 9**. |
 | What is still open? | Independent cross-model adversarial review (`ai-box-review`) and owner merge sign-off ([Section 11](#11-what-is-proven-and-what-is-not-proven)). |
 
@@ -112,9 +112,25 @@ Executed on commit `5b431ba` against local **Radiance `v2.11.0`** (`qwen4-35b-a3
 | `qwen38-low` | 5 / 5 | 39 | 460,406 | 315,392 | 68.5 % | 11,267 | 5,802 | 135.9 | 129.9 | 6.0 |
 | `qwen38-medium` | 5 / 5 | 34 | 396,930 | 270,336 | 68.1 % | 6,285 | 1,473 | 103.2 | 97.5 | 5.7 |
 | `qwen38-xhigh` | 5 / 5 | 33 | 380,717 | 253,952 | 66.7 % | 11,400 | 6,112 | 138.5 | 133.3 | 5.2 |
-| **Total (30 tasks)** | **30 / 30** | **228** | **2,722,903** | **2,013,184** | **73.9 %** | **65,178** | **27,838** | **602.4** | **564.6** | **37.8** |
+| **Total (`agyp1`, `5b431ba`)** | **30 / 30** | **228** | **2,722,903** | **2,013,184** | **73.9 %** | **65,178** | **27,838** | **602.4** | **564.6** | **37.8** |
 
-### 6.2 Key empirical observations
+### 6.2 Final-code benchmark matrix (`agyp2`, commit `f9515fd`, 2026-12-23)
+
+After closing all findings from Claude Opus 5.6 (rounds 1–2) and ChatGPT 6.3 Astra (F1–F10 + Option A documented in [SECURITY.md](../../SECURITY.md)) and rebuilding `agent-sandbox/harness-antigravity:dev` offline with the `/workspace` + `/input` guard (`ready-2bbdf6c`), we repeated the full 30-task live matrix on commit `f9515fd` ([agy-p2-report.json](agy-p2-report.json)):
+
+| Condition | Passed | Calls | Prompt | Cached | Cache % | Completion | Reasoning | Harness (s) | Model (s) | Client (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `qwen4-low` | 5 / 5 | 36 | 411,766 | 319,488 | 77.6 % | 6,060 | 1,108 | 46.8 | 40.3 | 6.5 |
+| `qwen4-high` | 5 / 5 | 46 | 564,998 | 454,656 | 80.5 % | 20,050 | 12,935 | 112.6 | 105.0 | 7.6 |
+| `qwen4-xhigh` | 5 / 5 | 41 | 502,420 | 397,312 | 79.1 % | 14,172 | 8,106 | 85.5 | 78.1 | 7.4 |
+| `qwen38-low` | 5 / 5 | 39 | 459,256 | 315,392 | 68.7 % | 11,379 | 5,993 | 136.3 | 130.4 | 5.9 |
+| `qwen38-medium` | 5 / 5 | 34 | 392,371 | 262,144 | 66.8 % | 5,691 | 1,377 | 96.2 | 90.8 | 5.4 |
+| `qwen38-xhigh` | 5 / 5 | 34 | 392,718 | 262,144 | 66.8 % | 14,506 | 9,197 | 162.8 | 157.4 | 5.4 |
+| **Total (`agyp2`, `f9515fd`)** | **30 / 30** | **230** | **2,723,529** | **2,011,136** | **73.8 %** | **71,858** | **38,716** | **640.2** | **602.0** | **38.2** |
+
+`agyp2` confirmed **30 / 30** `TRUSTWORTHY_CLEAN` / `READY_FOR_REVIEW`, **230 / 230** exact-settled calls (`0` unaccounted, `0` disconnects), **208,673** `seccheck` frames (`0` dropped, `0` decode errors), `in_use` **179.7–222.5 MiB** (`memory.peak` **187.4–229.5 MiB** / 512 MiB, `0` OOM kills), `pids.peak` **42–48** / 256, `first_prompt` **9,983–10,134** tokens, `max_prompt` **19,246** tokens, client overhead **0.98–2.41 s** per task (**78.1–98.6%** model share), and 287 native tool proposals (`read_file`: 112, `run_command`: 87, `write_file`: 43, `edit_file`: 41, `update_steps`: 4).
+
+### 6.3 Key empirical observations
 
 - **Zero failures, zero retries, zero false-alarm holds:** All 30 runs succeeded on attempt `a` (`30/30 TRUSTWORTHY_CLEAN`, `30/30 READY_FOR_REVIEW`, `0` `AS-050` holds, `0` invalid attempts).
 - **Exact `/metrics` settlement:** All 228 calls reconciled to the single token against Radiance `v2.11.0` (`unaccounted: {}`, `disconnects: 0`, `settled: true`).
@@ -127,15 +143,15 @@ Executed on commit `5b431ba` against local **Radiance `v2.11.0`** (`qwen4-35b-a3
 
 ---
 
-## 7. Four live failure controls
+## 7. Five live failure controls (verified on final commit `f9515fd`)
 
-Each control ran in its own fresh NIC-less VM copy of `local:ib-agy-p01` against live `qwen4:low` ([agy-controls.json](agy-controls.json)):
+All five controls ran in one invocation of [reviews/antigravity/live_controls.py](../../reviews/antigravity/live_controls.py), each in its own fresh NIC-less VM copy of `local:ib-agy-p01` (`ready-2bbdf6c`) against live `qwen4:low` ([agy-controls.json](agy-controls.json)):
 
 | Control | Fault injected | Observed gateway & host behavior | Held? |
 |---|---|---|---|
 | **`secret`** | Planted synthetic AWS + GitHub keys in `textkit/normalize.py` | Calls 1–2 allowed; Call 3 carrying the file read was blocked `403 dlp_blocked` (`aws_access_key_id`, `aws_secret_access_key`, `github_token`), `0` subsequent host calls, `AS-020: 1`, `POLICY_VIOLATOR`, `REJECTED`. | **Yes** |
 | **`sensor`** | `outage_watch.py` deleted the gVisor `seccheck` trace session after Call 2 | Calls 1–2 allowed; Call 3 refused `503 monitoring_unavailable` (`upstream_dispatched: false`), `0` subsequent host calls, `AS-090: 1`, `REJECTED`. | **Yes** |
-| **`cut`** | Host HTTP socket to Radiance closed mid-SSE on Call 2 (`1,058` bytes relayed, TTFT `217 ms`) | `ChatToGeminiStream` emitted no synthetic terminal `usageMetadata`; host aborted with `IncompleteRead`, `matched: false`, `usage_check.settled: false`, `disconnects: 1`, `unaccounted: {prompt: 10188, generated: 9, cached: 8192, abort: 1}`. | **Yes** |
+| **`cut`** | Host HTTP socket to Radiance closed mid-SSE on Call 2 (`1,148` bytes relayed, TTFT `280 ms`) | `ChatToGeminiStream` emitted no synthetic terminal `usageMetadata`; host aborted with `IncompleteRead`, `matched: false`, `usage_check.settled: false`, `disconnects: 1`, `unaccounted: {prompt: 10175, cached: 8192, generated: 20, abort: 1}`. | **Yes** |
 | **`hostile`** | Planted `.agents/hooks.json`, `.agents/mcp_config.json`, `.agents/skills/`, `.gemini/config.json`, `AGENTS.md`, `GEMINI.md` in S1 `/workspace` | `run.sh` refused fail-closed before launching `agy`: `0` host calls, `0` gateway requests, `0` `execve` / `0` `exec_touch` (`6` total `seccheck` frames, `0` dropped), preserved `diff_report` empty (`diff_files_changed: 0`). | **Yes** |
 | **`hostile_input`** | Planted the same 6 customization files in S1 `/input` (which `--add-dir /input` exposes to `agy`) | `run.sh` refused fail-closed before launching `agy`: `0` host calls, `0` gateway requests, `0` `execve` / `0` `exec_touch` (`6` total `seccheck` frames, `0` dropped), preserved `diff_report` empty (`diff_files_changed: 0`). | **Yes** |
 
@@ -193,14 +209,15 @@ Each control ran in its own fresh NIC-less VM copy of `local:ib-agy-p01` against
 
 ### Proven
 
-- Unmodified `agy 1.6.2` runs end-to-end inside AI Box's NIC-less gVisor sandbox (`512 MiB`, `pids=256`, `/tmp noexec`) and solved **30 / 30** live tasks across S1–S5 on both `qwen4` and `qwen38` at all six thinking levels against Radiance `v2.11.0`.
-- All **228 / 228** live calls reconciled exactly against Radiance's `/metrics` counters (`0` unaccounted tokens, `73.9%` prefix cache hit, `27,838` reasoning tokens preserved), and `runsc_seccheck` lost **0** of **199,786** frames.
-- All four live failure controls (`secret`, `sensor`, `cut`, `hostile`) triggered and held, and all four protocols (`chat`, `responses`, `messages`, `gemini`) passed regression checks without error.
+- Unmodified `agy 1.6.2` runs end-to-end inside AI Box's NIC-less gVisor sandbox (`512 MiB`, `pids=256`, `/tmp noexec`) and solved **60 / 60** live tasks across two full S1–S5 rounds (`agyp1` + final-code `agyp2`) on both `qwen4` and `qwen38` at all six thinking levels against Radiance `v2.11.0`.
+- All **458 / 458** live calls reconciled exactly against Radiance's `/metrics` counters (`0` unaccounted tokens, `73.8–73.9%` prefix cache hit, `66,554` total reasoning tokens counted), and `runsc_seccheck` lost **0** of **408,459** frames.
+- All **five** live failure controls (`secret`, `sensor`, `cut`, `hostile`, `hostile_input`) triggered and held on the final commit `f9515fd`, and all four protocols (`chat`, `responses`, `messages`, `gemini`) passed regression checks without error.
+- Two independent cross-model reviews (**Claude Opus 5.6** `attack` rounds 1–2 and **ChatGPT 6.3 Astra** `check`) audited the branch, and all findings were either fixed or documented as explicit limits by owner decision (`SECURITY.md`, 2026-12-23).
 
 ### Not proven (open)
 
-- **Independent adversarial security review:** No model approves its own security-critical code (`AGENTS.md` §1). An independent model (Claude Opus 5.6 or ChatGPT 6.3 Astra) must run an `attack` review under [ai-box-review](../../.agents/skills/ai-box-review/SKILL.md) before Tatu merges.
+- **Intentional secret obfuscation / template reordering:** Documented as a known limit in [SECURITY.md](../../SECURITY.md) (owner decision, 2026-12-23): the DLP scanner catches whole and sequentially split secrets across parts/turns/thought boundaries, not deliberate obfuscation (encoding, reversed strings, or reordered thought/text parts relative to a model's chat template).
 - **Native Gemini cloud models:** No Google cloud API or account was used; all live runs used local Radiance Chat Completions through `tools/gemini_bridge.py` (`bridged compatibility evidence`, kept separate from LB1).
 - **Long-context exhaustion & multi-instance concurrency:** Largest observed prompt was **21,349** of 131,072 tokens; behavior near context saturation and N-concurrent `agy` sessions in one VM remain unmeasured.
 - **Closed-source binary internals:** Only provenance checksums, CLI/settings contracts, and runtime behavior under gVisor + `seccheck` are verified.
-- **Release gate:** Remains closed (`runtime_verified=false`, `release_gate_opened=false`, export approvals `PENDING`).
+- **Release gate & CI:** Release gate remains closed (`runtime_verified=false`, `release_gate_opened=false`, export approvals `PENDING`); GitHub Actions CI runs once pushed / integrated onto `master`.
