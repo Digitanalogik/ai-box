@@ -210,7 +210,8 @@ class Service:
                             ("tool_calls" if chosen else "stop", 1)):
             cls.counters[name] += value
         self.slow = SLOW_S > 0 and bool(body.get("tools")) and step == len(PLAN)
-        reply = dict(text="Checking. " * 60 if self.slow else text, chunk_size=10 if self.slow else 4096, tools=chosen)
+        # 60 pieces of real text: Grok Build takes a text that repeats itself for a model in a loop, and cuts it off.
+        reply = dict(text=" ".join(__doc__.split())[:600] if self.slow else text, chunk_size=10 if self.slow else 4096, tools=chosen)
         return prompt, output, cached, reply
 
     def getresponse(self):

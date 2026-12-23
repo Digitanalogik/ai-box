@@ -143,8 +143,9 @@ overridden.
    wire (`exec_command`, `write_stdin`, `request_user_input`; `tools=3` in
    `_responses_request_meta`) and proposed only `exec_command` across scripted S1+S5
    and live `qwen4:low` S1–S5 (`cdxp1`). Its Rust/Tokio startup tasks peak at 30–37
-   guest tasks and hit `EAGAIN` at `nproc=32`. That raised the common held-container ceiling to
-   `nproc=64` (96 since ADR-0011), paired with `HELD_PIDS_LIMIT = 256` across all harnesses
+   guest tasks and hit `EAGAIN` at `nproc=32`; the common held-container ceiling is now
+   `HELD_NPROC_LIMIT = 64` paired with `HELD_PIDS_LIMIT = 256` across all harnesses, Grok Build
+   excepted ([ADR-0013](adr/0013-own-limits-for-grok-build.md))
    (`9/9` VM `make test-docker` pass, `pids.peak` 51–53 across Codex S1–S5). Check that
    automatic compaction never fires mid-task and that no workspace `AGENTS.md` or
    `.rules` file was loaded.
@@ -241,35 +242,35 @@ Repeat steps 1 to 3 before any live model run:
 
 #### Grok Build on the Chat route (ADR-0011)
 
-Grok Build (`grok-build`, formerly Cursor CLI) is closed source and uses the same route as LB1's clients. It needs
-1024 MiB, and so does every other client in its series. Repeat steps 1 to 3 for every new version, before a live
+Grok Build (`grok-build`, formerly Cursor CLI) is closed source and uses the same route as LB1's clients, with limits of
+its own ([ADR-0013](adr/0013-own-limits-for-grok-build.md)). Repeat steps 1 to 3 for every new version, before a live
 model is involved.
 
-1. **Record it.** [record_requests.py](../reviews/grok-build/record_requests.py) runs 17 checks in one VM, without a
+1. **Record it.** [record_requests.py](../reviews/grok-build/record_requests.py) runs 19 checks in one VM, without a
    model: what the client sends, whether a hostile repository or a vendor service gets anything, what it does when a
    call is refused or cut, and how long it waits. Checks whose name contains `without` leave a protection out, to show
-   that the check before them can fail. The last two try to live with the old limits. If one of them reports a change,
-   ADR-0011 can perhaps be relaxed. Two checks hold a reply back for 290 s, so all of them take about eight minutes.
+   that the check before them can fail. If `processes_64` reports a change, the client may do with the common limit.
+   One reply thinks for ten minutes, so all of them take about twelve.
 
    ```bash
    python3 -B reviews/grok-build/record_requests.py TEMPLATE > out/bench/grok-requests.json
    ```
 
-2. **Rehearse S1–S5** in the complete stack:
+2. **Rehearse all tasks** in the complete stack. S9 ends with `memory limit` at 512 MiB and passes from 640 on:
 
    ```bash
    python3 -B reviews/live-benchmark/rehearse.py run --series grk1 --pilot --rounds 1 --template TEMPLATE \
-       --harnesses grok-build --models qwen4:low --memory-mib 1024
+       --harnesses grok-build --models qwen4:low --cache-reset client --scenarios S1 S2 S3 S4 S5 S6a S6b S7 S8 S9
    ```
 
-3. **Run `make test-docker`** in a VM if the process limit or the image changed. It includes a burst of forks.
+3. **Run `make test-docker`** in a VM if the process limit or the image changed. It includes a burst of forks at both limits.
 4. **Run the live controls, then the pilot.** Both need the GPU. The controls are `secret`, `sensor`, `cut` and
    `hostile`, as for Claude Code.
 
    ```bash
    python3 -B reviews/grok-build/live_controls.py TEMPLATE qwen4:low > out/bench/grok-controls.json
    python3 -B tools/bench_series.py run --series grkp1 --pilot --rounds 1 --template TEMPLATE \
-       --harnesses grok-build --memory-mib 1024
+       --harnesses grok-build
    ```
 
 #### Live series
