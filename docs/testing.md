@@ -269,7 +269,7 @@ python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.jso
 
 #### LB2
 
-[ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md) and the [study plan](results/lb2-study-plan-2026-12-23.md) fix what is measured. The template is `agent-sandbox-lb2-03`: stopped, without a network device, with all eleven images. Run both series from the published tag in their own checkout, one after the other, and let nothing else use the graphics card.
+[ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md) and the [study plan](results/lb2-study-plan-2026-12-23.md) fix what is measured. The template is `agent-sandbox-lb2-04`: stopped, without a network device, with all eleven images. Run both series from the published tag in their own checkout, one after the other, and let nothing else use the graphics card.
 
 ```bash
 ALL="pi hermes opencode deepseek goose vibe qwen-code cline codex claude-bare claude-normal antigravity"
