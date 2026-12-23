@@ -413,6 +413,11 @@ def _output_limit_ok(row, harness):
                                      and row["tokens"][0] + OUTPUT_LIMIT + CONTEXT_SLACK > CONTEXT)
 
 
+def _window_full(rows):
+    """The last reply was cut off because the declared window had no room left for the common output limit."""
+    return bool(rows) and "length" in (rows[-1]["finish"] or ()) and rows[-1]["tokens"][0] + OUTPUT_LIMIT > CONTEXT
+
+
 def _other_client(gap, inflight):
     """Whether the model service counted more than this session's calls. A call that was cut off leaves one more request
     and its tokens in the counters."""
@@ -485,6 +490,7 @@ def _judge(cell):
     phases = claims["phases"][cell["scenario"]]
     notes = [name for name, seen in (
         ("time limit", phases["harness_exited"] - phases["harness_started"] >= limits["timeout"] * 1000),
+        ("context window full", _window_full(rows)),
         ("tests failed", not record["independent_tests_passed"]),
         ("harness exit status", record["run_exit_status"] != 0),
         ("export " + record["export_decision"], record["export_decision"] != "READY_FOR_REVIEW"),
