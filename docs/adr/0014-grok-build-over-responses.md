@@ -1,7 +1,7 @@
 # ADR-0014 — Grok Build speaks Responses, so that the model keeps its thinking
 
 - **Date** 2026-12-24
-- **Status** Built and measured on the branch `feat/adapter-cursor` ([study](../results/grok-build-lb2-study-2026-12-24.md)), not merged. It changes the gateway, so another model family has to review it first. Replaces the API and the unchanged gateway in point 1 of [ADR-0011](0011-grok-build-and-shared-limits.md).
+- **Status** Built and measured on the branch `feat/adapter-grok` ([study](../results/grok-build-lb2-study-2026-12-24.md)), not merged. It changes the gateway, so another model family has to review it first. Replaces the API and the unchanged gateway in point 1 of [ADR-0011](0011-grok-build-and-shared-limits.md).
 
 ## Context
 

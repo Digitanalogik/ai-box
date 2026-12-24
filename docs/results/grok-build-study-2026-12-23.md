@@ -1,6 +1,6 @@
 # Grok Build 2.0.25 in AI Box: first live results, and what support would cost
 
-**Date:** 2026-12-23 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-cursor`, not merged · **Base:** `e735204` (`v1.3.0`) · **Before the work:** [design study](grok-build-design-2026-12-23.md) · **Decision so far:** [ADR-0011](../adr/0011-grok-build-and-shared-limits.md)
+**Date:** 2026-12-23 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-grok`, not merged · **Base:** `e735204` (`v1.3.0`) · **Before the work:** [design study](grok-build-design-2026-12-23.md) · **Decision so far:** [ADR-0011](../adr/0011-grok-build-and-shared-limits.md)
 **Status:** built, and measured on five live tasks. Whether AI Box supports this client is open, and Tatu decides. No independent review has taken place. `runtime_verified=false`, `release_gate_opened=false`.
 
 > **Correction, 2026-12-24.** Three statements below no longer hold. Settings for its allocators do bring the client under 512 MiB. The two higher limits now apply to this client only, not to everybody. And it now speaks Responses instead of Chat. The [second study](grok-build-lb2-study-2026-12-24.md) has the ten tasks of LB2 and replaces the recommendation.

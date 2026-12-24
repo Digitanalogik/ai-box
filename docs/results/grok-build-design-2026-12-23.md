@@ -1,6 +1,6 @@
 # Grok Build (formerly Cursor CLI): feasibility study and plan
 
-**Date:** 2026-12-23 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-cursor` · **Base:** `e735204` (`v1.3.0`)
+**Date:** 2026-12-23 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-grok` · **Base:** `e735204` (`v1.3.0`)
 **Status:** Approved by Tatu on 2026-12-23 ([ADR-0011](../adr/0011-grok-build-and-shared-limits.md)). Sections 1 to 6 describe the study before the build. `runtime_verified=false`, `release_gate_opened=false`.
 
 Can Cursor's command-line agent run on its own in AI Box, with our gateway as its only model service?

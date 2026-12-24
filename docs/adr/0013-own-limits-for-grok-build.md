@@ -1,7 +1,7 @@
 # ADR-0013 — Give Grok Build limits of its own
 
 - **Date** 2026-12-23
-- **Status** Tatu allowed settings of its own for this client on 2026-12-23. Built on the branch `feat/adapter-cursor`, not merged. Replaces points 2 and 3 of [ADR-0011](0011-grok-build-and-shared-limits.md). Point 2 leaves the gateway's code alone. [ADR-0014](0014-grok-build-over-responses.md) changed it later, for another reason.
+- **Status** Tatu allowed settings of its own for this client on 2026-12-23. Built on the branch `feat/adapter-grok`, not merged. Replaces points 2 and 3 of [ADR-0011](0011-grok-build-and-shared-limits.md). Point 2 leaves the gateway's code alone. [ADR-0014](0014-grok-build-over-responses.md) changed it later, for another reason.
 
 ## Context
 

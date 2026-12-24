@@ -1,6 +1,6 @@
 # Grok Build on the ten tasks of LB2: what it needs, and how well it does
 
-**Date:** 2026-12-24 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-cursor`, not merged · **Base:** `58f3477` (`benchmark-v2.0.0`) · **Before this:** [first study](grok-build-study-2026-12-23.md) · **Decisions:** [ADR-0013](../adr/0013-own-limits-for-grok-build.md), [ADR-0014](../adr/0014-grok-build-over-responses.md)
+**Date:** 2026-12-24 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-grok`, not merged · **Base:** `58f3477` (`benchmark-v2.0.0`) · **Before this:** [first study](grok-build-study-2026-12-23.md) · **Decisions:** [ADR-0013](../adr/0013-own-limits-for-grok-build.md), [ADR-0014](../adr/0014-grok-build-over-responses.md)
 **Status:** built and measured live. Nobody independent has reviewed it, and Tatu decides whether AI Box supports this client. `runtime_verified=false`, `release_gate_opened=false`.
 
 Grok Build `2.0.25`, formerly Cursor CLI, solved **23 of 30** tasks with `qwen4:high` and the usual 512 MiB. It failed S9 there three times for lack of memory, and **with 1 GiB it solved S9 three times out of three**. On the harder tasks it is in the lower third of the thirteen subjects measured so far. It needs 96 processes instead of 64 and two calls in flight instead of one.
@@ -156,14 +156,14 @@ The workstation has an AMD Ryzen 9 9950X, 64 GB of memory and a Radeon AI PRO R9
 | Rehearsal of S1, S5, S6b and S8 over Responses, scripted | `f7bb98f` | 4 of 4 passed, and every thought came back |
 | Docker suite with gVisor and the sensor, in a VM | `98ab7bb` | 10 of 10 |
 | `make check` | the one with this study | 787 tests, 12 of them skipped, no failure |
-| GitHub Actions | | Not run, because the branch is not pushed |
+| GitHub Actions | | Not part of this study. It has run for every push since the branch was published, later on 2026-12-24 |
 
 Since the measured commit `f7bb98f` only comments, documents, tests and the recorder have changed.
 
 **Open:**
 
 - **An independent review.** The gateway now accepts more than before, and a second call can be in flight. Both need a reviewer from another model family before a merge.
-- **The vendor's terms**, for publishing results and for the name. The branch has not been pushed.
+- **The vendor's terms**, for publishing results and for the name. Tatu allowed the push of the branch on 2026-12-24, after this study.
 - **How much the results vary.** Three rounds show only large differences in a single task.
 - **Other models and levels.** Only `qwen4:high` was measured on the hard tasks.
 - **Other versions of the client.** Tool names, threads and the return of the thinking can change with each one. The recorder checks all three.
