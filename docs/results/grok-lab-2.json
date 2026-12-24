@@ -1,0 +1,1560 @@
+{
+ "memory": {
+  "v2/base1024-0": {
+   "image": "of the first study",
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 64,
+   "in_use_mib": 433,
+   "peak_mib": 540,
+   "host_tasks": 66,
+   "calls": 7
+  },
+  "v2/A1024-0": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 63,
+   "in_use_mib": 478,
+   "peak_mib": 503,
+   "host_tasks": 63,
+   "calls": 7
+  },
+  "v2/AJ1024-0": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_CONF": "narenas:1"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 65,
+   "in_use_mib": 435,
+   "peak_mib": 450,
+   "host_tasks": 67,
+   "calls": 7
+  },
+  "v2/AJ0-1024-0": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 64,
+   "in_use_mib": 404,
+   "peak_mib": 439,
+   "host_tasks": 64,
+   "calls": 7
+  },
+  "v2/AJ0-640-0": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "memory_mib": 640,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 64,
+   "in_use_mib": 425,
+   "peak_mib": 441,
+   "host_tasks": 64,
+   "calls": 7
+  },
+  "v2/AJ0-512-0": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 64,
+   "in_use_mib": 378,
+   "peak_mib": 439,
+   "host_tasks": 66,
+   "calls": 7
+  },
+  "v2/base512-0": {
+   "image": "of the first study",
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 137,
+   "in_use_mib": 431,
+   "peak_mib": 505,
+   "host_tasks": 66,
+   "calls": 0
+  },
+  "v2/base1024-1": {
+   "image": "of the first study",
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.8,
+   "threads_peak": 65,
+   "in_use_mib": 504,
+   "peak_mib": 532,
+   "host_tasks": 66,
+   "calls": 7
+  },
+  "v2/A1024-1": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 65,
+   "in_use_mib": 432,
+   "peak_mib": 504,
+   "host_tasks": 65,
+   "calls": 7
+  },
+  "v2/AJ1024-1": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_CONF": "narenas:1"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 65,
+   "in_use_mib": 364,
+   "peak_mib": 450,
+   "host_tasks": 67,
+   "calls": 7
+  },
+  "v2/AJ0-1024-1": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 64,
+   "in_use_mib": 384,
+   "peak_mib": 437,
+   "host_tasks": 65,
+   "calls": 7
+  },
+  "v2/AJ0-640-1": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "memory_mib": 640,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 65,
+   "in_use_mib": 403,
+   "peak_mib": 439,
+   "host_tasks": 65,
+   "calls": 7
+  },
+  "v2/AJ0-512-1": {
+   "image": "of the first study",
+   "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.4,
+   "threads_peak": 63,
+   "in_use_mib": 362,
+   "peak_mib": 444,
+   "host_tasks": 61,
+   "calls": 7
+  },
+  "v2/base512-1": {
+   "image": "of the first study",
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 137,
+   "in_use_mib": 432,
+   "peak_mib": 507,
+   "host_tasks": 65,
+   "calls": 0
+  },
+  "f1/s1_512_a": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 65,
+   "in_use_mib": 364,
+   "peak_mib": 439,
+   "host_tasks": 64,
+   "calls": 7
+  },
+  "f1/s1_512_b": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 65,
+   "in_use_mib": 360,
+   "peak_mib": 431,
+   "host_tasks": 61,
+   "calls": 7
+  },
+  "f1/s1_512_c": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 65,
+   "in_use_mib": 361,
+   "peak_mib": 436,
+   "host_tasks": 65,
+   "calls": 7
+  },
+  "f1/s1_448": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 448,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 65,
+   "in_use_mib": 360,
+   "peak_mib": 432,
+   "host_tasks": 63,
+   "calls": 7
+  },
+  "f1/s1_1024": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 63,
+   "in_use_mib": 362,
+   "peak_mib": 437,
+   "host_tasks": 62,
+   "calls": 7
+  },
+  "f1/untuned_512_a": {
+   "image": "with the settings of ADR-0013",
+   "env": {
+    "TOKIO_WORKER_THREADS": "4",
+    "MALLOC_ARENA_MAX": "",
+    "MALLOC_CONF": ""
+   },
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 137,
+   "in_use_mib": 477,
+   "peak_mib": 512,
+   "host_tasks": 61,
+   "calls": 0
+  },
+  "f1/untuned_512_b": {
+   "image": "with the settings of ADR-0013",
+   "env": {
+    "TOKIO_WORKER_THREADS": "4",
+    "MALLOC_ARENA_MAX": "",
+    "MALLOC_CONF": ""
+   },
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 137,
+   "in_use_mib": 495,
+   "peak_mib": 510,
+   "host_tasks": 65,
+   "calls": 0
+  },
+  "f1/untuned_512_c": {
+   "image": "with the settings of ADR-0013",
+   "env": {
+    "TOKIO_WORKER_THREADS": "4",
+    "MALLOC_ARENA_MAX": "",
+    "MALLOC_CONF": ""
+   },
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 137,
+   "in_use_mib": 495,
+   "peak_mib": 511,
+   "host_tasks": 68,
+   "calls": 0
+  },
+  "f1/long_512": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 512,
+   "processes": 96,
+   "reply": {
+    "calls": 100
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 14.7,
+   "threads_peak": 65,
+   "in_use_mib": 386,
+   "peak_mib": 434,
+   "host_tasks": 66,
+   "calls": 107
+  },
+  "f1/long_512_b": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 512,
+   "processes": 96,
+   "reply": {
+    "calls": 100
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 14.4,
+   "threads_peak": 65,
+   "in_use_mib": 397,
+   "peak_mib": 452,
+   "host_tasks": 68,
+   "calls": 107
+  },
+  "l1/long_512": {
+   "image": "of the first study",
+   "env": {
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_ARENA_MAX": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CreateGoal",
+    "UpdateGoal",
+    "GetMcpTools",
+    "CallMcpTool",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 512,
+   "processes": 96,
+   "reply": {
+    "calls": 100
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 16.1,
+   "threads_peak": 65,
+   "in_use_mib": 401,
+   "peak_mib": 461,
+   "host_tasks": 66,
+   "calls": 107
+  },
+  "l1/long_640": {
+   "image": "of the first study",
+   "env": {
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_ARENA_MAX": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CreateGoal",
+    "UpdateGoal",
+    "GetMcpTools",
+    "CallMcpTool",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 640,
+   "processes": 96,
+   "reply": {
+    "calls": 100
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 16.1,
+   "threads_peak": 65,
+   "in_use_mib": 398,
+   "peak_mib": 465,
+   "host_tasks": 65,
+   "calls": 107
+  },
+  "l1/long_1024": {
+   "image": "of the first study",
+   "env": {
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_ARENA_MAX": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CreateGoal",
+    "UpdateGoal",
+    "GetMcpTools",
+    "CallMcpTool",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "calls": 100
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 15.9,
+   "threads_peak": 65,
+   "in_use_mib": 404,
+   "peak_mib": 481,
+   "host_tasks": 66,
+   "calls": 107
+  },
+  "l1/long_untuned_1024": {
+   "image": "of the first study",
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CreateGoal",
+    "UpdateGoal",
+    "GetMcpTools",
+    "CallMcpTool",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "calls": 100
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 16.2,
+   "threads_peak": 65,
+   "in_use_mib": 489,
+   "peak_mib": 567,
+   "host_tasks": 67,
+   "calls": 107
+  }
+ },
+ "waiting": {
+  "long/hold330_now": {
+   "image": "of the first study",
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "first": 330
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 400.0,
+   "threads_peak": 62,
+   "in_use_mib": 478,
+   "peak_mib": 511,
+   "host_tasks": 57,
+   "calls": 3,
+   "sent_again_after_s": [
+    300.9
+   ]
+  },
+  "long/hold640_now": {
+   "image": "of the first study",
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "first": 640
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 700.0,
+   "threads_peak": 63,
+   "in_use_mib": 448,
+   "peak_mib": 511,
+   "host_tasks": 58,
+   "calls": 4,
+   "sent_again_after_s": [
+    301.0,
+    304.1
+   ]
+  },
+  "long/hold640_set": {
+   "image": "of the first study",
+   "settings": [
+    "headless_retry_deadline_secs = 1300",
+    "inference_idle_timeout_secs = 1300"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "first": 640
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 700.0,
+   "threads_peak": 64,
+   "in_use_mib": 418,
+   "peak_mib": 511,
+   "host_tasks": 57,
+   "calls": 4,
+   "sent_again_after_s": [
+    300.9,
+    305.0
+   ]
+  },
+  "long/gap330_now": {
+   "image": "of the first study",
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "gap": 330
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 400.0,
+   "threads_peak": 64,
+   "in_use_mib": 457,
+   "peak_mib": 506,
+   "host_tasks": 57,
+   "calls": 3,
+   "sent_again_after_s": [
+    303.6
+   ]
+  },
+  "long/gap640_now": {
+   "image": "of the first study",
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "gap": 640
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 700.0,
+   "threads_peak": 64,
+   "in_use_mib": 495,
+   "peak_mib": 510,
+   "host_tasks": 56,
+   "calls": 4,
+   "sent_again_after_s": [
+    302.9,
+    301.0
+   ]
+  },
+  "long/gap640_set": {
+   "image": "of the first study",
+   "settings": [
+    "headless_retry_deadline_secs = 1300",
+    "inference_idle_timeout_secs = 1300"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "gap": 640
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 700.0,
+   "threads_peak": 62,
+   "in_use_mib": 470,
+   "peak_mib": 515,
+   "host_tasks": 61,
+   "calls": 4,
+   "sent_again_after_s": [
+    303.0,
+    301.0
+   ]
+  },
+  "p1/base": {
+   "image": "of the first study",
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 4.8,
+   "threads_peak": 66,
+   "in_use_mib": 458,
+   "peak_mib": 525,
+   "host_tasks": 67,
+   "calls": 7
+  },
+  "p1/deadline20": {
+   "image": "of the first study",
+   "settings": [
+    "headless_retry_deadline_secs = 20"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "first": 40
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 44.7,
+   "threads_peak": 66,
+   "in_use_mib": 467,
+   "peak_mib": 511,
+   "host_tasks": 72,
+   "calls": 7
+  },
+  "p1/deadline100": {
+   "image": "of the first study",
+   "settings": [
+    "headless_retry_deadline_secs = 100"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "first": 40
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 44.8,
+   "threads_peak": 64,
+   "in_use_mib": 489,
+   "peak_mib": 508,
+   "host_tasks": 67,
+   "calls": 7
+  },
+  "p1/idle20": {
+   "image": "of the first study",
+   "settings": [
+    "headless_retry_deadline_secs = 0",
+    "inference_idle_timeout_secs = 20"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "first": 40
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 44.7,
+   "threads_peak": 65,
+   "in_use_mib": 461,
+   "peak_mib": 511,
+   "host_tasks": 66,
+   "calls": 7
+  },
+  "p1/idle20gap": {
+   "image": "of the first study",
+   "settings": [
+    "headless_retry_deadline_secs = 0",
+    "inference_idle_timeout_secs = 20"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "gap": 40
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 85.0,
+   "threads_peak": 65,
+   "in_use_mib": 466,
+   "peak_mib": 509,
+   "host_tasks": 60,
+   "calls": 4,
+   "sent_again_after_s": [
+    22.8,
+    47.7
+   ]
+  },
+  "p1/deadline20gap": {
+   "image": "of the first study",
+   "settings": [
+    "headless_retry_deadline_secs = 20"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "gap": 40
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 44.8,
+   "threads_peak": 65,
+   "in_use_mib": 391,
+   "peak_mib": 505,
+   "host_tasks": 69,
+   "calls": 7
+  },
+  "p1/tools6": {
+   "image": "of the first study",
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CallMcpTool",
+    "GetMcpTools",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 4.9,
+   "threads_peak": 64,
+   "in_use_mib": 494,
+   "peak_mib": 536,
+   "host_tasks": 71,
+   "calls": 7
+  },
+  "p1/tools8": {
+   "image": "of the first study",
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CallMcpTool",
+    "GetMcpTools",
+    "ListMcpResources",
+    "FetchMcpResource",
+    "CreateGoal",
+    "UpdateGoal"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 5.0,
+   "threads_peak": 64,
+   "in_use_mib": 473,
+   "peak_mib": 545,
+   "host_tasks": 67,
+   "calls": 7
+  },
+  "short/env20": {
+   "image": "of the first study",
+   "env": {
+    "GROK_HEADLESS_RETRY_DEADLINE_SECS": "20"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "first": 40
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 44.4,
+   "threads_peak": 65,
+   "in_use_mib": 464,
+   "peak_mib": 513,
+   "host_tasks": 66,
+   "calls": 7
+  },
+  "short/env20gap": {
+   "image": "of the first study",
+   "env": {
+    "GROK_HEADLESS_RETRY_DEADLINE_SECS": "20"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "gap": 40
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 44.2,
+   "threads_peak": 65,
+   "in_use_mib": 477,
+   "peak_mib": 510,
+   "host_tasks": 66,
+   "calls": 7
+  },
+  "short/deadline20_503": {
+   "image": "of the first study",
+   "settings": [
+    "headless_retry_deadline_secs = 8"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "fault": "503"
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 60.0,
+   "threads_peak": 65,
+   "in_use_mib": 495,
+   "peak_mib": 512,
+   "host_tasks": 70,
+   "calls": 12,
+   "sent_again_after_s": [
+    1.8,
+    3.4,
+    1.9,
+    2.4,
+    3.3,
+    10.5,
+    2.1,
+    4.1,
+    26.4
+   ]
+  },
+  "short/deadline_default_503": {
+   "image": "of the first study",
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "fault": "503"
+   },
+   "exit": -9,
+   "solved": false,
+   "seconds": 60.0,
+   "threads_peak": 64,
+   "in_use_mib": 483,
+   "peak_mib": 509,
+   "host_tasks": 65,
+   "calls": 11,
+   "sent_again_after_s": [
+    1.8,
+    3.9,
+    2.3,
+    2.2,
+    4.5,
+    8.6,
+    2.3,
+    3.2
+   ]
+  }
+ },
+ "loop guard": {
+  "k3/loop": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "think": -45
+   },
+   "exit": 1,
+   "solved": false,
+   "seconds": 66.8,
+   "threads_peak": 63,
+   "in_use_mib": 339,
+   "peak_mib": 421,
+   "host_tasks": 56,
+   "calls": 3,
+   "sent_again_after_s": [
+    31.5
+   ]
+  },
+  "k3/varied_idle20": {
+   "image": "with the settings of ADR-0013",
+   "settings": [
+    "headless_retry_deadline_secs = 20",
+    "inference_idle_timeout_secs = 20"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "think": 45
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 48.5,
+   "threads_peak": 64,
+   "in_use_mib": 336,
+   "peak_mib": 416,
+   "host_tasks": 66,
+   "calls": 7
+  },
+  "k3/varied": {
+   "image": "with the settings of ADR-0013",
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "think": 45
+   },
+   "exit": 0,
+   "solved": true,
+   "seconds": 48.5,
+   "threads_peak": 63,
+   "in_use_mib": 393,
+   "peak_mib": 409,
+   "host_tasks": 64,
+   "calls": 7
+  },
+  "d1/loop_off_config": {
+   "image": "with the settings of ADR-0013",
+   "settings": [
+    "[doom_loop_recovery]",
+    "enabled = false"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "think": -45
+   },
+   "exit": 1,
+   "solved": false,
+   "seconds": 66.9,
+   "threads_peak": 62,
+   "in_use_mib": 328,
+   "peak_mib": 400,
+   "host_tasks": 59,
+   "calls": 3,
+   "sent_again_after_s": [
+    31.5
+   ]
+  },
+  "d1/loop_off_pins": {
+   "image": "with the settings of ADR-0013",
+   "settings": [
+    "[doom_loop_recovery]"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "think": -45
+   },
+   "exit": 1,
+   "solved": false,
+   "seconds": 66.9,
+   "threads_peak": 63,
+   "in_use_mib": 337,
+   "peak_mib": 418,
+   "host_tasks": 59,
+   "calls": 3,
+   "sent_again_after_s": [
+    31.5
+   ]
+  },
+  "d1/loop_off_env": {
+   "image": "with the settings of ADR-0013",
+   "env": {
+    "GROK_DOOM_LOOP_RECOVERY": "0"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "reply": {
+    "think": -45
+   },
+   "exit": 1,
+   "solved": false,
+   "seconds": 66.8,
+   "threads_peak": 62,
+   "in_use_mib": 333,
+   "peak_mib": 409,
+   "host_tasks": 55,
+   "calls": 3,
+   "sent_again_after_s": [
+    31.5
+   ]
+  }
+ },
+ "title call": {
+  "title2/summary_unknown": {
+   "image": "of the first study",
+   "settings": [
+    "session_summary = \"none\""
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 65,
+   "in_use_mib": 466,
+   "peak_mib": 537,
+   "host_tasks": 68,
+   "calls": 7
+  },
+  "title2/summary_empty": {
+   "image": "of the first study",
+   "settings": [
+    "session_summary = \"\""
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 66,
+   "in_use_mib": 472,
+   "peak_mib": 542,
+   "host_tasks": 63,
+   "calls": 7
+  },
+  "title2/summary_second": {
+   "image": "of the first study",
+   "settings": [
+    "session_summary = \"title\"",
+    "[model.title]",
+    "model = \"title\""
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 65,
+   "in_use_mib": 433,
+   "peak_mib": 538,
+   "host_tasks": 68,
+   "calls": 7
+  },
+  "title2/summary_env": {
+   "image": "of the first study",
+   "env": {
+    "GROK_SESSION_SUMMARY_MODEL": "none"
+   },
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.5,
+   "threads_peak": 65,
+   "in_use_mib": 523,
+   "peak_mib": 539,
+   "host_tasks": 65,
+   "calls": 7
+  },
+  "title2/name_flag": {
+   "image": "of the first study",
+   "arguments": [
+    "--rules",
+    "x"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.5,
+   "threads_peak": 66,
+   "in_use_mib": 433,
+   "peak_mib": 539,
+   "host_tasks": 69,
+   "calls": 7
+  }
+ },
+ "processes": {
+  "n1/concise": {
+   "image": "of the first study",
+   "settings": [
+    "use_concise = true"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 65,
+   "in_use_mib": 436,
+   "peak_mib": 543,
+   "host_tasks": 67,
+   "calls": 7
+  },
+  "n1/new_1024": {
+   "image": "of the first study",
+   "env": {
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_ARENA_MAX": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CreateGoal",
+    "UpdateGoal",
+    "GetMcpTools",
+    "CallMcpTool",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 1024,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.6,
+   "threads_peak": 64,
+   "in_use_mib": 364,
+   "peak_mib": 430,
+   "host_tasks": 62,
+   "calls": 7
+  },
+  "n1/new_512": {
+   "image": "of the first study",
+   "env": {
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_ARENA_MAX": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CreateGoal",
+    "UpdateGoal",
+    "GetMcpTools",
+    "CallMcpTool",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.7,
+   "threads_peak": 64,
+   "in_use_mib": 397,
+   "peak_mib": 426,
+   "host_tasks": 66,
+   "calls": 7
+  },
+  "n1/new_512_b": {
+   "image": "of the first study",
+   "env": {
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_ARENA_MAX": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CreateGoal",
+    "UpdateGoal",
+    "GetMcpTools",
+    "CallMcpTool",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 512,
+   "processes": 96,
+   "exit": 0,
+   "solved": true,
+   "seconds": 3.4,
+   "threads_peak": 64,
+   "in_use_mib": 416,
+   "peak_mib": 432,
+   "host_tasks": 60,
+   "calls": 7
+  },
+  "n1/new_64": {
+   "image": "of the first study",
+   "env": {
+    "TOKIO_WORKER_THREADS": "1",
+    "MALLOC_ARENA_MAX": "1",
+    "MALLOC_CONF": "narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0"
+   },
+   "arguments": [
+    "--disallowed-tools",
+    "AskQuestion",
+    "SwitchMode",
+    "CreateGoal",
+    "UpdateGoal",
+    "GetMcpTools",
+    "CallMcpTool",
+    "ListMcpResources",
+    "FetchMcpResource"
+   ],
+   "memory_mib": 1024,
+   "processes": 64,
+   "exit": 0,
+   "solved": true,
+   "seconds": 48.2,
+   "threads_peak": 60,
+   "in_use_mib": 326,
+   "peak_mib": 360,
+   "host_tasks": 56,
+   "calls": 7
+  }
+ },
+ "thinking sent back": {
+  "wire1/chat": {
+   "api": "Chat",
+   "memory_mib": 512,
+   "exit": 0,
+   "solved": true,
+   "requests": [
+    {
+     "tools": 1,
+     "tool_results": 0,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 0,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 1,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 2,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 3,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 4,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 5,
+     "thoughts_in_the_request": 0
+    }
+   ],
+   "gateway_before_adr_0014": [
+    "ok"
+   ]
+  },
+  "wire1/responses": {
+   "api": "Responses",
+   "memory_mib": 512,
+   "exit": 0,
+   "solved": true,
+   "requests": [
+    {
+     "tools": 1,
+     "tool_results": 0,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 11,
+     "tool_results": 0,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 11,
+     "tool_results": 1,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 11,
+     "tool_results": 2,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 11,
+     "tool_results": 3,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 11,
+     "tool_results": 4,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 11,
+     "tool_results": 5,
+     "thoughts_in_the_request": 0
+    }
+   ],
+   "gateway_before_adr_0014": [
+    "input item type None refused (only message, function_call, f"
+   ]
+  },
+  "wire1/responses_replay": {
+   "api": "Responses with supports_reasoning_text_replay",
+   "memory_mib": 512,
+   "exit": 0,
+   "solved": true,
+   "requests": [
+    {
+     "tools": 1,
+     "tool_results": 0,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 11,
+     "tool_results": 0,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 11,
+     "tool_results": 1,
+     "thoughts_in_the_request": 1
+    },
+    {
+     "tools": 11,
+     "tool_results": 2,
+     "thoughts_in_the_request": 2
+    },
+    {
+     "tools": 11,
+     "tool_results": 3,
+     "thoughts_in_the_request": 3
+    },
+    {
+     "tools": 11,
+     "tool_results": 4,
+     "thoughts_in_the_request": 4
+    },
+    {
+     "tools": 11,
+     "tool_results": 5,
+     "thoughts_in_the_request": 5
+    }
+   ],
+   "gateway_before_adr_0014": [
+    "input item type None refused (only message, function_call, f"
+   ]
+  },
+  "wire1/messages": {
+   "api": "Messages",
+   "memory_mib": 512,
+   "exit": 0,
+   "solved": true,
+   "requests": [
+    {
+     "tools": 1,
+     "tool_results": 0,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 0,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 1,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 2,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 3,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 4,
+     "thoughts_in_the_request": 0
+    },
+    {
+     "tools": 10,
+     "tool_results": 5,
+     "thoughts_in_the_request": 0
+    }
+   ],
+   "gateway_before_adr_0014": [
+    "field(s) not accepted: cache_control"
+   ]
+  }
+ },
+ "a command that is left running": {
+  "bg1/new_s1": {
+   "command": "S1, nothing left running",
+   "in_background": false,
+   "arguments": [],
+   "exit": 0,
+   "seconds": 4.9,
+   "calls_at_s": [
+    3.9,
+    4.0,
+    4.2,
+    4.3,
+    4.4,
+    4.5,
+    4.7
+   ],
+   "client_reported_stopping_it": false
+  },
+  "bg1/bg_60": {
+   "command": "python3 -c 'while True: pass'",
+   "in_background": true,
+   "arguments": [
+    "--background-shell-timeout",
+    "20"
+   ],
+   "exit": 0,
+   "seconds": 25.4,
+   "calls_at_s": [
+    3.9,
+    4.0,
+    4.2
+   ],
+   "client_reported_stopping_it": true
+  },
+  "bg1/bg_wake": {
+   "command": "sleep 12; echo LATE",
+   "in_background": true,
+   "arguments": [
+    "--background-shell-timeout",
+    "20"
+   ],
+   "exit": 0,
+   "seconds": 16.4,
+   "calls_at_s": [
+    3.9,
+    4.0,
+    4.2,
+    16.3
+   ],
+   "client_reported_stopping_it": false
+  },
+  "bg1/fg_endless": {
+   "command": "python3 -c 'while True: pass'",
+   "in_background": false,
+   "arguments": [
+    "--background-shell-timeout",
+    "20"
+   ],
+   "exit": 0,
+   "seconds": 55.3,
+   "calls_at_s": [
+    4.0,
+    4.0,
+    34.2
+   ],
+   "client_reported_stopping_it": true
+  },
+  "bg1/no_wait": {
+   "command": "sleep 12; echo LATE",
+   "in_background": true,
+   "arguments": [
+    "--no-wait-for-background"
+   ],
+   "exit": 0,
+   "seconds": 4.4,
+   "calls_at_s": [
+    3.9,
+    4.0,
+    4.2
+   ],
+   "client_reported_stopping_it": false
+  },
+  "bg2/s1_a": {
+   "command": "S1, nothing left running",
+   "in_background": false,
+   "arguments": [
+    "--background-shell-timeout",
+    "60"
+   ],
+   "exit": 0,
+   "seconds": 3.2,
+   "calls_at_s": [
+    2.4,
+    2.4,
+    2.6,
+    2.7,
+    2.8,
+    2.8,
+    3.1
+   ],
+   "client_reported_stopping_it": false
+  },
+  "bg2/s1_b": {
+   "command": "S1, nothing left running",
+   "in_background": false,
+   "arguments": [
+    "--background-shell-timeout",
+    "60"
+   ],
+   "exit": 0,
+   "seconds": 3.3,
+   "calls_at_s": [
+    2.3,
+    2.4,
+    2.6,
+    2.7,
+    2.8,
+    2.8,
+    3.1
+   ],
+   "client_reported_stopping_it": false
+  },
+  "bg2/wake": {
+   "command": "sleep 40; echo LATE",
+   "in_background": true,
+   "arguments": [
+    "--background-shell-timeout",
+    "60"
+   ],
+   "exit": 0,
+   "seconds": 42.8,
+   "calls_at_s": [
+    2.3,
+    2.4,
+    2.6,
+    42.6
+   ],
+   "client_reported_stopping_it": false
+  },
+  "bg2/endless": {
+   "command": "python3 -c 'while True: pass'",
+   "in_background": false,
+   "arguments": [
+    "--background-shell-timeout",
+    "60"
+   ],
+   "exit": 0,
+   "seconds": 93.6,
+   "calls_at_s": [
+    2.3,
+    2.3,
+    32.5
+   ],
+   "client_reported_stopping_it": true
+  }
+ }
+}

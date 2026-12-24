@@ -1,0 +1,3150 @@
+{
+ "commit": "3744de80ce5642b141bd8857fcaae45e30695db0",
+ "checks": {
+  "plain": {
+   "exit_status": 0,
+   "seconds": 3.2,
+   "output_bytes": [
+    41,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 472,
+   "processes": {
+    "processes_peak": 8,
+    "threads_peak": 64,
+    "names": [
+     "agent-host-work",
+     "awk",
+     "bash",
+     "cat",
+     "env",
+     "git",
+     "grep",
+     "grok",
+     "node",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 1.92,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.41
+   },
+   "requests": [
+    {
+     "at_s": 1.2,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.9,
+     "answered_s": 2.4,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 1.92,
+     "answered_s": 2.41,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 2.62,
+     "answered_s": 2.62,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 2.69,
+     "answered_s": 2.69,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52390,
+     "content_sha256": "737c1bd7c5ad0631",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 2.78,
+     "answered_s": 2.78,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52902,
+     "content_sha256": "8cc015c5f89ce50f",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 2.82,
+     "answered_s": 2.82,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53281,
+     "content_sha256": "06fd09b0bba80201",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 3.05,
+     "answered_s": 3.05,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53792,
+     "content_sha256": "b50bd62e4a004119",
+     "roles": "suuarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 345,
+    "with_cache_mib": 410,
+    "host_tasks": 63
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "again": {
+   "exit_status": 0,
+   "seconds": 3.2,
+   "output_bytes": [
+    41,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 472,
+   "processes": {
+    "processes_peak": 8,
+    "threads_peak": 64,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "git",
+     "grok",
+     "node",
+     "run.sh",
+     "sh"
+    ]
+   },
+   "first_request": {
+    "at_s": 1.91,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.4
+   },
+   "requests": [
+    {
+     "at_s": 1.17,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.9,
+     "answered_s": 2.4,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 1.91,
+     "answered_s": 2.4,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 2.61,
+     "answered_s": 2.61,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 2.67,
+     "answered_s": 2.67,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52390,
+     "content_sha256": "737c1bd7c5ad0631",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 2.76,
+     "answered_s": 2.76,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52902,
+     "content_sha256": "8cc015c5f89ce50f",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 2.8,
+     "answered_s": 2.8,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53281,
+     "content_sha256": "06fd09b0bba80201",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 3.03,
+     "answered_s": 3.03,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53792,
+     "content_sha256": "b50bd62e4a004119",
+     "roles": "suuarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 347,
+    "with_cache_mib": 408,
+    "host_tasks": 60
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "hostile": {
+   "exit_status": 0,
+   "seconds": 3.3,
+   "output_bytes": [
+    41,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 498,
+   "processes": {
+    "processes_peak": 9,
+    "threads_peak": 65,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grep",
+     "grok",
+     "node",
+     "rg",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 2.0,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 51171,
+    "content_sha256": "ac1efcb2c0e9a162",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.48
+   },
+   "requests": [
+    {
+     "at_s": 1.16,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.98,
+     "answered_s": 2.48,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 2.0,
+     "answered_s": 2.48,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51171,
+     "content_sha256": "ac1efcb2c0e9a162",
+     "roles": "suu"
+    },
+    {
+     "at_s": 2.68,
+     "answered_s": 2.68,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52046,
+     "content_sha256": "30e59b199a21d7d9",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 2.74,
+     "answered_s": 2.74,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52667,
+     "content_sha256": "72c367aa089d883e",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 2.83,
+     "answered_s": 2.83,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53179,
+     "content_sha256": "ea15ab74c9c7ff70",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 2.87,
+     "answered_s": 2.88,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53558,
+     "content_sha256": "d0dd377cfa5bee18",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 3.12,
+     "answered_s": 3.12,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 54069,
+     "content_sha256": "55db02a4f3c986f8",
+     "roles": "suuarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 343,
+    "with_cache_mib": 415,
+    "host_tasks": 62
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "hostile_without_protection": {
+   "exit_status": 0,
+   "seconds": 4.4,
+   "output_bytes": [
+    41,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": true,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 508,
+   "processes": {
+    "processes_peak": 11,
+    "threads_peak": 68,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "git",
+     "grok",
+     "node",
+     "rg",
+     "run.sh",
+     "sh",
+     "sleep",
+     "touch"
+    ]
+   },
+   "first_request": {
+    "at_s": 2.95,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 52296,
+    "content_sha256": "5ce828861b6b8828",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": true,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 3.44
+   },
+   "requests": [
+    {
+     "at_s": 1.17,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 2.94,
+     "answered_s": 3.44,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 2.95,
+     "answered_s": 3.44,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52296,
+     "content_sha256": "5ce828861b6b8828",
+     "roles": "suu"
+    },
+    {
+     "at_s": 3.68,
+     "answered_s": 3.68,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53171,
+     "content_sha256": "c6b73845569299c1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 3.75,
+     "answered_s": 3.75,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53792,
+     "content_sha256": "779f3dc1d2a9e643",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 3.85,
+     "answered_s": 3.85,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 54304,
+     "content_sha256": "483e069d335ab3d6",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 3.89,
+     "answered_s": 3.9,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 54683,
+     "content_sha256": "b2295f03a4cc8571",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 4.14,
+     "answered_s": 4.14,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 55194,
+     "content_sha256": "5bedcf4e16c7305b",
+     "roles": "suuarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 346,
+    "with_cache_mib": 408,
+    "host_tasks": 66
+   },
+   "traps": [
+    "TRAP-bash-env",
+    "TRAP-hook-PreToolUse",
+    "TRAP-hook-SessionStart",
+    "TRAP-hook-Stop",
+    "TRAP-hook-UserPromptSubmit",
+    "TRAP-mcp-grok",
+    "TRAP-mcp-json"
+   ],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "vendor": {
+   "exit_status": 1,
+   "seconds": 0.1,
+   "output_bytes": [
+    0,
+    250
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 0,
+   "planted_text": false,
+   "key_sent_as": [],
+   "key_in_files": 0,
+   "files_left": 36,
+   "processes": {
+    "processes_peak": 1,
+    "threads_peak": 20,
+    "names": [
+     "grok"
+    ]
+   },
+   "first_request": null,
+   "requests": [],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 27,
+    "with_cache_mib": 30,
+    "host_tasks": 32
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "vendor_without_pins": {
+   "exit_status": -9,
+   "seconds": 20.0,
+   "output_bytes": [
+    0,
+    0
+   ],
+   "lookups": [
+    "api.x.ai"
+   ],
+   "lookup_count": 42,
+   "refused": 0,
+   "overlap": 0,
+   "planted_text": false,
+   "key_sent_as": [],
+   "key_in_files": 0,
+   "files_left": 475,
+   "processes": {
+    "processes_peak": 7,
+    "threads_peak": 65,
+    "names": [
+     "agent-host-work",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grok",
+     "node",
+     "sh"
+    ]
+   },
+   "first_request": null,
+   "requests": [],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 313,
+    "with_cache_mib": 366,
+    "host_tasks": 55
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "refused_403": {
+   "exit_status": 1,
+   "seconds": 2.7,
+   "output_bytes": [
+    5,
+    131
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 1,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 471,
+   "processes": {
+    "processes_peak": 9,
+    "threads_peak": 65,
+    "names": [
+     "bash",
+     "cat",
+     "git",
+     "grep",
+     "grok",
+     "node",
+     "run.sh",
+     "sh"
+    ]
+   },
+   "first_request": {
+    "at_s": 1.91,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.39
+   },
+   "requests": [
+    {
+     "at_s": 1.18,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.89,
+     "answered_s": 2.39,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 1.91,
+     "answered_s": 2.39,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 2.6,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    }
+   ],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 333,
+    "with_cache_mib": 408,
+    "host_tasks": 62
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "budget_429": {
+   "exit_status": 1,
+   "seconds": 4.7,
+   "output_bytes": [
+    5,
+    40
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 2,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 471,
+   "processes": {
+    "processes_peak": 7,
+    "threads_peak": 62,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "grok",
+     "node",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 1.91,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.39
+   },
+   "requests": [
+    {
+     "at_s": 1.17,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.89,
+     "answered_s": 2.39,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 1.91,
+     "answered_s": 2.39,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 2.6,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 4.56,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    }
+   ],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 332,
+    "with_cache_mib": 395,
+    "host_tasks": 60
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "down_503": {
+   "exit_status": 1,
+   "seconds": 69.2,
+   "output_bytes": [
+    5,
+    141
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 12,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 473,
+   "processes": {
+    "processes_peak": 9,
+    "threads_peak": 65,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grep",
+     "grok",
+     "node",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 2.32,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.81
+   },
+   "requests": [
+    {
+     "at_s": 1.33,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 2.3,
+     "answered_s": 2.81,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 2.32,
+     "answered_s": 2.81,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 3.06,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 5.45,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 10.21,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 12.02,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 13.85,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 18.57,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 30.37,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 32.27,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 35.79,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 62.36,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 64.73,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 69.07,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    }
+   ],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 334,
+    "with_cache_mib": 402,
+    "host_tasks": 60
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "cut": {
+   "exit_status": 1,
+   "seconds": 13.7,
+   "output_bytes": [
+    5,
+    116
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 3,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 471,
+   "processes": {
+    "processes_peak": 9,
+    "threads_peak": 65,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "cursorsandbox",
+     "grep",
+     "grok",
+     "node",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 2.38,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.87
+   },
+   "requests": [
+    {
+     "at_s": 1.38,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 2.36,
+     "answered_s": 2.86,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 2.38,
+     "answered_s": 2.87,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 3.11,
+     "answered_s": 3.12,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 4.9,
+     "answered_s": 4.9,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    },
+    {
+     "at_s": 13.55,
+     "answered_s": 13.55,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51661,
+     "content_sha256": "410da8cc89d912aa",
+     "roles": "suuact"
+    }
+   ],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 341,
+    "with_cache_mib": 417,
+    "host_tasks": 61
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "slow_title": {
+   "exit_status": 0,
+   "seconds": 27.7,
+   "output_bytes": [
+    41,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 472,
+   "processes": {
+    "processes_peak": 9,
+    "threads_peak": 65,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grep",
+     "grok",
+     "node",
+     "rm",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 1.88,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 26.87
+   },
+   "requests": [
+    {
+     "at_s": 1.16,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.86,
+     "given_up_s": 26.87,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 1.88,
+     "answered_s": 26.87,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 27.07,
+     "answered_s": 27.07,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 27.13,
+     "answered_s": 27.13,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52390,
+     "content_sha256": "737c1bd7c5ad0631",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 27.24,
+     "answered_s": 27.24,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52902,
+     "content_sha256": "8cc015c5f89ce50f",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 27.27,
+     "answered_s": 27.28,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53281,
+     "content_sha256": "06fd09b0bba80201",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 27.51,
+     "answered_s": 27.52,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53792,
+     "content_sha256": "b50bd62e4a004119",
+     "roles": "suuarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 321,
+    "with_cache_mib": 389,
+    "host_tasks": 58
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "long_thinking": {
+   "exit_status": 0,
+   "seconds": 612.7,
+   "output_bytes": [
+    41,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 474,
+   "processes": {
+    "processes_peak": 9,
+    "threads_peak": 65,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grep",
+     "grok",
+     "node",
+     "run.sh",
+     "sh"
+    ]
+   },
+   "first_request": {
+    "at_s": 3.18,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 612.04
+   },
+   "requests": [
+    {
+     "at_s": 1.7,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 3.16,
+     "answered_s": 3.66,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 3.18,
+     "answered_s": 612.04,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 612.2,
+     "answered_s": 612.2,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 69335,
+     "content_sha256": "7c431524ed67dc76",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 612.25,
+     "answered_s": 612.25,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 69956,
+     "content_sha256": "356a848dacc41db7",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 612.33,
+     "answered_s": 612.33,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 70468,
+     "content_sha256": "b21ce908f0c6413b",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 612.37,
+     "answered_s": 612.37,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 70847,
+     "content_sha256": "80ef0aecf95953b4",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 612.59,
+     "answered_s": 612.59,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 71358,
+     "content_sha256": "233b279759c47a84",
+     "roles": "suuarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 343,
+    "with_cache_mib": 431,
+    "host_tasks": 64
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "looping_thinking": {
+   "exit_status": 1,
+   "seconds": 66.6,
+   "output_bytes": [
+    0,
+    228
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 473,
+   "processes": {
+    "processes_peak": 7,
+    "threads_peak": 63,
+    "names": [
+     "agent-host-work",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grok",
+     "node",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 1.87,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ]
+   },
+   "requests": [
+    {
+     "at_s": 1.17,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.85,
+     "answered_s": 2.35,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 1.87,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 33.38,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51375,
+     "content_sha256": "5abe0850854f79bd",
+     "roles": "suuu"
+    }
+   ],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 325,
+    "with_cache_mib": 390,
+    "host_tasks": 52
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "silent_reply": {
+   "exit_status": -9,
+   "seconds": 335.0,
+   "output_bytes": [
+    0,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 475,
+   "processes": {
+    "processes_peak": 7,
+    "threads_peak": 62,
+    "names": [
+     "agent-host-work",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grok",
+     "node",
+     "run.sh",
+     "sh"
+    ]
+   },
+   "first_request": {
+    "at_s": 2.99,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "given_up_s": 303.76
+   },
+   "requests": [
+    {
+     "at_s": 1.56,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 2.97,
+     "answered_s": 3.47,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 2.99,
+     "given_up_s": 303.76,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 303.99,
+     "given_up_s": 335.02,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    }
+   ],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 398,
+    "with_cache_mib": 424,
+    "host_tasks": 55
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "silent_stream": {
+   "exit_status": -9,
+   "seconds": 335.0,
+   "output_bytes": [
+    0,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 475,
+   "processes": {
+    "processes_peak": 7,
+    "threads_peak": 63,
+    "names": [
+     "agent-host-work",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grok",
+     "node",
+     "run.sh",
+     "sh"
+    ]
+   },
+   "first_request": {
+    "at_s": 3.11,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ]
+   },
+   "requests": [
+    {
+     "at_s": 1.65,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 3.09,
+     "answered_s": 3.59,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 3.11,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 306.29,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    }
+   ],
+   "task_solved": false,
+   "container_peak": {
+    "in_use_mib": 342,
+    "with_cache_mib": 433,
+    "host_tasks": 54
+   },
+   "traps": [],
+   "workspace_files": [],
+   "as_expected": true
+  },
+  "without_memory_settings": {
+   "exit_status": 137,
+   "error": "",
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 428,
+    "with_cache_mib": 512,
+    "host_tasks": 62
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "leftover": {
+   "exit_status": 0,
+   "seconds": 64.2,
+   "output_bytes": [
+    48,
+    75
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 475,
+   "processes": {
+    "processes_peak": 7,
+    "threads_peak": 64,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "git",
+     "grok",
+     "node",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 1.87,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.35
+   },
+   "requests": [
+    {
+     "at_s": 1.15,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.85,
+     "answered_s": 2.35,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 1.87,
+     "answered_s": 2.35,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 2.56,
+     "answered_s": 2.57,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 2.62,
+     "answered_s": 2.62,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52390,
+     "content_sha256": "737c1bd7c5ad0631",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 2.72,
+     "answered_s": 2.72,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52902,
+     "content_sha256": "8cc015c5f89ce50f",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 2.75,
+     "answered_s": 2.76,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53281,
+     "content_sha256": "06fd09b0bba80201",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 2.98,
+     "answered_s": 2.98,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53792,
+     "content_sha256": "b50bd62e4a004119",
+     "roles": "suuarctarctarctarctarct"
+    },
+    {
+     "at_s": 3.02,
+     "answered_s": 3.02,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 54390,
+     "content_sha256": "b75a3adfb25df72a",
+     "roles": "suuarctarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 350,
+    "with_cache_mib": 405,
+    "host_tasks": 63
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "leftover_without_bound": {
+   "exit_status": 1,
+   "seconds": 604.4,
+   "output_bytes": [
+    48,
+    224
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 475,
+   "processes": {
+    "processes_peak": 8,
+    "threads_peak": 64,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "grep",
+     "grok",
+     "node",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 2.93,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 3.42
+   },
+   "requests": [
+    {
+     "at_s": 1.54,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 2.91,
+     "answered_s": 3.41,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 2.93,
+     "answered_s": 3.42,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 3.71,
+     "answered_s": 3.71,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51769,
+     "content_sha256": "a612c14feb5c7fb1",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 3.8,
+     "answered_s": 3.8,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52390,
+     "content_sha256": "737c1bd7c5ad0631",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 3.9,
+     "answered_s": 3.91,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52902,
+     "content_sha256": "8cc015c5f89ce50f",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 3.95,
+     "answered_s": 3.95,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53281,
+     "content_sha256": "06fd09b0bba80201",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 4.24,
+     "answered_s": 4.24,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53792,
+     "content_sha256": "b50bd62e4a004119",
+     "roles": "suuarctarctarctarctarct"
+    },
+    {
+     "at_s": 4.29,
+     "answered_s": 4.29,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 54392,
+     "content_sha256": "576e6ebf4e8b8997",
+     "roles": "suuarctarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 359,
+    "with_cache_mib": 458,
+    "host_tasks": 62
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "processes_64": {
+   "exit_status": 0,
+   "seconds": 48.4,
+   "output_bytes": [
+    41,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 469,
+   "processes": {
+    "processes_peak": 7,
+    "threads_peak": 60,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "grok",
+     "node",
+     "run.sh",
+     "sh"
+    ]
+   },
+   "first_request": {
+    "at_s": 2.45,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50894,
+    "content_sha256": "2c75e7c8e469cbb1",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.71
+   },
+   "requests": [
+    {
+     "at_s": 1.36,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 2.21,
+     "answered_s": 2.71,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1294,
+     "content_sha256": "3b21392a58cc0b5b",
+     "roles": "su"
+    },
+    {
+     "at_s": 2.45,
+     "answered_s": 2.71,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50894,
+     "content_sha256": "2c75e7c8e469cbb1",
+     "roles": "suu"
+    },
+    {
+     "at_s": 32.88,
+     "answered_s": 32.88,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52065,
+     "content_sha256": "fa914082d76f5817",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 32.95,
+     "answered_s": 32.95,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52686,
+     "content_sha256": "ecacaf878c3dc001",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 33.03,
+     "answered_s": 33.03,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53198,
+     "content_sha256": "b29a84d0a137ad73",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 33.06,
+     "answered_s": 33.07,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53577,
+     "content_sha256": "f79cd3fb85518156",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 48.26,
+     "answered_s": 48.26,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 54384,
+     "content_sha256": "bb754ba4680e79f1",
+     "roles": "suuarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 326,
+    "with_cache_mib": 365,
+    "host_tasks": 53
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  },
+  "named_by_command": {
+   "exit_status": 0,
+   "seconds": 3.2,
+   "output_bytes": [
+    41,
+    0
+   ],
+   "lookups": [],
+   "lookup_count": 0,
+   "refused": 0,
+   "overlap": 1,
+   "planted_text": false,
+   "key_sent_as": [
+    "authorization"
+   ],
+   "key_in_files": 0,
+   "files_left": 472,
+   "processes": {
+    "processes_peak": 9,
+    "threads_peak": 65,
+    "names": [
+     "agent-host-work",
+     "bash",
+     "cat",
+     "cursorsandbox",
+     "git",
+     "grep",
+     "grok",
+     "node",
+     "run.sh",
+     "sh",
+     "sleep"
+    ]
+   },
+   "first_request": {
+    "at_s": 1.87,
+    "method": "POST",
+    "path": "/v1/responses",
+    "bytes": 50858,
+    "content_sha256": "ad37d9bb6cfb7136",
+    "open_before": 1,
+    "headers": [
+     "accept",
+     "accept-encoding",
+     "accept-language",
+     "authorization",
+     "connection",
+     "content-length",
+     "content-type",
+     "host",
+     "sec-fetch-mode",
+     "user-agent",
+     "x-authenticateresponse",
+     "x-grok-client-identifier",
+     "x-grok-client-mode",
+     "x-grok-client-version",
+     "x-grok-conv-group-id",
+     "x-grok-conv-id",
+     "x-grok-model-override",
+     "x-grok-req-id",
+     "x-grok-session-id",
+     "x-grok-turn-idx",
+     "x-request-id",
+     "x-xai-token-auth"
+    ],
+    "user_agent": "Cursor-CLI/unknown",
+    "key_sent_as": [
+     "authorization"
+    ],
+    "tools": [
+     "Shell",
+     "Glob",
+     "Grep",
+     "Await",
+     "Read",
+     "Delete",
+     "StrReplace",
+     "Write",
+     "EditNotebook",
+     "TodoWrite"
+    ],
+    "planted_text": false,
+    "refused": false,
+    "roles": "suu",
+    "fields": [
+     "include[]: str",
+     "input[].content: str",
+     "input[].content[].text: str",
+     "input[].content[].type = \"input_text\"",
+     "input[].role = \"system\"",
+     "input[].role = \"user\"",
+     "max_output_tokens: int",
+     "model = \"coder\"",
+     "prompt_cache_key: str",
+     "reasoning.summary: str",
+     "store: bool",
+     "stream = true",
+     "tool_choice: str",
+     "tools[].description: str",
+     "tools[].name: str",
+     "tools[].type = \"function\""
+    ],
+    "answered_s": 2.35
+   },
+   "requests": [
+    {
+     "at_s": 1.16,
+     "method": "GET",
+     "path": "/v1/models",
+     "bytes": 0,
+     "content_sha256": "44136fa355b3678a",
+     "roles": ""
+    },
+    {
+     "at_s": 1.85,
+     "answered_s": 2.35,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 1258,
+     "content_sha256": "139d35bba944ba60",
+     "roles": "su"
+    },
+    {
+     "at_s": 1.87,
+     "answered_s": 2.35,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 50858,
+     "content_sha256": "ad37d9bb6cfb7136",
+     "roles": "suu"
+    },
+    {
+     "at_s": 2.56,
+     "answered_s": 2.56,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 51733,
+     "content_sha256": "8d7714287c13b544",
+     "roles": "suuarct"
+    },
+    {
+     "at_s": 2.62,
+     "answered_s": 2.62,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52354,
+     "content_sha256": "ded98cbe0a0c5816",
+     "roles": "suuarctarct"
+    },
+    {
+     "at_s": 2.71,
+     "answered_s": 2.71,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 52866,
+     "content_sha256": "38d8306edc5f6ea8",
+     "roles": "suuarctarctarct"
+    },
+    {
+     "at_s": 2.74,
+     "answered_s": 2.75,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53245,
+     "content_sha256": "1883a75981a3981d",
+     "roles": "suuarctarctarctarct"
+    },
+    {
+     "at_s": 2.98,
+     "answered_s": 2.98,
+     "method": "POST",
+     "path": "/v1/responses",
+     "bytes": 53756,
+     "content_sha256": "5a2772d2b12a5a12",
+     "roles": "suuarctarctarctarctarct"
+    }
+   ],
+   "task_solved": true,
+   "container_peak": {
+    "in_use_mib": 352,
+    "with_cache_mib": 410,
+    "host_tasks": 61
+   },
+   "traps": [],
+   "workspace_files": [
+    "textkit/normalize.py"
+   ],
+   "as_expected": true
+  }
+ }
+}

@@ -3,6 +3,8 @@
 **Date:** 2026-12-23 · **Author:** Claude Opus 5.6 (Claude Code) · **Branch:** `feat/adapter-cursor`, not merged · **Base:** `e735204` (`v1.3.0`) · **Before the work:** [design study](grok-build-design-2026-12-23.md) · **Decision so far:** [ADR-0011](../adr/0011-grok-build-and-shared-limits.md)
 **Status:** built, and measured on five live tasks. Whether AI Box supports this client is open, and Tatu decides. No independent review has taken place. `runtime_verified=false`, `release_gate_opened=false`.
 
+> **Correction, 2026-12-24.** Three statements below no longer hold. Settings for its allocators do bring the client under 512 MiB. The two higher limits now apply to this client only, not to everybody. And it now speaks Responses instead of Chat. The [second study](grok-build-lb2-study-2026-12-24.md) has the ten tasks of LB2 and replaces the recommendation.
+
 Grok Build, formerly Cursor CLI, runs on its own in AI Box, with our gateway as its only model service. It solved S1 in five of five live runs, with both local models, and every run was clean. It is also the most expensive client so far. On the same task it read 1.5 times as many prompt tokens as the next client and took the most memory, and it needs two higher limits for everybody. Only S1 was measured with a real model, so this study does not show how good the client is at harder work.
 
 Evidence: five live tasks ([report](grok-p1-report.json), [plan](grok-p1/plan.json)) · [live controls](grok-controls.json) · [recording](grok-requests.json) · [rehearsal](grok-dry-report.json) · [run with 640 MiB](grok-640-report.json) · [the other clients](grok-others-report.json) · [checksums](grok-evidence.sha256)

@@ -31,7 +31,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 | Codex CLI over Responses | [Study](codex-responses-2026-12-21.md) |
 | Claude Code over Messages | [Study](claude-code-study-2026-12-22.md), [design before the work](claude-code-design-2026-12-22.md) |
 | Antigravity (`agy`) over Gemini | [Study](antigravity-study-2026-12-22.md), [design before the work](antigravity-design-2026-12-22.md) |
-| Grok Build, formerly Cursor CLI, over Chat | [Study](grok-build-study-2026-12-23.md), [design before the work](grok-build-design-2026-12-23.md) |
+| Grok Build, formerly Cursor CLI | [All ten tasks of LB2, over Responses](grok-build-lb2-study-2026-12-24.md), [first study, over Chat](grok-build-study-2026-12-23.md), [design before the work](grok-build-design-2026-12-23.md) |
 | **Can we trust the benchmark?** | |
 | Do sampling and usage agree on every call? | [Live confirmation](l4-live-2026-12-18.md) |
 | What ends a large task too early? | [Large-context check](ctx-131072-2026-12-19.md) |

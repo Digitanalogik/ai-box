@@ -1,0 +1,68 @@
+{
+ "harness": "grok-build",
+ "live": null,
+ "memory_limit_mib": 512,
+ "vm": {
+  "limits.cpu": "16",
+  "limits.memory": "24GiB"
+ },
+ "runs": [
+  {
+   "sessions": 1,
+   "scenario": "S1",
+   "matched": 1,
+   "errors": [],
+   "clean": 1,
+   "calls": 5,
+   "together": 1,
+   "vm_idle_mib": 744,
+   "vm_above_idle_mib": 440,
+   "clients_mib": 344,
+   "largest_client_mib": 344,
+   "pids_peak": 62,
+   "cpu_s": 7.7,
+   "client_time_s": {
+    "median": 17.6,
+    "max": 17.6
+   }
+  },
+  {
+   "sessions": 2,
+   "scenario": "S1",
+   "matched": 2,
+   "errors": [],
+   "clean": 2,
+   "calls": 10,
+   "together": 2,
+   "vm_idle_mib": 700,
+   "vm_above_idle_mib": 981,
+   "clients_mib": 714,
+   "largest_client_mib": 396,
+   "pids_peak": 62,
+   "cpu_s": 16.8,
+   "client_time_s": {
+    "median": 17.9,
+    "max": 18.0
+   }
+  },
+  {
+   "sessions": 5,
+   "scenario": "S1",
+   "matched": 5,
+   "errors": [],
+   "clean": 5,
+   "calls": 25,
+   "together": 5,
+   "vm_idle_mib": 669,
+   "vm_above_idle_mib": 2410,
+   "clients_mib": 1727,
+   "largest_client_mib": 378,
+   "pids_peak": 63,
+   "cpu_s": 46.3,
+   "client_time_s": {
+    "median": 18.7,
+    "max": 18.8
+   }
+  }
+ ]
+}

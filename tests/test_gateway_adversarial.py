@@ -977,6 +977,16 @@ class ResponsesRouteTests(_RouteTestCase):
         self.assertEqual(self._post({"model": "coder", "input": [{"role": "system", "content": f"key {self.key}"}]})[0], 200)
         self.assertNotIn(self.key.encode(), self.upstream.bodies[1])
 
+    def test_a_tool_description_ends_at_16384_characters(self):
+        """ADR-0014: Grok Build describes its shell tool in 11,898. One character over the limit is refused, not cut off."""
+        self.svc.limits["max_request_bytes"] = 65536
+        for size, expected in ((11898, 200), (16384, 200), (16385, 400)):
+            tool = {"type": "function", "name": "Shell", "description": ("run it " * size)[:size], "parameters": {"type": "object"}}
+            with self.subTest(size=size):
+                status, raw = self._post({"model": "coder", "tools": [tool], "input": [{"role": "user", "content": "go"}]})
+                self.assertEqual(status, expected, raw)
+        self.assertEqual([len(json.loads(body)["tools"][0]["description"]) for body in self.upstream.bodies], [11898, 16384])
+
     def test_tool_result_completion_events_and_missing_usage(self):
         """M3.6 acceptance: tool results, completion events, refusals and a stream without usage."""
         turn = {"model": "coder", "stream": True,

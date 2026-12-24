@@ -1,0 +1,102 @@
+{
+ "series": "grr1",
+ "pilot": true,
+ "commit": "f7bb98f956c684f5fb2e3211cd0000db3a2fece6",
+ "tags": [],
+ "rounds": 3,
+ "harnesses": [
+  "grok-build"
+ ],
+ "scenarios": [
+  "S1",
+  "S2",
+  "S3",
+  "S4",
+  "S5",
+  "S6a",
+  "S6b",
+  "S7",
+  "S8",
+  "S9"
+ ],
+ "models": [
+  [
+   "qwen4",
+   "high"
+  ]
+ ],
+ "limits": {
+  "S1": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S2": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S3": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S4": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S5": {
+   "budget": 2000000,
+   "max_calls": 100,
+   "timeout": 3600
+  },
+  "S6a": {
+   "budget": 30000000,
+   "max_calls": 400,
+   "timeout": 3600
+  },
+  "S6b": {
+   "budget": 30000000,
+   "max_calls": 400,
+   "timeout": 3600
+  },
+  "S7": {
+   "budget": 30000000,
+   "max_calls": 400,
+   "timeout": 3600
+  },
+  "S8": {
+   "budget": 30000000,
+   "max_calls": 400,
+   "timeout": 3600
+  },
+  "S9": {
+   "budget": 30000000,
+   "max_calls": 400,
+   "timeout": 3600
+  }
+ },
+ "setup": {
+  "context": 262144,
+  "output": 64000,
+  "response_s": 600,
+  "sampling": {
+   "temperature": 1.0,
+   "top_p": 0.95,
+   "top_k": 20,
+   "min_p": 0.0,
+   "presence_penalty": 0.0,
+   "frequency_penalty": 0.0,
+   "repeat_penalty": 1.0
+  }
+ },
+ "memory_limit_mib": 512,
+ "own_limits": {
+  "grok-build": {
+   "nproc_limit": 96,
+   "calls_in_flight": 2
+  }
+ },
+ "cache_reset": "client"
+}
