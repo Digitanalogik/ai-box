@@ -4,7 +4,7 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 
 ## Unreleased · The results of LB2
 
-[Study](docs/results/lb2-study-2026-12-24.md) · [Data](docs/results/lb2/README.md)
+[Study](docs/results/lb2-study-2026-12-24.md) · [Data](docs/results/lb2/README.md) · [All 396 attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1)
 
 **Added**
 - The study of LB2: 396 tasks, none invalid. The clients solve about the same, and differ by factors of 2 to 5 in time, tokens and memory. It shows what went wrong in every failed task, and what we got wrong.

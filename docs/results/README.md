@@ -6,9 +6,9 @@ For the short version, read [what we have learned](../LESSONS.md).
 
 ## If you read only three
 
-1. [Claude Code in AI Box](claude-code-study-2026-12-22.md). The newest and most complete one: results, failure controls, post-mortem and how to repeat it.
+1. [Claude Code in AI Box](claude-code-study-2026-12-22.md). The most complete one about a single client: results, failure controls, post-mortem and how to repeat it.
 2. [Supervised live round](live-round-2026-12-18.md). What the box costs per call, what the sensor sees and what it misses, and what happens when something fails.
-3. [LB1](https://git.viest.in/lb1-v1/) with its [data](https://github.com/Digitanalogik/ai-box-results). The published comparison of eight clients.
+3. [LB2](lb2-study-2026-12-24.md). All clients on the same ten tasks: which one for what, every failure, and what we got wrong. Its predecessor [LB1](https://git.viest.in/lb1-v1/) compared eight clients on small tasks.
 
 ## By question
 
@@ -42,7 +42,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 
 ## Files next to the studies
 
-- `lb2/` holds the figures of LB2 as CSV. The attempts themselves are not in this repository yet, only their [checksums](lb2/raw-files.txt).
+- `lb2/` holds the figures of LB2 as CSV. The attempts themselves are in [ai-box-results](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1), like those of LB1. Here are only their [checksums](lb2/raw-files.txt).
 - `*-report.json` is the recomputed report of a series. The folder with the same prefix holds one file for each attempt: `agy-` Antigravity, `cc-` Claude Code, `cdx-` Codex, `lb-` the pilots before LB1.
 - In these files `failed` can also mean a task that ran out of time or a result on hold ([M3.30](../ROADMAP.md#open-work)). `independent_tests_passed` says whether the tests passed.
 - `*.sha256` lists checksums, and `make check` compares them all. By hand, use `sha256sum -c FILE` in this folder. If the paths in the file start with `docs/results/`, use it in the root of the repository instead.

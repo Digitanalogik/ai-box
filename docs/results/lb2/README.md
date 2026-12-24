@@ -13,7 +13,7 @@ Figures of the [study](../lb2-study-2026-12-24.md) as tables. Twelve subjects (e
 | `calls.csv` | one call to the model, in order | 6,245 |
 | `memory.csv` | one second of one attempt: memory in use | 33,843 |
 
-`run_id` connects the files. `tools/bench_chance.py` repeats the shuffle tests of the study from `attempts.csv`. `calls.csv` and `memory.csv` are larger and not in this folder. `python3 -B tools/bench_export.py OUT out/bench/lb2 out/bench/lb2m` writes all six from the stored attempts, whose checksums are in [raw-files.txt](raw-files.txt).
+`run_id` connects the files. `tools/bench_chance.py` repeats the shuffle tests of the study from `attempts.csv`. `calls.csv` and `memory.csv` are larger and only in [ai-box-results](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1), together with the stored attempts. `python3 -B tools/bench_export.py OUT out/bench/lb2 out/bench/lb2m` writes all six from these attempts, whose checksums are in [raw-files.txt](raw-files.txt).
 
 ## Read this before you compare
 
@@ -86,7 +86,7 @@ S1 to S5 are easy, S6a to S9 hard.
 | `gpu_wh`, `gpu_mean_w` | Energy and mean power of the graphics card |
 | `lines_changed` | Lines added and removed |
 
-**`clients.csv`** has the sums of these columns over all attempts of a client, failed ones included. `solved_easy` counts S1 to S5, `solved_hard` S6a to S9, and `…_per_solved` divides by the solved tasks. `memory_mib_median` and `memory_mib_max` leave S9 out, `threads_peak_max` does not. `api` is the protocol.
+**`clients.csv`** has the sums of these columns over all attempts of a client, failed ones included. `solved_easy` counts S1 to S5, `solved_hard` S6a to S9, and `…_per_solved` divides the rounded sum by the solved tasks. `memory_mib_median` and `memory_mib_max` leave S9 out, `threads_peak_max` does not. `api` is the protocol.
 
 **`calls.csv`** has `prompt_tokens`, `cached_tokens`, `output_tokens`, `reasoning_tokens`, `ttft_ms`, `elapsed_ms`, the number of `messages`, and why the reply ended (`finish`).
 
