@@ -16,7 +16,6 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 | Question | Recommendation |
 |---|---|
 | Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings, and a person signs off. Two rounds, then stop. |
-| Who reviews the study of LB2 (M3.22)? Every model in the team shares its vendor with one of the subjects. | Astra, who took no part in LB2: recompute the figures and attack the conclusions. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
 | Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
@@ -48,7 +47,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | M3.27 | Next | Make a hold explainable | The result stores a digest of the command that raised `AS-050`, so a repeat can be compared. | S | M3.22 |
 | M3.28 | Next | English live runbook | An operator can go from a clean host to the first live task with one English page. `testing.md` holds only the test tiers. | S | Docs |
 | M3.8 | Next | Independent attack on the newest parts of the gateway: the Messages route, and the secret scan over whole conversations on all three routes | A model that did not write the code, or a person, has tried to get a planted secret, a platform key and a call after a stop past it. Each success is a failing test first, then a fix. Tatu signs off. | M | M3.22 |
-| M3.33 | Later | Keep what the agent wrote | Each attempt of a series stores the agent's change with its checksum, and the study reads a sample. Before the next series. | S | M3.22 |
+| M3.33 | Later | Keep what the agent wrote | Each attempt of a series stores the agent's change with its checksum and the client's own exit code, and the study reads a sample. Before the next series. | S | M3.22 |
 | M3.29 | Later | Find a secret that is split into three or more pieces | The random splits of the [study](results/claude-code-study-2026-12-22.md#124-known-problems) are all found, without new false alarms. | M | M3.8 |
 | P2.4 | Later | Scan what the model answers | A secret in a reply is blocked or reported, on all three routes. | M | I6 |
 | C3 | Later | Keep the provider key away from other programs of the operator | The client that holds the key has its own user and no Incus rights. | M | I1 |

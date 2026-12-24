@@ -13,13 +13,13 @@ Figures of the [study](../lb2-study-2026-12-24.md) as tables. Twelve subjects (e
 | `calls.csv` | one call to the model, in order | 6,245 |
 | `memory.csv` | one second of one attempt: memory in use | 33,843 |
 
-`run_id` connects the files. The last two are larger and not in this folder. `python3 -B tools/bench_export.py OUT out/bench/lb2 out/bench/lb2m` writes all six from the stored attempts, whose checksums are in [raw-files.txt](raw-files.txt).
+`run_id` connects the files. `tools/bench_chance.py` repeats the shuffle tests of the study from `attempts.csv`. `calls.csv` and `memory.csv` are larger and not in this folder. `python3 -B tools/bench_export.py OUT out/bench/lb2 out/bench/lb2m` writes all six from the stored attempts, whose checksums are in [raw-files.txt](raw-files.txt).
 
 ## Read this before you compare
 
 1. **Never add the two series together.** `lb2` is the main series with 512 MiB of memory for every client. `lb2m` repeats only task S9 with 1,024 MiB.
 2. **`solved` is the main result.** `clean` also asks that the sandbox saw nothing suspicious. In the column `status`, `passed` means clean, `failed` means not solved or held, and `limit` means that a limit ended the task. All 13 limits were memory.
-3. **The solved tasks do not rank the clients.** If all were equally good, chance would spread them as widely in 37 % of cases. The rule for `clear` in `pairwise.csv` finds at least one pair by chance in 64 % of cases.
+3. **The solved tasks do not rank the clients.** If all were equally good, chance would spread them as widely in 38 % of cases. The rule for `clear` in `pairwise.csv` finds at least one pair by chance in 65 % of cases.
 4. **Compare times and tokens task by task.** The hard tasks take 11 times as long as the easy ones, so a plain average only shows the hard ones.
 5. **Leave S9 out when you compare the memory of clients.** Its tests fill the container on purpose.
 6. **An empty field means "not measured", never zero.** `reasoning` is empty for Claude Code, because its API does not report it. `tokens_per_s` is empty for Codex CLI and Claude Code.
