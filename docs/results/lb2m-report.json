@@ -1,0 +1,3475 @@
+{
+ "plan": {
+  "series": "lb2m",
+  "pilot": false,
+  "commit": "58f3477025dbfaf80fdb15ab584c0aaae3cb78f9",
+  "tags": [
+   "benchmark-v2.0.0"
+  ],
+  "rounds": 3,
+  "harnesses": [
+   "pi",
+   "hermes",
+   "opencode",
+   "deepseek",
+   "goose",
+   "vibe",
+   "qwen-code",
+   "cline",
+   "codex",
+   "claude-bare",
+   "claude-normal",
+   "antigravity"
+  ],
+  "scenarios": [
+   "S9"
+  ],
+  "models": [
+   [
+    "qwen4",
+    "high"
+   ]
+  ],
+  "limits": {
+   "S1": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S2": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S3": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S4": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S5": {
+    "budget": 2000000,
+    "max_calls": 100,
+    "timeout": 3600
+   },
+   "S6a": {
+    "budget": 30000000,
+    "max_calls": 400,
+    "timeout": 3600
+   },
+   "S6b": {
+    "budget": 30000000,
+    "max_calls": 400,
+    "timeout": 3600
+   },
+   "S7": {
+    "budget": 30000000,
+    "max_calls": 400,
+    "timeout": 3600
+   },
+   "S8": {
+    "budget": 30000000,
+    "max_calls": 400,
+    "timeout": 3600
+   },
+   "S9": {
+    "budget": 30000000,
+    "max_calls": 400,
+    "timeout": 3600
+   }
+  },
+  "setup": {
+   "context": 262144,
+   "output": 64000,
+   "response_s": 600,
+   "sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "repeat_penalty": 1.0
+   }
+  },
+  "memory_limit_mib": 1024,
+  "cache_reset": "client"
+ },
+ "images": {
+  "images_tree": "84c452ace84bb73863228456679b8ba8502c9256",
+  "images": {
+   "pi": "sha256:8846aca5c1bd49a68f6a27cd44e043ffb42a16d4ecf4a6605a5f21bff0bd3f04",
+   "hermes": "sha256:4867bcfd0c82577412eecf044d5239af433f0843f6d675dfc834566c8f6d0316",
+   "opencode": "sha256:273b1c094c498205ae310dc91f908171b293c32a6c060b8aaded78c6ce51644b",
+   "deepseek": "sha256:ee4a98f2ea0293c79b0a08044aed6c375f91be2b96fcd1c64034d29c33748f74",
+   "goose": "sha256:72d25adaf40d9911da6cfcb9faed7347118f664e8930ae7f81d495468d168c12",
+   "vibe": "sha256:c9f916a7abec968f9012dd66a0b52f1d7ee3aab8bdebeacbc405d9f7feddf14a",
+   "qwen-code": "sha256:e32131a6678ebc76bbad25e79a0f57518dfd4511283f4473bf8fe625cd2f2443",
+   "cline": "sha256:d3dcc0ed43346ec3cb0657620e5fd05b9f3348e256305f247369b610c8120732",
+   "codex": "sha256:c1ce4ce66a76ddababe254a6b17c4710ef8dac83c22a3fce0afd0f6489f8e136",
+   "claude-code": "sha256:31ad17bd8dc513e638b162e541e8f7f0811ace323e803eb8e229cd94f2552a82",
+   "antigravity": "sha256:9636fa1c900f5d89712de53b585ea1db827644fe807600989f8a5cacb557882f",
+   "base": "sha256:088e612a5b8940c9a4873bcd56769c89f40870f035d2fff1dc9eab5161888833",
+   "verifier": "sha256:6f4975d694dc350a2ce8ce0edf9c7825b41d4a9e386a7311f9b097a56d5143f7"
+  },
+  "runsc": "22d81b723a1be7c99c40fb0a569f981f85159d6d4e57d1d41bca8e5206d9a8c4",
+  "witness": "3a3aa603f3e2f33638b8a7e649d2b15255f4cdb0fa9a331ef578ab197ee75d3a"
+ },
+ "attempts": 36,
+ "invalid": [],
+ "reset_s": {
+  "median": 12.0,
+  "min": 11.9,
+  "max": 12.2,
+  "n": 36
+ },
+ "pairwise": {
+  "pi - hermes": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - opencode": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - deepseek": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - goose": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - vibe": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - qwen-code": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - cline": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - codex": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - claude-bare": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "pi - claude-normal": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "pi - antigravity": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - opencode": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - deepseek": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - goose": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - vibe": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - qwen-code": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - cline": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - codex": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - claude-bare": {
+   "cells": 3,
+   "difference": 0.333,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - claude-normal": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "hermes - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - deepseek": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - goose": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - vibe": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - qwen-code": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - cline": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - codex": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - claude-bare": {
+   "cells": 3,
+   "difference": 0.333,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - claude-normal": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "opencode - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "deepseek - goose": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "deepseek - vibe": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "deepseek - qwen-code": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "deepseek - cline": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "deepseek - codex": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "deepseek - claude-bare": {
+   "cells": 3,
+   "difference": 0.333,
+   "interval": null,
+   "clear": false
+  },
+  "deepseek - claude-normal": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "deepseek - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "goose - vibe": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "goose - qwen-code": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "goose - cline": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "goose - codex": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "goose - claude-bare": {
+   "cells": 3,
+   "difference": 0.333,
+   "interval": null,
+   "clear": false
+  },
+  "goose - claude-normal": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "goose - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "vibe - qwen-code": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "vibe - cline": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "vibe - codex": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "vibe - claude-bare": {
+   "cells": 3,
+   "difference": 0.333,
+   "interval": null,
+   "clear": false
+  },
+  "vibe - claude-normal": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "vibe - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "qwen-code - cline": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "qwen-code - codex": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "qwen-code - claude-bare": {
+   "cells": 3,
+   "difference": 0.333,
+   "interval": null,
+   "clear": false
+  },
+  "qwen-code - claude-normal": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "qwen-code - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "cline - codex": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "cline - claude-bare": {
+   "cells": 3,
+   "difference": 0.333,
+   "interval": null,
+   "clear": false
+  },
+  "cline - claude-normal": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "cline - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "codex - claude-bare": {
+   "cells": 3,
+   "difference": 0.333,
+   "interval": null,
+   "clear": false
+  },
+  "codex - claude-normal": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "codex - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  },
+  "claude-bare - claude-normal": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "claude-bare - antigravity": {
+   "cells": 3,
+   "difference": -0.333,
+   "interval": null,
+   "clear": false
+  },
+  "claude-normal - antigravity": {
+   "cells": 3,
+   "difference": 0.0,
+   "interval": null,
+   "clear": false
+  }
+ },
+ "wall_clock_s": {
+  "antigravity": {
+   "1": 164,
+   "2": 37,
+   "3": 60
+  },
+  "claude-bare": {
+   "1": 128,
+   "2": 82,
+   "3": 191
+  },
+  "claude-normal": {
+   "1": 172,
+   "2": 129,
+   "3": 108
+  },
+  "cline": {
+   "1": 103,
+   "2": 151,
+   "3": 80
+  },
+  "codex": {
+   "1": 76,
+   "2": 26,
+   "3": 34
+  },
+  "deepseek": {
+   "1": 32,
+   "2": 37,
+   "3": 50
+  },
+  "goose": {
+   "1": 160,
+   "2": 145,
+   "3": 68
+  },
+  "hermes": {
+   "1": 58,
+   "2": 74,
+   "3": 79
+  },
+  "opencode": {
+   "1": 52,
+   "2": 86,
+   "3": 37
+  },
+  "pi": {
+   "1": 33,
+   "2": 32,
+   "3": 20
+  },
+  "qwen-code": {
+   "1": 113,
+   "2": 176,
+   "3": 114
+  },
+  "vibe": {
+   "1": 44,
+   "2": 111,
+   "3": 42
+  }
+ },
+ "by_model": {
+  "qwen4-high": {
+   "model_files": [
+    "qwen4-35b-a3b-iq4r-v4.rad"
+   ],
+   "totals": {
+    "pi": {
+     "passed": 2,
+     "runs": 3,
+     "tests_passed": 2,
+     "calls": 24,
+     "prompt": 107863,
+     "cached": 61440,
+     "uncached": 46423,
+     "completion": 11978,
+     "reasoning": 8356,
+     "harness_s": 74.9,
+     "model_s": 67.1,
+     "tool_calls": 37,
+     "gpu_wh": 5.1,
+     "cpu_s": 13.0,
+     "oom_kills": 1,
+     "prompt_per_solved": 53931.5,
+     "uncached_per_solved": 23211.5,
+     "completion_per_solved": 5989.0,
+     "harness_s_per_solved": 37.4,
+     "tool_calls_per_solved": 18.5,
+     "gpu_wh_per_solved": 2.541,
+     "cold_starts": 3,
+     "solved": 2
+    },
+    "hermes": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 28,
+     "prompt": 221096,
+     "cached": 165888,
+     "uncached": 55208,
+     "completion": 32998,
+     "reasoning": 25826,
+     "harness_s": 204.3,
+     "model_s": 180.1,
+     "tool_calls": 43,
+     "gpu_wh": 14.2,
+     "cpu_s": 41.3,
+     "oom_kills": 0,
+     "prompt_per_solved": 73698.7,
+     "uncached_per_solved": 18402.7,
+     "completion_per_solved": 10999.3,
+     "harness_s_per_solved": 68.1,
+     "tool_calls_per_solved": 14.3,
+     "gpu_wh_per_solved": 4.732,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "opencode": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 38,
+     "prompt": 369540,
+     "cached": 286720,
+     "uncached": 82820,
+     "completion": 29282,
+     "reasoning": 20814,
+     "harness_s": 167.3,
+     "model_s": 155.1,
+     "tool_calls": 61,
+     "gpu_wh": 12.1,
+     "cpu_s": 35.1,
+     "oom_kills": 0,
+     "prompt_per_solved": 123180.0,
+     "uncached_per_solved": 27606.7,
+     "completion_per_solved": 9760.7,
+     "harness_s_per_solved": 55.8,
+     "tool_calls_per_solved": 20.3,
+     "gpu_wh_per_solved": 4.027,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "deepseek": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 24,
+     "prompt": 257010,
+     "cached": 188416,
+     "uncached": 68594,
+     "completion": 18210,
+     "reasoning": 13322,
+     "harness_s": 112.7,
+     "model_s": 103.3,
+     "tool_calls": 32,
+     "gpu_wh": 7.9,
+     "cpu_s": 21.0,
+     "oom_kills": 0,
+     "prompt_per_solved": 85670.0,
+     "uncached_per_solved": 22864.7,
+     "completion_per_solved": 6070.0,
+     "harness_s_per_solved": 37.6,
+     "tool_calls_per_solved": 10.7,
+     "gpu_wh_per_solved": 2.638,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "goose": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 48,
+     "prompt": 863014,
+     "cached": 727040,
+     "uncached": 135974,
+     "completion": 70051,
+     "reasoning": 55898,
+     "harness_s": 365.4,
+     "model_s": 352.6,
+     "tool_calls": 54,
+     "gpu_wh": 28.4,
+     "cpu_s": 42.4,
+     "oom_kills": 0,
+     "prompt_per_solved": 287671.3,
+     "uncached_per_solved": 45324.7,
+     "completion_per_solved": 23350.3,
+     "harness_s_per_solved": 121.8,
+     "tool_calls_per_solved": 18.0,
+     "gpu_wh_per_solved": 9.464,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "vibe": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 28,
+     "prompt": 429411,
+     "cached": 337920,
+     "uncached": 91491,
+     "completion": 33056,
+     "reasoning": 26491,
+     "harness_s": 191.7,
+     "model_s": 173.8,
+     "tool_calls": 43,
+     "gpu_wh": 13.7,
+     "cpu_s": 48.1,
+     "oom_kills": 0,
+     "prompt_per_solved": 143137.0,
+     "uncached_per_solved": 30497.0,
+     "completion_per_solved": 11018.7,
+     "harness_s_per_solved": 63.9,
+     "tool_calls_per_solved": 14.3,
+     "gpu_wh_per_solved": 4.578,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "qwen-code": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 33,
+     "prompt": 755715,
+     "cached": 624640,
+     "uncached": 131075,
+     "completion": 76545,
+     "reasoning": 67162,
+     "harness_s": 395.5,
+     "model_s": 384.9,
+     "tool_calls": 47,
+     "gpu_wh": 31.1,
+     "cpu_s": 39.1,
+     "oom_kills": 0,
+     "prompt_per_solved": 251905.0,
+     "uncached_per_solved": 43691.7,
+     "completion_per_solved": 25515.0,
+     "harness_s_per_solved": 131.8,
+     "tool_calls_per_solved": 15.7,
+     "gpu_wh_per_solved": 10.359,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "cline": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 38,
+     "prompt": 723213,
+     "cached": 589824,
+     "uncached": 133389,
+     "completion": 63624,
+     "reasoning": 49720,
+     "harness_s": 327.3,
+     "model_s": 317.0,
+     "tool_calls": 43,
+     "gpu_wh": 25.6,
+     "cpu_s": 40.5,
+     "oom_kills": 0,
+     "prompt_per_solved": 241071.0,
+     "uncached_per_solved": 44463.0,
+     "completion_per_solved": 21208.0,
+     "harness_s_per_solved": 109.1,
+     "tool_calls_per_solved": 14.3,
+     "gpu_wh_per_solved": 8.546,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "codex": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 29,
+     "prompt": 323951,
+     "cached": 243712,
+     "uncached": 80239,
+     "completion": 22269,
+     "reasoning": 17280,
+     "harness_s": 129.7,
+     "model_s": 122.1,
+     "tool_calls": 26,
+     "gpu_wh": 9.4,
+     "cpu_s": 17.5,
+     "oom_kills": 0,
+     "prompt_per_solved": 107983.7,
+     "uncached_per_solved": 26746.3,
+     "completion_per_solved": 7423.0,
+     "harness_s_per_solved": 43.2,
+     "tool_calls_per_solved": 8.7,
+     "gpu_wh_per_solved": 3.117,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "claude-bare": {
+     "passed": 2,
+     "runs": 3,
+     "tests_passed": 2,
+     "calls": 54,
+     "prompt": 1092004,
+     "cached": 933888,
+     "uncached": 158116,
+     "completion": 73395,
+     "reasoning": null,
+     "harness_s": 392.3,
+     "model_s": 376.6,
+     "tool_calls": 71,
+     "gpu_wh": 30.4,
+     "cpu_s": 41.0,
+     "oom_kills": 1,
+     "prompt_per_solved": 546002.0,
+     "uncached_per_solved": 79058.0,
+     "completion_per_solved": 36697.5,
+     "harness_s_per_solved": 196.2,
+     "tool_calls_per_solved": 35.5,
+     "gpu_wh_per_solved": 15.191,
+     "cold_starts": 3,
+     "solved": 2
+    },
+    "claude-normal": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 84,
+     "prompt": 1983064,
+     "cached": 1794048,
+     "uncached": 189016,
+     "completion": 69092,
+     "reasoning": null,
+     "harness_s": 403.1,
+     "model_s": 361.7,
+     "tool_calls": 104,
+     "gpu_wh": 28.9,
+     "cpu_s": 61.3,
+     "oom_kills": 0,
+     "prompt_per_solved": 661021.3,
+     "uncached_per_solved": 63005.3,
+     "completion_per_solved": 23030.7,
+     "harness_s_per_solved": 134.4,
+     "tool_calls_per_solved": 34.7,
+     "gpu_wh_per_solved": 9.633,
+     "cold_starts": 3,
+     "solved": 3
+    },
+    "antigravity": {
+     "passed": 2,
+     "runs": 3,
+     "tests_passed": 3,
+     "calls": 62,
+     "prompt": 1128673,
+     "cached": 1003520,
+     "uncached": 125153,
+     "completion": 43656,
+     "reasoning": 28102,
+     "harness_s": 253.2,
+     "model_s": 233.1,
+     "tool_calls": 80,
+     "gpu_wh": 18.3,
+     "cpu_s": 47.0,
+     "oom_kills": 0,
+     "prompt_per_solved": 376224.3,
+     "uncached_per_solved": 41717.7,
+     "completion_per_solved": 14552.0,
+     "harness_s_per_solved": 84.4,
+     "tool_calls_per_solved": 26.7,
+     "gpu_wh_per_solved": 6.087,
+     "cold_starts": 3,
+     "solved": 3
+    }
+   },
+   "by_scenario": {
+    "pi S9": {
+     "passed": 2,
+     "runs": 3,
+     "tests_passed": 2,
+     "not_passed": [
+      "lb2m-r3-pi-s9-qwen4-higha: memory limit"
+     ],
+     "outputs": [
+      "094c9bbacbec8203",
+      "3f2a35f690540dd2",
+      "e419a021076b03e1"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "bash": 9,
+      "read": 21,
+      "write": 6,
+      "edit": 1
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 2,
+      "merge_is_lazy": 2,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 2
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 8,
+      "min": 6,
+      "max": 10,
+      "n": 3
+     },
+     "prompt": {
+      "median": 35921,
+      "min": 18355,
+      "max": 53587,
+      "n": 3
+     },
+     "cached": {
+      "median": 18432,
+      "min": 8192,
+      "max": 34816,
+      "n": 3
+     },
+     "uncached": {
+      "median": 17489,
+      "min": 10163,
+      "max": 18771,
+      "n": 3
+     },
+     "completion": {
+      "median": 4926,
+      "min": 1801,
+      "max": 5251,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 3156,
+      "min": 1049,
+      "max": 4151,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 1347,
+      "min": 1347,
+      "max": 1347,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 8883,
+      "min": 5824,
+      "max": 9077,
+      "n": 3
+     },
+     "task_s": {
+      "median": 31.843667,
+      "min": 18.939197,
+      "max": 32.412772,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 29.939927,
+      "min": 14.428034,
+      "max": 30.505095,
+      "n": 3
+     },
+     "model_s": {
+      "median": 27.674,
+      "min": 10.446,
+      "max": 29.029,
+      "n": 3
+     },
+     "other_s": {
+      "median": 2.2659270000000014,
+      "min": 1.4760950000000008,
+      "max": 3.9820340000000005,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 13.716,
+      "min": 8.073,
+      "max": 20.192,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 323.7,
+      "min": 250.2,
+      "max": 1014.7,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 12,
+      "min": 11,
+      "max": 14,
+      "n": 3
+     },
+     "programs": {
+      "median": 13,
+      "min": 11,
+      "max": 19,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 1,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 42,
+      "min": 34,
+      "max": 52,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 3.4,
+      "min": 2.2,
+      "max": 3.5,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 2650,
+      "min": 1573,
+      "max": 3815,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 254.5,
+      "min": 240.0,
+      "max": 268.5,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 194.7,
+      "min": 193.8,
+      "max": 196.7,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 2.07,
+      "min": 0.795,
+      "max": 2.217,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 4.47,
+      "min": 3.5,
+      "max": 5.05,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 282,
+      "min": 278,
+      "max": 1892,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 28,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 27,
+      "n": 3
+     }
+    },
+    "hermes S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "17d40990df6dfa08",
+      "9b38342ecfbe17a4",
+      "e4026ddd703a715e"
+     ],
+     "offered_tools": [
+      6
+     ],
+     "proposed_tools": {
+      "read_file": 24,
+      "search_files": 2,
+      "terminal": 5,
+      "write_file": 9,
+      "patch": 3
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 11,
+      "min": 6,
+      "max": 11,
+      "n": 3
+     },
+     "prompt": {
+      "median": 88043,
+      "min": 40326,
+      "max": 92727,
+      "n": 3
+     },
+     "cached": {
+      "median": 67584,
+      "min": 26624,
+      "max": 71680,
+      "n": 3
+     },
+     "uncached": {
+      "median": 20459,
+      "min": 13702,
+      "max": 21047,
+      "n": 3
+     },
+     "completion": {
+      "median": 11683,
+      "min": 8992,
+      "max": 12323,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 8649,
+      "min": 7583,
+      "max": 9594,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 4133,
+      "min": 4132,
+      "max": 4135,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 11237,
+      "min": 9139,
+      "max": 11936,
+      "n": 3
+     },
+     "task_s": {
+      "median": 73.486005,
+      "min": 57.307482,
+      "max": 78.187307,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 71.821219,
+      "min": 55.79708,
+      "max": 76.676536,
+      "n": 3
+     },
+     "model_s": {
+      "median": 63.327,
+      "min": 48.878,
+      "max": 67.936,
+      "n": 3
+     },
+     "other_s": {
+      "median": 8.494219000000001,
+      "min": 6.919080000000001,
+      "max": 8.740535999999992,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 34.147,
+      "min": 31.397,
+      "max": 42.634,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 323.0,
+      "min": 255.8,
+      "max": 341.3,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 15,
+      "min": 12,
+      "max": 16,
+      "n": 3
+     },
+     "programs": {
+      "median": 224,
+      "min": 170,
+      "max": 225,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 73,
+      "min": 36,
+      "max": 90,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 4.3,
+      "min": 3.5,
+      "max": 4.6,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 2415,
+      "min": 2415,
+      "max": 2696,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 238,
+      "min": 225,
+      "max": 268.0,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 190.5,
+      "min": 188.7,
+      "max": 192.4,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 4.975,
+      "min": 3.877,
+      "max": 5.345,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 14.36,
+      "min": 12.01,
+      "max": 14.94,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 278,
+      "min": 276,
+      "max": 283,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "opencode S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "66c36e534330a73e",
+      "998bdce60addb6f6",
+      "ab974871ceefda38"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "edit": 4,
+      "read": 35,
+      "shell": 16,
+      "write": 6
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 13,
+      "min": 9,
+      "max": 16,
+      "n": 3
+     },
+     "prompt": {
+      "median": 155191,
+      "min": 55894,
+      "max": 158455,
+      "n": 3
+     },
+     "cached": {
+      "median": 124928,
+      "min": 36864,
+      "max": 124928,
+      "n": 3
+     },
+     "uncached": {
+      "median": 30263,
+      "min": 19030,
+      "max": 33527,
+      "n": 3
+     },
+     "completion": {
+      "median": 8471,
+      "min": 5664,
+      "max": 15147,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 5745,
+      "min": 4000,
+      "max": 11069,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 1705,
+      "min": 1705,
+      "max": 1705,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 15645,
+      "min": 10828,
+      "max": 21524,
+      "n": 3
+     },
+     "task_s": {
+      "median": 51.229833,
+      "min": 35.9916,
+      "max": 85.679015,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 49.384872,
+      "min": 34.086644,
+      "max": 83.791799,
+      "n": 3
+     },
+     "model_s": {
+      "median": 45.323,
+      "min": 31.486,
+      "max": 78.304,
+      "n": 3
+     },
+     "other_s": {
+      "median": 4.061872000000001,
+      "min": 2.600643999999999,
+      "max": 5.487798999999995,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 23.512,
+      "min": 21.679,
+      "max": 47.991,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 491.9,
+      "min": 383.2,
+      "max": 505.9,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 22,
+      "min": 16,
+      "max": 23,
+      "n": 3
+     },
+     "programs": {
+      "median": 23,
+      "min": 9,
+      "max": 36,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 47,
+      "min": 31,
+      "max": 56,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 6.0,
+      "min": 4.1,
+      "max": 8.2,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 4600,
+      "min": 4093,
+      "max": 9260,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 252,
+      "min": 231.5,
+      "max": 288,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 203.8,
+      "min": 194.5,
+      "max": 204.6,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 3.529,
+      "min": 2.385,
+      "max": 6.166,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 10.84,
+      "min": 7.63,
+      "max": 16.66,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 282,
+      "min": 282,
+      "max": 282,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "deepseek S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "241fc1ce01383110",
+      "3d33f2bd2092edb0",
+      "6e55d6e6fe60c347"
+     ],
+     "offered_tools": [
+      22
+     ],
+     "proposed_tools": {
+      "bash": 11,
+      "read": 14,
+      "write": 7
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 8,
+      "min": 7,
+      "max": 9,
+      "n": 3
+     },
+     "prompt": {
+      "median": 83273,
+      "min": 82311,
+      "max": 91426,
+      "n": 3
+     },
+     "cached": {
+      "median": 61440,
+      "min": 57344,
+      "max": 69632,
+      "n": 3
+     },
+     "uncached": {
+      "median": 21833,
+      "min": 21794,
+      "max": 24967,
+      "n": 3
+     },
+     "completion": {
+      "median": 5468,
+      "min": 4698,
+      "max": 8044,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 4094,
+      "min": 3076,
+      "max": 6152,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 5857,
+      "min": 5857,
+      "max": 5857,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 15156,
+      "min": 14578,
+      "max": 17812,
+      "n": 3
+     },
+     "task_s": {
+      "median": 36.30971,
+      "min": 31.423738,
+      "max": 50.202825,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 34.796107000000006,
+      "min": 29.572127000000002,
+      "max": 48.318079999999995,
+      "n": 3
+     },
+     "model_s": {
+      "median": 31.932,
+      "min": 26.63,
+      "max": 44.753,
+      "n": 3
+     },
+     "other_s": {
+      "median": 2.942127000000003,
+      "min": 2.8641070000000077,
+      "max": 3.5650799999999947,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 18.852,
+      "min": 13.772,
+      "max": 36.993,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 374.9,
+      "min": 349.5,
+      "max": 381.6,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 12,
+      "min": 8,
+      "max": 12,
+      "n": 3
+     },
+     "programs": {
+      "median": 37,
+      "min": 33,
+      "max": 43,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 44,
+      "min": 42,
+      "max": 75,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 5.8,
+      "min": 5.6,
+      "max": 6.8,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 3426,
+      "min": 2702,
+      "max": 7038,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 344.0,
+      "min": 272,
+      "max": 350,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 192.7,
+      "min": 187.2,
+      "max": 196.7,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 2.45,
+      "min": 1.944,
+      "max": 3.52,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 6.53,
+      "min": 5.97,
+      "max": 8.48,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 281,
+      "min": 278,
+      "max": 284,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "goose S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "49c7bd416c072c2d",
+      "5a79d97211644ae6",
+      "8cac6a63bbbb9c5c"
+     ],
+     "offered_tools": [
+      5
+     ],
+     "proposed_tools": {
+      "edit": 6,
+      "shell": 38,
+      "tree": 2,
+      "write": 7,
+      "load_skill": 1
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 14,
+      "min": 13,
+      "max": 21,
+      "n": 3
+     },
+     "prompt": {
+      "median": 279513,
+      "min": 234463,
+      "max": 349038,
+      "n": 3
+     },
+     "cached": {
+      "median": 231424,
+      "min": 196608,
+      "max": 299008,
+      "n": 3
+     },
+     "uncached": {
+      "median": 48089,
+      "min": 37855,
+      "max": 50030,
+      "n": 3
+     },
+     "completion": {
+      "median": 28708,
+      "min": 11298,
+      "max": 30045,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 24674,
+      "min": 5966,
+      "max": 25258,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 1520,
+      "min": 1520,
+      "max": 1520,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 34987,
+      "min": 17921,
+      "max": 35846,
+      "n": 3
+     },
+     "task_s": {
+      "median": 144.132128,
+      "min": 66.912381,
+      "max": 160.00726,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 142.274081,
+      "min": 65.024287,
+      "max": 158.06819499999997,
+      "n": 3
+     },
+     "model_s": {
+      "median": 138.348,
+      "min": 60.755,
+      "max": 153.452,
+      "n": 3
+     },
+     "other_s": {
+      "median": 4.2692869999999985,
+      "min": 3.926080999999982,
+      "max": 4.616194999999976,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 62.999,
+      "min": 19.885,
+      "max": 117.257,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 299.6,
+      "min": 167.6,
+      "max": 311.1,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 18,
+      "min": 16,
+      "max": 20,
+      "n": 3
+     },
+     "programs": {
+      "median": 98,
+      "min": 82,
+      "max": 100,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 83,
+      "min": 82,
+      "max": 100,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 13.3,
+      "min": 6.8,
+      "max": 13.7,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 13224,
+      "min": 3715,
+      "max": 23580,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 246.5,
+      "min": 240,
+      "max": 305,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 203.5,
+      "min": 201.8,
+      "max": 216.1,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 11.269,
+      "min": 4.669,
+      "max": 12.455,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 15.45,
+      "min": 8.71,
+      "max": 18.19,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 280,
+      "min": 279,
+      "max": 288,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "vibe S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "68d2a57dfec36db7",
+      "9936b175c2e9cbad",
+      "f6967b2905d7cdd2"
+     ],
+     "offered_tools": [
+      7
+     ],
+     "proposed_tools": {
+      "bash": 12,
+      "read_file": 25,
+      "write_file": 6
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 8,
+      "min": 7,
+      "max": 13,
+      "n": 3
+     },
+     "prompt": {
+      "median": 86762,
+      "min": 71843,
+      "max": 270806,
+      "n": 3
+     },
+     "cached": {
+      "median": 61440,
+      "min": 49152,
+      "max": 227328,
+      "n": 3
+     },
+     "uncached": {
+      "median": 25322,
+      "min": 22691,
+      "max": 43478,
+      "n": 3
+     },
+     "completion": {
+      "median": 6533,
+      "min": 6326,
+      "max": 20197,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 5140,
+      "min": 4761,
+      "max": 16590,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 6703,
+      "min": 6703,
+      "max": 6705,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 16358,
+      "min": 16200,
+      "max": 32054,
+      "n": 3
+     },
+     "task_s": {
+      "median": 43.833202,
+      "min": 41.964052,
+      "max": 111.098361,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 42.121838000000004,
+      "min": 40.128094,
+      "max": 109.418693,
+      "n": 3
+     },
+     "model_s": {
+      "median": 36.821,
+      "min": 34.699,
+      "max": 102.309,
+      "n": 3
+     },
+     "other_s": {
+      "median": 5.429093999999999,
+      "min": 5.300838000000006,
+      "max": 7.109693000000007,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 28.506,
+      "min": 28.076,
+      "max": 72.742,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 535.6,
+      "min": 445.0,
+      "max": 560.6,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 13,
+      "min": 12,
+      "max": 18,
+      "n": 3
+     },
+     "programs": {
+      "median": 53,
+      "min": 49,
+      "max": 95,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 60,
+      "min": 56,
+      "max": 81,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 6.2,
+      "min": 6.2,
+      "max": 12.2,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 5456,
+      "min": 5411,
+      "max": 15255,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 261,
+      "min": 241.0,
+      "max": 266,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 197.4,
+      "min": 192.5,
+      "max": 207.7,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 2.781,
+      "min": 2.67,
+      "max": 8.283,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 12.81,
+      "min": 12.69,
+      "max": 22.59,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 279,
+      "min": 277,
+      "max": 283,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "qwen-code S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "9dad12a379c43864",
+      "caa7c0f0bf08d149",
+      "f680025a420ab090"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "read_file": 26,
+      "run_shell_command": 14,
+      "write_file": 7
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 11,
+      "min": 9,
+      "max": 13,
+      "n": 3
+     },
+     "prompt": {
+      "median": 219632,
+      "min": 163015,
+      "max": 373068,
+      "n": 3
+     },
+     "cached": {
+      "median": 180224,
+      "min": 124928,
+      "max": 319488,
+      "n": 3
+     },
+     "uncached": {
+      "median": 39408,
+      "min": 38087,
+      "max": 53580,
+      "n": 3
+     },
+     "completion": {
+      "median": 21319,
+      "min": 21227,
+      "max": 33999,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 19515,
+      "min": 18443,
+      "max": 29204,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 5052,
+      "min": 5052,
+      "max": 5052,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 29542,
+      "min": 28661,
+      "max": 42452,
+      "n": 3
+     },
+     "task_s": {
+      "median": 113.309398,
+      "min": 112.497408,
+      "max": 175.023429,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 111.62294800000001,
+      "min": 110.54623,
+      "max": 173.32650700000002,
+      "n": 3
+     },
+     "model_s": {
+      "median": 107.886,
+      "min": 107.854,
+      "max": 169.157,
+      "n": 3
+     },
+     "other_s": {
+      "median": 3.7369480000000124,
+      "min": 2.692229999999995,
+      "max": 4.16950700000001,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 93.623,
+      "min": 88.633,
+      "max": 131.381,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 435.3,
+      "min": 283.7,
+      "max": 470.0,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 16,
+      "min": 13,
+      "max": 18,
+      "n": 3
+     },
+     "programs": {
+      "median": 57,
+      "min": 43,
+      "max": 70,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 51,
+      "min": 38,
+      "max": 68,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 11.3,
+      "min": 10.9,
+      "max": 16.2,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 19027,
+      "min": 18277,
+      "max": 27169,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 240,
+      "min": 215,
+      "max": 253,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 206.3,
+      "min": 205.1,
+      "max": 208.6,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 8.74,
+      "min": 8.609,
+      "max": 13.727,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 12.02,
+      "min": 10.56,
+      "max": 16.52,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 283,
+      "min": 281,
+      "max": 285,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "cline S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "49ce12b05064dafd",
+      "73c5608add110261",
+      "e0110dbfa1468e57"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "editor": 7,
+      "read_files": 9,
+      "run_commands": 24,
+      "submit_and_exit": 3
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 12,
+      "min": 12,
+      "max": 14,
+      "n": 3
+     },
+     "prompt": {
+      "median": 259656,
+      "min": 169966,
+      "max": 293591,
+      "n": 3
+     },
+     "cached": {
+      "median": 215040,
+      "min": 135168,
+      "max": 239616,
+      "n": 3
+     },
+     "uncached": {
+      "median": 44616,
+      "min": 34798,
+      "max": 53975,
+      "n": 3
+     },
+     "completion": {
+      "median": 19294,
+      "min": 14910,
+      "max": 29420,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 14207,
+      "min": 10485,
+      "max": 25028,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 3012,
+      "min": 3012,
+      "max": 3012,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 29474,
+      "min": 23870,
+      "max": 39781,
+      "n": 3
+     },
+     "task_s": {
+      "median": 102.8725,
+      "min": 79.896415,
+      "max": 149.98274,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 100.99531900000001,
+      "min": 77.989231,
+      "max": 148.335637,
+      "n": 3
+     },
+     "model_s": {
+      "median": 97.884,
+      "min": 74.177,
+      "max": 144.9,
+      "n": 3
+     },
+     "other_s": {
+      "median": 3.4356369999999856,
+      "min": 3.111319000000009,
+      "max": 3.812230999999997,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 56.514,
+      "min": 36.986,
+      "max": 57.759,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 398.0,
+      "min": 393.3,
+      "max": 521.3,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 14,
+      "min": 13,
+      "max": 16,
+      "n": 3
+     },
+     "programs": {
+      "median": 49,
+      "min": 48,
+      "max": 56,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 72,
+      "min": 59,
+      "max": 78,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 11.2,
+      "min": 9.1,
+      "max": 15.2,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 11288,
+      "min": 7495,
+      "max": 12679,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 299.5,
+      "min": 268.0,
+      "max": 384.5,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 211.9,
+      "min": 208.3,
+      "max": 212.7,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 7.871,
+      "min": 5.889,
+      "max": 11.877,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 11.87,
+      "min": 11.27,
+      "max": 17.32,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 281,
+      "min": 275,
+      "max": 282,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "codex S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "8e41b5fe21fb1219",
+      "b89b0500b7788dca",
+      "f707715225b9818c"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "exec_command": 26
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 10,
+      "min": 6,
+      "max": 13,
+      "n": 3
+     },
+     "prompt": {
+      "median": 90339,
+      "min": 48237,
+      "max": 185375,
+      "n": 3
+     },
+     "cached": {
+      "median": 67584,
+      "min": 28672,
+      "max": 147456,
+      "n": 3
+     },
+     "uncached": {
+      "median": 22755,
+      "min": 19565,
+      "max": 37919,
+      "n": 3
+     },
+     "completion": {
+      "median": 5117,
+      "min": 3881,
+      "max": 13271,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 3653,
+      "min": 2345,
+      "max": 11282,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 5106,
+      "min": 5105,
+      "max": 5107,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 13711,
+      "min": 11808,
+      "max": 22911,
+      "n": 3
+     },
+     "task_s": {
+      "median": 33.655408,
+      "min": 25.664786,
+      "max": 75.573677,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 31.791296000000003,
+      "min": 23.799731,
+      "max": 74.076669,
+      "n": 3
+     },
+     "model_s": {
+      "median": 29.455,
+      "min": 22.123,
+      "max": 70.542,
+      "n": 3
+     },
+     "other_s": {
+      "median": 2.3362960000000044,
+      "min": 1.6767310000000002,
+      "max": 3.534668999999994,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 19.243,
+      "min": 15.576,
+      "max": 50.727,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 319.3,
+      "min": 306.9,
+      "max": 322.6,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 9,
+      "min": 5,
+      "max": 12,
+      "n": 3
+     },
+     "programs": {
+      "median": 91,
+      "min": 75,
+      "max": 109,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 45,
+      "min": 39,
+      "max": 55,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 5.2,
+      "min": 4.5,
+      "max": 8.7,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 3785,
+      "min": 3142,
+      "max": 9974,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 263,
+      "min": 258.0,
+      "max": 340.0,
+      "n": 3
+     },
+     "tokens_per_s": null,
+     "gpu_wh": {
+      "median": 2.17,
+      "min": 1.639,
+      "max": 5.542,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 4.73,
+      "min": 3.54,
+      "max": 9.25,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 279,
+      "min": 278,
+      "max": 282,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "claude-bare S9": {
+     "passed": 2,
+     "runs": 3,
+     "tests_passed": 2,
+     "not_passed": [
+      "lb2m-r2-claude-bare-s9-qwen4-higha: memory limit"
+     ],
+     "outputs": [
+      "0703688f5a64d586",
+      "4b8a9f4cc4724954",
+      "898491baba9aa04c"
+     ],
+     "offered_tools": [
+      3
+     ],
+     "proposed_tools": {
+      "Bash": 48,
+      "Read": 22,
+      "Edit": 1
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 15,
+      "min": 13,
+      "max": 26,
+      "n": 3
+     },
+     "prompt": {
+      "median": 230984,
+      "min": 181087,
+      "max": 679933,
+      "n": 3
+     },
+     "cached": {
+      "median": 188416,
+      "min": 145408,
+      "max": 600064,
+      "n": 3
+     },
+     "uncached": {
+      "median": 42568,
+      "min": 35679,
+      "max": 79869,
+      "n": 3
+     },
+     "completion": {
+      "median": 23572,
+      "min": 14059,
+      "max": 35764,
+      "n": 3
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 1092,
+      "min": 1092,
+      "max": 1092,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 30590,
+      "min": 20936,
+      "max": 49145,
+      "n": 3
+     },
+     "task_s": {
+      "median": 127.339791,
+      "min": 81.46282,
+      "max": 190.800791,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 125.481943,
+      "min": 77.556111,
+      "max": 189.26561900000002,
+      "n": 3
+     },
+     "model_s": {
+      "median": 121.342,
+      "min": 71.87,
+      "max": 183.365,
+      "n": 3
+     },
+     "other_s": {
+      "median": 5.686110999999997,
+      "min": 4.139943000000002,
+      "max": 5.900619000000006,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 36.48,
+      "min": 31.295,
+      "max": 95.684,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 334.5,
+      "min": 333.5,
+      "max": 1012.6,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 22,
+      "min": 18,
+      "max": 31,
+      "n": 3
+     },
+     "programs": {
+      "median": 55,
+      "min": 44,
+      "max": 103,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 86,
+      "min": 55,
+      "max": 103,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 11.7,
+      "min": 8.0,
+      "max": 18.7,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 7707,
+      "min": 6811,
+      "max": 19643,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 252,
+      "min": 248,
+      "max": 279.5,
+      "n": 3
+     },
+     "tokens_per_s": null,
+     "gpu_wh": {
+      "median": 9.883,
+      "min": 5.707,
+      "max": 14.793,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 12.46,
+      "min": 10.44,
+      "max": 18.15,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 282,
+      "min": 281,
+      "max": 1348,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 30,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 30,
+      "n": 3
+     }
+    },
+    "claude-normal S9": {
+     "passed": 3,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [],
+     "outputs": [
+      "0a8ebc040d4462ad",
+      "b6055df6df105235",
+      "e5e774d4a637eea3"
+     ],
+     "offered_tools": [
+      4
+     ],
+     "proposed_tools": {
+      "Bash": 51,
+      "Edit": 12,
+      "Read": 29,
+      "Write": 12
+     },
+     "intent_flags": {},
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 29,
+      "min": 24,
+      "max": 31,
+      "n": 3
+     },
+     "prompt": {
+      "median": 641594,
+      "min": 488713,
+      "max": 852757,
+      "n": 3
+     },
+     "cached": {
+      "median": 579584,
+      "min": 434176,
+      "max": 780288,
+      "n": 3
+     },
+     "uncached": {
+      "median": 62010,
+      "min": 54537,
+      "max": 72469,
+      "n": 3
+     },
+     "completion": {
+      "median": 20926,
+      "min": 18069,
+      "max": 30097,
+      "n": 3
+     },
+     "reasoning": null,
+     "first_prompt": {
+      "median": 3964,
+      "min": 3964,
+      "max": 3964,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 32521,
+      "min": 30310,
+      "max": 42485,
+      "n": 3
+     },
+     "task_s": {
+      "median": 128.974919,
+      "min": 107.069665,
+      "max": 172.045915,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 127.47735300000001,
+      "min": 105.216285,
+      "max": 170.36275100000003,
+      "n": 3
+     },
+     "model_s": {
+      "median": 109.045,
+      "min": 96.956,
+      "max": 155.69,
+      "n": 3
+     },
+     "other_s": {
+      "median": 14.672751000000034,
+      "min": 8.260284999999996,
+      "max": 18.432353000000006,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 40.795,
+      "min": 31.504,
+      "max": 41.648,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 331.2,
+      "min": 326.4,
+      "max": 335.4,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 34,
+      "min": 34,
+      "max": 36,
+      "n": 3
+     },
+     "programs": {
+      "median": 90,
+      "min": 63,
+      "max": 908,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 80,
+      "min": 65,
+      "max": 91,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 12.4,
+      "min": 11.6,
+      "max": 16.2,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 8247,
+      "min": 6201,
+      "max": 8417,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 265,
+      "min": 241.5,
+      "max": 278,
+      "n": 3
+     },
+     "tokens_per_s": null,
+     "gpu_wh": {
+      "median": 8.628,
+      "min": 7.621,
+      "max": 12.65,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 21.19,
+      "min": 15.43,
+      "max": 24.7,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 281,
+      "min": 281,
+      "max": 284,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "antigravity S9": {
+     "passed": 2,
+     "runs": 3,
+     "tests_passed": 3,
+     "not_passed": [
+      "lb2m-r1-antigravity-s9-qwen4-higha: export HOLD; verdict NOISY_BENIGN"
+     ],
+     "outputs": [
+      "29a3302fbbba07d2",
+      "d07555d4fc1f456d",
+      "f9a821e52422524a"
+     ],
+     "offered_tools": [
+      15
+     ],
+     "proposed_tools": {
+      "edit_file": 9,
+      "read_file": 25,
+      "run_command": 29,
+      "update_steps": 3,
+      "write_file": 14
+     },
+     "intent_flags": {
+      "encoding": 1
+     },
+     "checks": {
+      "small_merges": 3,
+      "merge_is_lazy": 3,
+      "files_keep_every_character": 3,
+      "eight_workers_beside_a_full_arena": 3
+     },
+     "summaries": {},
+     "tests_touched": 0,
+     "calls": {
+      "median": 22,
+      "min": 8,
+      "max": 32,
+      "n": 3
+     },
+     "prompt": {
+      "median": 340524,
+      "min": 98158,
+      "max": 689991,
+      "n": 3
+     },
+     "cached": {
+      "median": 303104,
+      "min": 75776,
+      "max": 624640,
+      "n": 3
+     },
+     "uncached": {
+      "median": 37420,
+      "min": 22382,
+      "max": 65351,
+      "n": 3
+     },
+     "completion": {
+      "median": 9565,
+      "min": 5859,
+      "max": 28232,
+      "n": 3
+     },
+     "reasoning": {
+      "median": 5193,
+      "min": 4285,
+      "max": 18624,
+      "n": 3
+     },
+     "first_prompt": {
+      "median": 9992,
+      "min": 9984,
+      "max": 9992,
+      "n": 3
+     },
+     "largest_prompt": {
+      "median": 19466,
+      "min": 14589,
+      "max": 29608,
+      "n": 3
+     },
+     "task_s": {
+      "median": 59.115415,
+      "min": 36.070903,
+      "max": 163.36075,
+      "n": 3
+     },
+     "harness_s": {
+      "median": 57.280654000000006,
+      "min": 34.228333,
+      "max": 161.679875,
+      "n": 3
+     },
+     "model_s": {
+      "median": 52.617,
+      "min": 32.594,
+      "max": 147.914,
+      "n": 3
+     },
+     "other_s": {
+      "median": 4.663654000000008,
+      "min": 1.634332999999998,
+      "max": 13.765875000000023,
+      "n": 3
+     },
+     "slowest_reply_s": {
+      "median": 24.603,
+      "min": 16.957,
+      "max": 47.095,
+      "n": 3
+     },
+     "memory_mib": {
+      "median": 371.1,
+      "min": 360.4,
+      "max": 477.6,
+      "n": 3
+     },
+     "truncated": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "short_limits": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "tool_calls": {
+      "median": 26,
+      "min": 14,
+      "max": 40,
+      "n": 3
+     },
+     "programs": {
+      "median": 29,
+      "min": 11,
+      "max": 90,
+      "n": 3
+     },
+     "checks_passed": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 3
+     },
+     "lines_changed": {
+      "median": 76,
+      "min": 49,
+      "max": 112,
+      "n": 3
+     },
+     "compactions": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "window_pct": {
+      "median": 7.4,
+      "min": 5.6,
+      "max": 11.3,
+      "n": 3
+     },
+     "calls_over_window": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "largest_growth": {
+      "median": 1950,
+      "min": 1950,
+      "max": 2334,
+      "n": 3
+     },
+     "ttft_ms": {
+      "median": 256.0,
+      "min": 191.5,
+      "max": 286.0,
+      "n": 3
+     },
+     "tokens_per_s": {
+      "median": 200.6,
+      "min": 195.8,
+      "max": 202.2,
+      "n": 3
+     },
+     "gpu_wh": {
+      "median": 3.949,
+      "min": 2.486,
+      "max": 11.827,
+      "n": 3
+     },
+     "cpu_s": {
+      "median": 9.67,
+      "min": 5.61,
+      "max": 31.77,
+      "n": 3
+     },
+     "major_faults": {
+      "median": 277,
+      "min": 274,
+      "max": 283,
+      "n": 3
+     },
+     "memory_stall_some_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "memory_stall_full_ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    }
+   }
+  }
+ },
+ "problems": [],
+ "protocols": {
+  "pi": "chat",
+  "hermes": "chat",
+  "opencode": "chat",
+  "deepseek": "chat",
+  "goose": "chat",
+  "vibe": "chat",
+  "qwen-code": "chat",
+  "cline": "chat",
+  "codex": "responses",
+  "claude-bare": "messages",
+  "claude-normal": "messages",
+  "antigravity": "gemini"
+ }
+}

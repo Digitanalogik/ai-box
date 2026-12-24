@@ -1,8 +1,10 @@
 """Tier-1 tests for the live series driver: schedule, cache reset, validity rules and report."""
 import contextlib
 import copy
+import csv
 import io
 import json
+import random
 import runpy
 import shutil
 import tempfile
@@ -12,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from benchmark import fixtures
+from tools import bench_chance, bench_export
 from tools import bench_series as series
 
 RESULTS = Path(__file__).resolve().parent.parent / "docs" / "results"
@@ -809,6 +812,79 @@ class ReportTests(unittest.TestCase):
                              {"chat": ["hermes"], "responses": ["codex"], "messages": [], "gemini": []})
         self.assertEqual(sorted(out["comparison"]["tasks"]), ["codex S1", "hermes S1"])
 
+    def test_exported_tables_agree_with_the_report(self):
+        for name in ("lb-p1", "cc-p2"):
+            report, tables = series.report(RESULTS / name), {}
+            with tempfile.TemporaryDirectory() as tmp:
+                bench_export.main([tmp, str(RESULTS / name)])
+                for file in Path(tmp).glob("*.csv"):
+                    with open(file, encoding="utf-8", newline="") as stream:
+                        tables[file.stem] = list(csv.DictReader(stream))
+            self.assertEqual(tables.keys(), {"attempts", "calls", "checks", "clients", "memory", "pairwise"})
+            self.assertEqual({row["series"] for table in ("attempts", "clients", "pairwise") for row in tables[table]}, {report["plan"]["series"]})
+            totals = [part["totals"] for part in report["by_model"].values()]
+            self.assertEqual(len(tables["attempts"]), report["attempts"] - len(report["invalid"]))
+            self.assertEqual(len(tables["calls"]), sum(t["calls"] for part in totals for t in part.values()))
+            for row in tables["clients"]:
+                mine = [part[row["harness"]] for part in totals if row["harness"] in part]
+                self.assertEqual([int(row[k]) for k in ("attempts", "solved", "clean", "completion")],
+                                 [sum(t[k] for t in mine) for k in ("runs", "tests_passed", "passed", "completion")])
+                self.assertEqual(int(row["solved_easy"]) + int(row["solved_hard"]), int(row["solved"]))
+                self.assertEqual(row["solved_hard"], "0")  # these two series had S1 to S5 only
+
+    def exported(self, damage):
+        """The attempts in the export of a real pilot, after `damage` has changed the file of its first one."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, out = Path(tmp) / "lb-p1", Path(tmp) / "csv"
+            shutil.copytree(RESULTS / "lb-p1", folder)
+            damage(min(folder.glob("*-r1-*.json")))
+            try:
+                bench_export.main([str(out), str(folder)])
+            except SystemExit:
+                self.assertEqual(list(out.glob("*.csv")), [])
+                return None
+            with open(out / "attempts.csv", encoding="utf-8", newline="") as stream:
+                return [row["run_id"] for row in csv.DictReader(stream)]
+
+    def test_export_refuses_a_missing_or_changed_attempt_and_leaves_out_an_invalid_one(self):
+        def changed(path, judged=False):
+            cell = json.loads(path.read_text())
+            cell["host"]["requests"][0]["tokens"][1] += 5  # no longer what the model service counted
+            if judged:
+                cell["status"], cell["reasons"] = series.judge(cell)
+                self.assertEqual(cell["status"], "invalid")
+            path.write_text(json.dumps(cell))
+
+        def repeated(path):
+            cell = json.loads(path.read_text())
+            path.with_name(path.name.replace("a.json", "b.json")).write_text(json.dumps(dict(cell, run_id=cell["run_id"][:-1] + "b")))
+            changed(path, judged=True)
+        self.assertIsNone(self.exported(Path.unlink))
+        self.assertIsNone(self.exported(changed))
+        before, after = self.exported(lambda path: None), self.exported(repeated)
+        self.assertEqual((set(before) - set(after), set(after) - set(before), len(after)), ({"p1-r1-cline-s1a"}, {"p1-r1-cline-s1b"}, 16))
+
+    def test_chance_finds_a_planted_difference_and_none_among_equals(self):
+        def cells(rule):
+            return {(client, task, number): dict(solved=int(rule(client, task)), harness_s=2 if client == "a" else 1)
+                    for client in "abcd" for task in "12345678" for number in "123"}
+        rng = random.Random(1)
+        planted, equal = (bench_chance.skill(cells(rule), 200, rng) for rule in (lambda c, t: c == "a", lambda c, t: t < "5"))
+        self.assertEqual((planted["clear_pairs"], planted["spread_by_chance"]), (3, 0))
+        self.assertEqual((equal["clear_pairs"], equal["clear_by_chance"], equal["spread_by_chance"]), (0, 0, 1))
+        self.assertEqual(bench_chance.cost(cells(lambda c, t: True), "harness_s", 200, rng), 0)
+        self.assertEqual([round(row[2], 6) for row in bench_chance.times(cells(lambda c, t: True))], [1, 1, 1, 2])
+        mixed = {key: (key[1], number) for number, key in enumerate(cells(lambda c, t: True))}
+        dealt = bench_chance.deal(mixed, rng)
+        self.assertEqual((sorted(dealt.values()), all(value[0] == key[1] for key, value in dealt.items())), (sorted(mixed.values()), True))
+        self.assertNotEqual(dealt, mixed)
+
+    def test_chance_reads_the_published_table_like_the_report(self):
+        cells = bench_chance.load(RESULTS / "lb2/attempts.csv", "lb2")
+        pairs = json.loads((RESULTS / "lb2-report.json").read_text())["pairwise"].values()
+        self.assertEqual(bench_chance.skill(cells, 1, random.Random(1))["clear_pairs"], sum(pair["clear"] for pair in pairs))
+        self.assertEqual(len(bench_chance.load(RESULTS / "lb2/attempts.csv", "lb2", ["S9"])), 324)
+
     def test_committed_pilot_without_model_fields_still_reports(self):
         out = series.report(RESULTS / "lb-p1")
         self.assertEqual((out["problems"], out["attempts"], list(out["by_model"])), ([], 16, ["qwen4"]))
@@ -823,12 +899,12 @@ class ReportTests(unittest.TestCase):
                                    status="failed", card=dict(records=[dict(independent_tests_passed=passed, run_exit_status=0)]))
         for wins, clear in ((lambda t, r: True, True), (lambda t, r: t in "12345", True),
                             (lambda t, r: t == "1", False), (lambda t, r: False, False)):
-            self.assertEqual(series._pairwise(list(cells(wins)), ["a", "b"])["a - b"]["clear"], clear)
+            self.assertEqual(series._pairwise(series._solved(cells(wins)), ["a", "b"])["a - b"]["clear"], clear)
         one_task = [c for c in cells(lambda t, r: r == 1) if c["scenario"] == "1"]
-        self.assertEqual({k: v for k, v in series._pairwise(one_task, ["a", "b"])["a - b"].items() if k != "difference"},
+        self.assertEqual({k: v for k, v in series._pairwise(series._solved(one_task), ["a", "b"])["a - b"].items() if k != "difference"},
                          dict(cells=3, interval=None, clear=False))
         one_round = [c for c in cells(lambda t, r: True) if c["round"] == 1]
-        self.assertFalse(series._pairwise(one_round, ["a", "b"])["a - b"]["clear"])
+        self.assertFalse(series._pairwise(series._solved(one_round), ["a", "b"])["a - b"]["clear"])
 
     def test_with_ten_tasks_four_have_to_differ_whatever_their_order(self):
         for wins, clear in ((3, False), (4, True)):

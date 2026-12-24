@@ -13,7 +13,7 @@ command continues where the series stopped. The host key comes from AIZEN_API_KE
 """
 from __future__ import annotations
 
-import argparse, contextlib, glob, hashlib, http.client, json, os, re, statistics, subprocess, sys, time
+import argparse, contextlib, functools, glob, hashlib, http.client, json, os, re, statistics, subprocess, sys, time
 from collections import Counter
 from pathlib import Path
 
@@ -702,7 +702,12 @@ def _economy(cells):
 
 def _interval(groups):
     """The middle 95 % of the mean, over every way to draw as many tasks as there are, with repeats. Counted, not sampled."""
-    parts, ways = Counter((sum(g), len(g)) for g in groups), Counter({(0, 0): 1})
+    return _middle(tuple(sorted((sum(g), len(g)) for g in groups)))
+
+
+@functools.lru_cache(maxsize=None)
+def _middle(groups):
+    parts, ways = Counter(groups), Counter({(0, 0): 1})
     for _ in groups:
         step = Counter()
         for (total, size), count in ways.items():
@@ -722,14 +727,17 @@ def _interval(groups):
     return bound(sorted(means)), bound(sorted(means, reverse=True))
 
 
-def _pairwise(cells, harnesses):
-    """Solved tasks of every two clients, compared cell by cell (same task, level and round).
+def _solved(cells):
+    return {(c["harness"], c["scenario"], *condition(c), c["round"]): _tests_passed(c) for c in cells}
+
+
+def _pairwise(solved, harnesses):
+    """Solved tasks of every two clients, compared cell by cell (same task, level and round). Keys go from client to round.
 
     `clear` follows the rule fixed in the LB2 study plan: the 95 % interval of the difference, taken over whole tasks
     because runs of one task resemble each other, excludes zero, there are at least six tasks and three rounds, and no
     round points the other way."""
     import itertools
-    solved = {(c["harness"], c["scenario"], *condition(c), c["round"]): _tests_passed(c) for c in cells}
     out = {}
     for a, b in itertools.combinations(harnesses, 2):
         shared = [(k[1], k[-1], solved[k] - solved[(b, *k[1:])]) for k in solved if k[0] == a and (b, *k[1:]) in solved]
@@ -814,7 +822,7 @@ def report(folder):
     out = dict(plan=plan, images=cells[0]["images"] if cells else None, attempts=len(cells),
                invalid=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c in cells if c["status"] == "invalid"],
                reset_s=_span([c["reset"]["seconds"] for c in cells if c["reset"].get("fresh", True)]),
-               pairwise=_pairwise(valid, plan["harnesses"]), wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
+               pairwise=_pairwise(_solved(valid), plan["harnesses"]), wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
                protocols={h: registry.HARNESS_PROTOCOLS[h] for h in plan["harnesses"]})
     if len(pairs) > 1:
         # Token counts are left out: two models can split the same text differently.

@@ -2,12 +2,12 @@
 
 Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [studies](results/README.md). Every row that was closed up to `v1.2.0`, with its evidence, is in the [roadmap of that version](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md).
 
-**Where we are (2026-12-23, `v1.3.0`, series tag `benchmark-v2.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). The first benchmark, LB1, is published. The second, LB2, is reviewed, tagged and ready to start. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
+**Where we are (2026-12-24, `v1.3.0`, series tag `benchmark-v2.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). The first benchmark, LB1, is published. The second, LB2, is measured, and its [study](results/lb2-study-2026-12-24.md) is in review. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
 
 **The two largest gaps**
 
-1. **The newest part of the gateway has had no independent attack** (M3.8). Tatu decided on 2026-12-23 that it waits until the results of LB2 are in. [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
-2. **Every measured run passed its tests**: 720 of 720 in the tagged LB1, and 45 of 45 and 180 of 180 in the pilots with Codex and Claude Code. The five tasks show what a client costs, not which one is better. Five hard tasks are reviewed and tagged, and the series that uses them has not run yet (M3.22).
+1. **The newest part of the gateway has had no independent attack** (M3.8). Tatu decided on 2026-12-23 that it waits until the results of LB2 are in. They are, so it can start. [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
+2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. More hard tasks are needed, and the agents' code has to be kept (M3.33).
 
 ## Waiting for Tatu
 
@@ -16,7 +16,6 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 | Question | Recommendation |
 |---|---|
 | Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings, and a person signs off. Two rounds, then stop. |
-| When does LB2 start (M3.22)? Gemini approved the tasks and the judge, and `benchmark-v2.0.0` is tagged. | On 2026-12-24, with about 11 hours in which nothing else uses the computer. The [commands](testing.md#lb2) are ready. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
 | Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
@@ -32,7 +31,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
-| M3.22 | Now | LB2, `benchmark-v2.0.0`: all twelve subjects, S1 to S9, `qwen4` at `high` | Both series of the [study plan](results/lb2-study-plan-2026-12-23.md) are complete, every hypothesis has an answer, and report and data are published. LB1 ran with other process limits and cannot be compared. | L | [Commands](testing.md#lb2) |
+| M3.22 | Now | Publish LB2 | Another model has reviewed the [study](results/lb2-study-2026-12-24.md), and the 396 attempts are published and match their [checksums](results/lb2/raw-files.txt). | S | Decision |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |
@@ -48,6 +47,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | M3.27 | Next | Make a hold explainable | The result stores a digest of the command that raised `AS-050`, so a repeat can be compared. | S | M3.22 |
 | M3.28 | Next | English live runbook | An operator can go from a clean host to the first live task with one English page. `testing.md` holds only the test tiers. | S | Docs |
 | M3.8 | Next | Independent attack on the newest parts of the gateway: the Messages route, and the secret scan over whole conversations on all three routes | A model that did not write the code, or a person, has tried to get a planted secret, a platform key and a call after a stop past it. Each success is a failing test first, then a fix. Tatu signs off. | M | M3.22 |
+| M3.33 | Later | Keep what the agent wrote | Each attempt of a series stores the agent's change with its checksum and the client's own exit code, and the study reads a sample. Before the next series. | S | M3.22 |
 | M3.29 | Later | Find a secret that is split into three or more pieces | The random splits of the [study](results/claude-code-study-2026-12-22.md#124-known-problems) are all found, without new false alarms. | M | M3.8 |
 | P2.4 | Later | Scan what the model answers | A secret in a reply is blocked or reported, on all three routes. | M | I6 |
 | C3 | Later | Keep the provider key away from other programs of the operator | The client that holds the key has its own user and no Incus rights. | M | I1 |
@@ -62,7 +62,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 1. **At most five rows under Now.** To add one, finish or move one.
 2. **One row, one result.** "Done when" names something that can be seen or run. Numbers and the story go into the study.
 3. **Finished means gone.** Delete the row, add a line to the [changelog](../CHANGELOG.md), link the study, and put anything the next slice needs into the [lessons](LESSONS.md).
-4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 33. Count it up here when you take it.
+4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 34. Count it up here when you take it.
 5. **One writer at a time** for the parts that every client shares: `images/harnesses/{registry,launcher}.py`, `benchmark/runner.py`, `gateway/server.py` and `tools/m2_d1_spike.py`.
 6. **Attack first, then restructure.** M3.8 comes before M3.25, so that every attack becomes a test that protects the change.
 7. **Tatu tags.** A measured series runs only from a published tag. A tag is never moved, and a fix needs a new tag and a new series.
