@@ -37,7 +37,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 | Does swapping the model empty the cache? | [Benchmark setup](lb-setup-2026-12-19.md) |
 | Do all eight clients work live, with both models? | [Pilot](lb-pilot-2026-12-19.md), [smoke test](lb-smoke-2026-12-19.md) |
 | **Which client should I use?** | |
-| All twelve subjects on ten tasks: skill, time, tokens, memory, and every failure | **[LB2](lb2-study-2026-12-24.md)** with its [data](lb2/README.md), and the [plan written before the run](lb2-study-plan-2026-12-23.md) |
+| All twelve subjects on ten tasks: skill, time, tokens, memory, and every failure | **[LB2](lb2-study-2026-12-24.md)** with its [data](lb2/README.md), and the [plan written before the run](lb2-study-plan-2026-12-23.md). Two more analyses of the same attempts: [by Gemini](lb2-study-2026-12-24-gemini.md), and a [PDF with charts](lb2-study-2026-12-24-claude-docs.pdf) |
 | **How healthy is the project itself?** | [Project review](project-review-2026-12-22.md), checked by Astra and by [Gemini](project-review-2026-12-22-gemini.md) |
 
 ## Files next to the studies
