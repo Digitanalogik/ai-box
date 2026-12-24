@@ -179,5 +179,5 @@ Tatu publishes the tag and starts the series. Commands are in [Live series, LB2]
 
 ## 12. Deviations
 
-- **The diffs were not read** (sections 9 and 10). The series deletes each VM with the agent's files, so they no longer exist. The [study](lb2-study-2026-12-24.md#what-we-got-wrong) says what this leaves open.
+- **The diffs were not read** (sections 8 to 10). The series deletes each VM with the agent's files, so they no longer exist. Some failures of hard tasks therefore have a failed check, but no certain cause. The [study](lb2-study-2026-12-24.md#what-we-got-wrong) says what this leaves open.
 - **Added after the run:** the shuffle test of the rule in section 8, and the comparison of times with Pi. The study marks both.

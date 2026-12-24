@@ -7,7 +7,7 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 [Study](docs/results/lb2-study-2026-12-24.md) · [Data](docs/results/lb2/README.md)
 
 **Added**
-- The study of LB2: 396 tasks, none invalid. The clients solve about the same, and differ by factors of 2 to 5 in time, tokens and memory. It gives every failure a cause and says what we got wrong.
+- The study of LB2: 396 tasks, none invalid. The clients solve about the same, and differ by factors of 2 to 5 in time, tokens and memory. It shows what went wrong in every failed task, and what we got wrong.
 - `tools/bench_export.py` turns a finished series into CSV files, and `tools/bench_chance.py` shows how much of its result chance alone would give.
 
 ## benchmark-v2.0.0 · 2026-12-23 · LB2, a benchmark that can tell the clients apart

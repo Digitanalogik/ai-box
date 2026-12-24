@@ -2,7 +2,7 @@
 
 Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [studies](results/README.md). Every row that was closed up to `v1.2.0`, with its evidence, is in the [roadmap of that version](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md).
 
-**Where we are (2026-12-24, `v1.3.0`, series tag `benchmark-v2.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). The first benchmark, LB1, is published. The second, LB2, is measured, and its [study](results/lb2-study-2026-12-24.md) waits for a review. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
+**Where we are (2026-12-24, `v1.3.0`, series tag `benchmark-v2.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). The first benchmark, LB1, is published. The second, LB2, is measured, and its [study](results/lb2-study-2026-12-24.md) is in review. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
 
 **The two largest gaps**
 

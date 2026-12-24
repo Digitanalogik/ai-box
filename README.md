@@ -15,11 +15,11 @@ Eleven agents have run unmodified, with local models on one workstation:
 | **[Claude Code](docs/results/claude-code-study-2026-12-22.md)**, 22 December 2026 | Claude Code 2.1.355, bare and normal mode | Messages | 180 of 180 | 12 |
 | **[Antigravity](docs/results/antigravity-study-2026-12-22.md)**, 22–23 December 2026 | Antigravity CLI (`agy`) 1.6.2 | Gemini (bridged) | 60 of 60 | 0 |
 
-**[LB2](docs/results/lb2-study-2026-12-24.md)**, 24 December 2026, ran all eleven on the same ten tasks, five of them hard. They solved 24 to 30 of 30, which chance can explain. Time, tokens and memory differ by factors of 2 to 5: Pi was the fastest, and Codex CLI needed the least memory. The study waits for a review.
+**[LB2](docs/results/lb2-study-2026-12-24.md)**, 24 December 2026, ran all eleven on the same ten tasks, five of them hard. They solved 24 to 30 of 30, which chance can explain. Time, tokens and memory differ by factors of 2 to 5: Pi was the fastest, and Codex CLI needed the least memory. The study is in review.
 
 LB1 and LB2 ran from published tags and are our benchmarks. The Codex, Claude Code and Antigravity series are pilots with the tasks of LB1. Compare agents within a series, not across them: another API and another process limit change what is measured. The data of LB1 is in [ai-box-results](https://github.com/Digitanalogik/ai-box-results), everything else in [docs/results/](docs/results/README.md).
 
-Because every run passed, these five small tasks show what an agent costs, not which one is better. They say nothing about security in general or about production use. What we learned beyond the numbers is in our [lessons](docs/LESSONS.md).
+Because every run in the table passed, its five small tasks show what an agent costs, not which one is better. They say nothing about security in general or about production use. What we learned beyond the numbers is in our [lessons](docs/LESSONS.md).
 
 ## How it works
 

@@ -86,7 +86,7 @@ S1 to S5 are easy, S6a to S9 hard.
 | `gpu_wh`, `gpu_mean_w` | Energy and mean power of the graphics card |
 | `lines_changed` | Lines added and removed |
 
-**`clients.csv`** has the sums of these columns over all attempts of a client, failed ones included. `solved_easy` counts S1 to S5, `solved_hard` S6a to S9, and `…_per_solved` divides by the solved tasks. `memory_mib_median` and `memory_mib_max` leave S9 out. `api` is the protocol.
+**`clients.csv`** has the sums of these columns over all attempts of a client, failed ones included. `solved_easy` counts S1 to S5, `solved_hard` S6a to S9, and `…_per_solved` divides by the solved tasks. `memory_mib_median` and `memory_mib_max` leave S9 out, `threads_peak_max` does not. `api` is the protocol.
 
 **`calls.csv`** has `prompt_tokens`, `cached_tokens`, `output_tokens`, `reasoning_tokens`, `ttft_ms`, `elapsed_ms`, the number of `messages`, and why the reply ended (`finish`).
 

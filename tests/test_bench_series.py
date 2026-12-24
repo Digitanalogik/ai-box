@@ -821,6 +821,7 @@ class ReportTests(unittest.TestCase):
                     with open(file, encoding="utf-8", newline="") as stream:
                         tables[file.stem] = list(csv.DictReader(stream))
             self.assertEqual(tables.keys(), {"attempts", "calls", "checks", "clients", "memory", "pairwise"})
+            self.assertEqual({row["series"] for table in ("attempts", "clients", "pairwise") for row in tables[table]}, {report["plan"]["series"]})
             totals = [part["totals"] for part in report["by_model"].values()]
             self.assertEqual(len(tables["attempts"]), report["attempts"] - len(report["invalid"]))
             self.assertEqual(len(tables["calls"]), sum(t["calls"] for part in totals for t in part.values()))

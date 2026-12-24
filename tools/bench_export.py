@@ -80,12 +80,13 @@ def main(argv):
         report = series.report(folder)
         if report["problems"]:
             raise SystemExit(f"{folder.name}: {report['problems'][:3]}")
-        pairs += [dict(series=folder.name, pair=pair, difference=v["difference"], low=(v["interval"] or [None] * 2)[0],
+        name = report["plan"]["series"]  # an old folder can have another one
+        pairs += [dict(series=name, pair=pair, difference=v["difference"], low=(v["interval"] or [None] * 2)[0],
                        high=(v["interval"] or [None] * 2)[1], clear=int(v["clear"])) for pair, v in report["pairwise"].items()]
-        mine = [c for c in (json.loads(p.read_text()) for p in sorted(folder.glob(f"{report['plan']['series']}-r*.json")))
+        mine = [c for c in (json.loads(p.read_text()) for p in sorted(folder.glob(f"{name}-r*.json")))
                 if c["status"] != "invalid"]
-        clients += [client(name, api, own) for name, api in report["protocols"].items()
-                    if (own := [c for c in mine if c["harness"] == name])]
+        clients += [client(harness, api, own) for harness, api in report["protocols"].items()
+                    if (own := [c for c in mine if c["harness"] == harness])]
         cells += mine
     cells.sort(key=lambda c: c["started"])
     _write(out / "clients.csv", clients)
