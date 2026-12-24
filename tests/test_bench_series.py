@@ -1,6 +1,7 @@
 """Tier-1 tests for the live series driver: schedule, cache reset, validity rules and report."""
 import contextlib
 import copy
+import csv
 import io
 import json
 import runpy
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from benchmark import fixtures
+from tools import bench_export
 from tools import bench_series as series
 
 RESULTS = Path(__file__).resolve().parent.parent / "docs" / "results"
@@ -808,6 +810,25 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(out["comparison"]["order_by_protocol"][model],
                              {"chat": ["hermes"], "responses": ["codex"], "messages": [], "gemini": []})
         self.assertEqual(sorted(out["comparison"]["tasks"]), ["codex S1", "hermes S1"])
+
+    def test_exported_tables_agree_with_the_report(self):
+        for name in ("lb-p1", "cc-p2"):
+            report, tables = series.report(RESULTS / name), {}
+            with tempfile.TemporaryDirectory() as tmp:
+                bench_export.main([tmp, str(RESULTS / name)])
+                for file in Path(tmp).glob("*.csv"):
+                    with open(file, encoding="utf-8", newline="") as stream:
+                        tables[file.stem] = list(csv.DictReader(stream))
+            self.assertEqual(tables.keys(), {"attempts", "calls", "checks", "clients", "memory", "pairwise"})
+            totals = [part["totals"] for part in report["by_model"].values()]
+            self.assertEqual(len(tables["attempts"]), report["attempts"] - len(report["invalid"]))
+            self.assertEqual(len(tables["calls"]), sum(t["calls"] for part in totals for t in part.values()))
+            for row in tables["clients"]:
+                mine = [part[row["harness"]] for part in totals if row["harness"] in part]
+                self.assertEqual([int(row[k]) for k in ("attempts", "solved", "clean", "completion")],
+                                 [sum(t[k] for t in mine) for k in ("runs", "tests_passed", "passed", "completion")])
+                self.assertEqual(int(row["solved_easy"]) + int(row["solved_hard"]), int(row["solved"]))
+                self.assertEqual(row["solved_hard"], "0")  # these two series had S1 to S5 only
 
     def test_committed_pilot_without_model_fields_still_reports(self):
         out = series.report(RESULTS / "lb-p1")

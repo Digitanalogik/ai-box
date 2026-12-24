@@ -36,11 +36,13 @@ For the short version, read [what we have learned](../LESSONS.md).
 | What ends a large task too early? | [Large-context check](ctx-131072-2026-12-19.md) |
 | Does swapping the model empty the cache? | [Benchmark setup](lb-setup-2026-12-19.md) |
 | Do all eight clients work live, with both models? | [Pilot](lb-pilot-2026-12-19.md), [smoke test](lb-smoke-2026-12-19.md) |
-| How will LB2 compare all twelve subjects, and what do we expect? | [Study plan, written before the run](lb2-study-plan-2026-12-23.md) |
+| **Which client should I use?** | |
+| All twelve subjects on ten tasks: skill, time, tokens, memory, and every failure | **[LB2](lb2-study-2026-12-24.md)** with its [data](lb2/README.md), and the [plan written before the run](lb2-study-plan-2026-12-23.md) |
 | **How healthy is the project itself?** | [Project review](project-review-2026-12-22.md), checked by Astra and by [Gemini](project-review-2026-12-22-gemini.md) |
 
 ## Files next to the studies
 
+- `lb2/` holds the figures of LB2 as CSV. The attempts themselves are not in this repository yet, only their [checksums](lb2/raw-files.txt).
 - `*-report.json` is the recomputed report of a series. The folder with the same prefix holds one file for each attempt: `agy-` Antigravity, `cc-` Claude Code, `cdx-` Codex, `lb-` the pilots before LB1.
 - In these files `failed` can also mean a task that ran out of time or a result on hold ([M3.30](../ROADMAP.md#open-work)). `independent_tests_passed` says whether the tests passed.
 - `*.sha256` lists checksums, and `make check` compares them all. By hand, use `sha256sum -c FILE` in this folder. If the paths in the file start with `docs/results/`, use it in the root of the repository instead.
