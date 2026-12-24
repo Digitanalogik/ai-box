@@ -101,7 +101,7 @@ CHECKS = {  # name: (options, expected). A check with "without" shows that the o
     "refused_403": (dict(fault="403"), lambda run: stopped(run, 1, 15)),
     "budget_429": (dict(fault="429"), lambda run: stopped(run, 2, 30)),
     "down_503": (dict(fault="503", seconds=150), lambda run: stopped(run, 12, 100)),
-    "cut": (dict(fault="cut", seconds=120), lambda run: stopped(run, 4, 70)),
+    "cut": (dict(fault="cut", seconds=120), lambda run: stopped(run, 3, 70)),
     "slow_title": (dict(title=60, seconds=90), lambda run: solved(run) and any(20 < s < 30 for s in given_up(run))),  # in the real stack this ends the session
     # The gateway passes every piece of a reply on at once, so a long reply is never silent. The client gives up a silent one.
     "long_thinking": (dict(think=LONGEST, seconds=LONGEST + 60), lambda run: solved(run) and not given_up(run)),
@@ -133,8 +133,9 @@ def serve(options, log):
         def note(self, raw=b""):
             body = json.loads(raw or b"{}")
             headers = {k.lower(): v for k, v in self.headers.items()}
+            same = {k: v for k, v in body.items() if k != "prompt_cache_key"}  # random in every run, and the gateway drops it
             entry = dict(at_s=round(time.monotonic() - started, 2), method=self.command, path=self.path, bytes=len(raw),
-                         content_sha256=sha256(raw).hexdigest()[:16], open_before=unanswered[0], headers=sorted(headers),
+                         content_sha256=sha256(json.dumps(same).encode()).hexdigest()[:16], open_before=unanswered[0], headers=sorted(headers),
                          user_agent=headers.get("user-agent"), key_sent_as=sorted(k for k, v in headers.items() if base.KEY in v),
                          tools=[t["name"] for t in body.get("tools", ())], planted_text=base.MARKER.encode() in raw, refused=False,
                          roles="".join(ROLES.get(i.get("type")) or i["role"][0] for i in body.get("input", ())),
