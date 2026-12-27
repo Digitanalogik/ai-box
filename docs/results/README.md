@@ -39,7 +39,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 | **Which client should I use?** | |
 | Seven local models with the same agent, Pi | [Plan of LB3](lb3-study-plan-2026-12-27.md), [how the models are served](lb3-model-service-2026-12-27.json). The series has not run yet. |
 | All twelve subjects on ten tasks: skill, time, tokens, memory, and every failure | **[LB2](lb2-study-2026-12-24.md)** with its [data](lb2/README.md), and the [plan written before the run](lb2-study-plan-2026-12-23.md). Two more analyses of the same attempts: [by Gemini](lb2-study-2026-12-24-gemini.md), and a [PDF with charts](lb2-study-2026-12-24-claude-docs.pdf) |
-| **How healthy is the project itself?** | [Audit review 2026-12-27](audit-review-2026-12-27.md) ([in Finnish](../fi/AUDITOINTI-2026-12-27.md)); earlier [project review](project-review-2026-12-22.md), checked by Astra and by [Gemini](project-review-2026-12-22-gemini.md) |
+| **How healthy is the project itself?** | [Carbon’s gateway audit](audit-review-2026-12-27.md) ([in Finnish](../fi/AUDITOINTI-2026-12-27.md)) and [Astra’s check of LB2 evidence and LB3 readiness](audit-review-2026-12-27-astra.md) (in Finnish), both on 2026-12-27. Earlier [project review](project-review-2026-12-22.md), checked by Astra and by [Gemini](project-review-2026-12-22-gemini.md) |
 
 ## Files next to the studies
 
