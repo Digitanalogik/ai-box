@@ -12,6 +12,7 @@ _BASE = "1f43f076905dee2b8912c30f722f79d56264097dd442c9b842e21fe85c443717"
 _CLASSES = {"dev-strict": (1, "internal"), "benchmark-unarmed": (1, "synthetic"),
             "corporate-internal": (2, "internal")}
 _MAX_RPM = {"dev-strict": 240}  # owner decision 2026-12-19; the other profiles stay at 30
+_MAX_TOKENS = {"dev-strict": 262144}  # a whole context window, owner decision 2026-12-27; the other profiles stay at 64,000
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,7 @@ def compile_profile(name: str, profile=None) -> Artifact:
             and type(p["stage"]) is int and (p["stage"], p["data_class"]) == _CLASSES[name]
             and type(classes) is list and p["data_class"] in classes
             and p["network"] == "internal" and p["dlp_action"] == "block"
-            and type(p["max_tokens"]) is int and 0 < p["max_tokens"] <= 64000
+            and type(p["max_tokens"]) is int and 0 < p["max_tokens"] <= _MAX_TOKENS.get(name, 64000)
             and type(p["rpm"]) is int and 0 < p["rpm"] <= _MAX_RPM.get(name, 30)):
         raise ValueError("unsafe profile")
     a = p["attestation"]

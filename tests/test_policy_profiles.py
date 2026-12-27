@@ -33,6 +33,14 @@ class Profiles(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     compile_profile(name, dict(p, rpm=top + 1))
 
+    def test_only_dev_strict_admits_a_reply_as_long_as_the_whole_window(self):
+        for name, top in (("dev-strict", 262_144), ("benchmark-unarmed", 64_000), ("corporate-internal", 64_000)):
+            p = json.loads(compile_profile(name).canonical)["profile"]
+            with self.subTest(name=name):
+                compile_profile(name, dict(p, max_tokens=top))
+                with self.assertRaises(ValueError):
+                    compile_profile(name, dict(p, max_tokens=top + 1))
+
     def test_floors(self):
         name = "dev-strict"
         for key, value in (("dlp_action", "warn"), ("network", "host"), ("rules", []),
