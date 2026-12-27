@@ -1,12 +1,12 @@
-"""Run and report the live harness benchmark (docs/harness-benchmark.md, ADR-0006, ADR-0007).
+"""Run and report the live harness benchmark (docs/harness-benchmark.md, ADR-0006, ADR-0007, ADR-0013).
 
-  python3 -B tools/bench_series.py plan                              schedule and limits, offline
-  python3 -B tools/bench_series.py probe > FILE                      cache, context, thinking levels and speed per model
+  python3 -B tools/bench_series.py plan                              schedule, limits and sampling, offline
+  python3 -B tools/bench_series.py probe > FILE                      cache, context, output cap, thinking levels and speed per model
   python3 -B tools/bench_series.py run --series lb1 --template VM    measured series, from a benchmark tag
   python3 -B tools/bench_series.py run --series p1 --pilot ...       same steps from any clean commit
   python3 -B tools/bench_series.py report DIR > FILE                 recompute every figure from the cell files
 
---models takes one entry per model with its thinking levels: --models qwen4:low,high qwen38:low,medium,xhigh.
+--models takes one entry per model, with its thinking levels or for all of them: --models qwen4:low,high inkling.
 Every client runs every task with each model and level in turn, in the same VM. The model is loaded afresh before each
 task (--cache-reset task), or only when a client gets its new VM (--cache-reset client, ADR-0012). One JSON file per attempt goes to out/bench/SERIES/. A repeated
 command continues where the series stopped. The host key comes from AIZEN_API_KEY. `watch` and `facts` are the guest side.
@@ -27,16 +27,15 @@ from images.harnesses import registry  # noqa: E402
 from tools import m2_d1_spike as spike  # noqa: E402
 
 MODELS = spike.MODELS
-DEFAULT_MODELS = tuple(f"{model}:{','.join(levels)}" for model, levels in MODELS.items())  # the full matrix
+AVAILABLE = " ".join(f"{model}:{','.join(own.levels)}" for model, own in MODELS.items())
+DEFAULT_MODELS = ("qwen4", "qwen38")  # LB1's, at all their levels
 # LB1's eight Chat clients. Codex CLI (Responses) and Claude Code (Messages) are measured too, but only when named with
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
-# Sampling is fixed by gateway and host, and from "top_k" on by the model service.
-SAMPLING = dict(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, frequency_penalty=0.0, repeat_penalty=1.0)
 SUMMARY_LIMITS = {"antigravity": 16_384, "qwen-code": 20_000}  # what a client asks for when it sums up its own conversation
-# What every client gets (ADR-0012): the window it declares, tokens and seconds for one reply. Each attempt records its own
-# setup, and attempts from before it did so are judged by the old one.
-SETUP = dict(context=262_144, output=64_000, response_s=spike.RESPONSE_S, sampling=SAMPLING)
+# What every client gets (ADR-0012): the window it declares, tokens and seconds for one reply. The sampling comes with the
+# model (ADR-0013). Each attempt records its own setup, and attempts from before it did so are judged by the old one.
+SETUP = dict(context=262_144, output=64_000, response_s=spike.RESPONSE_S)
 OLD_SETUP = dict(context=131_072, output=32_000, response_s=300, sampling=dict(temperature=0, top_p=1))
 OWN_OUTPUT = {"cline": 32_000}  # Cline CLI 3.0.77 asks for this whatever its setting says; Tatu kept it in with that limit
 CONTEXT_SLACK = 12_288  # what a client may keep free in the window (Qwen Code: 10,000)
@@ -75,14 +74,15 @@ def williams(n):
 
 
 def conditions(entries):
-    """[[model, level]] from entries such as qwen38:low,medium. Alternates models, since each swap empties the cache."""
+    """[[model, level]] from entries such as qwen38:low,medium, or qwen38 for all its levels. Alternates models, since each
+    swap empties the cache."""
     chosen = {}
     for entry in entries:
-        model, _, levels = entry.partition(":")
-        levels = levels.split(",")
-        if model not in MODELS or model in chosen or len(set(levels)) != len(levels) or not set(levels) <= set(MODELS[model]):
-            raise Stop(f"invalid --models entry {entry!r}; available: "
-                       + " ".join(f"{m}:{','.join(v)}" for m, v in MODELS.items()))
+        model, some, levels = entry.partition(":")
+        known = MODELS[model].levels if model in MODELS else ()
+        levels = levels.split(",") if some else list(known)
+        if not known or model in chosen or len(set(levels)) != len(levels) or not set(levels) <= set(known):
+            raise Stop(f"invalid --models entry {entry!r}; available: {AVAILABLE}")
         chosen[model] = levels
     return [[m, levels[i]] for i in range(max(map(len, chosen.values()))) for m, levels in chosen.items() if i < len(levels)]
 
@@ -107,7 +107,7 @@ def cell_name(series, number, harness, scenario, model, level):
 
 def _chat(model, key, content="hello", max_tokens=16, level=None):
     """One small request, which also loads the model. Returns status, usage and speed as the service reported them."""
-    body = dict(model=model, messages=[dict(role="user", content=content)], max_tokens=max_tokens, temperature=0)
+    body = dict(MODELS[model].sampling, model=model, messages=[dict(role="user", content=content)], max_tokens=max_tokens)
     conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=spike.RESPONSE_S)
     started = time.monotonic()
     try:
@@ -165,24 +165,28 @@ def keep_load(model, key, loads):
     return dict(model=model, requests=[], loads_total=loads, seconds=0.0, fresh=False)
 
 
-def probe(key):
-    """For every model: does a fresh load empty the cache, how large is the context, what does each level do?"""
+def probe(key, pairs):
+    """For every model: does a fresh load empty the cache, does the service accept its levels and its sampling, and does it
+    allow the window and the output that the clients count on?"""
     text = "Reply with the word ok.\n" + "".join(f"Line {i}: synthetic filler for a cache check.\n" for i in range(700))
     puzzle = ("Three friends split a bill of 127.40 euros. Ann pays twice as much as Bo, and Cy pays 10 euros more than "
               "Bo. The tip is 5 percent on top, split equally. How much does each pay in total? Answer in one line.")
     out = {}
-    for model in MODELS:
+    for model in dict.fromkeys(model for model, _ in pairs):
+        chosen = [level for name, level in pairs if name == model]
         loads, calls = [cold_load(model, key)], [_chat(model, key, text) for _ in range(2)]
         loads.append(cold_load(model, key))
         calls += [_chat(model, key, text) for _ in range(2)]
         cached = [c["cached"] for c in calls]
-        levels = {str(level): _chat(model, key, puzzle, 8000, level)
-                  for level in (None, "none", *sorted({x for v in MODELS.values() for x in v}))}
+        levels = {str(level): _chat(model, key, puzzle, 8000, level) for level in (None, "none", *chosen)}
         seen = spike._provider(key, spike._fleet(key, model), model)
-        out[model] = dict({k: seen.get(k) for k in ("model_file", "max_model_len", "n_ctx", "total_slots", "defaults")},
-                          loads=loads, same_prompt=calls, levels=levels,
+        cap = seen.get("max_tokens_cap", "unknown")
+        out[model] = dict({k: seen.get(k) for k in ("model_file", "max_model_len", "n_ctx", "max_tokens_cap", "total_slots", "defaults")},
+                          sampling=MODELS[model].sampling, loads=loads, same_prompt=calls, levels=levels,
                           fresh_load_empties_cache=cached[0] == 0 == cached[2] and bool(cached[1]) and bool(cached[3]),
-                          listed_levels_accepted=all(levels[x]["status"] == 200 for x in MODELS[model]))
+                          levels_and_sampling_accepted=all(levels[x]["status"] == 200 for x in chosen),
+                          full_window_and_output=(seen.get("max_model_len") or 0) >= SETUP["context"]
+                          and (cap is None or type(cap) is int and cap >= SETUP["output"]))
     return out
 
 
@@ -423,8 +427,15 @@ def _shrinks(before, after):
     return before > 20_000 and after < 0.75 * before
 
 
-def setup(cell):
-    return cell.get("setup") or OLD_SETUP
+def setup(record):
+    """What an attempt or a plan was made with."""
+    return record.get("setup") or OLD_SETUP
+
+
+def planned_setup(plan, model):
+    """What the plan wants for one model. The plans up to LB2 hold one sampling for all of them."""
+    own = setup(plan)
+    return dict(own, sampling=own["sampling"].get(model, own["sampling"]))
 
 
 def _output_limit_ok(row, following, harness, own=SETUP):
@@ -452,13 +463,16 @@ def _other_client(gap, inflight):
 
 
 def _sampling_ok(cell):
-    """Every request had the two pinned values and none of its own for the rest, and the service's defaults are the expected ones."""
-    want = setup(cell)["sampling"]
-    served = {k: v for k, v in want.items() if k not in ("temperature", "top_p")}
+    """Every request carried the sampling of its setup and no seed. In LB2 it carried two of the values, and the service's
+    defaults had to be the others. They name repetition_penalty repeat_penalty. LB1 knew only the two."""
+    want, requests = setup(cell)["sampling"], [r["req"] for r in cell["host"]["requests"]]
+    sent = want if "repetition_penalty" in want else {k: want[k] for k in ("temperature", "top_p")}
+    served = {k: v for k, v in want.items() if k not in sent}
+    absent = (*served, "seed") if len(want) > 2 else ()
     defaults = (cell["host"].get("provider") or {}).get("defaults") or {}
-    return all((r["req"]["temperature"], r["req"]["top_p"]) == (want["temperature"], want["top_p"])
-               and not any(served and r["req"].get(k) is not None for k in (*served, "seed")) for r in cell["host"]["requests"]
-               ) and all(defaults.get(k) == v for k, v in served.items())
+    return (all(req[k] == v for req in requests for k, v in sent.items())
+            and all(req.get(k) is None for req in requests for k in absent)
+            and all(defaults.get(k) == v for k, v in served.items()))
 
 
 def _judge(cell):
@@ -556,11 +570,12 @@ def run_series(args):
     if not args.pilot and not tags:
         raise Stop("a measured series runs from a benchmark-vX.Y.Z tag; use --pilot for a trial")
     out = ROOT / "out" / "bench" / args.series
+    pairs = conditions(args.models)
     plan = dict(series=args.series, pilot=args.pilot, commit=head, tags=tags, rounds=args.rounds,
-                harnesses=args.harnesses, scenarios=args.scenarios, models=conditions(args.models), limits=LIMITS,
-                setup=SETUP, memory_limit_mib=args.memory_mib,
-                cache_reset=args.cache_reset)
-    cells = schedule(args.harnesses, args.scenarios, args.rounds, plan["models"])
+                harnesses=args.harnesses, scenarios=args.scenarios, models=pairs, limits=LIMITS,
+                setup=dict(SETUP, sampling={model: MODELS[model].sampling for model, _ in pairs}),
+                memory_limit_mib=args.memory_mib, cache_reset=args.cache_reset)
+    cells = schedule(args.harnesses, args.scenarios, args.rounds, pairs)
     if any(len(cell_name(args.series, *c)) >= 40 for c in cells):
         raise Stop("run IDs would pass 40 characters; choose a shorter series name")
     out.mkdir(parents=True, exist_ok=True)
@@ -585,7 +600,7 @@ def run_series(args):
                 loads, run_id, started = reset["loads_total"], base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
                             reasoning=level, memory_limit_mib=args.memory_mib, commit=head,
-                            started=round(started), images=images, reset=reset, setup=SETUP)
+                            started=round(started), images=images, reset=reset, setup=planned_setup(plan, model))
                 cell.update(run_cell(vm, run_id, harness, scenario, model, level, args.memory_mib))
                 cell["status"], cell["reasons"] = judge(cell)
                 (out / f"{run_id}.json").write_text(json.dumps(cell, indent=1) + "\n")
@@ -779,7 +794,7 @@ def report(folder):
         strange = [what for what, other in (
             ("commit or image set", c["commit"] != plan["commit"] or c["images"] != cells[0]["images"]),
             ("memory limit", memory_limit(c) != memory_limit(plan)),
-            ("setup", setup(c) != setup(plan)),
+            ("setup", setup(c) != planned_setup(plan, condition(c)[0])),
             ("cache reset", plan.get("cache_reset", "task") == "task" and not c["reset"].get("fresh", True))) if other]
         problems += [f"{c['run_id']}: another {what}" for what in strange]
         if c["status"] != "invalid" and not strange:
@@ -838,17 +853,19 @@ def report(folder):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("plan", "run"):
+    for name in ("plan", "run", "probe"):
         p = sub.add_parser(name)
+        p.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS), metavar="MODEL[:LEVEL,LEVEL]",
+                       help=f"models and thinking levels, available: {AVAILABLE} (default: LB1's two models). A name alone stands "
+                            "for all its levels")
+        if name == "probe":
+            continue
         p.add_argument("--rounds", type=spike._int_in(1, 16), default=3)
         p.add_argument("--harnesses", nargs="+", choices=spike.RELAY_HARNESSES, default=list(ROSTER),
                        help="clients to run; the default is LB1's eight Chat clients. codex (Responses), claude-bare and "
                             "claude-normal (Messages) run only when named")
         p.add_argument("--scenarios", nargs="+", choices=fixtures.ALL_SCENARIO_IDS,
                        default=[*fixtures.SCENARIO_IDS, "S5"], help="tasks to run (default: S1 to S5, as in LB1)")
-        p.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS), metavar="MODEL:LEVEL[,LEVEL]",
-                       help="models and thinking levels, available: "
-                            + " ".join(f"{m}:{','.join(v)}" for m, v in MODELS.items()) + " (default: %(default)s)")
         p.add_argument("--memory-mib", type=spike._int_in(spike.MIN_MEMORY_MIB, spike.MAX_MEMORY_MIB), default=spike.DEFAULT_MEMORY_MIB,
                        help="memory limit of every client's container (default: %(default)s)")
         p.add_argument("--cache-reset", choices=("task", "client"), default="task",
@@ -857,7 +874,6 @@ def main(argv=None):
             p.add_argument("--series", required=True)
             p.add_argument("--template", required=True, help="stopped VM with all images and no NIC")
             p.add_argument("--pilot", action="store_true", help="allow an untagged commit")
-    sub.add_parser("probe")
     sub.add_parser("watch")
     sub.add_parser("report").add_argument("folder", type=Path)
     p = sub.add_parser("facts")
@@ -866,7 +882,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.cmd == "plan":
-            rows = schedule(args.harnesses, args.scenarios, args.rounds, conditions(args.models))
+            pairs = conditions(args.models)
+            rows = schedule(args.harnesses, args.scenarios, args.rounds, pairs)
             for r in range(1, args.rounds + 1):
                 mine = [row for row in rows if row[0] == r]
                 print(f"round {r}: {', '.join(dict.fromkeys(row[1] for row in mine))}\n  each: "
@@ -875,12 +892,15 @@ def main(argv=None):
                   f"{args.memory_mib} MiB of memory for the client, fresh model load per {args.cache_reset}")
             for limits in {json.dumps(LIMITS[s]): None for s in args.scenarios}:
                 print(" ".join(s for s in args.scenarios if json.dumps(LIMITS[s]) == limits), limits)
+            for model in dict.fromkeys(model for model, _ in pairs):
+                print(model, json.dumps(MODELS[model].sampling))
         elif args.cmd == "run":
             run_series(args)
         elif args.cmd == "probe":
-            result = probe(os.environ["AIZEN_API_KEY"])
+            result = probe(os.environ["AIZEN_API_KEY"], conditions(args.models))
             print(json.dumps(result, indent=1))
-            return int(not all(m["fresh_load_empties_cache"] and m["listed_levels_accepted"] for m in result.values()))
+            return int(not all(m[k] for m in result.values() for k in (
+                "fresh_load_empties_cache", "levels_and_sampling_accepted", "full_window_and_output")))
         elif args.cmd == "report":
             result = report(args.folder)
             print(json.dumps(result, indent=1))

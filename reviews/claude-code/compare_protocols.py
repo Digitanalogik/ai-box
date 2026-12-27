@@ -51,7 +51,7 @@ def main():
         dict(role="assistant", content=[dict(type="thinking", thinking="Run them.", signature=""),
                                         dict(type="tool_use", id="toolu_1", name="Bash", input=dict(command="make test"))]),
         dict(role="user", content=[dict(type="tool_result", tool_use_id="toolu_1", content="1 failed", is_error=False)])])
-    for model, levels in spike.MODELS.items():
+    for model, (levels, _) in spike.MODELS.items():
         bench_series.cold_load(model, key)
         for level in levels:
             (a, text_a), (b, text_b) = send("chat", chat, model, level, key), send("messages", messages, model, level, key)

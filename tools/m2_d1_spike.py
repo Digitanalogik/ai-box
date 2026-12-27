@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmark import fixtures
+from gateway.models import MODELS, NEUTRAL
 from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
 from orchestrator.docker_driver import (
@@ -239,9 +240,6 @@ RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cli
 # Per-task limits of the standard series. A larger task raises them on the command line, and
 # the host ledger records the values used. The budget reserves one token per request byte.
 BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
-# Models of the host service and the thinking levels each accepts (ADR-0007). Runs without thinking are left out.
-# To compare another model, add it here.
-MODELS = {"qwen4": ("low", "high", "xhigh"), "qwen38": ("low", "medium", "xhigh")}
 RESPONSE_S = LONGEST_REPLY_S  # longest single reply; the gateway waits a little longer, so the host decides
 
 
@@ -317,14 +315,14 @@ def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIM
 
 
 def _host_body(raw, limits, model, rebuild, settings):
-    """Rebuild one guest request for the model the operator chose. Check its content again and bound its cost.
-    `settings(body, cap)` adds the protocol's own names for the output limit and the thinking level."""
-    from gateway.server import BENCHMARK_SAMPLING, scan_and_redact_body, strict_json_loads
+    """Rebuild one guest request for the model the operator chose, with the sampling of that model (ADR-0013). Check its
+    content again and bound its cost. `settings(body, cap)` adds the protocol's own names for the output limit and the level."""
+    from gateway.server import scan_and_redact_body, strict_json_loads
     request = strict_json_loads(raw)
     if request.get("model") != model:
         raise ValueError("unexpected model")
     body, cap = rebuild(request, limits)
-    body.update(model=model, **BENCHMARK_SAMPLING)
+    body.update(MODELS[model].sampling, model=model)
     settings(body, cap)
     body, findings, _ = scan_and_redact_body(body)
     if findings:
@@ -347,14 +345,18 @@ def _qwen_body(raw, limits, model="qwen4", reasoning=None):
     return _host_body(raw, limits, model, rebuild_openai, settings)
 
 
+def _sampling_meta(req):
+    """The sampling of a host-built request. None means that the default of the model service applied."""
+    return {k: req.get(k) for k in (*NEUTRAL, "seed")}
+
+
 def _request_meta(body):
-    """Sampling and size of the host-built Chat or Messages request. None means the server default applied."""
+    """Sampling and size of the host-built Chat or Messages request."""
     req = json.loads(body)
     level = req.get("reasoning_effort") or (req.get("output_config") or {}).get("effort")
     return dict(bytes=len(body), messages=len(req["messages"]), tools=len(req.get("tools") or ()),
                 max_tokens=req["max_tokens"], stream=bool(req.get("stream")),
-                reasoning_effort=level,
-                **{k: req.get(k) for k in ("temperature", "top_p", "seed", "frequency_penalty", "presence_penalty", "top_k")})
+                reasoning_effort=level, **_sampling_meta(req))
 
 
 def _responses_body(raw, limits, model="qwen4", reasoning=None):
@@ -386,8 +388,7 @@ def _responses_request_meta(body):
     return dict(bytes=len(body), input_items=len(req["input"]), tools=len(names),
                 tool_names=sorted({n if n in registry.CODEX_TOOL_NAMES else "other" for n in names}),
                 max_output_tokens=req["max_output_tokens"], stream=bool(req.get("stream")),
-                **{k: req.get(k) for k in ("temperature", "top_p")},
-                reasoning_effort=(req.get("reasoning") or {}).get("effort"))
+                reasoning_effort=(req.get("reasoning") or {}).get("effort"), **_sampling_meta(req))
 
 
 def _chat_usage(reply):
@@ -476,16 +477,18 @@ def _provider(key, before, name="qwen4"):
         after = _fleet(key, name)
         # /props can load a cold model. Keep counter deltas even when identity
         # is unavailable, including final telemetry after an interrupted run.
-        model, props = {}, {}
+        model, props, info = {}, {}, {}
         if after.get("state") == "resident":
             model = json.loads(_radiance(f"/v1/models/{name}", key) or b"{}")
             props = json.loads(_radiance(f"/props?model={name}", key) or b"{}")
+            info = json.loads(_radiance(f"/server_info?model={name}", key) or b"{}").get("server") or {}
         settings = props.get("default_generation_settings") or {}
         sampling = settings.get("params") or {}
         return dict(
             model_file=os.path.basename(str(props.get("model_path") or model.get("root") or "")) or None,
             max_model_len=model.get("max_model_len"), n_ctx=settings.get("n_ctx"),
             total_slots=props.get("total_slots"), build=props.get("build_info"),
+            max_tokens_cap=info.get("max_tokens_cap", "unknown"),  # None: no cap. The service cuts longer replies without a word.
             defaults={k: sampling.get(k) for k in ("temperature", "top_k", "top_p", "min_p", "presence_penalty", "frequency_penalty",
                                                    "repeat_penalty")},
             state_before=before.get("state"), state_after=after.get("state"),
@@ -550,7 +553,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     if harness not in RELAY_HARNESSES:
         raise ValueError("invalid harness")
     wire = WIRES[registry.HARNESS_PROTOCOLS[harness]]
-    if model not in MODELS or reasoning not in (None, *MODELS[model]):
+    if model not in MODELS or reasoning not in (None, *MODELS[model].levels):
         raise ValueError("invalid model or reasoning level")
     selected = parse_scenarios(scenarios) if scenarios else None
     scenarios = selected or (("S1", "S2", "S3", "S4") if suite else ("S1",))
@@ -742,7 +745,7 @@ def main(argv: list[str] | None = None) -> None:
     pi.add_argument("--harness", choices=RELAY_HARNESSES, default="pi")
     pi.add_argument("--model", choices=tuple(MODELS), default="qwen4")
     pi.add_argument("--reasoning", help="thinking level for every request, one of the model's own "
-                    + "; ".join(f"{m}: {', '.join(levels)}" for m, levels in MODELS.items()))
+                    + "; ".join(f"{m}: {', '.join(own.levels)}" for m, own in MODELS.items()))
     pi.add_argument("--vm", default="", help="host: running ephemeral run VM, e.g. local:ib-01")
     pi.add_argument("--budget-tokens", type=_int_in(1, MAX_BUDGET_TOKENS), default=BUDGET_TOKENS,
                     help="per task, on gateway and host (default: %(default)s)")

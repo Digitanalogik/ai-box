@@ -10,6 +10,12 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 - The study of LB2: 396 tasks, none invalid. The clients solve about the same, and differ by factors of 2 to 5 in time, tokens and memory. It shows what went wrong in every failed task, and what we got wrong.
 - Two more analyses of the same attempts: [by Gemini 4 Neon](docs/results/lb2-study-2026-12-24-gemini.md), and a [PDF with charts](docs/results/lb2-study-2026-12-24-claude-docs.pdf) made with Claude Docs. Both were compared with the raw attempts, and the [corrections](docs/results/lb2/README.md#three-analyses-of-these-figures) stand beside them.
 - `tools/bench_export.py` turns a finished series into CSV files, and `tools/bench_chance.py` shows how much of its result chance alone would give.
+- Four more models for the series: Inkling 2 Mini, Muse Glimmer 1.5, Mistral 5 Nano and Swift Qwen4 (M3.35, [ADR-0013](docs/adr/0013-sampling-per-model.md)). [gateway/models.py](gateway/models.py) holds the thinking levels and the sampling of each model.
+- `probe` takes `--models`, like `plan` and `run`, and finds a model service that cuts replies or the context below what the clients count on.
+
+**Changed**
+- Every model runs with the sampling recommended for it. Until now all of them got Qwen4's. The host sends all seven values with every request instead of two, and records them. Qwen4 itself runs as in LB2, and older series keep their verdicts.
+- `--models` takes a name alone for all levels of that model.
 
 ## benchmark-v2.0.0 · 2026-12-23 · LB2, a benchmark that can tell the clients apart
 

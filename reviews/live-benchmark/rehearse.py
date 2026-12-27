@@ -7,8 +7,9 @@
 
 Everything else is real: bench_series.py, the host relay, the NIC-less VM, gVisor, seccheck, gateway, harnesses,
 verifier and export check. The service holds one model at a time, counts loads and tokens as Radiance does, and drops
-its prompt cache on a swap. Its replies solve every task through the harness's own shell tool and read every tool reply,
-so an error shown to the model ends the session. Usage and timings are invented. Never compare them.
+its prompt cache on a swap. It refuses a request without the sampling of its model. Its replies solve every task through
+the harness's own shell tool and read every tool reply, so an error shown to the model ends the session. Usage and
+timings are invented. Never compare them.
 REHEARSE_SLOW_S=N stretches the last reply of every task over N seconds, to find clients that give up on slow models.
 """
 import io
@@ -91,6 +92,7 @@ TOTALS, REASONS = ("prompt_tokens", "generation_tokens", "prefix_cache_hits"), (
 class Service:
     """Stands in for http.client.HTTPConnection. Nothing leaves this process."""
     resident, loads, counters, cached = None, dict.fromkeys(bench_series.MODELS, 0), {}, {}
+    window, cap = bench_series.SETUP["context"], None  # what the service allows for each model. None: no cap on the output
 
     def __init__(self, *_args, **_kwargs):
         self.status, self.slow, self.mime = 200, False, "application/json"
@@ -98,7 +100,7 @@ class Service:
     def request(self, method, path, body=None, headers=None):
         cls = type(self)
         if path == "/health":
-            names = (*bench_series.MODELS, "swift-qwen4-df2")
+            names = (*bench_series.MODELS, "qwen4-df2")  # the service has models that we do not measure
             data = json.dumps(dict(status="ok", models={n: "resident" if n == cls.resident else "cold" for n in names}))
         elif path == "/metrics":
             # Radiance keeps the load counts, and starts a model's token counters at zero on every load.
@@ -109,8 +111,10 @@ class Service:
                 reason = f',finished_reason="{name}"' if name in REASONS else ""
                 data += (f'vllm:{"request_success" if reason else name}_total{{model_name="{cls.resident}",engine="0"{reason}}} '
                          f"{value}\n")
-        elif path.startswith("/props"):
-            data = json.dumps(dict(default_generation_settings=dict(params=bench_series.SAMPLING)))
+        elif path.startswith("/v1/models/"):
+            data = json.dumps(dict(max_model_len=cls.window))
+        elif path.startswith("/server_info?model="):
+            data = json.dumps(dict(server=dict(max_tokens_cap=cls.cap)))
         elif path == "/v1/chat/completions":
             data = self.chat(json.loads(body))
         elif path == "/v1/responses":
@@ -126,7 +130,7 @@ class Service:
         cls, model = type(self), body["model"]
         if (model != cls.resident or not body["stream"] or body.get("store", False)
                 or body["max_output_tokens"] != bench_series.SETUP["output"]
-                or body["reasoning"]["effort"] not in bench_series.MODELS[model]
+                or body["reasoning"]["effort"] not in bench_series.MODELS[model].levels
                 or not any(t["type"] == "function" and t["name"] == "exec_command" for t in body["tools"])):
             raise RuntimeError("unexpected Codex request")
         replies = [i for i in body["input"] if i["type"] == "function_call_output"]
@@ -148,7 +152,7 @@ class Service:
         """Claude Code returns the whole history: every thinking block, and each result with the ID of its call."""
         cls, model = type(self), body["model"]
         if (model != cls.resident or not body["stream"] or body["max_tokens"] != bench_series.SETUP["output"]
-                or body["output_config"]["effort"] not in bench_series.MODELS[model] or {"thinking", "metadata"} & body.keys()
+                or body["output_config"]["effort"] not in bench_series.MODELS[model].levels or {"thinking", "metadata"} & body.keys()
                 or not {"Bash", "Read", "Edit"} <= {t["name"] for t in body["tools"]}):
             raise RuntimeError("unexpected Claude Code request")
         blocks = [b for m in body["messages"] if isinstance(m["content"], list) for b in m["content"]]
@@ -173,7 +177,7 @@ class Service:
             cls.resident, cls.cached = model, {}
             cls.counters = dict.fromkeys(TOTALS + REASONS, 0)
             cls.loads[model] += 1
-        if body.get("reasoning_effort") not in (None, *bench_series.MODELS[model]):
+        if body.get("reasoning_effort") not in (None, *bench_series.MODELS[model].levels):
             self.status = 400
             return "{}"
         tools, replies = body.get("tools") or [], [m for m in body["messages"] if m["role"] == "tool"]
@@ -199,7 +203,9 @@ class Service:
         return data.replace(b"call_0", b"call_0-%d" % len(replies))
 
     def account(self, body, items, chosen, text, step):
-        cls = type(self)
+        cls, own = type(self), bench_series.MODELS[body["model"]].sampling
+        if {k: body.get(k) for k in own} != own:
+            raise RuntimeError("another sampling than the model's own")
         history = json.dumps(items[:2])[:4000]
         prompt, output = len(json.dumps(body)) // 4, 30
         cached = min(cls.cached.get(history, 0), prompt) // 2048 * 2048 if "messages" in body else 0
