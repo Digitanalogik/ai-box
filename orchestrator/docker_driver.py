@@ -293,6 +293,8 @@ class RunResult:
     run_dir: str = ""
     # Monotonic ms offsets from the start of run(): phase order and cost, never a gate.
     phase_ms: dict | None = None
+    # How the client itself ended. A failed verifier replaces it in exit_code. None: it never started.
+    client_exit_code: int | None = None
 
 
 def detect_docker_endpoint(env: dict[str, str] | None = None) -> DockerEndpoint:
@@ -1290,7 +1292,7 @@ class DockerOrchestrator:
 class _Execution:
     """Only the exit code participates in the verdict. Output is diagnostic."""
 
-    exit_code: int
+    exit_code: int | None  # None: the client never started
     stdout: str
     stderr: str
 
@@ -1522,7 +1524,7 @@ class _SandboxRun:
             task_id=self.cfg.task_id, input_sha256=self.input_sha256,
             attestation="failed", telemetry_complete=False,
         )
-        return self._record(inputs, _Execution(0, "", ""), sensor_mode="not_started")
+        return self._record(inputs, _Execution(None, "", ""), sensor_mode="not_started")
 
     def register_sources(self, resources: ExitStack, auto_advance: bool) -> None:
         """Bind the attested image and all three source epochs before key issuance."""
@@ -1916,6 +1918,7 @@ class _SandboxRun:
             gateway_audit_count=len(self.gw_svc.audit_events),
             egress_address=self.egress_addr,
             exit_code=inputs.exit_code,
+            client_exit_code=execution.exit_code,
             sensor_mode=sensor_mode,
             sensor_counts=self.sensor_counts,
             phase_ms=self.phase_ms,

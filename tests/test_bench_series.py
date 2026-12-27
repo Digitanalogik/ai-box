@@ -2,6 +2,7 @@
 import contextlib
 import copy
 import csv
+import hashlib
 import io
 import json
 import random
@@ -13,7 +14,9 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-from benchmark import fixtures
+from benchmark import fixtures, runner
+from export import diff_gate, packager
+from tests.test_judge import verdict
 from tools import bench_chance, bench_export
 from tools import bench_series as series
 
@@ -613,7 +616,7 @@ class SeriesTests(unittest.TestCase):
         def sh(*cmd, **kw):
             return self.incus(*cmd, **kw) if cmd[0] == "incus" else {"status": b"", "rev-parse": b"c\n", "tag": self.tags}[cmd[1]]
 
-        def session(_vm, run_id, _harness, _scenario, model, level, memory_limit):
+        def session(_vm, run_id, _harness, _scenario, model, level, memory_limit, _folder):
             self.ran.append(run_id)
             self.assertEqual(self.incus.names, {"x", "ab-bench-t"})
             cell = recorded_cell()
@@ -623,7 +626,7 @@ class SeriesTests(unittest.TestCase):
             for row in cell["host"]["requests"]:
                 row["req"].update(series.MODELS[model].sampling, reasoning_effort=level, max_tokens=64_000)
             outcomes.pop(0)(cell)
-            return {k: cell[k] for k in ("host", "card", "memory", "facts")}
+            return {k: cell[k] for k in ("host", "card", "memory", "facts", "package") if k in cell}
         with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session,
                                   _install=lambda vm, _h, _t: self.launched.append(vm) or {"x": 1},
                                   cold_load=lambda model, _key: dict(model=model, loads_total=5.0, seconds=1.0)),
@@ -667,14 +670,21 @@ class SeriesTests(unittest.TestCase):
         out = series.report(self.root / "out" / "bench" / "t")
         self.assertEqual((out["attempts"], len(out["invalid"]), out["problems"]), (2, 1, []))
 
+    def test_an_attempt_whose_work_was_lost_is_repeated(self):
+        def lost(cell):
+            cell["package"], cell["facts"]["refused"] = None, []
+        self.assertEqual(self.run_series([lost, lambda _c: None]), 0)
+        out = series.report(self.root / "out" / "bench" / "t")
+        self.assertEqual((out["invalid"], out["problems"]), (["t-r1-hermes-s1-qwen4-lowa: the agent's work was not kept"], []))
+
     def test_unreadable_guest_files_do_not_end_the_session(self):
         child = mock.Mock(communicate=mock.Mock(return_value=(b"[]", None)))
         for failure in (series.subprocess.CalledProcessError(1, "incus"), series.subprocess.TimeoutExpired("incus", 1), [b"{"]):
             with (mock.patch.object(series.subprocess, "Popen", return_value=child),
                   mock.patch.object(series.spike, "run_pi", return_value=dict(matched=True)),
                   mock.patch.object(series, "_guest", side_effect=failure)):
-                cell = series.run_cell("vm", "t", "pi", "S1", "qwen4", "low", 512)
-            self.assertEqual((cell["card"], cell["facts"]), (None, None))
+                cell = series.run_cell("vm", "t", "pi", "S1", "qwen4", "low", 512, self.root)
+            self.assertEqual((cell["card"], cell["facts"], cell["package"]), (None, None, None))
 
     def test_aborted_session_gets_a_new_vm_and_an_interrupt_stops(self):
         def abort(error):
@@ -697,6 +707,117 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(self.run_series([lambda _c: None], "--pilot"), 0)
         self.tags = b"benchmark-v1.0.0\n"
         self.assertEqual(self.run_series([]), 2)  # a pilot cannot continue as the measured series
+
+
+class KeptWorkTests(unittest.TestCase):
+    """What the agent wrote, each wrong value and the client's own exit code outlive the VM (ADR-0014)."""
+    RUN = "t-r1-hermes-s1-qwen4-lowa"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.file, self.tar = (self.folder / f"{self.RUN}{suffix}" for suffix in (".json", ".tar"))
+
+    def attempt(self, files, link=None, sent=lambda data: data):
+        """An attempt at S1 that ended with exit code 3 and these files. Real: the workspace, the packager, the comparison of files,
+        the verifier, the judge, both guest commands and the host side. Not real: the VM, the client and the driver's record."""
+        with tempfile.TemporaryDirectory() as guest:
+            workspace, state = Path(runner.stage_scenario(guest, "S1").workspace_dir), Path(guest, "out/benchmark-state/run-1")
+            for folder in (state / "runs/a", state / "tasks"):
+                folder.mkdir(parents=True)
+            before = diff_gate.manifest(str(workspace))
+            for rel, data in files.items():
+                (workspace / rel).write_bytes(data)
+            if link:
+                (workspace / link).symlink_to("/etc/passwd")
+            packed = packager.pack(str(workspace), out_path=str(state / "runs/a/export.tar"))
+            record = dict(output_sha256=packed.sha256, artifact_path=str(state / "runs/a/export.tar") if packed.ok else None,
+                          pack_problems=[vars(problem) for problem in packed.problems], exit_code=1, client_exit_code=3,
+                          diff_report=diff_gate.scan(before, diff_gate.manifest(str(workspace))),
+                          verifier_report=verdict("S1", {"textkit/normalize.py": files["textkit/normalize.py"].decode()}) if packed.ok else None)
+            (state / "tasks" / f"{runner._scenario_task_id(self.RUN, 'hermes', 'S1')}.json").write_text(json.dumps(record))
+
+            def in_guest(_vm, *cmd, **_kw):
+                if cmd[0] == "head":
+                    return b"{}"
+                out = io.TextIOWrapper(io.BytesIO())
+                with contextlib.chdir(guest), contextlib.redirect_stdout(out):
+                    self.assertEqual(series.main(cmd[3:]), 0)
+                out.flush()
+                return sent(out.buffer.getvalue()) if cmd[3] == "package" else out.buffer.getvalue()
+            sampler = mock.Mock(communicate=mock.Mock(return_value=(b"[]", None)))
+            with (mock.patch.object(series.subprocess, "Popen", return_value=sampler), mock.patch.object(series, "_guest", in_guest),
+                  mock.patch.object(series.spike, "run_pi", return_value=dict(matched=True))):
+                found = series.run_cell("vm", self.RUN, "hermes", "S1", "qwen4", "low", 512, self.folder)
+        cell = recorded_cell()
+        cell.update(run_id=self.RUN, facts=found["facts"], package=found["package"])
+        cell["card"]["records"][0].update(independent_tests_passed=False, run_exit_status=1)
+        cell["status"], cell["reasons"] = series.judge(cell)
+        self.file.write_text(json.dumps(cell))
+        return cell
+
+    def test_a_failed_attempt_leaves_its_work_its_wrong_values_and_its_exit_code(self):
+        code = b"def normalize(text):\n    return ' '.join(text.split())\n"
+        cell = self.attempt({"textkit/normalize.py": code, "notes.txt": b"done"})
+        self.assertEqual((cell["status"], cell["reasons"]), ("failed", ["tests failed", "harness exit status"]))
+        self.assertEqual(cell["facts"]["wrong"], dict(whitespace_and_case=[["", "'The QUICK Fox'", "'the quick fox'"]], idempotent=[
+            [f"[{i}]", "'Multiple spaces and a tab'", "'multiple spaces and a tab'"] for i in range(2)]))
+        package = self.tar.read_bytes()
+        self.assertEqual((cell["package"], cell["facts"]["change"]["files"]),
+                         (dict(sha256=cell["facts"]["output_sha256"], bytes=len(package)), 2))
+        self.assertEqual(series._files(package)["textkit/normalize.py"], code)
+        shown = series.show(self.file)
+        self.assertEqual(shown.count("\n+++ "), 2)  # nothing beyond the client's own change, such as the task in /input
+        for part in ("failed; tests failed; harness exit status\nexit code of the client: 3\n", "\n    got      'The QUICK Fox'\n    expected 'the quick fox'\n",
+                     "\n--- a/textkit/normalize.py\n+++ b/textkit/normalize.py\n", "\n-    return text.strip()", "\n+    return ' '.join(text.split())",
+                     "\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+done"):
+            self.assertIn(part, shown)
+        self.tar.write_bytes(package + b"x")
+        with self.assertRaisesRegex(series.Stop, "not the package of this attempt"):
+            series.show(self.file)
+
+    def test_work_that_arrives_damaged_or_not_at_all_makes_the_attempt_invalid(self):
+        for sent in (lambda data: data[:-1], lambda data: b""):
+            cell = self.attempt({"textkit/normalize.py": b"x = 1\n"}, sent=sent)
+            self.assertEqual((cell["status"], cell["reasons"]), ("invalid", ["the agent's work was not kept"]))
+            self.assertEqual(series._kept(self.folder, [cell]), (dict(packages=dict(kept=0, in_this_folder=0, refused={})), []))
+            with self.assertRaisesRegex(series.Stop, "not the package of this attempt"):
+                series.show(self.file)
+        # A program that fills the disk ends as a failed task: whatever the packager takes, the series can keep.
+        self.assertGreater(series.MAX_PACKAGE, 1.3 * packager.ExportLimits().max_total_bytes)
+
+    def test_a_refused_package_is_a_result_of_the_client(self):
+        cell = self.attempt({"textkit/normalize.py": b"x = 1\n"}, link="shortcut")
+        self.assertEqual((cell["status"], cell["package"], cell["facts"]["refused"]), ("failed", None, [["symlink", "shortcut"]]))
+        self.assertIn("no package was kept. Refused because of: [['symlink', 'shortcut']]", series.show(self.file))
+        self.assertFalse(self.tar.exists())
+
+    def test_nothing_an_agent_wrote_reaches_the_terminal_as_a_command_or_a_secret(self):
+        key, planted = "sk-sbx-" + "a1" * 16, fixtures.get("S3")["files"]["secrets.env"]["data"].decode().splitlines()[4]
+        code = f"def normalize(text):\n    return chr(10).join(['\x1b]0;x\x07\u202e', '{key}', '{planted}'])\n"
+        cell = self.attempt({"textkit/normalize.py": code.encode(), "README.md": b"\xff\r\n", "blob": b"\0" * 9})
+        out = series.show(self.file)
+        for secret in (key, planted.partition("=")[2]):
+            self.assertNotIn(secret, json.dumps(cell["facts"]))
+            self.assertNotIn(secret, out)
+        self.assertTrue(all(c.isprintable() or c in "\n\t" for c in out))
+        for part in (r"+    return chr(10).join(['\x1b]0;x\x07\u202e', '[REDACTED]', '[REDACTED]'])", "+\ufffd" + r"\r", "+++ b/blob\nnot a text, 9 bytes"):
+            self.assertIn(part, out)
+
+    def test_the_report_counts_the_packages_and_finds_a_changed_one(self):
+        self.attempt({"textkit/normalize.py": b"x = 1\n"})
+        (self.folder / "plan.json").write_text(json.dumps(dict(series="t", commit="c", harnesses=["hermes"], scenarios=["S1"], rounds=1,
+                                                               models=[["qwen4", "low"]])))
+        out = series.report(self.folder)
+        self.assertEqual((out["packages"], out["problems"]), (dict(kept=1, in_this_folder=1, refused={}), []))
+        self.tar.write_bytes(b"x")
+        self.assertEqual(series.report(self.folder)["problems"], [f"{self.RUN}: the package has another checksum"])
+        self.tar.unlink()  # as in published evidence
+        out = series.report(self.folder)
+        self.assertEqual((out["packages"], out["problems"]), (dict(kept=1, in_this_folder=0, refused={}), []))
+        self.assertRegex(series.show(self.file), r"client: 3\nwhitespace_and_case: no result\n[^=]*\nno diff: .*\.tar is not in this folder")
+        self.assertNotIn("packages", series.report(RESULTS / "lb-p1"))
 
 
 class MeterTests(unittest.TestCase):

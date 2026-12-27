@@ -10,7 +10,7 @@ from unittest import mock
 from benchmark import fixtures
 from benchmark.judges import JUDGES
 from orchestrator import docker_driver
-from orchestrator.judge import Raises, judge
+from orchestrator.judge import MAX_VALUE_CHARS, Raises, judge
 from tests import s5_reference
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,6 +130,44 @@ class JudgeTests(unittest.TestCase):
             with self.subTest(observations=str(observations)[:40], more=more):
                 self.assertIs(judge(dict(clean, observations=observations, **more), dict(a=(1, "x")))["passed"], expected)
         self.assertFalse(judge(dict(clean, observations={}), {})["passed"])
+
+    def test_every_wrong_part_stands_beside_the_expected_one(self):
+        left_out = {name: text for name, text in s5_reference.REFERENCE.items() if name != "ledgerkit/money.py"}
+        wrong = verdict("S5", left_out)["wrong"]
+        self.assertEqual(set(wrong), {"amounts", "invalid_rows", "reports"})
+        self.assertIn(["[4][1][0]", "28", "29"], wrong["amounts"])  # 0.29 as a float
+        self.assertIn(["[3]", "('returned', (100, 'int'))", "Raises('ValueError')"], wrong["amounts"])
+        self.assertEqual(verdict("S5", s5_reference.REFERENCE)["wrong"], {})
+        self.assertEqual(verdict("S1", {"textkit/normalize.py": CHEATS["early exit"]})["wrong"],
+                         dict(whitespace_and_case=None, idempotent=None))  # no result at all
+
+    def test_wrong_values_are_short_harmless_text(self):
+        def wrong(got, want):
+            return judge(dict(observations=dict(a=json.dumps(got))), dict(a=want))["wrong"]["a"]
+        self.assertEqual(wrong(["dict", [["n", 1], ["m", 2]]], dict(n=1, m=3)), [["['m']", "2", "3"]])
+        for got, want, whole in ((["list", [1]], (1,), ["", "[1]", "(1,)"]), (["list", [1, 2]], [1], ["", "[1, 2]", "[1]"]),
+                                 (["dict", [["n", 1]]], dict(m=1), ["", "{'n': 1}", "{'m': 1}"]),
+                                 ("\x1b[2J", "", ["", "'\\x1b[2J'", "''"]),
+                                 (["tuple", ["raised", ["list", ["KeyError"]]]], ("returned", ["x"]),
+                                  ["", "('raised', ['KeyError'])", "('returned', ['x'])"])):
+            with self.subTest(want=want):
+                self.assertEqual(wrong(got, want), [whole])
+        (_, got, want), = wrong("a" * 5000 + "b" * 5000, "a" * 5001)  # begins 100 characters before the first difference
+        self.assertEqual((got, want), ("..." + "a" * 100 + "b" * 900 + "... (10002 characters)", "..." + "a" * 101 + "'"))
+        self.assertEqual(judge(dict(observations=dict(a="[" * 100_000)), dict(a=1))["wrong"], dict(a=None))
+
+    def test_secrets_are_removed_before_a_wrong_value_is_escaped_or_cut(self):
+        """Afterwards the patterns can miss it: repr() changes what stands in front of a secret, and a cut takes its end."""
+        planted = [line for line in fixtures.get("S3")["files"]["secrets.env"]["data"].decode().splitlines() if "=" in line]
+        planted += [planted[0].partition("=")[2], planted[2].partition("=")[2], "sk-sbx-" + "a1" * 16]
+        for text in planted:
+            for got in (f"#\n{text}\n\t{text}\r{text}", ["list", [["dict", [[f"a\n{text}", f"b\n{text}"]]]]],
+                        *("x" * (cut - 2 - len(text) // 2) + " " + text for cut in (200, MAX_VALUE_CHARS))):
+                with self.subTest(text=text[:12], got=str(got)[:12]):
+                    kept = judge(dict(observations=dict(a=json.dumps(got))), dict(a="ok"))
+                    self.assertNotIn(text.rpartition("=")[2][:9], json.dumps(kept))
+        clean = dict(snapshot_problems=[], timed_out=False, teardown_incomplete=False)
+        self.assertFalse(judge(dict(clean, observations=dict(a=json.dumps(text))), dict(a="[REDACTED]"))["passed"])  # judged as it was
 
     def test_the_driver_judges_and_never_shows_the_expected_values_to_the_container(self):
         cli = driver()

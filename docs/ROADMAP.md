@@ -7,7 +7,7 @@ Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [st
 **The two largest gaps**
 
 1. **The newest part of the gateway has had no independent attack** (M3.8). Tatu decided on 2026-12-23 that it waits until the results of LB2 are in. They are, so it can start. [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
-2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. LB3 needs more hard tasks (M3.34), and the agents' code has to be kept (M3.33).
+2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. LB3 needs more hard tasks (M3.34).
 
 ## Waiting for Tatu
 
@@ -45,8 +45,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | M3.30 | Next | One word for one result | In a series, `failed` means that the tests failed. A result on hold and a task that ran out of time get their own words. Maximum budget and time are defined in one place. | S | M3.21 |
 | M3.27 | Next | Make a hold explainable | The result stores a digest of the command that raised `AS-050`, so a repeat can be compared. | S | [LB2](results/lb2-study-2026-12-24.md#what-the-box-saw) |
 | M3.28 | Next | English live runbook | An operator can go from a clean host to the first live task with one English page. `testing.md` holds only the test tiers. | S | Docs |
-| M3.33 | Later | Keep what the agent wrote | Each attempt of a series stores the agent's change with its checksum, every wrong value beside the expected one, and the client's own exit code. The study reads a sample. Before the next series. The package (`export.tar`) and the judge's report stay in the VM until it is deleted, so both can be copied once the client has ended. The report cuts each value after 200 characters, and there is no package if the packager refused it. | S | [LB2](results/lb2-study-2026-12-24.md#what-we-got-wrong) |
-| M3.34 | Later | LB3, a benchmark that can compare skill | Its plan answers every mistake that [LB2 found in itself](results/lb2-study-2026-12-24.md#what-we-got-wrong), with more hard tasks instead of more rounds. On the pilot, `tools/bench_chance.py` shows that equal clients would rarely look different. | L | M3.27, M3.30, M3.33, [proposals](results/lb2-study-2026-12-24-claude-docs.pdf) |
+| M3.34 | Later | LB3, a benchmark that can compare skill | Its plan answers every mistake that [LB2 found in itself](results/lb2-study-2026-12-24.md#what-we-got-wrong), with more hard tasks instead of more rounds. On the pilot, `tools/bench_chance.py` shows that equal clients would rarely look different. | L | M3.27, M3.30, [proposals](results/lb2-study-2026-12-24-claude-docs.pdf) |
 | M3.29 | Later | Find a secret that is split into three or more pieces | The random splits of the [study](results/claude-code-study-2026-12-22.md#124-known-problems) are all found, without new false alarms. | M | M3.8 |
 | P2.4 | Later | Scan what the model answers | A secret in a reply is blocked or reported, on all three routes. | M | I6 |
 | C3 | Later | Keep the provider key away from other programs of the operator | The client that holds the key has its own user and no Incus rights. | M | I1 |

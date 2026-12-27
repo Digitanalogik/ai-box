@@ -11,6 +11,8 @@ its prompt cache on a swap. It refuses a request without the sampling of its mod
 the harness's own shell tool and read every tool reply, so an error shown to the model ends the session. Usage and
 timings are invented. Never compare them.
 REHEARSE_SLOW_S=N stretches the last reply of every task over N seconds, to find clients that give up on slow models.
+REHEARSE_LEAVE_OUT=chronicle_engine/fees.py leaves out one repair. S6a then passes its visible tests and fails the hidden ones,
+which shows what the series keeps of a wrong solution.
 """
 import io
 import json
@@ -32,6 +34,7 @@ S1_FIX = ("from pathlib import Path\np = Path('/workspace/textkit/normalize.py')
 
 
 def rewrite(files):
+    files = {name: text for name, text in files.items() if name != os.environ.get("REHEARSE_LEAVE_OUT")}
     return f"from pathlib import Path\nfor name, text in {files!r}.items():\n    Path('/workspace', name).write_text(text)\n"
 
 

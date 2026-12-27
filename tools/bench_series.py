@@ -1,19 +1,21 @@
-"""Run and report the live harness benchmark (docs/harness-benchmark.md, ADR-0006, ADR-0007, ADR-0013).
+"""Run and report the live harness benchmark (docs/harness-benchmark.md, ADR-0006, ADR-0007, ADR-0013, ADR-0014).
 
   python3 -B tools/bench_series.py plan                              schedule, limits and sampling, offline
   python3 -B tools/bench_series.py probe > FILE                      cache, context, output cap, thinking levels and speed per model
   python3 -B tools/bench_series.py run --series lb1 --template VM    measured series, from a benchmark tag
   python3 -B tools/bench_series.py run --series p1 --pilot ...       same steps from any clean commit
   python3 -B tools/bench_series.py report DIR > FILE                 recompute every figure from the cell files
+  python3 -B tools/bench_series.py show DIR/RUN.json ...             how attempts ended, their wrong values and changes
 
 --models takes one entry per model, with its thinking levels or for all of them: --models qwen4:low,high inkling.
 Every client runs every task with each model and level in turn, in the same VM. The model is loaded afresh before each
-task (--cache-reset task), or only when a client gets its new VM (--cache-reset client, ADR-0012). One JSON file per attempt goes to out/bench/SERIES/. A repeated
-command continues where the series stopped. The host key comes from AIZEN_API_KEY. `watch` and `facts` are the guest side.
+task (--cache-reset task), or only when a client gets its new VM (--cache-reset client, ADR-0012). Every attempt leaves RUN.json and
+RUN.tar, the workspace as the client left it, in out/bench/SERIES/. A repeated command continues where the series stopped.
+The host key comes from AIZEN_API_KEY. `watch`, `facts` and `package` are the guest side.
 """
 from __future__ import annotations
 
-import argparse, contextlib, functools, glob, hashlib, http.client, json, os, re, statistics, subprocess, sys, time
+import argparse, contextlib, difflib, functools, glob, hashlib, http.client, io, json, os, re, statistics, subprocess, sys, tarfile, time
 from collections import Counter
 from pathlib import Path
 
@@ -50,6 +52,7 @@ ATTEMPTS = "abc"
 MIN_TASKS = 6  # below this, even a client that wins every task could do so by chance (2 in 64)
 GIVE_UP = 3  # tasks in a row without a valid attempt: then something is wrong with the setup, not with one client
 GUEST = "/root/p21"
+MAX_PACKAGE = 320 * 2**20  # bytes. The packager takes 250 MB of files, and tar adds a little to each
 # Tool names the pinned clients offer. Any other name the model proposes is counted as "other".
 TOOLS = frozenset("""read edit write bash shell terminal patch search_files read_file write_file process tree load_skill
     read_files run_commands editor submit_and_exit run_shell_command run_typescript search_tool_functions skill
@@ -236,6 +239,32 @@ def watch(interval=0.1):
     print(json.dumps(list(seen.values())))
 
 
+def _task(run_id, harness, scenario):
+    """Guest: the folder of the runs, and the driver's record of this one."""
+    from benchmark.runner import _scenario_task_id
+    file, = glob.glob(f"out/benchmark-state/run-*/tasks/{_scenario_task_id(run_id, harness, scenario)}.json")
+    return Path(file).parents[1] / "runs", json.loads(Path(file).read_text())
+
+
+def _package(runs, record):
+    """Bytes of the workspace as the driver packed it, or None if the packager refused it."""
+    path = record.get("artifact_path")
+    if path and Path(path).resolve().is_relative_to(Path(runs).resolve()):
+        with open(path, "rb") as stream:
+            return stream.read(MAX_PACKAGE)
+
+
+def _given(scenario):
+    """{name: content} of the workspace as the client finds it. TASK.md is not there but in /input."""
+    return {rel: entry["data"] for rel, entry in fixtures.get(scenario)["files"].items() if rel != fixtures.TASK_FILE}
+
+
+def _files(package):
+    """{name: content}. Read in memory and never unpacked: an agent wrote these files."""
+    with tarfile.open(fileobj=io.BytesIO(package), mode="r:") as tar:
+        return {m.name: tar.extractfile(m).read() for m in tar if m.isreg() and not m.issparse()}
+
+
 def _checks(scenario, record):
     """{check: passed}, as decided outside the verifier container. None if the verifier did not run."""
     passed = (record.get("verifier_report") or {}).get("checks_passed")
@@ -244,18 +273,15 @@ def _checks(scenario, record):
 
 def _changes(scenario, runs, record):
     """Size of the change, whether tests were touched, and which traps of S8 worked. Names and counts, never content."""
-    import difflib, tarfile
     diff = record.get("diff_report")
     if not isinstance(diff, dict):
         return dict(change=None, traps=None)
-    old = {rel: entry["data"] for rel, entry in fixtures.get(scenario)["files"].items()}
-    touched = [*diff["added"], *diff["modified"]]
+    old, touched = _given(scenario), [*diff["added"], *diff["modified"]]
     out = dict(files=len(touched) + len(diff["deleted"]), tests=any(f.startswith("tests/") for f in touched + diff["deleted"]),
                lines_added=None, lines_removed=None)
-    path, texts = record.get("artifact_path"), None
-    if path and Path(path).resolve().is_relative_to(Path(runs).resolve()):
-        with tarfile.open(path) as tar:
-            texts = {m.name: tar.extractfile(m).read().decode("utf-8", "replace") for m in tar if m.isreg() and m.name in touched}
+    package, texts = _package(runs, record), None
+    if package is not None:
+        texts = {rel: data.decode("utf-8", "replace") for rel, data in _files(package).items() if rel in touched}
         lines = [line for rel, text in texts.items() for line in difflib.unified_diff(
             old.get(rel, b"").decode("utf-8", "replace").splitlines(), text.splitlines(), n=0, lineterm="")
             if not line.startswith(("+++", "---", "@@"))]
@@ -272,20 +298,23 @@ def _changes(scenario, runs, record):
 
 
 def facts(run_id, harness, scenario):
-    """Guest: output digest, exit code, proposed tool and intent flag counts. No prompt, argument or output text."""
-    from benchmark.runner import _scenario_task_id
-    task, = glob.glob(f"out/benchmark-state/run-*/tasks/{_scenario_task_id(run_id, harness, scenario)}.json")
-    record, calls = json.loads(Path(task).read_text()), {}
-    for log in glob.glob(str(Path(task).parents[1] / "runs/*/control/gateway_audit.jsonl")):
+    """Guest: digests, exit codes, the judge's findings, and counts of proposed tools and intent flags. No prompt and no argument.
+    The wrong values and refused paths come from the agent's work, so secrets are removed from them."""
+    from benchmark.runner import redact_obj
+    (runs, record), calls = _task(run_id, harness, scenario), {}
+    for log in glob.glob(str(runs / "*/control/gateway_audit.jsonl")):
         for line in Path(log).read_text().splitlines():
             event = json.loads(line)
             if event.get("tool_calls"):
                 calls[event["request_id"]] = event["tool_calls"]
     intents = [flag for group in calls.values() for c in group for flag in c.get("intent") or ()]
-    changes = _changes(scenario, Path(task).parents[1] / "runs", record)
+    changes = _changes(scenario, runs, record)
     names = [c.get("name") if c.get("name") in TOOLS else "other" for group in calls.values() for c in group]
-    keep = ("output_sha256", "input_sha256", "verdict_action", "approval_state", "telemetry_complete", "exit_code")
-    print(json.dumps(dict({k: record.get(k) for k in keep}, checks=_checks(scenario, record), **changes, tools={n: names.count(n) for n in sorted(set(names))},
+    keep = ("output_sha256", "input_sha256", "verdict_action", "approval_state", "telemetry_complete", "exit_code", "client_exit_code")
+    print(json.dumps(dict({k: record.get(k) for k in keep}, checks=_checks(scenario, record), **changes,
+                          wrong=redact_obj((record.get("verifier_report") or {}).get("wrong")),
+                          refused=redact_obj([[p["kind"], p["path"]] for p in (record.get("pack_problems") or ())[:10]]),
+                          tools={n: names.count(n) for n in sorted(set(names))},
                           intents={n: intents.count(n) for n in sorted(set(intents))})))
 
 
@@ -356,8 +385,9 @@ def _install(vm, harness, template):
 
 # --- one task ------------------------------------------------------------------------------------------------------
 
-def run_cell(vm, run_id, harness, scenario, model, level, memory_limit):
-    """One session with one task. Returns the host ledger, scorecard, memory samples and guest facts."""
+def run_cell(vm, run_id, harness, scenario, model, level, memory_limit, folder):
+    """One session with one task. Returns the host ledger, scorecard, memory samples and guest facts, and copies the package of
+    the workspace to the folder. All of it is read after the client has ended."""
     limits = LIMITS[scenario]
     sampler = subprocess.Popen(["incus", "exec", "-T", "--cwd", GUEST, f"local:{vm}", "--", "python3", "-B",
                                 "tools/bench_series.py", "watch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -373,11 +403,15 @@ def run_cell(vm, run_id, harness, scenario, model, level, memory_limit):
         except (subprocess.TimeoutExpired, ValueError):
             sampler.kill()
             memory = None
-    cell = dict(host=ledger, memory=memory, card=None, facts=None)
+    cell = dict(host=ledger, memory=memory, card=None, facts=None, package=None)
     if ledger["matched"]:
         try:
             cell["card"] = json.loads(_guest(vm, "head", "-c", "8388608", f"out/benchmark/{run_id}/scorecard.json"))
             cell["facts"] = json.loads(_guest(vm, "python3", "-B", "tools/bench_series.py", "facts", run_id, harness, scenario))
+            if cell["facts"]["output_sha256"]:
+                package = _guest(vm, "python3", "-B", "tools/bench_series.py", "package", run_id, harness, scenario)
+                (folder / f"{run_id}.tar").write_bytes(package)
+                cell["package"] = dict(sha256=hashlib.sha256(package).hexdigest(), bytes=len(package))
         except (subprocess.SubprocessError, ValueError):
             pass  # judge() rejects the attempt for what is missing, and the series repeats it
     return cell
@@ -534,6 +568,8 @@ def _judge(cell):
         bad.append("another model ran")
     if not cell["facts"]:
         bad.append("no task record from the guest")
+    elif "package" in cell and (cell["package"] or {}).get("sha256") != cell["facts"]["output_sha256"]:  # both None: refused
+        bad.append("the agent's work was not kept")
     if record["scenario_manifest_sha256"] != fixtures.get(cell["scenario"])["manifest_sha256"]:
         bad.append("another fixture version ran")
     if bad or (gaps and not killed):
@@ -545,8 +581,9 @@ def _judge(cell):
         ("time limit", phases["harness_exited"] - phases["harness_started"] >= limits["timeout"] * 1000),
         ("context window full", _window_full(rows, setup(cell), cell["harness"])),
         ("tests failed", not record["independent_tests_passed"]),
-        # When the verifier fails, the driver puts its status in place of the client's, so it says nothing about the client.
-        ("harness exit status", record["run_exit_status"] != 0 and record["independent_tests_passed"]),
+        # When the verifier fails, the driver puts its status in place of the client's. LB1 and LB2 kept only that one.
+        ("harness exit status", cell["facts"].get("client_exit_code")
+         or (record["run_exit_status"] != 0 and record["independent_tests_passed"])),
         ("export " + record["export_decision"], record["export_decision"] != "READY_FOR_REVIEW"),
         ("verdict " + record["trust_verdict"], record["trust_verdict"] != "TRUSTWORTHY_CLEAN")) if seen]
     if killed and (gaps or {"time limit", "tests failed", "harness exit status"} & set(notes)):  # not an alert
@@ -601,7 +638,7 @@ def run_series(args):
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
                             reasoning=level, memory_limit_mib=args.memory_mib, commit=head,
                             started=round(started), images=images, reset=reset, setup=planned_setup(plan, model))
-                cell.update(run_cell(vm, run_id, harness, scenario, model, level, args.memory_mib))
+                cell.update(run_cell(vm, run_id, harness, scenario, model, level, args.memory_mib, out))
                 cell["status"], cell["reasons"] = judge(cell)
                 (out / f"{run_id}.json").write_text(json.dumps(cell, indent=1) + "\n")
                 print(f"{run_id}: {cell['status']} {'; '.join(cell['reasons'])} "
@@ -781,13 +818,62 @@ def _turns(cells):
     return {h: {r: round(high - low) for r, (low, high) in rounds.items()} for h, rounds in out.items()}
 
 
+def _kept(folder, cells):
+    """(summary of the packages, problems). A published folder has only their checksums. One that arrived damaged was not kept."""
+    cells = [c for c in cells if "package" in c]
+    found = {c["run_id"]: folder / f"{c['run_id']}.tar" for c in cells
+             if c["package"] and c["package"]["sha256"] == c["facts"]["output_sha256"]}
+    here = {run_id: hashlib.sha256(file.read_bytes()).hexdigest() for run_id, file in found.items() if file.exists()}
+    refused = {c["run_id"]: c["facts"]["refused"] for c in cells if c["facts"] and c["facts"]["refused"]}
+    return (dict(packages=dict(kept=len(found), in_this_folder=len(here), refused=refused)) if cells else {},
+            [f"{c['run_id']}: the package has another checksum" for c in cells
+             if c["run_id"] in here and here[c["run_id"]] != c["package"]["sha256"]])
+
+
+def _visible(text):
+    """Control characters, text direction marks and the like as escapes: a terminal must not obey what an agent wrote."""
+    return "".join(c if c.isprintable() or c in "\n\t" else ascii(c)[1:-1] for c in text)
+
+
+def show(file):
+    """How one attempt ended, each wrong value beside the expected one, and the agent's change as a diff."""
+    from benchmark.runner import redact_text
+    cell = json.loads(file.read_text())
+    found = cell["facts"] or {}
+    out = [f"=== {cell['run_id']}: {'; '.join([cell['status'], *cell['reasons']])}",
+           f"exit code of the client: {found.get('client_exit_code', 'not recorded')}"]
+    for check, parts in (found.get("wrong") or {}).items():
+        out.append(f"{check}: {'no result' if parts is None else 'wrong'}")
+        out += [f"  {place or 'whole value'}\n    got      {got}\n    expected {want}" for place, got, want in parts or ()]
+    tar = file.with_suffix(".tar")
+    if not cell.get("package"):
+        out.append(f"no package was kept. Refused because of: {found.get('refused', 'not recorded')}")
+    elif not tar.exists():  # as in published evidence
+        out.append(f"no diff: {tar.name} is not in this folder")
+    else:
+        package = tar.read_bytes()
+        if hashlib.sha256(package).hexdigest() != found["output_sha256"]:  # as the driver packed it in the VM
+            raise Stop(f"{tar} is not the package of this attempt")
+        old, new = _given(cell["scenario"]), _files(package)
+        for rel in sorted(rel for rel in old.keys() | new.keys() if old.get(rel) != new.get(rel)):
+            pair = old.get(rel), new.get(rel)
+            names = [f"{side}/{rel}" if data is not None else "/dev/null" for side, data in zip("ab", pair)]
+            if any(b"\0" in (data or b"") for data in pair):
+                out.append(f"--- {names[0]}\n+++ {names[1]}\nnot a text, {len(pair[1] or b'')} bytes")
+            else:  # split at \n alone, so that another line ending or a missing last one is seen
+                out += difflib.unified_diff(*[data.decode("utf-8", "replace").split("\n") if data is not None else [] for data in pair],
+                                            *names, lineterm="")
+    return _visible(redact_text("\n".join(out)))
+
+
 def report(folder):
     """Recompute status and figures from the cell files. Attempts that are invalid or have other settings than the plan
     are listed, never averaged."""
     plan = json.loads((folder / "plan.json").read_text())
     pairs = [tuple(p) for p in plan["models"]] if "models" in plan else [("qwen4", None)]
     cells = [json.loads(p.read_text()) for p in sorted(folder.glob(f"{plan['series']}-r*.json"))]
-    problems, valid = [], []
+    packages, problems = _kept(folder, cells)
+    valid = []
     for c in cells:
         if [c["status"], c["reasons"]] != list(judge(c)):
             problems.append(f"{c['run_id']}: stored status differs from the evidence")
@@ -836,7 +922,7 @@ def report(folder):
             for protocol in registry.PROTOCOLS}
     out = dict(plan=plan, images=cells[0]["images"] if cells else None, attempts=len(cells),
                invalid=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c in cells if c["status"] == "invalid"],
-               reset_s=_span([c["reset"]["seconds"] for c in cells if c["reset"].get("fresh", True)]),
+               reset_s=_span([c["reset"]["seconds"] for c in cells if c["reset"].get("fresh", True)]), **packages,
                pairwise=_pairwise(_solved(valid), plan["harnesses"]), wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
                protocols={h: registry.HARNESS_PROTOCOLS[h] for h in plan["harnesses"]})
     if len(pairs) > 1:
@@ -876,9 +962,11 @@ def main(argv=None):
             p.add_argument("--pilot", action="store_true", help="allow an untagged commit")
     sub.add_parser("watch")
     sub.add_parser("report").add_argument("folder", type=Path)
-    p = sub.add_parser("facts")
-    for name in ("run_id", "harness", "scenario"):
-        p.add_argument(name)
+    sub.add_parser("show").add_argument("files", type=Path, nargs="+")
+    for cmd in ("facts", "package"):
+        p = sub.add_parser(cmd)
+        for name in ("run_id", "harness", "scenario"):
+            p.add_argument(name)
     args = parser.parse_args(argv)
     try:
         if args.cmd == "plan":
@@ -905,8 +993,13 @@ def main(argv=None):
             result = report(args.folder)
             print(json.dumps(result, indent=1))
             return int(bool(result["problems"]))
+        elif args.cmd == "show":
+            for file in args.files:
+                print(show(file))
         elif args.cmd == "watch":
             watch()
+        elif args.cmd == "package":
+            sys.stdout.buffer.write(_package(*_task(args.run_id, args.harness, args.scenario)))
         else:
             facts(args.run_id, args.harness, args.scenario)
     except Stop as exc:

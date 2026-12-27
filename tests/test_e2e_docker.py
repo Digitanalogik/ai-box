@@ -275,6 +275,20 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             self.assertFalse(second.ok)
             self.assertEqual(second.reason, "task_already_released")
 
+    def test_a_failed_check_keeps_the_wrong_values_and_the_clients_exit_code(self):
+        from benchmark import fixtures
+        from benchmark.judges import S1
+        with tempfile.TemporaryDirectory(prefix="sbx-e2e-wrong-") as tmp:
+            source = Path(tmp, "src_repo")
+            source.mkdir()
+            fixtures.materialize(str(source), "S1")
+            res = self._make_orch().run(docker_driver.RunConfig(
+                task_id="e2e-wrong-1", workspace_src=str(source), state_dir=str(Path(tmp, "state")), run_verifier=True, verifier_judge=S1,
+                command=("python3", "-B", "-c", "raise SystemExit(7)"), cleanup_workspace_on_close=True))
+            self.assertTrue(res.attestation_ok, res.attestation_violations)
+            self.assertEqual((res.exit_code, res.client_exit_code), (1, 7))
+            self.assertEqual(res.verifier_report["wrong"]["whitespace_and_case"], [["", "'The   QUICK  Fox'", "'the quick fox'"]])
+
     @unittest.skipUnless(os.environ.get("SANDBOX_RUN_SECCHECK") == "1", "offline runsc VM only")
     def test_runsc_read_only_control_and_outage(self):
         import json
