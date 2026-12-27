@@ -185,8 +185,8 @@ def lint_run_sh(text, harness_id):
 
 
 def wrapper_files():
-    """Every committed file under images/harnesses/."""
-    return sorted(p for p in HARNESSES_DIR.rglob("*") if p.is_file())
+    """Every file under images/harnesses/, apart from Python's own cache."""
+    return sorted(p for p in HARNESSES_DIR.rglob("*") if p.is_file() and p.parent.name != "__pycache__")
 
 
 class DockerfileSecurityTests(unittest.TestCase):

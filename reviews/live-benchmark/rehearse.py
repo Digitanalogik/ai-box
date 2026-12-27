@@ -99,6 +99,7 @@ class Service:
     """Stands in for http.client.HTTPConnection. Nothing leaves this process."""
     resident, loads, counters, cached = None, dict.fromkeys(bench_series.MODELS, 0), {}, {}
     window, cap = bench_series.SETUP["context"], None  # what the service allows for each model. None: no cap on the output
+    refused, failed = {}, set()  # models that do not load, with the reason, and those that have just been refused
 
     def __init__(self, *_args, **_kwargs):
         self.status, self.seconds, self.mime = 200, 0, "application/json"
@@ -107,7 +108,8 @@ class Service:
         cls = type(self)
         if path == "/health":
             names = (*bench_series.MODELS, "qwen4-df2")  # the service has models that we do not measure
-            data = json.dumps(dict(status="ok", models={n: "resident" if n == cls.resident else "cold" for n in names}))
+            data = json.dumps(dict(status="ok", models={n: "resident" if n == cls.resident else "failed" if n in cls.failed else "cold"
+                                                        for n in names}))
         elif path == "/metrics":
             # Radiance keeps the load counts, and starts a model's token counters at zero on every load.
             data = "".join(f'radiance_fleet_loads_total{{model="{m}"}} {n}\n' for m, n in cls.loads.items())
@@ -119,8 +121,11 @@ class Service:
                          f"{value}\n")
         elif path.startswith("/v1/models/"):
             data = json.dumps(dict(max_model_len=cls.window))
+        elif path == "/v1/models":
+            data = json.dumps(dict(data=[dict(id=name, error=cls.refused.get(name)) for name in bench_series.MODELS]))
         elif path.startswith("/server_info?model="):
-            data = json.dumps(dict(server=dict(max_tokens_cap=cls.cap)))
+            data = json.dumps(dict(server=dict(max_tokens_cap=cls.cap), engine=dict(
+                container=str(ROOT / "tests/test_bench_series.py"), speculation=dict(enabled=True, drafter="mtp"))))  # any file will do
         elif path == "/v1/chat/completions":
             data = self.chat(json.loads(body))
         elif path == "/v1/responses":
@@ -181,6 +186,9 @@ class Service:
 
     def chat(self, body):
         cls, model = type(self), body["model"]
+        if model in cls.refused:
+            cls.resident, cls.failed, self.status = None, {model}, 500
+            return "{}"
         if cls.resident != model:
             cls.resident, cls.cached = model, {}
             cls.counters = dict.fromkeys(TOTALS + REASONS, 0)

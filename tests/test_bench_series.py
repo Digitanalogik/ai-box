@@ -107,7 +107,7 @@ class ResetTests(unittest.TestCase):
     def load(self, model, states, loads, status=200):
         """One load against recorded /health states and load counters. Returns (result, requested models)."""
         asked = []
-        with (mock.patch.object(series, "loaded", side_effect=states),
+        with (mock.patch.object(series, "loaded", side_effect=states), mock.patch.object(series.spike, "_radiance", return_value=None),
               mock.patch.object(series.spike, "_fleet", side_effect=[{"loads_total": n} for n in loads]),
               mock.patch.object(series, "_chat", side_effect=lambda name, *_: asked.append(name) or {"status": status})):
             try:
@@ -136,6 +136,18 @@ class ResetTests(unittest.TestCase):
         self.assertIn("expected only qwen38", self.load("qwen38", [{"qwen4": "resident"}, both], [4.0])[0])
         self.assertIn("qwen38 answered 503", self.load("qwen38", [{}], [4.0], status=503)[0])
 
+    def test_a_refused_load_names_the_reason_of_the_service_and_the_next_model_loads(self):
+        """With the text of Radiance 2.13.0, which unloads the old model first and then calls the new one failed for a while."""
+        service = runpy.run_path(str(series.ROOT / "reviews/live-benchmark/rehearse.py"))["Service"]
+        service.refused = dict({"mistral-5-nano": "it pins 36.85 GiB of host memory and at most 35.73 GiB could ever be made free"})
+        with mock.patch("http.client.HTTPConnection", service):
+            self.assertEqual(series.cold_load("qwen4", "key")["loads_total"], 1.0)
+            with self.assertRaisesRegex(series.NotLoaded, "mistral-5-nano answered 500: it pins 36.85 GiB of host memory"):
+                series.cold_load("mistral-5-nano", "key")
+            self.assertEqual(json.loads(series.spike._radiance("/health", "key"))["models"]["mistral-5-nano"], "failed")
+            self.assertEqual(series.loaded("key"), {})
+            self.assertEqual(series.cold_load("qwen38", "key")["requests"], ["qwen38"])
+
     def test_unreadable_health_stops_the_series(self):
         for page in (None, b"", b"{}", b"[]"):
             with mock.patch.object(series.spike, "_radiance", return_value=page), self.assertRaises(series.Stop):
@@ -162,6 +174,9 @@ class RehearsalTests(unittest.TestCase):
         self.assertEqual((code, {name: list(part["levels"]) for name, part in seen.items()}),
                          (0, dict(inkling=["None", "none", *series.MODELS["inkling"].levels], muse15=["None", "none", "low"])))
         self.assertEqual(seen["muse15"]["sampling"], series.MODELS["muse15"].sampling)
+        served = seen["muse15"]["served"]
+        self.assertEqual((served["speculation"], served["sha256"]), (dict(enabled=True, drafter="mtp"), hashlib.sha256(Path(__file__).read_bytes()).hexdigest()))
+        self.assertNotIn(str(series.ROOT), json.dumps(seen))  # no path of this computer
         for allows, expected in ((dict(cap=16_384), 1), (dict(cap=64_000), 1), (dict(cap=262_144), 0), (dict(window=131_072), 1),
                                  (dict(unreadable=("/server_info",)), 1), (dict(unreadable=("/v1/models/",)), 1)):
             with self.subTest(allows=allows):
@@ -637,8 +652,74 @@ class SeriesTests(unittest.TestCase):
         shutil.rmtree(self.root / "out")
         self.assertEqual(self.run_series([bad] * 9, *levels), 2)
 
-    def run_series(self, outcomes, *options):
-        """outcomes: one change to the recorded cell per expected session. Returns main()'s exit status."""
+    def test_what_a_limit_ended_is_listed_and_counts_with_all_it_wrote(self):
+        """The host cut one reply after ten minutes. Its usage never arrived, but the model service had counted it. The other attempt
+        passed the verifier although its last reply had filled the window."""
+        def cut(cell):
+            host, seen = cell["host"], cell["host"]["provider"]["delta"]
+            for name, more in dict(prompt_tokens_total=9_000, cached_tokens_total=8_000, generated_tokens_total=70_000, requests_abort_total=1,
+                                   disconnects_total=1).items():
+                seen[name] = seen.get(name, 0.0) + more
+            host.update(matched=False, error="RuntimeError: response aborted", session_s=700.0, gpu_wh=1.0,
+                        usage_check=series.spike._usage_check(host["requests"], seen),
+                        inflight=dict(host["requests"][-1], relayed_bytes=700, elapsed_ms=600_000, tokens=None, cached=None, finish=None))
+            cell.update(card=None, facts=None, package=None)
+
+        def full(cell):
+            host = cell["host"]
+            last, seen, grown = host["requests"][-1], host["provider"]["delta"], 200_000 - host["requests"][-1]["tokens"][0]
+            seen["prompt_tokens_total"] += grown
+            seen["requests_stop_total"] -= 1
+            seen["requests_length_total"] = seen.get("requests_length_total", 0) + 1
+            last["tokens"][0], last["finish"], host["gpu_wh"] = 200_000, ["length"], 1.0
+            cell["card"]["claims"]["gateway_calls"]["S1"][-1]["tokens"][0] = 200_000
+            host["usage_check"] = series.spike._usage_check(host["requests"], seen)
+        whole, levels = recorded_cell()["host"]["requests"], ("--models", "qwen4:low,high")
+        self.assertEqual(self.run_series([cut, full], *levels), 0)
+        folder, csvs = self.root / "out" / "bench" / "t", self.root / "csv"
+        out = series.report(folder)
+        self.assertEqual((out["problems"], out["invalid"], out["limits_reached"]), ([], [], [
+            "t-r1-hermes-s1-qwen4-higha: context window full", "t-r1-hermes-s1-qwen4-lowa: response limit"]))
+        self.assertEqual([part["totals"]["hermes"]["tests_passed"] for part in out["by_model"].values()], [0, 0])
+        mine = out["by_model"]["qwen4-low"]["totals"]["hermes"]
+        self.assertEqual((mine["calls"], mine["prompt"], mine["uncached"], mine["completion"], mine["reasoning"], mine["harness_s"]), (
+            len(whole) + 1, sum(r["tokens"][0] for r in whole) + 9_000, sum(r["tokens"][0] - r["cached"] for r in whole) + 1_000,
+            sum(r["tokens"][1] for r in whole) + 70_000, None, 700.0))
+        self.assertEqual(out["by_model"]["qwen4-low"]["by_scenario"]["hermes S1"]["slowest_reply_s"]["max"], 600.0)
+        bench_export.main([str(csvs), str(folder)])
+        with open(csvs / "calls.csv", encoding="utf-8", newline="") as stream:
+            rows = [r for r in csv.DictReader(stream) if r["level"] == "low"]
+        self.assertEqual([(r["output_tokens"], r["elapsed_ms"], r["finish"]) for r in rows[-1:]], [("70000", "600000", "cut")])
+        cells = bench_chance.load(csvs / "attempts.csv", "t")
+        self.assertEqual([bench_chance.cost(cells, key, 1, random.Random(1)) for key in bench_chance.COSTS], [1] * len(bench_chance.COSTS))
+
+    def test_a_model_that_does_not_load_costs_its_own_tasks_and_not_the_series(self):
+        """As in the pilot of LB3: the VM and a browser had left too little main memory for Mistral, but enough for the others."""
+        models, fine = ("--models", "mistral-5-nano", "qwen4"), lambda _c: None  # Mistral goes first at each of the three levels
+        self.assertEqual(self.run_series([fine] * 3, *models, refused="mistral-5-nano"), 2)
+        self.assertEqual(self.ran, [f"t-r1-hermes-s1-qwen4-{level}a" for level in ("low", "high", "xhigh")])
+        folder = self.root / "out" / "bench" / "t"
+        self.assertEqual(series.report(folder)["problems"], [f"missing: round 1 hermes S1 mistral-5-nano-{level}" for level in ("low", "high", "max")])
+        self.assertEqual(self.run_series([fine] * 3, *models), 0)  # the same command runs what is missing
+        self.assertEqual((series.report(folder)["problems"], len(self.ran)), ([], 6))
+        shutil.rmtree(self.root / "out")
+        # Six of its tasks stand in a row here, and the series still goes on.
+        self.assertEqual(self.run_series([fine] * 2, "--models", "qwen4:low", "mistral-5-nano", "--rounds", "2", refused="mistral-5-nano"), 2)
+        self.assertEqual(self.ran[6:], ["t-r1-hermes-s1-qwen4-lowa", "t-r2-hermes-s1-qwen4-lowa"])
+        # Three different models stop it, but only in a row: a valid attempt after the first one starts the count again.
+        for order, ran in ("inkling:low qwen4:low mistral-5-nano:low muse15:low swift-qwen4-df2", 2), ("inkling:low mistral-5-nano:low muse15:low qwen4:low", 0):
+            shutil.rmtree(self.root / "out")
+            self.ran.clear()
+            self.assertEqual(self.run_series([fine] * ran, "--models", *order.split(), refused="inkling mistral-5-nano muse15"), 2)
+            self.assertEqual(len(self.ran), ran)
+
+    def run_series(self, outcomes, *options, refused=""):
+        """outcomes: one change to the recorded cell per expected session. refused: models that do not load. Returns main()'s exit status."""
+        def load(model, _key):
+            if model in refused.split():
+                raise series.NotLoaded(f"{model} answered 500")
+            return dict(model=model, loads_total=5.0, seconds=1.0)
+
         def sh(*cmd, **kw):
             return self.incus(*cmd, **kw) if cmd[0] == "incus" else {"status": b"", "rev-parse": b"c\n", "tag": self.tags}[cmd[1]]
 
@@ -655,7 +736,7 @@ class SeriesTests(unittest.TestCase):
             return {k: cell[k] for k in ("host", "card", "memory", "facts", "package") if k in cell}
         with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session,
                                   _install=lambda vm, _h, _t: self.launched.append(vm) or {"x": 1},
-                                  cold_load=lambda model, _key: dict(model=model, loads_total=5.0, seconds=1.0)),
+                                  cold_load=load),
               mock.patch.dict("os.environ", AIZEN_API_KEY="sk-test-not-real"),
               contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
             return series.main(["run", "--series", "t", "--template", "x", "--rounds", "1", "--harnesses", "hermes",
@@ -866,11 +947,13 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(series.judge(cell), ("limit", ["context limit"]))
 
     def test_solved_needs_the_tests_and_a_normal_end_but_no_clean_verdict(self):
-        for tests, code, status, expected in ((True, 0, "failed", True), (True, 1, "failed", False), (True, 0, "limit", False),
-                                              (False, 0, "failed", False)):
-            record = dict(independent_tests_passed=tests, run_exit_status=code)
-            self.assertEqual(series._tests_passed(dict(status=status, card=dict(records=[record]))), expected)
-        self.assertFalse(series._tests_passed(dict(status="limit", card=None)))
+        for tests, code, status, reason, expected in (
+                (True, 0, "failed", "export HOLD", True), (True, 1, "failed", "harness exit status", False), (False, 0, "failed", "tests failed", False),
+                (True, 0, "limit", "memory limit", False), (True, 0, "failed", "time limit", False), (True, 0, "failed", "context window full", False)):
+            cell = dict(status=status, reasons=[reason], card=dict(records=[dict(independent_tests_passed=tests, run_exit_status=code)]))
+            with self.subTest(tests=tests, reason=reason):
+                self.assertEqual(series._tests_passed(cell), expected)
+        self.assertFalse(series._tests_passed(dict(status="limit", reasons=["response limit"], card=None)))
 
     def test_only_a_summary_request_may_have_the_clients_own_limit(self):
         for harness, limit, after, expected in (
@@ -1082,11 +1165,14 @@ class ReportTests(unittest.TestCase):
             plan = dict(series="t", commit="c", harnesses=["hermes", "codex"], scenarios=["S1"], rounds=1,
                         models=[["qwen4", "low"], ["qwen38", "low"]])
             Path(tmp, "plan.json").write_text(json.dumps(plan))
+            cells[3]["card"]["records"][0]["independent_tests_passed"] = False  # only codex fails with qwen38
             for c in cells:
                 c["status"], c["reasons"] = series.judge(c)
                 Path(tmp, c["run_id"] + ".json").write_text(json.dumps(c))
             out = series.report(Path(tmp))
         self.assertEqual(out["problems"], [])
+        self.assertEqual({client: found["levels"]["qwen4-low - qwen38-low"]["difference"] for client, found in out["comparison"]["pairwise"].items()},
+                         {"hermes": 0, "codex": 1})
         self.assertEqual(out["protocols"], {"hermes": "chat", "codex": "responses"})
         for model in ("qwen4-low", "qwen38-low"):
             self.assertEqual(out["comparison"]["order_by_protocol"][model],
@@ -1103,15 +1189,22 @@ class ReportTests(unittest.TestCase):
                         tables[file.stem] = list(csv.DictReader(stream))
             self.assertEqual(tables.keys(), {"attempts", "calls", "checks", "clients", "memory", "pairwise"})
             self.assertEqual({row["series"] for table in ("attempts", "clients", "pairwise") for row in tables[table]}, {report["plan"]["series"]})
-            totals = [part["totals"] for part in report["by_model"].values()]
+            totals = {model: part["totals"] for model, part in report["by_model"].items()}
             self.assertEqual(len(tables["attempts"]), report["attempts"] - len(report["invalid"]))
-            self.assertEqual(len(tables["calls"]), sum(t["calls"] for part in totals for t in part.values()))
-            for row in tables["clients"]:
-                mine = [part[row["harness"]] for part in totals if row["harness"] in part]
+            self.assertEqual(len(tables["calls"]), sum(t["calls"] for part in totals.values() for t in part.values()))
+            self.assertEqual(len(tables["clients"]), sum(map(len, totals.values())))
+            for row in tables["clients"]:  # one for each model and level. A series with only one of them does not name it
+                self.assertEqual("model" in row, len(totals) > 1)
+                mine = totals[series.label(row["model"], row["level"]) if len(totals) > 1 else "qwen4"][row["harness"]]
                 self.assertEqual([int(row[k]) for k in ("attempts", "solved", "clean", "completion")],
-                                 [sum(t[k] for t in mine) for k in ("runs", "tests_passed", "passed", "completion")])
+                                 [mine[k] for k in ("runs", "tests_passed", "passed", "completion")])
                 self.assertEqual(int(row["solved_easy"]) + int(row["solved_hard"]), int(row["solved"]))
                 self.assertEqual(row["solved_hard"], "0")  # these two series had S1 to S5 only
+            for table in ("attempts", "calls", "memory", "checks") if len(totals) > 1 else ():
+                self.assertTrue(all(f"-{row['model']}-{row['level']}" in row["run_id"] for row in tables[table]), table)
+            named = [(row["harness"], row["compared"], row["pair"]) for row in tables["pairwise"] if row.get("compared")]
+            self.assertEqual(named, [(harness, kind, pair) for harness, found in report.get("comparison", {}).get("pairwise", {}).items()
+                                     for kind in ("levels", "models") for pair in found[kind]])
 
     def exported(self, damage):
         """The attempts in the export of a real pilot, after `damage` has changed the file of its first one."""
@@ -1166,6 +1259,12 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(bench_chance.skill(cells, 1, random.Random(1))["clear_pairs"], sum(pair["clear"] for pair in pairs))
         self.assertEqual(len(bench_chance.load(RESULTS / "lb2/attempts.csv", "lb2", ["S9"])), 324)
 
+    def test_chance_tells_the_models_and_levels_of_one_client_apart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bench_export.main([tmp, str(RESULTS / "cdx-q4")])
+            cells = bench_chance.load(Path(tmp, "attempts.csv"), "cdxq4")
+        self.assertEqual((len(cells), {key[0] for key in cells}), (45, {"codex qwen4 low", "codex qwen4 high", "codex qwen4 xhigh"}))
+
     def test_committed_pilot_without_model_fields_still_reports(self):
         out = series.report(RESULTS / "lb-p1")
         self.assertEqual((out["problems"], out["attempts"], list(out["by_model"])), ([], 16, ["qwen4"]))
@@ -1177,7 +1276,7 @@ class ReportTests(unittest.TestCase):
                     for number in (1, 2, 3):
                         passed = harness == "a" and wins(task, number)
                         yield dict(harness=harness, scenario=task, model="qwen4", reasoning="low", round=number,
-                                   status="failed", card=dict(records=[dict(independent_tests_passed=passed, run_exit_status=0)]))
+                                   status="failed", reasons=[], card=dict(records=[dict(independent_tests_passed=passed, run_exit_status=0)]))
         for wins, clear in ((lambda t, r: True, True), (lambda t, r: t in "12345", True),
                             (lambda t, r: t == "1", False), (lambda t, r: False, False)):
             self.assertEqual(series._pairwise(series._solved(cells(wins)), ["a", "b"])["a - b"]["clear"], clear)
@@ -1186,6 +1285,16 @@ class ReportTests(unittest.TestCase):
                          dict(cells=3, interval=None, clear=False))
         one_round = [c for c in cells(lambda t, r: True) if c["round"] == 1]
         self.assertFalse(series._pairwise(series._solved(one_round), ["a", "b"])["a - b"]["clear"])
+
+    def test_models_and_levels_of_one_client_follow_the_same_rule(self):
+        pairs = [["x", "low"], ["y", "low"], ["z", "low"], ["x", "high"], ["y", "high"]]
+        solved = {(task, model, level, number): model == "y" and level == "high" for model, level in pairs for task in "12345678" for number in (1, 2, 3)}
+        found = series._by_model(solved, pairs)
+        self.assertEqual(len(found["levels"]), 10)
+        self.assertEqual({name: pair["difference"] for name, pair in found["levels"].items() if pair["clear"]},
+                         {"x-low - y-high": -1, "y-low - y-high": -1, "z-low - y-high": -1, "x-high - y-high": -1})
+        self.assertEqual({name: (pair["cells"], pair["difference"], pair["clear"]) for name, pair in found["models"].items()},
+                         {"x - y": (48, -0.5, True)})  # z does not have the same levels
 
     def test_with_ten_tasks_four_have_to_differ_whatever_their_order(self):
         for wins, clear in ((3, False), (4, True)):

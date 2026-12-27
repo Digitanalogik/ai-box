@@ -694,6 +694,8 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                 conn.close()
     except (Exception, KeyboardInterrupt) as exc:  # keep the ledger: the only trusted usage record
         failure = exc
+        if inflight is not None:
+            inflight["elapsed_ms"] = round(1000*(time.monotonic()-start))
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old)

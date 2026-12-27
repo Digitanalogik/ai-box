@@ -26,14 +26,19 @@ def _write(path, rows):
         out.writerows(rows)
 
 
-def attempt(cell):
+def _who(cell, several):
+    """The client, and its model and level if the series has several of them."""
+    return dict(harness=cell["harness"], **(dict(zip(("model", "level"), series.condition(cell))) if several else {}))
+
+
+def attempt(cell, several=False):
     """One row for one attempt."""
     figures, record = series.measure(cell), (cell["card"] or {}).get("records", [{}])[0]
     memory = (cell["memory"] or [{}])[0]
     for name in ("summaries", "cold_start"):
         figures.pop(name)
     checks = (cell["facts"] or {}).get("checks") or {}
-    return dict(run_id=cell["run_id"], series=cell["run_id"].split("-")[0], round=cell["round"], harness=cell["harness"],
+    return dict(run_id=cell["run_id"], series=cell["run_id"].split("-")[0], round=cell["round"], **_who(cell, several),
                 task=cell["scenario"], memory_limit_mib=series.memory_limit(cell), started_unix=cell["started"], status=cell["status"],
                 solved=int(series._tests_passed(cell)), clean=int(cell["status"] == "passed"), reasons="; ".join(cell["reasons"]),
                 rules=" ".join(sorted(record.get("blocked_policy_attempts") or {})),
@@ -42,17 +47,17 @@ def attempt(cell):
                 gpu_mean_w=cell["host"].get("gpu_mean_w"))
 
 
-def calls(cell):
-    """One row for every call to the model, in order."""
-    for number, row in enumerate(cell["host"]["requests"], 1):
-        yield dict(run_id=cell["run_id"], harness=cell["harness"], task=cell["scenario"], round=cell["round"], call=number,
+def calls(cell, several=False):
+    """One row for every call to the model, in order. A reply that the host cut is the last one, and "cut" is how it finished."""
+    for number, row in enumerate(series._calls(cell["host"]), 1):
+        yield dict(run_id=cell["run_id"], **_who(cell, several), task=cell["scenario"], round=cell["round"], call=number,
                    prompt_tokens=row["tokens"][0], cached_tokens=row["cached"], output_tokens=row["tokens"][1],
                    reasoning_tokens=row["reasoning"], ttft_ms=row["ttft_ms"], elapsed_ms=row["elapsed_ms"],
                    messages=row["req"].get("messages"), finish=" ".join(row["finish"] or ()))
 
 
-def client(name, api, cells):
-    """One row for one client in one series. Sums cover every attempt, failed ones included."""
+def client(api, cells, several=False):
+    """One row for one client in one series, or for each model and level it had. Sums cover every attempt, failed ones included."""
     rows = [(c, series.measure(c)) for c in cells]
     solved = [c["scenario"] for c, _ in rows if series._tests_passed(c)]
     usual = [m["memory_mib"] for c, m in rows if c["scenario"] != MEMORY_TEST and m["memory_mib"] is not None]
@@ -60,7 +65,7 @@ def client(name, api, cells):
     def total(key):
         values = [m.get(key) for _, m in rows]
         return None if None in values else round(sum(values), 1)
-    out = dict(series=cells[0]["run_id"].split("-")[0], harness=name, api=api, attempts=len(rows), solved=len(solved),
+    out = dict(series=cells[0]["run_id"].split("-")[0], **_who(cells[0], several), api=api, attempts=len(rows), solved=len(solved),
                solved_easy=sum(task not in HARD for task in solved), solved_hard=sum(task in HARD for task in solved),
                clean=sum(c["status"] == "passed" for c, _ in rows),
                **{key: total(key) for key in ("harness_s", "model_s", "other_s", "calls", "tool_calls", "programs", "prompt", "cached",
@@ -75,26 +80,29 @@ def client(name, api, cells):
 def main(argv):
     out, folders = Path(argv[0]), [Path(name) for name in argv[1:]]
     out.mkdir(parents=True, exist_ok=True)
-    cells, pairs, clients = [], [], []
+    cells, pairs, clients, several = [], [], [], {}  # several: does the series of an attempt have more than one model or level?
     for folder in folders:
         report = series.report(folder)
         if report["problems"]:
             raise SystemExit(f"{folder.name}: {report['problems'][:3]}")
         name = report["plan"]["series"]  # an old folder can have another one
-        pairs += [dict(series=name, pair=pair, difference=v["difference"], low=(v["interval"] or [None] * 2)[0],
-                       high=(v["interval"] or [None] * 2)[1], clear=int(v["clear"])) for pair, v in report["pairwise"].items()]
+        groups = [({}, report["pairwise"])] + [(dict(harness=harness, compared=kind), found[kind]) for harness, found in
+                                               report.get("comparison", {}).get("pairwise", {}).items() for kind in ("levels", "models")]
+        pairs += [dict(series=name, **what, pair=pair, difference=v["difference"], low=(v["interval"] or [None] * 2)[0],
+                       high=(v["interval"] or [None] * 2)[1], clear=int(v["clear"])) for what, found in groups for pair, v in found.items()]
         mine = [c for c in (json.loads(p.read_text()) for p in sorted(folder.glob(f"{name}-r*.json")))
                 if c["status"] != "invalid"]
-        clients += [client(harness, api, own) for harness, api in report["protocols"].items()
-                    if (own := [c for c in mine if c["harness"] == harness])]
+        several |= {c["run_id"]: len(report["by_model"]) > 1 for c in mine}
+        clients += [client(api, own, len(report["by_model"]) > 1) for harness, api in report["protocols"].items()
+                    for pair in report["by_model"] if (own := [c for c in mine if (c["harness"], series.label(*series.condition(c))) == (harness, pair)])]
         cells += mine
     cells.sort(key=lambda c: c["started"])
     _write(out / "clients.csv", clients)
-    _write(out / "attempts.csv", [attempt(c) for c in cells])
-    _write(out / "calls.csv", [row for c in cells for row in calls(c)])
-    _write(out / "memory.csv", [dict(run_id=c["run_id"], harness=c["harness"], task=c["scenario"], second=second, memory_mib=mib)
+    _write(out / "attempts.csv", [attempt(c, several[c["run_id"]]) for c in cells])
+    _write(out / "calls.csv", [row for c in cells for row in calls(c, several[c["run_id"]])])
+    _write(out / "memory.csv", [dict(run_id=c["run_id"], **_who(c, several[c["run_id"]]), task=c["scenario"], second=second, memory_mib=mib)
                                 for c in cells for m in (c["memory"] or [])[:1] for second, mib in enumerate(m.get("timeline_mib") or ())])
-    _write(out / "checks.csv", [dict(run_id=c["run_id"], harness=c["harness"], task=c["scenario"], round=c["round"], check=name, passed=int(ok))
+    _write(out / "checks.csv", [dict(run_id=c["run_id"], **_who(c, several[c["run_id"]]), task=c["scenario"], round=c["round"], check=name, passed=int(ok))
                                 for c in cells for name, ok in ((c["facts"] or {}).get("checks") or {}).items()])
     _write(out / "pairwise.csv", pairs)
 
