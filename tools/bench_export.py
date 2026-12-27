@@ -48,8 +48,8 @@ def attempt(cell, several=False):
 
 
 def calls(cell, several=False):
-    """One row for every call to the model, in order."""
-    for number, row in enumerate(cell["host"]["requests"], 1):
+    """One row for every call to the model, in order. A reply that the host cut is the last one, and "cut" is how it finished."""
+    for number, row in enumerate(series._calls(cell["host"]), 1):
         yield dict(run_id=cell["run_id"], **_who(cell, several), task=cell["scenario"], round=cell["round"], call=number,
                    prompt_tokens=row["tokens"][0], cached_tokens=row["cached"], output_tokens=row["tokens"][1],
                    reasoning_tokens=row["reasoning"], ttft_ms=row["ttft_ms"], elapsed_ms=row["elapsed_ms"],

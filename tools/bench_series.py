@@ -69,6 +69,10 @@ class Stop(RuntimeError):
     """The series cannot go on. Finished cells stay valid and the same command resumes."""
 
 
+class NotLoaded(Stop):
+    """The service refused to load a model, for example because other programs hold too much main memory at the moment."""
+
+
 def williams(n):
     """Rows of a Williams design: balanced positions and, over all rows, balanced neighbours."""
     first = [0]
@@ -135,12 +139,12 @@ def _chat(model, key, content="hello", max_tokens=16, level=None):
 
 
 def loaded(key):
-    """Models the service holds or is loading. An unreadable page stops the series."""
+    """Models the service holds or is loading. One that it could not load takes no room. An unreadable page stops the series."""
     try:
         states = json.loads(spike._radiance("/health", key) or b"")["models"]
     except (ValueError, KeyError, TypeError):
         raise Stop("cannot read the model service's /health") from None
-    return {name: state for name, state in states.items() if state != "cold"}
+    return {name: state for name, state in states.items() if state not in ("cold", "failed")}
 
 
 def cold_load(model, key):
@@ -154,7 +158,9 @@ def cold_load(model, key):
     steps = ([next(m for m in MODELS if m != model)] if model in held else []) + [model]
     for name in steps:
         if (status := _chat(name, key)["status"]) != 200:
-            raise Stop(f"{name} answered {status}")
+            listed = json.loads(spike._radiance("/v1/models", key) or b"{}").get("data") or ()  # only the list has the reason
+            why = next((m.get("error") for m in listed if m["id"] == name), None)
+            raise NotLoaded(f"{name} answered {status}: {why or 'no reason given'}")
         if (now := loaded(key)) != {name: "resident"}:
             raise Stop(f"expected only {name} in memory, found {now}")
     after = spike._fleet(key, model).get("loads_total")
@@ -176,9 +182,25 @@ def _has_room(provider):
     return (provider.get("max_model_len") or 0) >= SETUP["context"] and (cap is None or type(cap) is int and cap >= SETUP["context"])
 
 
+# Settings of the service that can change the speed of a model, or by a little its answers
+SERVED = ("placement", "embedding_placement", "ngram_placement", "vision_tower_placement", "kv_groups", "speculation", "prefix_cache",
+          "checkpoint_slots", "max_num_batched_tokens", "deterministic")
+
+
+def _served(model, key):
+    """How the service runs a loaded model, and the checksum of its file."""
+    engine = json.loads(spike._radiance(f"/server_info?model={model}", key) or b"{}").get("engine") or {}
+    try:
+        with open(engine["container"], "rb") as file:
+            checksum = hashlib.file_digest(file, "sha256").hexdigest()
+    except (KeyError, OSError):
+        checksum = None
+    return dict({k: engine.get(k) for k in SERVED}, sha256=checksum)
+
+
 def probe(key, pairs):
     """For every model: does a fresh load empty the cache, does the service accept its levels and its sampling, and does it
-    allow the window and the output that the clients count on?"""
+    allow the window and the output that the clients count on? Also writes down how it is served, and from which file."""
     text = "Reply with the word ok.\n" + "".join(f"Line {i}: synthetic filler for a cache check.\n" for i in range(700))
     puzzle = ("Three friends split a bill of 127.40 euros. Ann pays twice as much as Bo, and Cy pays 10 euros more than "
               "Bo. The tip is 5 percent on top, split equally. How much does each pay in total? Answer in one line.")
@@ -192,7 +214,7 @@ def probe(key, pairs):
         levels = {str(level): _chat(model, key, puzzle, 8000, level) for level in (None, "none", *chosen)}
         seen = spike._provider(key, spike._fleet(key, model), model)
         out[model] = dict({k: seen.get(k) for k in ("model_file", "max_model_len", "n_ctx", "max_tokens_cap", "total_slots", "defaults")},
-                          sampling=MODELS[model].sampling, loads=loads, same_prompt=calls, levels=levels,
+                          sampling=MODELS[model].sampling, served=_served(model, key), loads=loads, same_prompt=calls, levels=levels,
                           fresh_load_empties_cache=cached[0] == 0 == cached[2] and bool(cached[1]) and bool(cached[3]),
                           levels_and_sampling_accepted=all(levels[x]["status"] == 200 for x in chosen),
                           full_window_and_output=_has_room(seen))
@@ -644,19 +666,24 @@ def run_series(args):
         plan_file.write_text(json.dumps(plan, indent=1) + "\n")
     elif json.loads(plan_file.read_text()) != json.loads(json.dumps(plan)):
         raise Stop(f"{args.series} was started with another plan or commit; choose a new series name")
-    vm, owner, loads, failures = f"ab-bench-{args.series}", None, None, 0
+    vm, owner, loads, failures, unloaded = f"ab-bench-{args.series}", None, None, 0, 0
     with contextlib.ExitStack() as vms:
         for number, harness, scenario, model, level in cells:
             base = cell_name(args.series, number, harness, scenario, model, level)
             done = [json.loads(p.read_text()) for p in sorted(out.glob(f"{base}?.json"))]
             if any(c["status"] != "invalid" for c in done) or len(done) >= len(ATTEMPTS):
                 continue  # finished, or given up: the report lists it as missing
+            skipped = f"no valid attempt in {len(ATTEMPTS)}"
             for letter in ATTEMPTS[len(done):]:
                 if owner != (number, harness):
                     vms.close()  # deletes the VM of the previous client
                     images = vms.enter_context(run_vm(args.template, vm, harness))
                     owner, loads = (number, harness), None
-                reset = cold_load(model, key) if args.cache_reset == "task" else keep_load(model, key, loads)
+                try:
+                    reset = cold_load(model, key) if args.cache_reset == "task" else keep_load(model, key, loads)
+                except NotLoaded as exc:  # the other models can go on, and there is no attempt that would count
+                    skipped, unloaded = str(exc), unloaded + 1
+                    break
                 loads, run_id, started = reset["loads_total"], base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
                             reasoning=level, memory_limit_mib=args.memory_mib, commit=head,
@@ -671,13 +698,15 @@ def run_series(args):
                     if "KeyboardInterrupt" in (cell["host"].get("error") or ""):
                         raise Stop("interrupted; the same command resumes")
                 if cell["status"] != "invalid":
-                    failures = 0
+                    failures, skipped = 0, None
                     break
-            else:
+            if skipped:
                 failures += 1
-                print(f"{base}: no valid attempt in {len(ATTEMPTS)}, skipped", flush=True)
+                print(f"{base}: {skipped}, skipped", flush=True)
                 if failures >= GIVE_UP:
                     raise Stop(f"{failures} tasks in a row without a valid attempt")
+    if unloaded:
+        raise Stop(f"tasks missing because their model did not load: {unloaded}. The same command runs them")
 
 
 def _span(values):
@@ -685,16 +714,32 @@ def _span(values):
     return dict(median=statistics.median(values), min=min(values), max=max(values), n=len(values)) if values else None
 
 
+def _limit(cell):
+    """The limit that ended an attempt, or None. After the sandbox's own clock or a full window the verifier still runs, and the
+    attempt is "failed" with the limit among its reasons. The other limits are a status of their own."""
+    return next((r for r in cell["reasons"] if cell["status"] == "limit" or r in ("time limit", "context window full")), None)
+
+
 def _tests_passed(cell):
     """The task itself, apart from alerts and export readiness: the verifier passed, tests/ is as before (the
-    runner reports 1 otherwise), and the client ended by itself without an error."""
+    runner reports 1 otherwise), and the client ended by itself, without an error and not at a limit."""
     record = cell["card"]["records"][0] if cell["card"] else {}
-    return bool(record.get("independent_tests_passed") and record["run_exit_status"] == 0 and cell["status"] != "limit")
+    return bool(record.get("independent_tests_passed") and record["run_exit_status"] == 0 and not _limit(cell))
+
+
+def _calls(host):
+    """Every call, and as the last one the reply that the host cut. Its usage never arrived, so it has what the model service counted
+    beyond the other calls. A call whose prompt the service had not read yet is left out."""
+    cut, more = host.get("inflight"), (host.get("usage_check") or {}).get("unaccounted") or {}
+    if not cut or not more.get("prompt"):
+        return host["requests"]
+    return [*host["requests"], dict(cut, tokens=[more["prompt"], more.get("generated", 0)], cached=more.get("cached", 0), reasoning=None,
+                                    finish=["cut"], elapsed_ms=cut.get("elapsed_ms") or 0)]
 
 
 def measure(cell):
     """Figures of one valid attempt. A value without evidence is None."""
-    rows, card = cell["host"]["requests"], cell["card"]
+    rows, card = _calls(cell["host"]), cell["card"]
     out = dict(calls=len(rows), prompt=sum(r["tokens"][0] for r in rows), completion=sum(r["tokens"][1] for r in rows),
                cached=sum(r["cached"] for r in rows) if all(r["cached"] is not None for r in rows) else None,
                reasoning=sum(r["reasoning"] for r in rows) if all(r["reasoning"] is not None for r in rows) else None,
@@ -729,6 +774,7 @@ def measure(cell):
     for name in ("cpu_s", "major_faults", "memory_stall_some_ms", "memory_stall_full_ms"):
         out[name] = max((m[name] for m in memory if name in m), default=None)
     out["oom_kills"] = sum(m.get("oom_kill", 0) for m in memory) if memory else None
+    out["harness_s"] = cell["host"].get("session_s")  # if the host ended it: about two seconds more than the client had
     if card:
         phases = card["claims"]["phases"][cell["scenario"]]
         out["harness_s"] = (phases["harness_exited"] - phases["harness_started"]) / 1000
@@ -961,6 +1007,7 @@ def report(folder):
             for protocol in registry.PROTOCOLS}
     out = dict(plan=plan, images=cells[0]["images"] if cells else None, attempts=len(cells),
                invalid=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c in cells if c["status"] == "invalid"],
+               limits_reached=[f"{c['run_id']}: {hit}" for c in valid if (hit := _limit(c))],
                reset_s=_span([c["reset"]["seconds"] for c in cells if c["reset"].get("fresh", True)]), **packages,
                pairwise=_pairwise(solved, plan["harnesses"]), wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
                protocols={h: registry.HARNESS_PROTOCOLS[h] for h in plan["harnesses"]})

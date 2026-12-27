@@ -929,6 +929,7 @@ class HostRelayTests(unittest.TestCase):
                   self.assertRaisesRegex(spike.SessionAborted, error) as caught):
                 spike.run_pi("relay-test", False, "local:ib-test", harness)
             self.assertEqual(caught.exception.ledger["limits"]["response_s"], 3600 if harness == "pi" else 600)
+            self.assertEqual(caught.exception.ledger["inflight"]["elapsed_ms"], 1000 * seconds)
 
     def test_stream_cut_keeps_the_host_ledger_and_leaves_usage_unsettled(self):
         from tools import m2_d1_spike as spike
