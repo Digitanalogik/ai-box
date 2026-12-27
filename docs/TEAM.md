@@ -48,6 +48,10 @@ One commit answers the findings. What is still disputed goes to Tatu.
 
 After an `APPROVE` or a decision by Tatu, and only when Tatu says `GO!`, the [integration skill](../.agents/skills/slice-integrate/SKILL.md) merges with `--no-ff`, removes the worktree, updates the roadmap and the changelog, and pushes. The slice is finished when CI is green for that commit on `master`.
 
+## `DOC!`
+
+When Tatu says `DOC!`, the [documentation skill](../.agents/skills/docs-update/SKILL.md) brings the README, the roadmap and the Finnish guides in line with what the project is today. It gives no right to merge, push or tag.
+
 ## A release
 
 1. The changelog has a heading for the version, and the roadmap names it under "Where we are".
