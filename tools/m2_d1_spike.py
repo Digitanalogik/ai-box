@@ -16,7 +16,7 @@ from gateway.models import MODELS, NEUTRAL
 from images.harnesses import registry
 from lab.vm0.evidence import NUMBERS, classify_pair
 from orchestrator.docker_driver import (
-    DEFAULT_MEMORY_MIB, LONGEST_REPLY_S, MAX_BUDGET_TOKENS, MAX_MEMORY_MIB, MIN_MEMORY_MIB, RELAY_LIMITS)
+    COMMON_OUTPUT, DEFAULT_MEMORY_MIB, LONGEST_REPLY_S, MAX_BUDGET_TOKENS, MAX_MEMORY_MIB, MAX_TIMEOUT_S, MIN_MEMORY_MIB, RELAY_LIMITS)
 from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
 from tools.gemini_bridge import ChatToGeminiStream, gemini_request_to_chat
 
@@ -237,10 +237,17 @@ def run_m23(runsc: str, image: str, repeats: int, *, decode_frames: bool) -> dic
 # Harnesses the host relay may run. Each needs its wrapper image in the run VM.
 RELAY_HARNESSES = ("pi", "hermes", "opencode", "goose", "deepseek", "vibe", "cline", "qwen-code", "codex",
                    "claude-bare", "claude-normal", "antigravity")
-# Per-task limits of the standard series. A larger task raises them on the command line, and
-# the host ledger records the values used. The budget reserves one token per request byte.
-BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 200_000, 32, 600
-RESPONSE_S = LONGEST_REPLY_S  # longest single reply; the gateway waits a little longer, so the host decides
+# Per-task limits of a single run. A larger task raises them on the command line, and the host ledger
+# records the values used. The budget reserves one token per request byte and the whole output that the
+# client asks for, which for Pi is up to 262,144 tokens in every call.
+BUDGET_TOKENS, MAX_CALLS, TIMEOUT_S = 2_000_000, 32, 600
+# Tokens and seconds for one reply (ADR-0012). Pi may use its whole window (ADR-0015): a client gets that only after a
+# test of such a long reply. The gateway waits a little longer than either time, so the host decides.
+RESPONSE_S = 600
+REPLY = dict(output=COMMON_OUTPUT, response_s=RESPONSE_S)
+OWN_REPLY = {"pi": dict(output=262_144, response_s=LONGEST_REPLY_S)}
+# Seconds that the guest needs besides the client. The verifier alone may take 75 when the agent's program hangs.
+AROUND_S = 180
 
 
 def _pi_guest(run_id, scenarios, harness="pi", budget=BUDGET_TOKENS, timeout=TIMEOUT_S, model="qwen4", memory=DEFAULT_MEMORY_MIB):
@@ -558,7 +565,8 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     selected = parse_scenarios(scenarios) if scenarios else None
     scenarios = selected or (("S1", "S2", "S3", "S4") if suite else ("S1",))
     tasks = {_scenario_task_id(run_id, harness, s): s for s in scenarios}
-    limits = load_config()["limits"] | RELAY_LIMITS
+    own = OWN_REPLY.get(harness, REPLY)
+    limits, response_s = load_config()["limits"] | RELAY_LIMITS | dict(max_tokens_cap=own["output"]), own["response_s"]
     key = os.environ.get("AIZEN_API_KEY")
     if not key:
         raise ValueError("missing host key")
@@ -566,7 +574,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     vm = vm.removeprefix("local:")
     _admit_run_vm(vm, env)
     cmd = ["incus", "exec", "-T", "--cwd", "/root/p21", f"local:{vm}",
-           "--", "timeout", str((timeout + 60) * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
+           "--", "timeout", str((timeout + AROUND_S) * len(tasks)), "env", "-u", "LOCAL_AI_API_KEY",
            "DOCKER_HOST=unix:///var/run/docker.sock", "python3", "-Bu", "tools/m2_d1_spike.py",
            "pi", "--guest", "--harness", harness, "--run-id", run_id, "--budget-tokens", str(budget),
            "--timeout-s", str(timeout), "--memory-mib", str(memory), "--model", model] + (["--scenarios", *selected] if selected else ["--suite"] if suite else [])
@@ -601,7 +609,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, env=env)
     old = signal.signal(signal.SIGALRM, expired)
-    signal.alarm((timeout + 75) * len(tasks))
+    signal.alarm((timeout + AROUND_S + 15) * len(tasks))
     threading.Thread(target=sample, daemon=True).start()
     try:
         while True:
@@ -630,7 +638,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
             start = time.monotonic()
             inflight = dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
                             relayed_bytes=0, ttft_ms=None, req=wire.meta(body), cache_state="unknown")
-            conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=RESPONSE_S)
+            conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=response_s)
             try:
                 conn.request("POST", wire.path, body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
                 resp = conn.getresponse()
@@ -645,7 +653,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
                 translator = wire.translate() if (stream and wire.translate is not None) else None
                 while part := resp.read1(8192):
                     data.extend(part)
-                    if (len(data) > limits["max_response_bytes"] or time.monotonic()-start > RESPONSE_S
+                    if (len(data) > limits["max_response_bytes"] or time.monotonic()-start > response_s
                             or key.encode() in data[-len(part)-len(key):] or select.select([child.stdout], [], [], 0)[0]):
                         raise RuntimeError("response aborted")
                     if stream:
@@ -707,7 +715,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
         time.sleep(1)  # let the service count the dropped call before its counters are read
     provider = _provider(key, before, model) if before is not None else None
     ledger = dict(run_id=run_id, harness=harness, model=model, reasoning=reasoning, matched=failure is None, requests=rows, gpu_samples=len(samples),
-                  limits=dict(budget_tokens=budget, max_calls=max_calls, timeout_s=timeout, response_s=RESPONSE_S, memory_limit_mib=memory),
+                  limits=dict(budget_tokens=budget, max_calls=max_calls, timeout_s=timeout, response_s=response_s, memory_limit_mib=memory),
                   provider=provider, gpu_sample_interval_ms=200,
                   usage_check=_usage_check(rows, provider["delta"]) if provider and "delta" in provider else None,
                   gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
@@ -751,7 +759,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="per task, on gateway and host (default: %(default)s)")
     pi.add_argument("--max-calls", type=_int_in(1, 1000), default=MAX_CALLS,
                     help="per task, enforced by the host, which ends the session (default: %(default)s)")
-    pi.add_argument("--timeout-s", type=_int_in(1, 3600), default=TIMEOUT_S,
+    pi.add_argument("--timeout-s", type=_int_in(1, MAX_TIMEOUT_S), default=TIMEOUT_S,
                     help="per task (default: %(default)s)")
     pi.add_argument("--memory-mib", type=_int_in(MIN_MEMORY_MIB, MAX_MEMORY_MIB), default=DEFAULT_MEMORY_MIB,
                     help="limit of the client's container (default: %(default)s)")

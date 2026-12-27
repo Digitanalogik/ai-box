@@ -10,13 +10,15 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 - The study of LB2: 396 tasks, none invalid. The clients solve about the same, and differ by factors of 2 to 5 in time, tokens and memory. It shows what went wrong in every failed task, and what we got wrong.
 - Two more analyses of the same attempts: [by Gemini 4 Neon](docs/results/lb2-study-2026-12-24-gemini.md), and a [PDF with charts](docs/results/lb2-study-2026-12-24-claude-docs.pdf) made with Claude Docs. Both were compared with the raw attempts, and the [corrections](docs/results/lb2/README.md#three-analyses-of-these-figures) stand beside them.
 - `tools/bench_export.py` turns a finished series into CSV files, and `tools/bench_chance.py` shows how much of its result chance alone would give.
-- Four more models for the series: Inkling 2 Mini, Muse Glimmer 1.5, Mistral 5 Nano and Swift Qwen4 (M3.35, [ADR-0013](docs/adr/0013-sampling-per-model.md)). [gateway/models.py](gateway/models.py) holds the thinking levels and the sampling of each model.
+- Four more models for the series: Inkling 2 Mini, Muse Glimmer 1.5, Mistral 5 Nano and Swift Qwen4. Qwen4 itself also comes in a second, more finely quantized file, `qwen4-df2-1215` (M3.35, [ADR-0013](docs/adr/0013-sampling-per-model.md)). [gateway/models.py](gateway/models.py) holds the thinking levels and the sampling of each model.
 - A series keeps what the agent wrote (M3.33, [ADR-0014](docs/adr/0014-keep-what-the-agent-wrote.md)): the packed workspace of every attempt, each wrong value beside the expected one, and the client's own exit code. `bench_series.py show` prints them, with the change as a diff.
-- `probe` takes `--models`, like `plan` and `run`, and finds a model service that cuts replies or the context below what the clients count on.
+- `probe` takes `--models`, like `plan` and `run`, and finds a model service that cuts replies or the context below what the clients count on. Attempts under such a service do not count.
 
 **Changed**
 - Every model runs with the sampling recommended for it. Until now all of them got Qwen4's. The host sends all seven values with every request instead of two, and records them. Qwen4 itself runs as in LB2, and older series keep their verdicts.
 - `--models` takes a name alone for all levels of that model.
+- Pi may use its whole window of 262,144 tokens for one reply and take an hour for it. A task may take six hours instead of one, and S1 to S5 have the token budget of the hard tasks (M3.36, [ADR-0015](docs/adr/0015-whole-window-for-pi.md)). All other clients keep 64,000 tokens and ten minutes per reply. Series need a VM template built from the new images.
+- Single runs through the relay may use 2,000,000 tokens by default instead of 200,000.
 
 ## benchmark-v2.0.0 · 2026-12-23 · LB2, a benchmark that can tell the clients apart
 

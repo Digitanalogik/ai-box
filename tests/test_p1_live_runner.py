@@ -806,15 +806,16 @@ class HostRelayTests(unittest.TestCase):
         (self.dir / "vm.json").write_text(json.dumps(self.VM))
         (self.dir / "frame").write_bytes(f"{task} 0f8fad5b-d9cb-469f-a165-70867728950e {len(body)}\n".encode() + body)
         with self.assertRaisesRegex(Exception, "host token limit"):
-            spike.run_pi("relay-test", False, "local:ib-test")
+            spike.run_pi("relay-test", False, "local:ib-test", budget=200_000)
         self.http.assert_not_called()
-        self.assertIn("timeout 660 ", (self.dir / "exec").read_text())
+        self.assertIn("timeout 780 ", (self.dir / "exec").read_text())
         self.assertIn("--budget-tokens 200000 --timeout-s 600", (self.dir / "exec").read_text())
-        with self.assertRaisesRegex(Exception, "dispatched"):  # admitted; the fake service then fails
-            spike.run_pi("relay-test", False, "local:ib-test", budget=2_000_000, timeout=1800)
+        with mock.patch("signal.alarm") as alarm, self.assertRaisesRegex(Exception, "dispatched"):  # admitted; the fake service fails
+            spike.run_pi("relay-test", False, "local:ib-test", timeout=21_600)
         self.http.assert_called()
-        self.assertIn("timeout 1860 ", (self.dir / "exec").read_text())
-        self.assertIn("--budget-tokens 2000000 --timeout-s 1800 --memory-mib 512", (self.dir / "exec").read_text())
+        self.assertIn("timeout 21780 ", (self.dir / "exec").read_text())
+        self.assertEqual(alarm.call_args_list[0].args, (21_795,))  # the VM ends first and can still say why
+        self.assertIn("--budget-tokens 2000000 --timeout-s 21600 --memory-mib 512", (self.dir / "exec").read_text())
         with self.assertRaises(spike.SessionAborted) as caught:
             spike.run_pi("relay-test", False, "local:ib-test", memory=2048)
         self.assertIn("--memory-mib 2048 ", (self.dir / "exec").read_text())
@@ -826,13 +827,13 @@ class HostRelayTests(unittest.TestCase):
         with (mock.patch.object(spike, "run_pi", return_value={}) as host,
               mock.patch.object(spike, "_pi_guest") as guest, contextlib.redirect_stdout(io.StringIO())):
             spike.main(base)
-            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 200_000, 32, 600, None, "qwen4", None, 512)
-            spike.main(base + ["--budget-tokens", "2000000", "--max-calls", "200", "--timeout-s", "3600"])
-            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 2_000_000, 200, 3600, None, "qwen4", None, 512)
-            spike.main(base + ["--guest", "--budget-tokens", "2000000", "--timeout-s", "3600"])
-            guest.assert_called_with("relay-test", ("S1",), "pi", 2_000_000, 3600, "qwen4", 512)
+            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 2_000_000, 32, 600, None, "qwen4", None, 512)
+            spike.main(base + ["--budget-tokens", "30000000", "--max-calls", "200", "--timeout-s", "21600"])
+            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 30_000_000, 200, 21_600, None, "qwen4", None, 512)
+            spike.main(base + ["--guest", "--budget-tokens", "30000000", "--timeout-s", "21600"])
+            guest.assert_called_with("relay-test", ("S1",), "pi", 30_000_000, 21_600, "qwen4", 512)
             spike.main(base + ["--guest", "--scenarios", "S5"])
-            guest.assert_called_with("relay-test", ("S5",), "pi", 200_000, 600, "qwen4", 512)
+            guest.assert_called_with("relay-test", ("S5",), "pi", 2_000_000, 600, "qwen4", 512)
             spike.main(base + ["--scenarios", "S3", "S5"])
             self.assertEqual(host.call_args.args[-4:-1], (["S3", "S5"], "qwen4", None))
             spike.main(base + ["--model", "qwen38", "--reasoning", "xhigh"])
@@ -840,7 +841,7 @@ class HostRelayTests(unittest.TestCase):
             for entry, called in (([], host), (["--guest"], guest)):
                 spike.main(base + ["--memory-mib", "4096", *entry])
                 self.assertEqual(called.call_args.args[-1], 4096)
-        for bad in (["--budget-tokens", "0"], ["--max-calls", "1001"], ["--timeout-s", "3601"], ["--memory-mib", "63"]):
+        for bad in (["--budget-tokens", "0"], ["--max-calls", "1001"], ["--timeout-s", "21601"], ["--memory-mib", "63"]):
             with self.subTest(option=bad), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 spike.main(base + bad)
 
@@ -885,20 +886,53 @@ class HostRelayTests(unittest.TestCase):
             ledger = spike.run_pi("relay-test", True, "local:ib-test", max_calls=250)
         self.assertEqual((ledger["matched"], len(ledger["requests"])), (True, 1000))
 
-    def test_stream_cut_keeps_the_host_ledger_and_leaves_usage_unsettled(self):
-        from tools import m2_d1_spike as spike
-        task = runner._scenario_task_id("relay-test", "pi", "S1")
+    PART = b'data: {"choices":[{"index":0,"delta":{"content":"7"}}]}\n\n'
+
+    def guest_waits_for_a_stream(self, harness, read1, max_tokens=64):
+        """One request from the guest, which then only listens. read1 plays the model service."""
+        task = runner._scenario_task_id("relay-test", harness, "S1")
         body = json.dumps({"model": "qwen4", "messages": [{"role": "user", "content": "3 + 4"}],
-                           "max_tokens": 64, "stream": True}).encode()
+                           "max_tokens": max_tokens, "stream": True}).encode()
         (self.dir / "incus").write_text('#!/bin/sh\nd=$(dirname "$0")\n[ "$1" = query ] && exec cat "$d/vm.json"\n'
                                         'exec 3>&1\ncat "$d/frame"\nexec cat >/dev/null\n')
         (self.dir / "vm.json").write_text(json.dumps(self.VM))
         (self.dir / "frame").write_bytes(f"{task} 0f8fad5b-d9cb-469f-a165-70867728950e {len(body)}\n".encode() + body)
-        part = b'data: {"choices":[{"index":0,"delta":{"content":"7"}}]}\n\n'
         self.http.side_effect = None
         self.http.return_value.getresponse.return_value = mock.Mock(
-            status=200, getheader=mock.Mock(return_value="text/event-stream"),
-            read1=mock.Mock(side_effect=[part, http.client.IncompleteRead(b"")]))
+            status=200, getheader=mock.Mock(return_value="text/event-stream"), read1=mock.Mock(side_effect=read1))
+
+    def test_the_host_holds_every_client_to_its_own_output_limit(self):
+        """The gateway in the VM has one limit for all clients. A guest that got past it gets no more here either."""
+        from tools import m2_d1_spike as spike
+        for harness, limit in (("vibe", 64_000), ("pi", 262_144)):
+            for asked, error in ((limit, "IncompleteRead"), (limit + 1, f"between 1 and {limit}")):
+                self.http.reset_mock()
+                self.guest_waits_for_a_stream(harness, [http.client.IncompleteRead(b"")], asked)
+                with (self.subTest(harness=harness, asked=asked), mock.patch.object(spike, "_radiance", return_value=None),
+                      mock.patch.object(spike.time, "sleep"), self.assertRaisesRegex(spike.SessionAborted, error)):
+                    spike.run_pi("relay-test", False, "local:ib-test", harness)
+                self.assertEqual(self.http.called, asked == limit)
+
+    def test_pi_may_take_an_hour_for_one_reply_and_every_other_client_ten_minutes(self):
+        from tools import m2_d1_spike as spike
+        for harness, seconds, error in (("vibe", 599, "IncompleteRead"), ("vibe", 601, "response aborted"),
+                                        ("pi", 3599, "IncompleteRead"), ("pi", 3601, "response aborted")):
+            clock = [0.0]
+
+            def reply():
+                clock[0] = seconds
+                yield self.PART
+                raise http.client.IncompleteRead(b"")  # it was allowed to go on, and then the service broke off
+            self.guest_waits_for_a_stream(harness, reply())
+            with (self.subTest(harness=harness, seconds=seconds), mock.patch.object(spike, "_radiance", return_value=None),
+                  mock.patch.object(spike.time, "monotonic", lambda: clock[0]), mock.patch.object(spike.time, "sleep"),
+                  self.assertRaisesRegex(spike.SessionAborted, error) as caught):
+                spike.run_pi("relay-test", False, "local:ib-test", harness)
+            self.assertEqual(caught.exception.ledger["limits"]["response_s"], 3600 if harness == "pi" else 600)
+
+    def test_stream_cut_keeps_the_host_ledger_and_leaves_usage_unsettled(self):
+        from tools import m2_d1_spike as spike
+        self.guest_waits_for_a_stream("pi", [self.PART, http.client.IncompleteRead(b"")])
         counters = ('vllm:prompt_tokens_total{{model_name="qwen4",engine="0"}} {}\nvllm:generation_tokens_total'
                     '{{model_name="qwen4",engine="0"}} {}\nvllm:request_success_total{{model_name="qwen4",engine="0",'
                     'finished_reason="abort"}} {}\nradiance:client_disconnect_total{{model_name="qwen4",engine="0"}} {}'
@@ -913,7 +947,7 @@ class HostRelayTests(unittest.TestCase):
         ledger = json.loads(out.getvalue())
         self.http.assert_called_once()
         self.assertEqual((ledger["matched"], ledger["requests"], ledger["inflight"]["relayed_bytes"]),
-                         (False, [], len(part)))
+                         (False, [], len(self.PART)))
         self.assertEqual(ledger["usage_check"]["unaccounted"], {"prompt": 37, "generated": 28, "abort": 1})
         self.assertEqual((ledger["usage_check"]["disconnects"], ledger["usage_check"]["settled"]), (1, False))
         self.assertNotIn("sk-test-not-real", out.getvalue())

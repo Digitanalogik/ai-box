@@ -1,6 +1,7 @@
 """The models we measure: the thinking levels each one runs at, and the sampling recommended for it (ADR-0013).
 
-To compare another model, add it here. The gateway, the host relay and the series tool read this table.
+To compare another model, add it at the end. The gateway, the host relay and the series tool read this table. When a series runs a
+model twice in a row, it loads the first other one here in between, to empty the cache.
 """
 from __future__ import annotations
 
@@ -23,4 +24,5 @@ MODELS = {
     "inkling": Model(("minimal", "low", "medium", "high", "xhigh"), NEUTRAL),  # "max" gives the same prompt as "xhigh"
     "muse15": Model(("low", "medium", "high", "xhigh"), dict(NEUTRAL, top_p=0.95, top_k=64)),
     "mistral-5-nano": Model(("low", "high", "max"), dict(NEUTRAL, min_p=0.005)),
+    "qwen4-df2-1215": Model(("low", "high", "xhigh"), _QWEN),  # the model of "qwen4" in a newer file, so all of this is the same
 }

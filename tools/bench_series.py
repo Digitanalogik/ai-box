@@ -1,4 +1,4 @@
-"""Run and report the live harness benchmark (docs/harness-benchmark.md, ADR-0006, ADR-0007, ADR-0013, ADR-0014).
+"""Run and report the live harness benchmark (docs/harness-benchmark.md, ADR-0006, ADR-0007, ADR-0013 to ADR-0015).
 
   python3 -B tools/bench_series.py plan                              schedule, limits and sampling, offline
   python3 -B tools/bench_series.py probe > FILE                      cache, context, output cap, thinking levels and speed per model
@@ -35,17 +35,19 @@ DEFAULT_MODELS = ("qwen4", "qwen38")  # LB1's, at all their levels
 # --harnesses: another protocol can change prompts, sampling and accounting, so their results are reported separately.
 ROSTER = ("pi", "hermes", "opencode", "deepseek", "goose", "vibe", "qwen-code", "cline")
 SUMMARY_LIMITS = {"antigravity": 16_384, "qwen-code": 20_000}  # what a client asks for when it sums up its own conversation
-# What every client gets (ADR-0012): the window it declares, tokens and seconds for one reply. The sampling comes with the
-# model (ADR-0013). Each attempt records its own setup, and attempts from before it did so are judged by the old one.
-SETUP = dict(context=262_144, output=64_000, response_s=spike.RESPONSE_S)
+# What every client gets (ADR-0012): the window it declares, seconds for a task, tokens and seconds for one reply. Pi may use its
+# whole window for a reply (ADR-0015). The sampling comes with the model (ADR-0013). Each attempt records its own setup, and
+# attempts from before it did so are judged by the old one.
+SETUP = dict(context=262_144, timeout_s=spike.MAX_TIMEOUT_S, **spike.REPLY)
 OLD_SETUP = dict(context=131_072, output=32_000, response_s=300, sampling=dict(temperature=0, top_p=1))
 OWN_OUTPUT = {"cline": 32_000}  # Cline CLI 3.0.77 asks for this whatever its setting says; Tatu kept it in with that limit
 CONTEXT_SLACK = 12_288  # what a client may keep free in the window (Qwen Code: 10,000)
 # One set of limits for every harness, model, level and task. They only stop a runaway: the slowest thinking level must
-# not run into them (ADR-0007). The budget counts every resent prompt.
-LIMITS = {**dict.fromkeys(fixtures.ALL_SCENARIO_IDS, dict(budget=2_000_000, max_calls=100, timeout=3600)),
-          # A full context window costs up to 260,000 tokens on every call (ADR-0012).
-          **dict.fromkeys(fixtures.HARD_SCENARIO_IDS, dict(budget=30_000_000, max_calls=400, timeout=3600))}
+# not run into them (ADR-0007). The budget counts every resent prompt, and a full window costs up to 260,000 tokens on every call.
+# LB1 and LB2 had the old ones. Their attempts do not name the time in their setup.
+OLD_LIMITS = {**dict.fromkeys(fixtures.ALL_SCENARIO_IDS, dict(budget=2_000_000, max_calls=100, timeout=3600)),
+              **dict.fromkeys(fixtures.HARD_SCENARIO_IDS, dict(budget=30_000_000, max_calls=400, timeout=3600))}
+LIMITS = {s: dict(old, budget=spike.MAX_BUDGET_TOKENS, timeout=SETUP["timeout_s"]) for s, old in OLD_LIMITS.items()}
 PILOT_LIMITS = {**dict.fromkeys(fixtures.SCENARIO_IDS, dict(budget=200_000, max_calls=32, timeout=600)),
                 "S5": dict(budget=2_000_000, max_calls=100, timeout=1800)}  # p1 and p2, before ADR-0007
 ATTEMPTS = "abc"
@@ -168,6 +170,12 @@ def keep_load(model, key, loads):
     return dict(model=model, requests=[], loads_total=loads, seconds=0.0, fresh=False)
 
 
+def _has_room(provider):
+    """The model service has the window that every client declares, and no cap that cuts a reply before it is full."""
+    cap = provider.get("max_tokens_cap", "unknown")
+    return (provider.get("max_model_len") or 0) >= SETUP["context"] and (cap is None or type(cap) is int and cap >= SETUP["context"])
+
+
 def probe(key, pairs):
     """For every model: does a fresh load empty the cache, does the service accept its levels and its sampling, and does it
     allow the window and the output that the clients count on?"""
@@ -183,13 +191,11 @@ def probe(key, pairs):
         cached = [c["cached"] for c in calls]
         levels = {str(level): _chat(model, key, puzzle, 8000, level) for level in (None, "none", *chosen)}
         seen = spike._provider(key, spike._fleet(key, model), model)
-        cap = seen.get("max_tokens_cap", "unknown")
         out[model] = dict({k: seen.get(k) for k in ("model_file", "max_model_len", "n_ctx", "max_tokens_cap", "total_slots", "defaults")},
                           sampling=MODELS[model].sampling, loads=loads, same_prompt=calls, levels=levels,
                           fresh_load_empties_cache=cached[0] == 0 == cached[2] and bool(cached[1]) and bool(cached[3]),
                           levels_and_sampling_accepted=all(levels[x]["status"] == 200 for x in chosen),
-                          full_window_and_output=(seen.get("max_model_len") or 0) >= SETUP["context"]
-                          and (cap is None or type(cap) is int and cap >= SETUP["output"]))
+                          full_window_and_output=_has_room(seen))
     return out
 
 
@@ -466,16 +472,23 @@ def setup(record):
     return record.get("setup") or OLD_SETUP
 
 
-def planned_setup(plan, model):
-    """What the plan wants for one model. The plans up to LB2 hold one sampling for all of them."""
-    own = setup(plan)
+def planned_setup(plan, model, harness):
+    """What the plan wants for one model and client. The plans up to LB2 hold one sampling and one reply limit for all."""
+    own = dict(setup(plan))
+    own.update(own.pop("own_reply", {}).get(harness, {}))
     return dict(own, sampling=own["sampling"].get(model, own["sampling"]))
 
 
-def _output_limit_ok(row, following, harness, own=SETUP):
+def _output_limit_ok(row, before, following, harness, own=SETUP):
     """The common limit, or less when the declared window has no room for it: Pi then asks for what is left.
     A request for a summary may have the client's own limit, if the conversation is shorter afterwards."""
     limit, common = _recorded_limit(row["req"], harness), OWN_OUTPUT.get(harness, own["output"])
+    if common == own["context"]:
+        # Always what is left, as Pi 1.10.0 counts it: the tokens up to its last reply, one for every 3.5 characters since then,
+        # and 15 % or 4,096 on top. The growth of the request is never less than those characters.
+        grown = row["req"]["bytes"] - (before["req"]["bytes"] if before else 0)
+        counted = (sum(before["tokens"]) if before else 0) + grown / 3.5
+        return type(limit) is int and 0 < limit <= common and limit >= common - 1.15 * counted - CONTEXT_SLACK
     if type(limit) is int and limit == SUMMARY_LIMITS.get(harness):
         if following is None or _shrinks(row["tokens"][0], following["tokens"][0]):
             return True
@@ -484,9 +497,14 @@ def _output_limit_ok(row, following, harness, own=SETUP):
 
 
 def _window_full(rows, own=SETUP, harness=None):
-    """The client broke off, by a cut reply or after a tool call, when the declared window had no room for another full one."""
-    return (bool(rows) and "stop" not in (rows[-1]["finish"] or ())
-            and sum(rows[-1]["tokens"]) + OWN_OUTPUT.get(harness, own["output"]) > own["context"])
+    """The client broke off, by a cut reply or after a tool call, when the declared window had no room for another full one.
+    A client that always asks for what is left is only cut when nothing is."""
+    if not rows or "stop" in (finish := rows[-1]["finish"] or ()):
+        return False
+    output = OWN_OUTPUT.get(harness, own["output"])
+    if output == own["context"]:
+        return "length" in finish or sum(rows[-1]["tokens"]) + CONTEXT_SLACK > output
+    return sum(rows[-1]["tokens"]) + output > own["context"]
 
 
 def _other_client(gap, inflight):
@@ -511,13 +529,14 @@ def _sampling_ok(cell):
 
 def _judge(cell):
     host, rows = cell["host"], cell["host"]["requests"]
-    limits = (LIMITS if "model" in cell else PILOT_LIMITS)[cell["scenario"]]
+    limits = (PILOT_LIMITS if "model" not in cell else LIMITS if "timeout_s" in setup(cell) else OLD_LIMITS)[cell["scenario"]]
     model, level = condition(cell)
     bad = []
     killed = any(m.get("oom_kill") for m in cell["memory"] or ())  # by the kernel, at the memory limit
     # A client that dies at its start has sent nothing and leaves no record of the model.
     if ((rows or not killed) and not _sampling_ok(cell)) or any(r["req"]["reasoning_effort"] != level
-           or not _output_limit_ok(r, after, cell["harness"], setup(cell)) for r, after in zip(rows, [*rows[1:], None])):
+           or not _output_limit_ok(r, before, after, cell["harness"], setup(cell))
+           for before, r, after in zip([None, *rows], rows, [*rows[1:], None])):
         bad.append("request settings differ from the common ones")
     reset = cell["reset"]
     if type(reset.get("loads_total")) is not float or reset.get("model", model) != model:
@@ -532,20 +551,23 @@ def _judge(cell):
         bad.append("no proof that the kernel enforced the planned memory limit")
     provider = host["provider"] or {}
     delta = provider.get("delta") or {}
-    if ((provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0)
-            and (rows or not killed)):
-        bad.append("the model may have been reloaded during the task")
+    if rows or not killed:
+        if (provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0):
+            bad.append("the model may have been reloaded during the task")
+        if "timeout_s" in setup(cell) and not _has_room(provider):  # somebody may have restarted it with another cap since the probe
+            bad.append("the model service had a smaller window or a cap on the output")
     check = spike._usage_check(rows, delta)
     if not host["matched"]:
         if _other_client(check["unaccounted"], host.get("inflight")):
             bad.append("usage does not match the model service's counters")
         error = host.get("error") or ""
         client_gone = any(text in error for text in ("response aborted", "audit mismatch", "guest closed"))
+        cut = "response aborted" in error or (host.get("inflight") and "imed out" in error)
         hit = ("memory limit" if killed and client_gone else
                "call limit" if len(rows) >= limits["max_calls"] and "call limit" in error else
                "token limit" if "host token limit" in error else
                "context limit" if "model context limit" in error else
-               "response limit" if "response aborted" in error or (host.get("inflight") and "imed out" in error) else None)
+               None if not cut else "time limit" if (host.get("session_s") or 0) >= limits["timeout"] else "response limit")
         return ("invalid", bad + [f"session: {error}"]) if bad or not hit else ("limit", [hit])
     claims, record = cell["card"]["claims"], cell["card"]["records"][0]
     isolated = record["attestation_ok"] and [claims["execution_host"].get(k) for k in (
@@ -610,7 +632,8 @@ def run_series(args):
     pairs = conditions(args.models)
     plan = dict(series=args.series, pilot=args.pilot, commit=head, tags=tags, rounds=args.rounds,
                 harnesses=args.harnesses, scenarios=args.scenarios, models=pairs, limits=LIMITS,
-                setup=dict(SETUP, sampling={model: MODELS[model].sampling for model, _ in pairs}),
+                setup=dict(SETUP, own_reply={h: own for h, own in spike.OWN_REPLY.items() if h in args.harnesses},
+                           sampling={model: MODELS[model].sampling for model, _ in pairs}),
                 memory_limit_mib=args.memory_mib, cache_reset=args.cache_reset)
     cells = schedule(args.harnesses, args.scenarios, args.rounds, pairs)
     if any(len(cell_name(args.series, *c)) >= 40 for c in cells):
@@ -637,7 +660,7 @@ def run_series(args):
                 loads, run_id, started = reset["loads_total"], base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
                             reasoning=level, memory_limit_mib=args.memory_mib, commit=head,
-                            started=round(started), images=images, reset=reset, setup=planned_setup(plan, model))
+                            started=round(started), images=images, reset=reset, setup=planned_setup(plan, model, harness))
                 cell.update(run_cell(vm, run_id, harness, scenario, model, level, args.memory_mib, out))
                 cell["status"], cell["reasons"] = judge(cell)
                 (out / f"{run_id}.json").write_text(json.dumps(cell, indent=1) + "\n")
@@ -690,7 +713,9 @@ def measure(cell):
     out["window_pct"] = round(100 * max(prompts) / setup(cell)["context"], 1) if prompts else None
     out["calls_over_window"] = sum(p > setup(cell)["context"] for p in prompts)
     out["largest_growth"] = max((b - a for a, b in zip(prompts, prompts[1:])), default=None)
-    out["short_limits"] = sum((_recorded_limit(r["req"], cell["harness"]) or 0) < OWN_OUTPUT.get(cell["harness"], setup(cell)["output"]) for r in rows)
+    common = OWN_OUTPUT.get(cell["harness"], setup(cell)["output"])
+    out["short_limits"] = None if common == setup(cell)["context"] else sum(  # Pi always asks for what is left
+        (_recorded_limit(r["req"], cell["harness"]) or 0) < common for r in rows)
     out["gpu_wh"] = cell["host"].get("gpu_wh")
     found = cell["facts"] or {}
     out["tool_calls"] = sum(found["tools"].values()) if "tools" in found else None
@@ -880,7 +905,7 @@ def report(folder):
         strange = [what for what, other in (
             ("commit or image set", c["commit"] != plan["commit"] or c["images"] != cells[0]["images"]),
             ("memory limit", memory_limit(c) != memory_limit(plan)),
-            ("setup", setup(c) != planned_setup(plan, condition(c)[0])),
+            ("setup", setup(c) != planned_setup(plan, condition(c)[0], c["harness"])),
             ("cache reset", plan.get("cache_reset", "task") == "task" and not c["reset"].get("fresh", True))) if other]
         problems += [f"{c['run_id']}: another {what}" for what in strange]
         if c["status"] != "invalid" and not strange:
@@ -976,8 +1001,11 @@ def main(argv=None):
                 mine = [row for row in rows if row[0] == r]
                 print(f"round {r}: {', '.join(dict.fromkeys(row[1] for row in mine))}\n  each: "
                       + " -> ".join(f"{label(m, x)} {s}" for _, h, s, m, x in mine if h == mine[0][1]))
-            print(f"{len(rows)} tasks. Limits: a window of {SETUP['context']} tokens, {SETUP['output']} output tokens and {SETUP['response_s']} s per call, "
+            print(f"{len(rows)} tasks. Limits: a window of {SETUP['context']} tokens, {SETUP['timeout_s']} s per task, "
                   f"{args.memory_mib} MiB of memory for the client, fresh model load per {args.cache_reset}")
+            replies = {h: json.dumps(spike.OWN_REPLY.get(h, spike.REPLY)) for h in args.harnesses}
+            for reply in dict.fromkeys(replies.values()):
+                print(" ".join(h for h in args.harnesses if replies[h] == reply), "per reply:", reply)
             for limits in {json.dumps(LIMITS[s]): None for s in args.scenarios}:
                 print(" ".join(s for s in args.scenarios if json.dumps(LIMITS[s]) == limits), limits)
             for model in dict.fromkeys(model for model, _ in pairs):

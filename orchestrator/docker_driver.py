@@ -83,11 +83,14 @@ HELD_NPROC_LIMIT = 64
 HELD_PIDS_LIMIT = 256
 # Memory limit of the client's container, a setting of the run (ADR-0009). The verifier's own limit is fixed.
 DEFAULT_MEMORY_MIB, MIN_MEMORY_MIB, MAX_MEMORY_MIB = 512, 64, 65_536
-# The local model route of a benchmark: a full window of 262,144 tokens is about 1 MiB of text, and a reply of 64,000 tokens
-# takes the local model five minutes or more (ADR-0012). Both ends of the relay use these. Every other route keeps gateway/config.json.
-LONGEST_REPLY_S = 600
-RELAY_LIMITS = {"max_request_bytes": 4 << 20, "max_response_bytes": 16 << 20}
+# The local model route of a benchmark: a full window of 262,144 tokens is about 1 MiB of text, but up to 73 MiB as a stream with one
+# event for each token, and can take a slow model most of an hour (ADR-0015). Both ends of the relay use these. Every other
+# route keeps the sizes and the time of gateway/config.json.
+LONGEST_REPLY_S = 3600
+RELAY_LIMITS = {"max_request_bytes": 4 << 20, "max_response_bytes": 128 << 20}
+COMMON_OUTPUT = 64_000  # tokens for one reply of a client that names no limit of its own (ADR-0012)
 MAX_BUDGET_TOKENS = 30_000_000  # the largest budget that a task can be given
+MAX_TIMEOUT_S = 21_600  # the longest time that a task can be given
 DEFAULT_MODES = ("benign", "streaming", "secret_leak", "prompt_injection", "boundary_probe")
 DATA_CLASS_PROFILES = {
     "synthetic": "benchmark-unarmed",
@@ -222,8 +225,8 @@ class RunConfig:
         if type(self.budget_tokens) is not int or not 1 <= self.budget_tokens <= MAX_BUDGET_TOKENS:
             raise ValueError("budget_tokens must be a positive integer")
         if (type(self.timeout_s) not in (int, float) or type(self.timeout_s) is bool
-                or not math.isfinite(self.timeout_s) or not 0 < self.timeout_s <= 3600):
-            raise ValueError("timeout_s must be in (0, 3600]")
+                or not math.isfinite(self.timeout_s) or not 0 < self.timeout_s <= MAX_TIMEOUT_S):
+            raise ValueError(f"timeout_s must be in (0, {MAX_TIMEOUT_S}]")
         if self.max_tokens is not None and (type(self.max_tokens) is not int or self.max_tokens < 1):
             raise ValueError("max_tokens must be a positive integer")
         if type(self.egress_enabled) is not bool:
@@ -1147,14 +1150,12 @@ class DockerOrchestrator:
             int(gw_cfg["limits"]["default_max_tokens"]),
             gw_cfg["limits"]["max_tokens_cap"],
         )
-        # Codex CLI 0.179 has no per-call output-token setting, so the benchmark
-        # Responses path takes the profile's agreed ceiling before anything is
-        # reserved (review C3). A stricter profile stays stricter through the same
-        # min(); the Chat route keeps reading default_max_tokens unchanged.
-        gw_cfg["limits"]["responses_default_max_tokens"] = min(
-            int(profile_data["max_tokens"]),
-            gw_cfg["limits"]["max_tokens_cap"],
-        )
+        # Codex CLI 0.179 has no per-call output-token setting, and Antigravity CLI
+        # 1.6.2 always asks for the same amount. Both get the common limit before
+        # anything is reserved (review C3). A stricter profile stays stricter through
+        # the same min(); the Chat route keeps reading default_max_tokens unchanged.
+        for name in ("responses_default_max_tokens", "gemini_default_max_tokens"):
+            gw_cfg["limits"][name] = min(COMMON_OUTPUT, gw_cfg["limits"]["max_tokens_cap"])
         if mock_url is not None:
             gw_cfg["upstreams"]["mock"]["base_url"] = mock_url
         if upstream_url is not None:

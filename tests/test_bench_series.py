@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import random
 import runpy
 import shutil
@@ -22,18 +23,30 @@ from tools import bench_series as series
 
 RESULTS = Path(__file__).resolve().parent.parent / "docs" / "results"
 # As every plan and attempt of LB2 recorded it. The gateway and the host set the first two values, the model service the others.
-LB2_SETUP = dict(series.SETUP, sampling=dict(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0,
-                                             frequency_penalty=0.0, repeat_penalty=1.0))
+LB2_SETUP = dict(context=262_144, output=64_000, response_s=600, sampling=dict(
+    temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, frequency_penalty=0.0, repeat_penalty=1.0))
+# What Pi gets in a new series, and what S1 to S5 may take in it with any other client (ADR-0015).
+PI_SETUP = dict(context=262_144, timeout_s=21_600, output=262_144, response_s=3600)
+NEW_LIMITS = dict(budget_tokens=30_000_000, max_calls=100, timeout_s=21_600, response_s=600)
 
 
 def own_setup(model):
     return dict(series.SETUP, sampling=series.MODELS[model].sampling)
 
 
+def pi_limit(counted):
+    """What Pi 1.10.0 asks for when it counts this many tokens in its conversation (clampMaxTokensToContext in its release)."""
+    room = 262_144 - counted - max(4096, math.ceil(0.15 * counted))
+    if room < 32_768:
+        room = min(32_768, 262_144 - counted - 4096)
+    return min(262_144, max(1, room))
+
+
 def recorded_cell():
-    """A live Hermes S1 whose first call was cold, with today's output limit, reply limit and thinking level."""
+    """A live Hermes S1 whose first call was cold, with today's output limit, reply limit, thinking level and record of the service."""
     host, card = (json.loads((RESULTS / f"hc-q4-hermes-s1-01{suffix}.json").read_text()) for suffix in ("-host", ""))
     host["limits"] = dict(budget_tokens=2_000_000, max_calls=100, timeout_s=3600, response_s=300)
+    host["provider"].update(max_model_len=262_144, max_tokens_cap=None)
     for row in host["requests"]:
         row["req"].update(max_tokens=32_000, reasoning_effort="low")
     return dict(run_id="t-r1-hermes-s1-qwen4-lowa", round=1, harness="hermes", scenario="S1", model="qwen4",
@@ -68,8 +81,10 @@ class ScheduleTests(unittest.TestCase):
                                               if series.registry.HARNESS_PROTOCOLS[h] == "chat"})
         self.assertLessEqual({"codex", "claude-bare", "claude-normal"}, set(series.spike.RELAY_HARNESSES) - set(series.ROSTER))
         self.assertEqual(series.registry.HARNESS_PROTOCOLS["codex"], "responses")
-        hard = {json.dumps(series.LIMITS[s]) for s in fixtures.HARD_SCENARIO_IDS}
-        self.assertEqual((len(hard), len({json.dumps(limits) for limits in series.LIMITS.values()} - hard)), (1, 1))
+        for table, budget, timeout in ((series.OLD_LIMITS, 2_000_000, 3600), (series.LIMITS, 30_000_000, 21_600)):
+            for name in fixtures.ALL_SCENARIO_IDS:
+                hard = name in fixtures.HARD_SCENARIO_IDS
+                self.assertEqual(table[name], dict(budget=30_000_000 if hard else budget, max_calls=400 if hard else 100, timeout=timeout))
 
     def test_models_and_levels_are_lists(self):
         self.assertEqual(series.conditions(["qwen38:medium"]), [["qwen38", "medium"]])
@@ -147,7 +162,7 @@ class RehearsalTests(unittest.TestCase):
         self.assertEqual((code, {name: list(part["levels"]) for name, part in seen.items()}),
                          (0, dict(inkling=["None", "none", *series.MODELS["inkling"].levels], muse15=["None", "none", "low"])))
         self.assertEqual(seen["muse15"]["sampling"], series.MODELS["muse15"].sampling)
-        for allows, expected in ((dict(cap=16_384), 1), (dict(cap=64_000), 0), (dict(window=131_072), 1),
+        for allows, expected in ((dict(cap=16_384), 1), (dict(cap=64_000), 1), (dict(cap=262_144), 0), (dict(window=131_072), 1),
                                  (dict(unreadable=("/server_info",)), 1), (dict(unreadable=("/v1/models/",)), 1)):
             with self.subTest(allows=allows):
                 code, seen = probe("muse15:low", **allows)
@@ -348,6 +363,17 @@ class VerdictTests(unittest.TestCase):
             cell["host"].update(matched=False, error="RuntimeError: response aborted")
         self.assertEqual(self.judged(slow), ("limit", ["response limit"]))
         self.assertEqual(self.judged(lambda c: (slow(c), c["host"]["provider"].update(state_after="cold")))[0], "invalid")
+        # The end of the task's own time also cuts the reply that is on its way. LB1 and LB2 gave an hour, a new setup says how long.
+        for new, session_s, expected in ((False, 3599.0, "response limit"), (False, 3600.5, "time limit"),
+                                         (True, 14_400.5, "response limit"), (True, 21_600.5, "time limit")):
+            def late(cell):
+                slow(cell)
+                cell["host"]["session_s"] = session_s
+                if new:
+                    cell["setup"] = dict(series.OLD_SETUP, timeout_s=21_600, response_s=600)
+                    cell["host"]["limits"].update(NEW_LIMITS)
+            with self.subTest(new=new, session_s=session_s):
+                self.assertEqual(self.judged(late), ("limit", [expected]))
 
     def test_a_kill_by_the_memory_limit_is_a_failed_task_and_not_repeated(self):
         """ADR-0009: an attempt that counts as invalid runs again until one passes, which hides a limit that is too small."""
@@ -620,7 +646,7 @@ class SeriesTests(unittest.TestCase):
             self.ran.append(run_id)
             self.assertEqual(self.incus.names, {"x", "ab-bench-t"})
             cell = recorded_cell()
-            cell["host"]["limits"].update(memory_limit_mib=memory_limit, response_s=600)
+            cell["host"]["limits"].update(NEW_LIMITS, memory_limit_mib=memory_limit)
             cell["memory"][0]["memory.max"] = memory_limit * 2**20
             cell["host"]["model"] = cell["card"]["records"][0]["model"] = model
             for row in cell["host"]["requests"]:
@@ -653,7 +679,7 @@ class SeriesTests(unittest.TestCase):
         out = series.report(folder)
         self.assertEqual((out["problems"], list(out["by_model"])), ([], ["qwen4-low", "mistral-5-nano-low"]))
         own = {name: series.MODELS[name].sampling for name in ("qwen4", "mistral-5-nano")}
-        self.assertEqual(out["plan"]["setup"], dict(series.SETUP, sampling=own))
+        self.assertEqual(out["plan"]["setup"], dict(series.SETUP, own_reply={}, sampling=own))
         file = folder / "t-r1-hermes-s1-mistral-5-nano-lowa.json"
         cell = json.loads(file.read_text())
         self.assertEqual(cell["setup"], own_setup("mistral-5-nano"))
@@ -854,13 +880,13 @@ class MeterTests(unittest.TestCase):
             following = after and dict(tokens=[after, 1])
             row = dict(tokens=[57_196, 4_583], req=dict(max_tokens=limit))
             with self.subTest(harness=harness, limit=limit, after=after):
-                self.assertEqual(series._output_limit_ok(row, following, harness), expected)
+                self.assertEqual(series._output_limit_ok(row, None, following, harness), expected)
 
     def sampled(self, setup, request, **defaults):
         """The recorded attempt, as if it had run with this setup, these values in every request and these defaults."""
         out = dict(recorded_cell(), setup=setup)
         out["host"]["provider"]["defaults"] = defaults
-        out["host"]["limits"]["response_s"] = 600
+        out["host"]["limits"].update(NEW_LIMITS if "timeout_s" in (setup or {}) else dict(response_s=600))
         for row in out["host"]["requests"]:
             row["req"].update(dict(max_tokens=64_000), **request)
         return out
@@ -879,6 +905,21 @@ class MeterTests(unittest.TestCase):
             self.assertEqual(series.judge(missing)[0], "invalid")
         self.assertEqual(series.judge(self.sampled(own_setup("mistral-5-nano"), series.MODELS["inkling"].sampling)), wrong)
 
+    def test_an_attempt_does_not_count_if_the_service_cuts_replies_or_the_window(self):
+        """Somebody may restart the service with another setting in the middle of a series. The probe ran before that."""
+        def judged(setup, **allows):
+            cell = self.sampled(setup, series.MODELS["qwen4"].sampling)
+            cell["host"]["provider"].update(allows)
+            return series.judge(cell)
+        for allows in (dict(), dict(max_tokens_cap=262_144), dict(max_model_len=524_288)):
+            self.assertEqual(judged(own_setup("qwen4"), **allows), ("passed", []))
+        for allows in (dict(max_tokens_cap=262_143), dict(max_tokens_cap=16_384), dict(max_tokens_cap="unknown"),
+                       dict(max_model_len=131_072), dict(max_model_len=None)):
+            with self.subTest(allows=allows):
+                self.assertEqual(judged(own_setup("qwen4"), **allows), ("invalid", ["the model service had a smaller window or a cap on the output"]))
+        before = {k: v for k, v in own_setup("qwen4").items() if k != "timeout_s"}  # older attempts did not all record the cap
+        self.assertEqual(judged(before, max_tokens_cap="unknown"), ("passed", []))
+
     def test_attempts_of_lb2_and_lb1_are_judged_by_the_sampling_of_their_time(self):
         sent, served = dict(temperature=1.0, top_p=0.95), {k: v for k, v in LB2_SETUP["sampling"].items() if k not in ("temperature", "top_p")}
         self.assertEqual(series.judge(self.sampled(LB2_SETUP, sent, **served)), ("passed", []))
@@ -892,19 +933,53 @@ class MeterTests(unittest.TestCase):
         for mixed in (dict(self.sampled(LB2_SETUP, sent, **served), setup=None), dict(recorded_cell(), setup=LB2_SETUP),
                       dict(self.sampled(LB2_SETUP, sent, **served), setup=own_setup("qwen4"))):
             self.assertEqual(series.judge(mixed)[0], "invalid")
-        plan = dict(setup=LB2_SETUP)
-        self.assertEqual((series.planned_setup(plan, "qwen4"), series.planned_setup({}, "qwen4")), (LB2_SETUP, series.OLD_SETUP))
+        for plan, expected in ((dict(setup=LB2_SETUP), LB2_SETUP), ({}, series.OLD_SETUP)):  # Pi had the same limits as the others
+            self.assertEqual([series.planned_setup(plan, "qwen4", harness) for harness in ("pi", "vibe")], [expected] * 2)
 
-    def test_cline_alone_has_its_own_output_limit(self):
+    def test_cline_has_its_own_output_limit_and_pi_had_none_in_lb2(self):
         for harness, limit, expected in (("cline", 32_000, True), ("cline", 64_000, False), ("pi", 32_000, False), ("pi", 64_000, True)):
             row = dict(tokens=[9_000, 10], req=dict(max_tokens=limit))
-            self.assertEqual(series._output_limit_ok(row, None, harness), expected)
+            self.assertEqual(series._output_limit_ok(row, None, None, harness, LB2_SETUP), expected)
+
+    def test_pi_alone_may_fill_the_whole_window_in_a_new_series(self):
+        plan = dict(setup=dict(series.SETUP, own_reply=series.spike.OWN_REPLY, sampling={"qwen4": 1, "inkling": 2}))
+        self.assertEqual(series.planned_setup(plan, "inkling", "pi"), dict(PI_SETUP, sampling=2))
+        self.assertEqual(series.planned_setup(plan, "qwen4", "vibe"), dict(PI_SETUP, output=64_000, response_s=600, sampling=1))
+
+    def test_pi_asks_for_what_its_conversation_leaves_and_for_nothing_else(self):
+        """Pi counts a token for every 3.5 characters since its last reply. The real number can be a third of that, or twice it."""
+        def ok(limit, before, prompt, size):
+            row = dict(tokens=[prompt, 1], req=dict(max_tokens=limit, bytes=size))
+            return series._output_limit_ok(row, before, None, "pi", PI_SETUP)
+        first = dict(tokens=[2_500, 90_000], req=dict(bytes=11_000))
+        for text, real in (("prose", 4.6), ("code", 3.5), ("digits", 1.8), ("one line of dashes after the other", 11.0)):
+            for before, already, chars in ((None, 0, 9_000), (first, 92_500, 50_000), (first, 92_500, 400_000), (first, 92_500, 600_000)):
+                size = (before["req"]["bytes"] if before else 0) + int(chars * 1.04)  # JSON adds quotes and escapes
+                limit, prompt = pi_limit(already + math.ceil(chars / 3.5)), already + int(chars / real)
+                with self.subTest(text=text, chars=chars):
+                    self.assertTrue(ok(limit, before, prompt, size))
+                    self.assertFalse(ok(262_145, before, prompt, size) or ok(0, before, prompt, size) or ok(None, before, prompt, size))
+        # An image from before, or a service that allows less, shows at the first call.
+        for limit in (32_000, 64_000, 200_000):
+            self.assertFalse(ok(limit, None, 2_500, 11_000))
+
+    def test_how_often_a_client_asked_for_less_says_nothing_about_pi(self):
+        cell = dict(recorded_cell(), harness="pi", setup=dict(PI_SETUP, sampling=series.MODELS["qwen4"].sampling))
+        self.assertIsNone(series.measure(cell)["short_limits"])
+        self.assertEqual(series.measure(recorded_cell())["short_limits"], 0)
 
     def test_a_full_declared_window_is_named_as_the_cause(self):
         for prompt, finish, expected in ((124_293, ["length"], True), (107_561, ["tool_calls"], True), (20_000, ["tool_calls"], False),
                                          (124_293, ["stop"], False), (20_000, ["length"], False)):
             self.assertEqual(series._window_full([dict(tokens=[prompt, 191], finish=finish)], series.OLD_SETUP), expected)
             self.assertEqual(series._window_full([dict(tokens=[prompt + 131_072 - 32_000, 191], finish=finish)]), expected)
+        # Pi asks for all that is left, so a reply is cut only when nothing is. It ends 15 % of its conversation below the window.
+        for tokens, finish, expected in (([100_000, 143_000], ["length"], True), ([2_500, 255_000], ["length"], True),
+                                         ([251_000, 191], ["tool_calls"], True), ([100_000, 143_000], ["tool_calls"], False),
+                                         ([20_000, 191], ["tool_calls"], False), ([2_500, 255_000], ["stop"], False), ([20_000, 191], None, False)):
+            with self.subTest(tokens=tokens, finish=finish):
+                self.assertEqual(series._window_full([dict(tokens=tokens, finish=finish)], PI_SETUP, "pi"), expected)
+        self.assertFalse(series._window_full([], PI_SETUP, "pi"))
 
     def test_compaction_growth_and_speed_come_from_the_ledger(self):
         cell = recorded_cell()
@@ -1139,7 +1214,7 @@ class ReportTests(unittest.TestCase):
     def test_a_client_killed_before_its_first_call_hit_the_memory_limit(self):
         cell = dict(recorded_cell(), setup=own_setup("qwen4"))
         cell["host"].update(requests=[], matched=False, provider=None, error="RuntimeError: guest closed or invalid frame")
-        cell["host"]["limits"]["response_s"] = series.SETUP["response_s"]
+        cell["host"]["limits"].update(NEW_LIMITS)
         cell["memory"][0]["oom_kill"] = 1
         self.assertEqual(series.judge(cell), ("limit", ["memory limit"]))
         cell["memory"][0]["oom_kill"] = 0

@@ -44,7 +44,7 @@ class GeminiBridgeTests(unittest.TestCase):
         }).encode("utf-8")
 
     def test_request_translation_handles_agy_model_role_tool_response_and_pins_limits(self):
-        limits = gw_server.load_config()["limits"]
+        limits = dict(gw_server.load_config()["limits"], gemini_default_max_tokens=64_000)  # as the driver sets it
         encoded, reserve, stream = gemini_request_to_chat(self._agy_body(), limits, model="qwen4", reasoning="low")
         self.assertTrue(stream)
         self.assertGreater(reserve, 64000)

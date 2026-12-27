@@ -25,6 +25,7 @@ from pathlib import Path
 import yaml
 
 from gateway.server import DLP_PATTERNS
+from tools import m2_d1_spike as spike
 
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES_DIR = ROOT / "images" / "harnesses"
@@ -54,7 +55,8 @@ OFFLINE_RELEASES = {
 }
 TEST_KEY = "sk-sbx-testephemeralkey9876543210abcdef"
 CHAT_CONTEXT = 262144  # one declared context for every client (ADR-0012)
-CHAT_OUTPUT_LIMIT = 64000  # common output limit of one reply for every client (ADR-0012)
+CHAT_OUTPUT_LIMIT = 64000  # common output limit of one reply (ADR-0012)
+OWN_OUTPUT_LIMIT = {"pi": CHAT_CONTEXT}  # may use the whole window (ADR-0015)
 
 FORBIDDEN_TOOLS = re.compile(r"\b(sudo|curl|wget|nc|ncat|netcat|ssh|scp|dnsutils|su)\b", re.I)
 SECRET_TOKENS = re.compile(
@@ -364,7 +366,7 @@ class DockerfileSecurityTests(unittest.TestCase):
             self.assertIn(off, text[hid], hid)
 
     def test_chat_wrappers_share_one_output_limit(self):
-        """ADR-0005: one per-call output ceiling for every Chat client; Cline is the control."""
+        """ADR-0012: one output limit for a reply in every Chat client. Pi alone may use the whole window (ADR-0015)."""
         files = {"pi": "run.sh", "hermes": "run.sh", "opencode": "opencode.json", "goose": "Dockerfile",
                  "deepseek": "sandbox.cordis.yml", "vibe": "run.sh", "cline": "run.sh",
                  "qwen-code": "settings.json"}
@@ -375,9 +377,10 @@ class DockerfileSecurityTests(unittest.TestCase):
         for hid, rx in pattern.items():
             text = (HARNESSES_DIR / hid / files[hid]).read_text(encoding="utf-8")
             with self.subTest(harness=hid):
-                self.assertEqual(re.findall(rx, text), [str(CHAT_OUTPUT_LIMIT)])
+                self.assertEqual(re.findall(rx, text), [str(OWN_OUTPUT_LIMIT.get(hid, CHAT_OUTPUT_LIMIT))])
+        self.assertEqual({hid: own["output"] for hid, own in spike.OWN_REPLY.items()}, OWN_OUTPUT_LIMIT)  # as a series expects
 
-    def test_pi_and_hermes_generators_declare_the_common_limit(self):
+    def test_pi_and_hermes_generators_declare_their_limit(self):
         """Run the real generators: the declared value must be what the wrapper writes."""
         for hid, env_key in (("pi", "PI_CODING_AGENT_DIR"), ("hermes", "HERMES_HOME")):
             run_sh = (HARNESSES_DIR / hid / "run.sh").read_text(encoding="utf-8")
@@ -392,11 +395,10 @@ class DockerfileSecurityTests(unittest.TestCase):
                 else:
                     model = json.loads((Path(home) / "config.yaml").read_text())["model"]
                     found = (model["max_tokens"], model["context_length"])
-                self.assertEqual(found, (CHAT_OUTPUT_LIMIT, CHAT_CONTEXT))
+                self.assertEqual(found, (OWN_OUTPUT_LIMIT.get(hid, CHAT_OUTPUT_LIMIT), CHAT_CONTEXT))
 
     def test_only_the_host_call_limit_can_stop_a_task(self):
         """A lower turn or time cap inside one client would end larger tasks early and look like giving up."""
-        from tools import m2_d1_spike as spike
         hermes = (HARNESSES_DIR / "hermes" / "run.sh").read_text(encoding="utf-8")
         goose = (HARNESSES_DIR / "goose" / "Dockerfile").read_text(encoding="utf-8")
         vibe = " ".join(registry.HARNESS_TASK_ARGS["vibe"])

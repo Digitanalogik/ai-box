@@ -5,11 +5,11 @@
 
 ## Why
 
-The next series compares six models with one client, Pi. Until now one sampling applied to every model, the one that Qwen4 is published with. Other models are published with other values. The defaults of the model service cannot replace them: for Mistral 5 Nano it has a `min_p` of 0, not the recommended 0.005.
+The next series compares several models with one client, Pi. Until now one sampling applied to every model, the one that Qwen4 is published with. Other models are published with other values. The defaults of the model service cannot replace them: for Mistral 5 Nano it has a `min_p` of 0, not the recommended 0.005.
 
 ## Decision
 
-1. **One table holds the levels and the sampling of each model:** [`gateway/models.py`](../../gateway/models.py). A new model is one line there.
+1. **One table holds the levels and the sampling of each model:** [`gateway/models.py`](../../gateway/models.py). A new model is one line at its end.
 
    | Name at Radiance | Model | Levels | temperature | top_p | top_k | min_p |
    |---|---|---|---|---|---|---|
@@ -19,8 +19,9 @@ The next series compares six models with one client, Pi. Until now one sampling 
    | `inkling` | [Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini) | minimal, low, medium, high, xhigh | 1.0 | 1.0 | 0 | 0 |
    | `muse15` | [Muse Glimmer 1.5](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) | low, medium, high, xhigh | 1.0 | 0.95 | 64 | 0 |
    | `mistral-5-nano` | [Mistral 5 Nano "NemoChonk"](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview) | low, high, max | 1.0 | 1.0 | 0 | 0.005 |
+   | `qwen4-df2-1215` | Qwen4-35B-A3B again, in a [newer file](https://huggingface.co/StillDeadcode/qwen4-35b-a3b-iqr-v4) (4-bit L) | low, high, xhigh | 1.0 | 0.95 | 20 | 0 |
 
-   No model gets a penalty: presence and frequency 0, repetition 1.0. The card of Inkling names no sampling, so those values are Tatu's.
+   No model gets a penalty: presence and frequency 0, repetition 1.0. The card of Inkling names no sampling, so those values are Tatu's. The two files of Qwen4 hold the same model. The newer one keeps more bits in part of the weights and drafts with DFlash2 instead of the model's own head. Tatu runs both to see whether that makes a difference.
 2. **Levels that switch thinking off are left out**, and so are second names for the same level. On our Radiance these are `max` for Inkling and Muse, and `xhigh` for Mistral. Swift Qwen4 runs only at `xhigh`, the level it is made for.
 3. **The host relay sends all seven values with every request**†, over what the client asked for, and records them. An attempt counts only if every request carried the sampling of its model and no seed. LB2 sent two of them and checked the service's defaults for the others. What applies to Qwen4 stays the same.
 4. **The gateway in the VM sets the model's temperature and top_p**†, the two values that all four APIs have.

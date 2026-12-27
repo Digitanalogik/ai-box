@@ -72,6 +72,7 @@ from orchestrator.docker_driver import (
     DEFAULT_MEMORY_MIB,
     DEFAULT_VERIFIER_IMAGE,
     MAX_BUDGET_TOKENS,
+    MAX_TIMEOUT_S,
     DockerOrchestrator,
     OrchestratorError,
     RunConfig,
@@ -728,8 +729,8 @@ class BenchmarkConfig:
         if type(self.budget_tokens) is not int or not 1 <= self.budget_tokens <= MAX_BUDGET_TOKENS:
             raise ValueError(f"budget_tokens must be an integer in 1..{MAX_BUDGET_TOKENS}")
         if (type(self.timeout_s) not in (int, float) or type(self.timeout_s) is bool
-                or not math.isfinite(self.timeout_s) or not 0 < self.timeout_s <= 3600):
-            raise ValueError("timeout_s must be finite in (0, 3600]")
+                or not math.isfinite(self.timeout_s) or not 0 < self.timeout_s <= MAX_TIMEOUT_S):
+            raise ValueError(f"timeout_s must be finite in (0, {MAX_TIMEOUT_S}]")
         validate_memory_mib(self.memory_mib)
         if self.max_tokens is not None and (
             type(self.max_tokens) is not int or not 1 <= self.max_tokens <= effective_max_tokens_cap
