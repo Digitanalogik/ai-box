@@ -1,7 +1,7 @@
 # LB3: which local model does the most with the same coding agent? Study plan
 
 **Written before the measurement.** Date: 2026-12-27 · Author: Claude Opus 5.6 (Claude Code) · Owner: Tatu · Decisions: [ADR-0013](../adr/0013-sampling-per-model.md), [ADR-0014](../adr/0014-keep-what-the-agent-wrote.md), [ADR-0015](../adr/0015-whole-window-for-pi.md)
-**Status:** draft. The pilots have passed, and there is no measured result. The tag `benchmark-v3.0.0` freezes this page. What changes after that goes under [Deviations](#12-deviations), with the reason. `runtime_verified=false`, `release_gate_opened=false`.
+**Status:** approved by Tatu on 2026-12-28, after an [audit](audit-review-2026-12-27.md) by Gemini 4 Carbon. Its two findings about LB3 are fixed. The pilots have passed, and there is no measured result. The tag `benchmark-v3.0.0` freezes this page. What changes after that goes under [Deviations](#12-deviations), with the reason. `runtime_verified=false`, `release_gate_opened=false`.
 
 ## 1. Question
 

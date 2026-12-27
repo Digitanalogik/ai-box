@@ -1,27 +1,30 @@
 # Tietoturva- ja auditointiyhteenveto
 
-**16.12.2026 · PoC v1:n live-tavoite saavutettu.** Seitsemän aiemman auditoinnin havaintoja täydentävät nyt kahden eri Pi-kokoonpanon ajolokit. Alla erotetaan päähaaran tulokset, P2.1-haaran kokeet ja tuotantokäytön avoimet ehdot.
+Missä AI Boxia saa käyttää, mitä on osoitettu ja mitkä aukot ovat auki. Tila 28.12.2026, `v1.4.0`. Virallinen sivu on [SECURITY.md](../../SECURITY.md) (englanniksi), ja viimeisin tarkastus on [auditointi 27.12.2026](AUDITOINTI-2026-12-27.md).
 
 ## 1. Käyttörajat
 
-| Ympäristö | Tila | Rajaus |
+| Ympäristö | Sallittu | Rajaus |
 |---|---|---|
-| Työaseman Docker | Vain vaarattomat referenssikokeet | Suora paikallisen mallin reitti vaatii vain paikallisosoitteessa kuuntelevan palvelun. Oikeat kolmannen osapuolen agentit ajetaan eristetyssä VM:ssä. |
-| LAN-eristetty Incus KVM | Pi + Qwen3-4B toteutettu päähaarassa | Ensimmäinen oikea ajo on dokumentoitu. Vienti vaatii erillisen hyväksynnän. |
-| Sama VM-raja ja työaseman Qwen4 | P2.1 katselmoitu ja yhdistetty päähaaraan 17.12.2026. [Live-kierros 18.12.2026](../results/live-round-2026-12-18.md) verkkokortittomassa VM:ssä: 9/9 tehtävää, 54 täsmättyä kutsua. | Ajokohtainen välitys on tarkoitettu synteettiselle testiaineistolle. |
-| Tuotanto ja jaettu klusteri | Ei hyväksytty. Stage 2 jäädytetty. | [Työjonon](../ROADMAP.md#open-work) rivi M4.3 ja tämän yhteenvedon §5 ovat vielä avoinna. |
+| Työaseman Docker | Vain vaarattomat testiohjelmat, kuten `reference`-asiakas | Paikallinen malli saa kuunnella vain osoitetta `127.0.0.1`. Ei koskaan oikeita agentteja tai epäluotettuja repositorioita. |
+| Incus KVM -virtuaalikone | Kaikki oikeat koodausagentit ja epäluotetut repositoriot | Kertakäyttöinen kopio ilman verkkokorttia, keksitty aineisto, ei oikeita avaimia virtuaalikoneessa |
+| Työaseman malli välittäjän kautta | Mittaussarjat ja yksittäiset ajot | Vain vaarattomat, keksityt tehtävät, koska kehotteet kulkevat työasemalle |
+| Tuotanto ja jaettu klusteri | Ei mitään | Stage 2 on jäädytetty, eikä sitä ole koskaan ajettu ([luku 5](#5-kahdeksan-ehdotonta-porttia-ennen-tulevaa-yritysklusteria-stage-2-veto-gates)). |
 
-## 2. Mitä mittaukset osoittavat? (I10)
+## 2. Mitä on osoitettu? (I10)
 
-| Koe | Havainto | Rajaus |
-|---|---|---|
-| [VM-harjoitus](../results/vm-rehearsal-2026-12-15.md) | 7/7 verkon tarkistusta ja 6/6 Docker-testiä hyväksyttiin. | Erikseen valmisteltu referenssikuorma. |
-| [D1](../results/d1-gvisor-spike-2026-12-16.md) | Lukittu `runsc release-20261207.4`, `seccheck` ja erillinen kirjoitusestokoe toimivat. | Suoritusajan 1,75-kertainen mediaani suhteessa `runc`-ajoon koskee vain tätä vertailukuormaa. |
-| [Pi ja Qwen3-4B](../results/pi-study-2026-12-16.md) | 3/4 tehtävää läpi kahdesti. S4:n virheellinen Python pysäytti viennin. | `runc` ja synteettinen anturilähde. S4 oli ohjelmointivirhe. |
-| [Pi ja isännän Qwen4](../results/p21-study.md) | Neljä erillistä S1-koetta ja 16 sarjojen tehtäväsuoritusta läpi. 120 kutsua täsmäsi. 36 380 kehystä, ei raportoituja pudotuksia tai purkuvirheitä. | Valitut `seccheck`-pisteet. S2:n README-tiedostosta havaittiin luku viimeisessä sarjassa. Mallille päätynyttä sisältöä ei todennettu. Yhdessäkään Qwen4-ajossa ei kirjattu sääntöosumia. |
-| [P2.1:n erilliset kontrollikokeet](../results/p21-study.md#what-failed-and-what-was-checked-independently) | Ylimääräinen liitos pysäytti ajon ennen avainta. Kirjoitus suojattuun tehtävätiedostoon estyi (`EACCES`, AS-001). Katkennut anturiyhteys johti `503`-vastaukseen ja AS-090-päätökseen ilman mallikutsua. VM:n laajennettu Docker-sarja läpäisi 7/7 testiä. | Kontrollit olivat erillisiä Pi:n Qwen4-sarjoista. Ensimmäisessä instrumentoidussa Qwen3-kokeessa havaittiin 116 pudotusta ja vienti jäi pitoon. |
+Nämä ovat havaintoja eivätkä takuita. Jokainen pätee siihen, mitä linkin ajossa kokeiltiin.
 
-Kaikissa Qwen4-tuloksissa `runtime_verified=false`, `release_gate_opened=false` ja hyväksyntä `PENDING`. [Aineiston tiivisteet](../results/p21-evidence.sha256) mahdollistavat tallennettujen tiedostojen vertailun. Niistä ei voi päätellä, että VM:n tila tai mallin painot on varmennettu.
+| Havainto | Rajaus |
+|---|---|
+| Virtuaalikoneen verkkosäännöt estivät yhteyden isäntään ja kotireitittimeen: [7/7 tarkistusta](../results/vm-rehearsal-2026-12-15.md). | Muita osoitteita ja portteja ei kokeiltu. Ajokopioissa ei ole verkkokorttia lainkaan. |
+| gVisor ja `seccheck` toimivat, ja [kirjoitusesto](../results/d1-gvisor-spike-2026-12-16.md) havaittiin. | Suoritusaika oli 1,75-kertainen `runc`-ajoon verrattuna, mitattuna vain yhdellä kuormalla. |
+| Ylimääräinen liitos pysäytti ajon ennen avainta, ja katkennut anturi pysäytti mallikutsut ([kontrollikokeet](../results/p21-study.md#what-failed-and-what-was-checked-independently), [live-kierros](../results/live-round-2026-12-18.md#failure-handling)). | Anturin katkos kokeiltiin Pi:llä, Codexilla ja Claude Codella. |
+| Tiedostossa olleet testiavaimet [pysähtyivät yhdyskäytävään](../results/live-round-2026-12-18.md#dlp-on-the-live-path) ennen mallipalvelua. | Avaimet olivat kokonaisia. Jaetuista avaimista kertoo [luku 4](#4-auki-olevat-aukot-ja-rajat). |
+| Vihamielinen repositorio ei käynnistänyt mitään [Claude Codessa](../results/claude-code-study-2026-12-22.md#7-breaking-it-on-purpose), ja [Antigravity](../results/antigravity-study-2026-12-22.md#7-five-live-failure-controls-verified-on-final-commit-f9515fd) kieltäytyi käynnistymästä. | Muita agentteja ei kokeiltu näin. |
+| LB2:n kaikki 6 245 mallikutsua täsmäsivät mallipalvelun laskureihin, ja anturin mukaan yhteydet menivät vain yhdyskäytävään tai pysyivät kontissa ([tutkimus](../results/lb2-study-2026-12-24.md#what-the-box-saw)). | 13 ajossa muisti loppui, ja anturin viimeiset tapahtumat voivat puuttua. |
+
+Kaikissa tuloksissa on `runtime_verified=false` ja `release_gate_opened=false`.
 
 ---
 
@@ -41,16 +44,35 @@ Kaikissa Qwen4-tuloksissa `runtime_verified=false`, `release_gate_opened=false` 
 - **`P0.4` / `CBN-07` (Enforcer-palautuminen ja WAL-lukkiutuminen):** Kaatuminen heti `REQUESTED`-kirjauksen jälkeen ohitti avaimen kuoletuksen uudelleenkäynnistyksessä, ja rinnakkainen lukija lukitsi `wal_checkpoint(FULL)`-kutsun → korjattu idempotentilla uudelleensuorituksella ja `PASSIVE`-tarkistuspisteellä.
 - **`P0.5` / `FBL-06` (Orvoksi jäävä kontti):** Kontin PID 1 muutettu rajatuksi uneksi (`timeout + 60 s`), jotta kontti siivoaa itsensä, vaikka ohjainprosessi tapettaisiin.
 
+### 3.3 Myöhemmin suljetut
+- **`AUD-01` (KRIITTINEN):** Responses-rajapinnassa usean osan tekstistä tarkistettiin vain osa, joten jaettu salaisuus pääsi läpi → suljettu ennen [Codex-pilottia](../results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot).
+- **`P2.7` (väärennetty läpäisy):** `unittest`-kirjastoa muokannut työtila saattoi väärentää testituloksen → benchmark-tehtävien tuomio annetaan LB2:sta alkaen todentajakontin ulkopuolella.
+
 ---
 
-## 4. P1:n tila ja P2.1:n jäljellä olevat rajat
+## 4. Auki olevat aukot ja rajat
 
-[P1.1–P1.5](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md) yhdistettiin muutoksessa `8871259`. Korjaukset koskivat tapahtumajonon järjestysnumeroita, vertailutestejä, paikallisen palvelun kuunteluosoitetta, ennen lähetystä tehtävää valvontatarkistusta, riskimuutosten tunnistusta ja tehtävän välittämistä agentille.
+### 4.1 Neljä aukkoa salaisuushaussa (M3.8)
 
-- **Yhteys isäntään.** [Välittäjä](../architecture.md#host-inference-for-an-offline-pi-run) ei avaa uutta TCP-porttia työasemalla. Se välittää tarkistetun pyynnön sisällön työaseman mallille. DLP tunnistaa vain sille tunnetut muodot. VM:n ohjausohjelmistoon ja isännän Incus-hallintaoikeuksilla toimivaan asiakkaaseen luotetaan. Istunnon lopun täsmäytys ei vahvista etukäteen yksittäisen kutsun valvontapäätöstä.
-- **Kuunteluosoite.** [Radiancen havaittu kuunteluosoite](../testing.md#host-inference-probe) oli `0.0.0.0:8000` aiemman LibreChat-käytön vuoksi. VM:n tarkistus näkee vain VM:n omat kuuntelijat. Isännän rajaus on erillinen jatkotoimi. Lähiverkosta saavutettavuutta ei testattu.
-- **Havainnot ja päätökset.** Vastaanottimen jonon tyhjentyminen ei takaa, että kaikki gVisorin tapahtumat ovat saapuneet. Työkalun ehdotus, toteutunut järjestelmäkutsu ja sääntöpäätös on osoitettava erikseen.
-- **Todentaja.** Verkoton kontti käyttää luotettuja vertailutestejä. Testattava Python-koodi voi silti vaikuttaa samassa tulkissa tehtyyn arvioon (P2.7). Pistekortin `TRUSTWORTHY_CLEAN` koskee kyseistä suoritusta ja sen käytettävissä olevia havaintoja.
+[Auditointi](AUDITOINTI-2026-12-27.md) jakoi salaisuuden ja ajokohtaisen avaimen kahteen osaan neljällä tavalla, eikä yhdyskäytävä huomannut niistä yhtäkään.
+
+| Tunnus | Vakavuus | Mihin salaisuus jaetaan |
+|---|---|---|
+| `F-GW-01` | KRIITTINEN | Työkalun argumentteihin, joiden nimi on esimerkiksi `name` tai `status` |
+| `F-GW-02` | KRIITTINEN | Kahteen viestiin, joiden välissä on `redacted_thinking`-lohko |
+| `F-GW-03` | KRIITTINEN | Kahden työkalun kuvauksiin, kaikissa neljässä rajapinnassa |
+| `F-GW-04` | KORKEA | Objektin avaimeen ja arvoon tai työkalukutsun tunnisteeseen ja nimeen |
+
+Samat aukot ovat myös aiemmissa julkaisuissa. Ne korjataan LB3:n jälkeen (omistajan päätös 28.12.2026). LB3:n tehtävät ovat keksittyjä, salaisuudet testiavaimia ja mallit paikallisia. Auditointi ei kattanut katkaistuja suoratoistoja Messages-rajapinnassa.
+
+### 4.2 Muut rajat
+
+- **Tahallaan piilotettu salaisuus.** Haku ei pysäytä asiakasta, joka koodaa salaisuuden tai jakaa sen vähintään kolmeen osaan (M3.29).
+- **Omat testit.** Valitsimella `--verifier-baseline-tests` agentin koodi ajetaan samassa Python-prosessissa kuin arviointi, joten se voi väärentää läpäisyn.
+- **Anturi** näkee valitut järjestelmäkutsut ja raportoi viiveellä. Kaikki tapahtumat eivät jätä jälkeä.
+- **Virtuaalikoneen omat raportit.** Se, että ne täsmäävät isännän kirjanpitoon, ei todista niitä rehellisiksi.
+- **Oikea API-avain** on työasemalla kaikkien käyttäjän ohjelmien luettavissa (C3).
+- **Mallipalvelin** kuuntelee kaikkia verkkoliitäntöjä. Pääsyä lähiverkosta ei ole testattu (C9).
 
 ---
 

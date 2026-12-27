@@ -26,12 +26,14 @@ Projektissa roolit jaettiin todennetun vahvuuden mukaan:
 Pitkiä ohjekehotteita ei kopioida käsin istunnosta toiseen. Jokainen työkalu lataa samat projektisäännöt ja 10 turvainvarianttia (`I1–I10`) automaattisesti:
 - `AGENTS.md` — kanoninen perustuslaki (Codex ja Antigravity lukevat suoraan).
 - `CLAUDE.md` ja `.clinerules/01-project.md` — ohuet osoittimet `AGENTS.md`-tiedostoon.
-- `.agents/skills/` — vakioidut taidot luovutukselle (`slice-handoff`), ristiinkatselmoinnille (`ai-box-review`) ja integroinnille (`slice-integrate`).
+- `.agents/skills/` — vakioidut taidot luovutukselle (`slice-handoff`), ristiinkatselmoinnille (`ai-box-review`), integroinnille (`slice-integrate`) ja dokumenttien päivitykselle (`docs-update`).
+
+Omistaja käynnistää kaksi viimeistä yhdellä sanalla. **`GO!`** yhdistää katselmoidun viipaleen `master`-haaraan, ja **`DOC!`** saattaa README:n, työjonon ja suomenkieliset oppaat ajan tasalle.
 
 ### 2.2 Rinnakkaiset Git-worktreet ja tiukka tiedosto-omistus
 Ennen rinnakkaista toteutusta yhteiset tietosopimukset (`contracts/*.schema.json`) jäädytetään `master`-haarassa. Sen jälkeen jokainen tehtäväviipale saa oman sisarhakemistonsa (`tools/wt.py create <viipale>`) ja **omat eksklusiiviset kirjoituspolkunsa**:
 - Erilliset työpuut ja sovitut tiedostorajat vähentävät päällekkäisiä muutoksia.
-- **Pakollinen ristiinkatselmointi (`Author != Reviewer`):** Eri malli tarkastaa valmiin haaran hyökkääjän näkökulmasta. Tämä löysi oikeita kriittisiä vikoja (esim. Codex löysi negatiivisen `max_tokens`-budjettiohituksen ja Gemini SSE-suoratoiston *Evidence Barrier* -ohituksen).
+- **Pakollinen ristiinkatselmointi (`Author != Reviewer`):** Eri malli tarkastaa valmiin haaran hyökkääjän näkökulmasta. Tämä löysi oikeita kriittisiä vikoja (esim. Codex löysi negatiivisen `max_tokens`-budjettiohituksen ja Gemini SSE-suoratoiston *Evidence Barrier* -ohituksen). Viimeksi Gemini 4 Carbon löysi Clauden kirjoittamasta yhdyskäytävästä [neljä tapaa](AUDITOINTI-2026-12-27.md) ohittaa salaisuushaku.
 
 ---
 
@@ -54,7 +56,7 @@ Kun neljä nopeaa kielimallia tuottaa koodia ja testejä rinnakkain, suurin risk
 Kylmien auditointien perusteella projektin sääntöihin (`AGENTS.md` §4) asennettiin kovat jarrut, jotka muuttivat tekemisen välittömästi takaisin ketteräksi:
 
 1. **Muutoksen koko perustellaan.** Yli 500 tuotekoodirivin nettolisäys vaatii lyhyen perustelun katselmointia varten. Omistaja hyväksyi P2.1:n 529 rivin nettolisäyksen, joka mahdollisti saman Pi-ajon mittaamisen anturilta työaseman mallipalveluun asti.
-2. **Stage 2 pysyy jäädytettynä.** Jatkaminen edellyttää vähintään kymmentä peräkkäistä aitoa VM-ajoa sekä todellista kohdeklusteria tai sponsoria.
+2. **Stage 2 pysyy jäädytettynä.** Kymmenen peräkkäistä aitoa VM-ajoa on jo saatu, mutta todellinen kohdeklusteri tai sponsori puuttuu.
 3. **Ei yhdistämistä ilman mockaamatonta todistetta (*No Unmocked Proof, No Merge*):** Pelkkä vihreä yksikkötesti mockeilla ei riitä — jokaisessa katselmuksessa on ajettava oikeiden moduulien välinen savutesti tai live-konttikomento ja liitettävä tuloste mukaan.
 4. **Kahden agentin oletussilmukka (1 Rakentaja + 1 Hyökkääjä):** Neljän mallin samanaikainen hajautus säästetään vain isoihin virstanpylväisiin; arjessa kaksi mallia minimoi ihmisen kontekstinvaihtokuorman.
 5. **Korkeintaan kaksi katselmointikierrosta, sitten omistajan päätös:** Estää agentteja kirjoittamasta 500 riviä ”miellyttämiskoodia” teoreettisten reunatapausten vuoksi.

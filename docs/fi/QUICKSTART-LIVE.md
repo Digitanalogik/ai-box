@@ -1,6 +1,6 @@
 # Operatiivinen Live-ajokäsikirja (`QUICKSTART-LIVE`)
 
-Aja oikeat agentit LAN-eristetyssä Incus KVM -virtuaalikoneessa. [Ensimmäinen VM-harjoitus](../results/vm-rehearsal-2026-12-15.md) käytti referenssiagenttia. Pi:n kanssa voi toistaa [VM:n oman Qwen3-ajon](../results/pi-study-2026-12-16.md) kohdan 5 mukaan tai [työaseman Qwen4-kokeen](../results/p21-study.md) kohdan 6 mukaan.
+Aja oikeat agentit LAN-eristetyssä Incus KVM -virtuaalikoneessa. [Ensimmäinen VM-harjoitus](../results/vm-rehearsal-2026-12-15.md) käytti referenssiagenttia. Pi:n kanssa voi toistaa [VM:n oman Qwen3-ajon](../results/pi-study-2026-12-16.md) kohdan 5 mukaan tai [työaseman Qwen4-kokeen](../results/p21-study.md) kohdan 6 mukaan. **Mittaussarjan LB3 komennot ovat [kohdassa 7](#7-mittaussarja-lb3).**
 
 ---
 
@@ -17,7 +17,7 @@ Aja oikeat agentit LAN-eristetyssä Incus KVM -virtuaalikoneessa. [Ensimmäinen 
 3. **Suora yhteys mallipalveluun (§2 ja §5) edellyttää kuuntelua vain paikallisosoitteessa.**
    Orkestraattori tarkistaa `/proc/net/tcp{,6}`-taulusta ennen käynnistystä, ettei paikallinen LLM-portti kuuntele `0.0.0.0`/`::`-osoitteessa (muuten kontti voisi ohittaa yhdyskäytävän Docker-sillan kautta!). Oletusosoite on `http://127.0.0.1:8000/v1` (`local-coder`), mutta ilman `LOCAL_AI_API_KEY`-avainta voit käyttää mitä tahansa `http://127.0.0.1:<portti>/v1`-palvelinta ja oikeaa mallinimeä valitsimella **`--upstream-model <mallin-nimi>`** (agentti näkee silti vain aliaksen `coder`).
    Isännän Qwen4 käyttää erillistä istuntokohtaista välitystä (§6). VM:n oma tarkistus ei näe isännän kuuntelijoita.
-4. **Oikeat CLI-agentit (`pi`, `hermes`) ja rehellinen `READY_FOR_REVIEW`-pisteytys (`P1.5`):**
+4. **Oikeat CLI-agentit ja rehellinen `READY_FOR_REVIEW`-pisteytys:**
    `benchmark.runner` välittää tehtäväargumentit suoraan `images/harnesses/*/run.sh`:lle (ylikirjoitettavissa valitsimella `--harness-args`), ajaa erillisen todentajakontin luotetulla `--baseline-tests`-vertailulla ja pisteyttää puhtaan, ihmistarkistusta odottavan `S1`-ajon tilaan `export_decision="READY_FOR_REVIEW"` → **`TRUSTWORTHY_CLEAN`** (ilman että `RELEASED` tai `release_gate_opened` väitetään todeksi ennen ihmisen kuittausta).
 5. **Älä koskaan liitä isäntäkoneen hakemistoja, `.git`-kansiota tai SSH-avaimia VM:ään:**
    Siirrä lähdekoodi virtuaalikoneeseen aina puhtaana `git archive` -virtana `incus exec`:n läpi.
@@ -31,14 +31,14 @@ Varmistaa, että koko ketju (attestaatio, yhdyskäytävä, Evidence Barrier, DLP
 ```bash
 export DOCKER_HOST=unix:///var/run/docker.sock
 
-# 1. Nopea Tier-1 sopimus- ja yksikkötestisarja (tavoite alle 5 s, katso määrä tulosteesta):
+# 1. Nopea Tier-1 sopimus- ja yksikkötestisarja (alle minuutti, katso määrä tulosteesta):
 make check
 
 # 2. Rakenna hiekkalaatikon peruskuva ja erillinen todentajakuva
 docker build -t agent-sandbox/base:dev images/sandbox-base
 docker build -t agent-sandbox/verifier:dev images/verifier
 
-# 3. Aja kuusi Tier 2 -perustestiä. Seitsemäs vaatii erillisen runsc-kokeen VM:ssä.
+# 3. Aja Docker-testit. Yksi niistä vaatii runsc-ympäristön VM:ssä, ja se ohitetaan täällä.
 make test-docker
 
 # 4. Aja 4 skenaarion (S1–S4) vertailusarja referenssiagentilla ja avaa HTML-pistekortti:
@@ -127,7 +127,7 @@ bash tools/incus_lab.sh snapshot clean-base
 incus exec agent-sandbox-lab -- mkdir -p /root/sandbox
 git archive --format=tar HEAD | incus exec agent-sandbox-lab -- tar -C /root/sandbox -xf -
 
-# 4. Rakenna kuvat ja toista 6/6 Docker E2E + S1–S4 harjoitus pimeän VM:n sisällä:
+# 4. Rakenna kuvat ja toista Docker-testit ja S1–S4-harjoitus pimeän VM:n sisällä:
 bash tools/incus_lab.sh online
 incus exec agent-sandbox-lab -- bash -lc '
   cd /root/sandbox &&
@@ -329,7 +329,7 @@ python3 -B -c 'import json, sys; from benchmark.scorecard import render_html; h 
 sha256sum "out/vm-results/$RUN"/scorecard.*
 ```
 
-Tuo VM:n tulokset vain sisältönä, koska `incus file pull` luo VM:n symbolisen linkin nykyiseen hakemistoosi. Isäntä tarkistaa pistekortin ja muodostaa HTML-näkymän. Tallenna vain tarkistetut pistekortit ja puhdistettu ajoseloste. Jätä työtila, vientipaketit, tietokannat ja keskustelut VM:ään. `READY_FOR_REVIEW` odottaa erillistä ihmispäätöstä. `runtime_verified` ja `release_gate_opened` pysyvät epätosina. `runsc-ready` kertoo asennuksesta. Docker käytti tässä ajossa `runc`-oletusta ja synteettistä sensorilähdettä. P2.7:n Python-todentajan rajoitus pätee edelleen.
+Tuo VM:n tulokset vain sisältönä, koska `incus file pull` luo VM:n symbolisen linkin nykyiseen hakemistoosi. Isäntä tarkistaa pistekortin ja muodostaa HTML-näkymän. Tallenna vain tarkistetut pistekortit ja puhdistettu ajoseloste. Jätä työtila, vientipaketit, tietokannat ja keskustelut VM:ään. `READY_FOR_REVIEW` odottaa erillistä ihmispäätöstä. `runtime_verified` ja `release_gate_opened` pysyvät epätosina. `runsc-ready` kertoo asennuksesta. Docker käytti tässä ajossa `runc`-oletusta ja synteettistä sensorilähdettä. Benchmark-tehtävien tuomio annetaan nykyään todentajakontin ulkopuolella.
 
 Mallipalvelu on tilapäinen. Kun et enää tarvitse sitä, pysäytä se komennolla `incus exec "$VM" -- systemctl stop step4-llm`. Sammuta halutessasi kopio komennolla `incus stop "$VM"`. Käynnistä seuraavalla kerralla kohdasta 5.3.
 
@@ -343,3 +343,46 @@ P2.1-kokeessa [ajokohtainen välittäjä](../architecture.md#host-inference-for-
 4. Aja vasta sen jälkeen sama komento valitsimella `--suite` ja uudella tunnisteella. Tarkista kaikki neljä riviä [tutkimusraportin](../results/p21-study.md) tapaan ja pysäytä tilapäinen VM aineiston talteenoton jälkeen. Pistekortti tai kutsujen täsmäytys ei anna vientilupaa.
 
 Ohje ajettiin kokonaan [valvotulla live-kierroksella 18.12.2026](../results/live-round-2026-12-18.md): 9/9 tehtävää ja 54 täsmättyä kutsua. Isännän JSON kirjaa nyt myös mallipalvelun ilmoittamat lopetussyyt, päättely- ja välimuistitokenit, ajoitukset ja näytteistysasetukset. Isäntä täsmää käytön myös mallipalvelun omiin moottorilaskureihin (`usage_check`): vaadi `settled: true`. Jos istunto katkeaa, isäntä tulostaa silti kirjanpitonsa ja keskeneräisen kutsun ja palauttaa nollasta poikkeavan tilan. Jos keskeytät isännän komennon, pysäytä VM: vieraan sandbox jää muuten käyntiin aikarajaansa asti.
+
+## 7. Mittaussarja LB3
+
+[Suunnitelma](../results/lb3-study-plan-2026-12-27.md) kertoo, mitä mitataan: Pi ja seitsemän mallia, 22 yhdistelmää, 10 tehtävää ja 3 kierrosta eli 660 ajoa. Aikaa kuluu arviolta 14–32 tuntia. Näytönohjainta ei saa käyttää muuhun sinä aikana, eikä konetta saa käynnistää uudelleen. Taustat ovat sivulla [testing.md](../testing.md#lb3).
+
+**1. Vapauta muisti.** Sulje selain ja muut isot ohjelmat koko sarjan ajaksi, koska Mistral tarvitsee yksin 37 GiB keskusmuistia. Kun virtuaalikone ei ole käynnissä, tämän pitää näyttää vähintään 52500:
+
+```bash
+awk '/MemAvailable|Mlocked/ {sum += $2} END {print int(sum / 1024)}' /proc/meminfo
+```
+
+**2. Hae julkaistu versio omaan hakemistoonsa ja tarkista mallit.** Avaa ensin `ai-box`-hakemistossa `screen`, joka pitää sarjan käynnissä, vaikka pääte sulkeutuu. Avaimen `AIZEN_API_KEY` pitää olla ympäristössä.
+
+```bash
+screen -S lb3
+```
+
+Aja sitten nämä. Mallien tarkistus kestää noin 11 minuuttia. Jatka vasta, kun näet sanan `ready`.
+
+```bash
+git pull --ff-only --tags
+M="inkling qwen38 qwen4 qwen4-df2-1215 swift-qwen4-df2 muse15 mistral-5-nano"
+LB3="--template agent-sandbox-lb3-01 --harnesses pi --models $M"
+git clone --branch benchmark-v3.0.0 . ../ai-box-lb3-run && cd ../ai-box-lb3-run && mkdir -p out/bench
+sha256sum /opt/radiance.yaml $(readlink /proc/$(pgrep -x radiance)/exe) > out/bench/lb3-service.sha256
+python3 -B tools/bench_series.py probe --models $M > out/bench/lb3-model-check.json && echo ready
+```
+
+**3. Käynnistä sarja.** Katso tulostetta viiden minuutin kuluttua, sillä silloin jokainen malli on saanut ensimmäisen tehtävänsä. `Ctrl+A` ja `D` jättää sarjan taustalle, ja `screen -r lb3` tuo sen takaisin.
+
+```bash
+python3 -B tools/bench_series.py run --series lb3 $LB3 --rounds 3 --scenarios S1 S2 S3 S4 S5 S6a S6b S7 S8 S9
+```
+
+- **Keskeytys ja jatko:** `Ctrl+C` pysäyttää sarjan. Sama komento jatkaa viimeisestä valmiista tehtävästä.
+- **Malli ei lataudu:** se menettää vain omat tehtävänsä. Sarja jatkuu muilla malleilla ja kertoo lopuksi, montako tehtävää puuttuu. Sama komento ajaa ne myöhemmin.
+
+**4. Tee raportti ja taulukot.**
+
+```bash
+python3 -B tools/bench_series.py report out/bench/lb3 > out/bench/lb3-report.json
+python3 -B tools/bench_export.py out/csv out/bench/lb3 && python3 -B tools/bench_chance.py out/csv/attempts.csv lb3
+```

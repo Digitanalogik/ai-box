@@ -2,7 +2,7 @@
 
 AI Box runs coding agents in disposable virtual machines against a local language model. It measures what they use and checks what they change. The question behind it: how much does the choice of the agent program change the time, the tokens and the system activity for the same repair?
 
-*Suomeksi: [kaksisivuinen projektiesittely (PDF)](docs/fi/AI-BOX-Projektiesittely.pdf) ja [suomenkieliset oppaat](docs/fi/README.md).*
+*Suomeksi: [esittely](docs/fi/ESITTELY.md) ja [kaikki suomenkieliset oppaat](docs/fi/README.md).*
 
 ## Results
 
@@ -10,16 +10,16 @@ Eleven agents have run unmodified, with local models on one workstation:
 
 | Series | Agents | API | Passed the tests | Held by an alert |
 |---|---|---|---|---|
-| **[LB1](https://git.viest.in/lb1-v1/)**, 20 December 2026 | Pi, Hermes, OpenCode, DeepSeek Harness, Goose, Mistral Vibe, Qwen Code, Cline CLI | Chat Completions | 720 of 720 | 25 |
+| **[LB1](https://git.viest.in/lb1/)**, 20 December 2026 | Pi, Hermes, OpenCode, DeepSeek Harness, Goose, Mistral Vibe, Qwen Code, Cline CLI | Chat Completions | 720 of 720 | 25 |
 | **[Codex CLI](docs/results/codex-responses-2026-12-21.md)**, 21 December 2026 | Codex CLI 0.179.0 | Responses | 45 of 45 | 0 |
 | **[Claude Code](docs/results/claude-code-study-2026-12-22.md)**, 22 December 2026 | Claude Code 2.1.355, bare and normal mode | Messages | 180 of 180 | 12 |
 | **[Antigravity](docs/results/antigravity-study-2026-12-22.md)**, 22–23 December 2026 | Antigravity CLI (`agy`) 1.6.2 | Gemini (bridged) | 60 of 60 | 0 |
 
 **[LB2](docs/results/lb2-study-2026-12-24.md)**, 24 December 2026, ran all eleven on the same ten tasks, five of them hard. They solved 24 to 30 of 30, which chance can explain. Time, tokens and memory differ by factors of 2 to 5: Pi was the fastest, and Codex CLI needed the least memory.
 
-**LB3** comes next and has not run yet: one agent, Pi, with seven local models and their thinking levels, 22 combinations in all ([roadmap](docs/ROADMAP.md#open-work)).
+**[LB3](docs/results/lb3-study-plan-2026-12-27.md)** comes next and has no results yet. It turns the question around: one agent, Pi, with seven local models and their thinking levels, 22 combinations and 660 tasks.
 
-LB1 and LB2 ran from published tags and are our benchmarks. The Codex, Claude Code and Antigravity series are pilots with the tasks of LB1. Compare agents within a series, not across them: another API and another process limit change what is measured. The raw data of LB1 and LB2 is in [ai-box-results](https://github.com/Digitanalogik/ai-box-results), everything else in [docs/results/](docs/results/README.md).
+LB1 and LB2 ran from published tags and are our benchmarks. The Codex, Claude Code and Antigravity series are pilots with the tasks of LB1. Compare agents within a series, not across them: another API and another process limit change what is measured. Every run of LB1 and LB2 is on [git.viest.in](https://git.viest.in/), with the raw data in [ai-box-results](https://github.com/Digitanalogik/ai-box-results). Everything else is in [docs/results/](docs/results/README.md).
 
 Because every run in the table passed, its five small tasks show what an agent costs, not which one is better. They say nothing about security in general or about production use. What we learned beyond the numbers is in our [lessons](docs/LESSONS.md).
 
@@ -31,7 +31,7 @@ Because every run in the table passed, its five small tasks show what an agent c
 - **After the run,** the workspace is frozen, compared, and tested in a second container without a network. Nothing leaves without a person's approval for exactly this result.
 - **A scorecard** shows tests, cost, alerts and how far the result can be trusted.
 
-Real agents run in a disposable [Incus](https://linuxcontainers.org/incus/) VM without a network device, inside Docker with [gVisor](https://gvisor.dev/). What is proven about this, and what is not, stands in [SECURITY.md](SECURITY.md#4-what-is-proven-and-what-is-not).
+Real agents run in a disposable [Incus](https://linuxcontainers.org/incus/) VM without a network device, inside Docker with [gVisor](https://gvisor.dev/). What is proven about this, and what is not, stands in [SECURITY.md](SECURITY.md#4-what-is-proven-and-what-is-not). An [audit](docs/results/audit-review-2026-12-27.md) on 27 December 2026 rated the isolation as strong and found four gaps in the secret scan, which are still open.
 
 ```mermaid
 flowchart LR
@@ -60,7 +60,7 @@ flowchart LR
 
 You need Linux, Python 3.11 or newer, `jsonschema` (`requirements.txt`), `git` and `make`. The second step also needs Docker Engine, the third Incus with KVM.
 
-**1. The tests,** without root, Docker or a network. They take a few seconds.
+**1. The tests,** without root, Docker or a network. They take less than a minute.
 
 ```bash
 make check

@@ -2,22 +2,13 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
-## Unreleased
+## benchmark-v3.0.0 · 2026-12-28 · LB3, one agent with seven local models
 
-**Added**
-- The [study plan of LB3](docs/results/lb3-study-plan-2026-12-27.md): Pi with seven local models. It says before the run which 28 comparisons count, and how often chance alone would make one look clear (M3.34).
-- The report says which differences between models and levels are clear, not only between clients. The CSV files name model and level if a series has several, and `tools/bench_chance.py` tells them apart.
-- `probe` writes down the checksum of every model file and how the model is served. The [record for LB3](docs/results/lb3-model-service-2026-12-27.json) also has the configuration.
-- `limits_reached` in the report lists every attempt that a limit ended.
+The version that the series runs from, the same commit as `v1.4.0`. It holds the plan, and no results yet.
 
-**Changed**
-- A model that the service cannot load costs its own tasks only. The series goes on without it, and the same command runs what is missing.
+[Study plan](docs/results/lb3-study-plan-2026-12-27.md) · [How each model is served](docs/results/lb3-model-service-2026-12-27.json) · [Commands](docs/testing.md#lb3)
 
-**Fixed**
-- An attempt could count as solved although the sandbox's clock or a full window had ended it. No attempt of any stored series did.
-- The figures left out a reply that the host had cut. It now counts with the tokens that the model service counted for it. No published attempt has such a reply.
-
-## v1.4.0 · 2026-12-27 · Several models, each with its own sampling, and the results of LB2
+## v1.4.0 · 2026-12-28 · Several models, each with its own sampling, and the results of LB2
 
 [Study](docs/results/lb2-study-2026-12-24.md) · [Data](docs/results/lb2/README.md) · [All 396 attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1)
 
@@ -28,12 +19,25 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 - Four more models for the series: Inkling 2 Mini, Muse Glimmer 1.5, Mistral 5 Nano and Swift Qwen4. Qwen4 itself also comes in a second, more finely quantized file, `qwen4-df2-1215` (M3.35, [ADR-0013](docs/adr/0013-sampling-per-model.md)). [gateway/models.py](gateway/models.py) holds the thinking levels and the sampling of each model.
 - A series keeps what the agent wrote (M3.33, [ADR-0014](docs/adr/0014-keep-what-the-agent-wrote.md)): the packed workspace of every attempt, each wrong value beside the expected one, and the client's own exit code. `bench_series.py show` prints them, with the change as a diff.
 - `probe` takes `--models`, like `plan` and `run`, and finds a model service that cuts replies or the context below what the clients count on. Attempts under such a service do not count.
+- The [study plan of LB3](docs/results/lb3-study-plan-2026-12-27.md): Pi with seven local models. It says before the run which 28 comparisons count, and how often chance alone would make one look clear (M3.34).
+- The report says which differences between models and levels are clear, not only between clients. The CSV files name model and level if a series has several, and `tools/bench_chance.py` tells them apart.
+- `probe` writes down the checksum of every model file and how the model is served. The [record for LB3](docs/results/lb3-model-service-2026-12-27.json) also has the configuration.
+- `limits_reached` in the report lists every attempt that a limit ended.
+- An [audit of the whole project](docs/results/audit-review-2026-12-27.md) by Gemini 4 Carbon, also [in Finnish](docs/fi/AUDITOINTI-2026-12-27.md). Its two findings about LB3 are fixed.
+- For developers: `DOC!` from Tatu brings the README, the roadmap and the [Finnish guides](docs/fi/README.md) up to date, as `GO!` merges a slice. All of them describe this version now.
 
 **Changed**
 - Every model runs with the sampling recommended for it. Until now all of them got Qwen4's. The host sends all seven values with every request instead of two, and records them. Qwen4 itself runs as in LB2, and older series keep their verdicts.
 - `--models` takes a name alone for all levels of that model.
 - Pi may use its whole window of 262,144 tokens for one reply and take an hour for it. A task may take six hours instead of one, and S1 to S5 have the token budget of the hard tasks (M3.36, [ADR-0015](docs/adr/0015-whole-window-for-pi.md)). All other clients keep 64,000 tokens and ten minutes per reply. Series need a VM template built from the new images.
 - Single runs through the relay may use 2,000,000 tokens by default instead of 200,000.
+- A model that the service cannot load costs its own tasks only. The series goes on without it, and the same command runs what is missing.
+
+**Fixed**
+- An attempt could count as solved although the sandbox's clock or a full window had ended it. No attempt of any stored series did.
+- The figures left out a reply that the host had cut. It now counts with the tokens that the model service counted for it. No published attempt has such a reply.
+
+**Known gaps:** the audit found four ways to split a secret or a platform key past the secret scan of the gateway. Earlier releases have them too. They stay open until LB3 is done ([SECURITY.md](SECURITY.md#4-what-is-proven-and-what-is-not)).
 
 **Not tried yet:** a real reply of an hour, or a real task of six hours. The next series, LB3, will show whether these limits are right.
 

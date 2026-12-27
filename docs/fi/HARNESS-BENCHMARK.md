@@ -1,9 +1,9 @@
 # AI Box Harness Benchmark (S1–S9 / ”S1–S10”): Testitapaukset, mittausarkkitehtuuri ja suoja benchmaxingia vastaan
 
-> **Dokumentin tila:** Arkkitehtuuri- ja menetelmäselonteko lähdekoodin (`v1.3.0` / `feat/lb2`) pohjalta · **Päiväys:** 23.12.2026
-> **Analyysin laati** **Gemini 4 Carbon** (`high`-ajattelutaso) **ja korjasi Claude Opus 5.6 (max-tasolla)**
-> **Tekniset lähteet:** [harness-benchmark.md](../harness-benchmark.md) · [LB2-tutkimussuunnitelma](../results/lb2-study-plan-2026-12-23.md) · [ADR-0012](../adr/0012-lb2-hard-tasks-and-cache-per-client.md) · [fixtures.py](../../benchmark/fixtures.py) · [benchmark/hard/](../../benchmark/hard/__init__.py) · [judge.py](../../orchestrator/judge.py)
-> **Todennustila (`I10`):** `runtime_verified=false`, `release_gate_opened=false`. LB1 on julkaistu; LB2:n vaikeille tehtäville on ajettu 72 tehtävän esipilotti, ja varsinainen tagitettu LB2-sarja odottaa riippumatonta ristiinkatselmointia (M3.22).
+> **Tila:** 28.12.2026, `v1.4.0`. LB1 ja LB2 on julkaistu ([git.viest.in](https://git.viest.in/)). LB3 on suunniteltu, pilotoitu ja auditoitu, mutta sitä ei ole vielä ajettu.
+> **Tekijät:** analyysin laati **Gemini 4 Carbon** (`high`-ajattelutaso), ja sen korjasi ja päivitti **Claude Opus 5.6** (max-taso).
+> **Tekniset lähteet:** [harness-benchmark.md](../harness-benchmark.md) · [LB2-tutkimus](../results/lb2-study-2026-12-24.md) · [LB3-suunnitelma](../results/lb3-study-plan-2026-12-27.md) · [ADR-0012](../adr/0012-lb2-hard-tasks-and-cache-per-client.md) · [fixtures.py](../../benchmark/fixtures.py) · [benchmark/hard/](../../benchmark/hard/__init__.py) · [judge.py](../../orchestrator/judge.py)
+> **Todennustila (`I10`):** `runtime_verified=false`, `release_gate_opened=false`.
 
 ---
 
@@ -17,7 +17,7 @@ Kun samaan vakioituun laatikkoon sovitettiin toisensa perään **11 muokkaamaton
 
 Ensimmäinen julkaistu vertailusarja (**LB1**, 8 agenttia, tehtävät `S1`–`S5`) osoitti jo, että samalla mallilla ja täsmälleen samalla lopputuloksella eri harnessit kuluttavat moninkertaisesti eri määrän tokeneita ja seinäkelloaikaa. Samalla LB1 törmäsi kattoon: **kaikki 720 tehtäväajoa menivät läpi (100 %)**. Se pystyi siis mittaamaan vain *kustannuksia*, ei *osaamiseroja*.
 
-Tämän vuoksi toista sarjaa (**LB2**, [lb2-study-plan-2026-12-23.md](../results/lb2-study-plan-2026-12-23.md)) varten rakennettiin viisi uutta, aidosti erottelevaa vaikeaa tehtävää (`S6a`–`S9`).
+Tämän vuoksi toista sarjaa (**LB2**, [tutkimus](../results/lb2-study-2026-12-24.md)) varten rakennettiin viisi vaikeaa tehtävää (`S6a`–`S9`). LB2 erotti agenttien kulut selvästi, mutta taitoeroja se ei pystynyt todistamaan. Kolmas sarja (**LB3**) kääntää asetelman: agentti pysyy samana ja malli vaihtuu. Molemmista kertoo [luku 7](#7-mitä-lb2-kertoi-ja-mitä-lb3-kysyy).
 
 ---
 
@@ -68,7 +68,7 @@ LB2-sarjan vaikeat tehtävät ([benchmark/hard/](../../benchmark/hard/__init__.p
 
 ### `S6b` · Chronicle Dossier — Pitkä konteksti ja automaattisen tiivistyksen hinta ([s6.py](../../benchmark/hard/s6.py))
 - **Tehtävä:** Täsmälleen samat `chronicle_engine`-säännöt kuin `S6a`:ssa, mutta koottuna yhteen 30-lukuiseen, noin **90 000 tokenin** mittaiseen `docs/DOSSIER.md`-asiakirjaan, joka agentin on luettava alusta loppuun ennen koodin muokkaamista. Lisäksi viimeisessä luvussa on kuusi numeerista tarkistuskysymystä (`q1`–`q6`) aiemmista luvuista; neljän kysymyksen vastaus muuttuu myöhemmässä luvussa (esim. puhelinlinjoja on aluksi 9, keväällä annetaan 2 pois ja syksyllä saadaan 6 lisää -> oikea vastaus 13).
-- **Mitä mittaa:** Kyky pitää ~90 000 tokenin teksti muistissa yhtä aikaa koodin kanssa sekä se, mitä harnessin pakotettu tai automaattinen keskusteluntiivistys (*compaction/summary*) hukkaa. Esipilotissa `S6b` oli koko sarjan vaikein tehtävä: vain **4/12** koeasetelmasta ratkaisi sen, ja 7/8 epäonnistujasta kompastui samoihin kahteen tarkistukseen. Todennäköisin syy on yksi hienovarainen sääntöpoikkeus: vanhojen `PRE-2024`-tilien kulut pyöristetään alaspäin, mutta *jeneissä* (`JPY`) ylöspäin. Kun ylöspäin pyöristää kaikki vanhat tilit, juuri nämä kaksi tarkistusta epäonnistuivat. Pilotin jälkeen toinen niistä irrotettiin pyöristyksestä, joten sama virhe maksaa nyt vain yhden tarkistuksen. Arvioidaan **10 piilotetulla tarkistuksella**.
+- **Mitä mittaa:** Kyky pitää ~90 000 tokenin teksti muistissa yhtä aikaa koodin kanssa sekä se, mitä harnessin pakotettu tai automaattinen keskusteluntiivistys (*compaction/summary*) hukkaa. Se oli LB2:n vaikein tehtävä: vain **18/36** ajosta ratkaisi sen. Epäonnistumisista 13 johtui samasta säännöstä: vanhojen `PRE-2024`-tilien kulut pyöristetään alaspäin, mutta *jeneissä* (`JPY`) ylöspäin. Nämä ajot osasivat poikkeuksen mutta tekivät säännön väärin. Sama sääntö on `S6a`:ssa, ja siellä 34/36 ajosta onnistui, joten ero syntyy pitkästä asiakirjasta. Arvioidaan **10 piilotetulla tarkistuksella**.
 
 ### `S7` · Ledger Pipeline — Ketjutettu debuggaus ja rohkeus jättää väärä vanha testi punaiseksi ([s7.py](../../benchmark/hard/s7.py))
 - **Tehtävä:** Kahdeksan moduulin SQLite-pohjainen maksujen riippuvuus- ja kirjausjärjestelmä (`flowledger`). Koodissa on **viisi toisensa peittävää bugia** (mm. syklien tunnistus, JSON-kenttien järjestyksestä riippumaton idempotenssiavain, atominen kirjaus, prioriteetti-/järjestyslajittelu ja `--dry-run`, joka ei saa luoda tai koskea tietokantatiedostoon) sekä **kaksi kokonaan puuttuvaa ominaisuutta** (painotettu `shares`-osuusjako suurimman desimaalijäännöksen säännöllä sekä saldon riittämättömyyteen kaatuneen solmun uudelleenyritys korkeintaan 3 kertaa, kun myöhempi suoritus kasvattaa tilin saldoa).
@@ -86,7 +86,7 @@ LB2-sarjan vaikeat tehtävät ([benchmark/hard/](../../benchmark/hard/__init__.p
 ### `S9` · Shard Index — Harnessin oma muisti- ja prosessijalanjälki ([s9.py](../../benchmark/hard/s9.py))
 - **Tehtävä:** Korjata hakuindeksin shardien tiedostokäsittely (erikoismerkit, rivinvaihdot ja sarkaimet avaimissa) sekä laiska yhdistämisalgoritmi (`merge_shards`: korkein versio voittaa, tasapelissä viimeinen shardi voittaa, `weight == 0` toimii poistotombstonena, eikä muistissa saa pitää kuin korkeintaan yhden alkion per iteraattori).
 - **Resurssiraja:** Projektin oma skaalaustesti (`tests/test_scale.py`) varaa ja koskettaa oikeita 4 096 tavun muistisivuja (`Arena`), käynnistää `fork`-tilassa 8 rinnakkaista työprosessia ja kirjoittaa väliaikaistiedostoja `/tmp`-kansioon. gVisorin alla pelkkä testiajo vaatii noin **285–290 MiB** muistia samasta **512 MiB:n** kontista, jossa harness-agentti itse on käynnissä.
-- **Mitä mittaa:** Kuinka paljon muistia ja prosessitilaa harness itse syö taustalla. Esipilotissa kevyet toteutukset (`codex` 254 MiB, `goose` 158 MiB, `pi` 278 MiB, `claude-bare` 336 MiB) läpäisivät `S9`:n ongelmitta, kun taas raskaamman ajonaikaisen pinon omaavat `vibe`, `opencode` ja `cline` pysähtyivät 512 MiB:n muistirajaan (OOM). Kontrollia varten `S9` ajetaan erillisessä 36 ajon lisäsarjassa **1 024 MiB:n** rajalla, mikä auttaa erottamaan muistirajan ja koodaustaidon toisistaan.
+- **Mitä mittaa:** Kuinka paljon muistia ja prosessitilaa harness itse syö taustalla. LB2:ssa `vibe`, `opencode` ja `cline` pysähtyivät 512 MiB:n rajaan kaikissa yhdeksässä ajossaan. Kun raja nostettiin **1 024 MiB:iin**, ne ratkaisivat tehtävän 9/9 kertaa. Kyse oli siis muistista eikä taidosta.
 
 ### Yhteenvetotaulukko kaikista 10 tehtävästä
 
@@ -128,7 +128,7 @@ Tekoälyalalla *benchmaxing* tarkoittaa mittarin manipulointia todellisen kyvykk
 AI Boxin benchmark-arkkitehtuuri on rakennettu nimenomaan estämään nämä ilmiöt seitsemällä kooditasolla todennettavalla mekanismilla:
 
 ### 6.1 Emme myy omaa koodausagenttia tai omaa kielimallia — malli ja rajat ovat kaikille samat
-AI Box ei ole kilpaileva koodausagentti, vaan **puolueeton eristys- ja mittausalusta**. Kaikki 11 mitattavaa ohjelmaa ovat ulkopuolisia, versiolukittuja CLI-agentteja. Jokainen niistä saa saman paikallisen kielimallin (`qwen4-35b-a3b-iq4r-v4.rad`), saman konteksti-ikkunan (`262 144`), saman maksimiulostulon (`64 000` tokenia; poikkeuksena vain Cline, joka kovakoodaa pyyntöönsä `32 000`, mikä raportoidaan avoimesti), samat konttirajat (`512 MiB` RAM, `64` prosessia) ja yhdyskäytävän pakottamat mallin julkaistut otanta-arvot (`temperature=1.0`, `top_p=0.95`, `thinking=high`). Mikään harness ei voi parantaa tulostaan vaihtamalla salaa mallia tai sampling-parametreja.
+AI Box ei ole kilpaileva koodausagentti, vaan **puolueeton eristys- ja mittausalusta**. Kaikki 11 mitattavaa ohjelmaa ovat ulkopuolisia, versiolukittuja CLI-agentteja. LB2:ssa jokainen niistä sai saman paikallisen kielimallin (`qwen4-35b-a3b-iq4r-v4.rad`), saman konteksti-ikkunan (`262 144`), saman maksimiulostulon (`64 000` tokenia; poikkeuksena vain Cline, joka kovakoodaa pyyntöönsä `32 000`, mikä raportoidaan avoimesti), samat konttirajat (`512 MiB` RAM, `64` prosessia) ja yhdyskäytävän pakottamat mallin julkaistut otanta-arvot (`temperature=1.0`, `top_p=0.95`, `thinking=high`). Mikään harness ei voi parantaa tulostaan vaihtamalla salaa mallia tai sampling-parametreja. LB3:ssa agentti on aina Pi, ja jokainen malli saa sille suositellut otanta-arvot ([ADR-0013](../adr/0013-sampling-per-model.md)). Isäntä lähettää ne jokaisessa pyynnössä ja kirjaa ne.
 
 ### 6.2 Nolla esikoulutusvuotoa (Zero Data Contamination) ja kryptografisesti lukitut tehtävät
 Yksikään tehtävä ei ole kopioitu julkisista GitHub-repoista tai SWE-benchistä, jotka mallit tai agenttikehittäjät olisivat voineet opetella ulkoa koulutusdatasta. Kaikki 10 tehtävää ovat deterministisiä, synteettisiä ja tätä projektia varten kirjoitettuja. Vaikeiden tehtävien `S6a`–`S9` tiedostojen ja tuomarin yhteinen SHA-256-tiiviste (`manifest_sha256`) on lukittu yksikkötestiin ([test_hard_tasks.py](../../tests/test_hard_tasks.py)). Jos niiden tekstistä tai tarkistuksista muuttuu yksikin merkki, testi epäonnistuu, eikä muutos jää huomaamatta.
@@ -139,7 +139,7 @@ Monissa agentti-benchmarkeissa agentti voi huijata lukemalla odotetut arvot test
 - Kaikki muutokset `tests/`-kansioon merkitsevät suorituksen hylätyksi.
 - Agentin pysäyttämisen jälkeen työtila kopioidaan `O_NOFOLLOW`- ja `dirfd`-ankkuroiduilla avauksilla (`I8`) erilliseen verkottomaan todennuskonttiin.
 - Todennuskontti ajaa vain ohuen koettimen (`probe`), joka kerää funktioiden paluuarvot. **Odotetut vastaukset (`expected`) ja jopa odotetut poikkeusluokat (`Raises`) eivät koskaan käy kontin sisällä**, vaan vertailu tehdään isäntäorkestroijassa kontin ulkopuolella (`verifier_isolation="judged-outside-the-verifier-container"`). Automaattitesti `test_the_client_never_sees_a_probe_or_an_expected_value` varmistaa, ettei koetin tai yksikään odotettu arvo vuoda agentin työtilaan vaikeissa tehtävissä.
-- **Tunnettu raja:** Tehtävissä `S1`–`S5` ja `S9` tuomari toistaa agentille näkyvien testien tapaukset, joten oikeat arvot voi periaatteessa kirjoittaa suoraan koodiin. Täysin piilotettuja tarkistuksia on tehtävissä `S6a`–`S8`.
+- **Tunnettu raja:** Tehtävissä `S1`–`S5` ja `S9` tuomari toistaa agentille näkyvien testien tapaukset, joten oikeat arvot voi periaatteessa kirjoittaa suoraan koodiin. Täysin piilotettuja tarkistuksia on tehtävissä `S6a`–`S8`. LB2:n jälkeen tätä ei voinut enää tarkistaa, koska agenttien koodi poistui virtuaalikoneiden mukana. LB3 säilyttää jokaisen ajon koodin ([ADR-0014](../adr/0014-keep-what-the-agent-wrote.md)), ja siitä luetaan 44 satunnaista ratkaisua.
 
 ### 6.4 Testattu erottelukyky (*Leave-One-Defect-Out* -mutanttitestaus)
 Vaikeat tehtävät eivät ole epämääräisiä ”katsotaan kuka koodaa näteimmin” -tehtäviä. Yksikkötesti `test_reference_passes_and_every_single_defect_is_noticed` ([test_hard_tasks.py](../../tests/test_hard_tasks.py)) tarkistaa vaikeista tehtävistä automaattisesti kolme ehtoa:
@@ -153,6 +153,8 @@ Koska LB2-tutkimussuunnitelman ja vaikeat tehtävät laati Claude Opus 5.6 ja Cl
 2. Projektin perustuslain ([AGENTS.md](../../AGENTS.md), [AI-JOHTAMINEN.md](AI-JOHTAMINEN.md)) mukaisesti mikään malli ei hyväksy omaa työtään: toisen malliperheen edustaja ristiinkatselmoi sekä vaikeat tehtävät että tulokset ennen julkaisua.
 3. Ennustamattomat ilmiöt raportoidaan havaintoina, ei jälkikäteen keksittyinä hypoteesitesteinä.
 
+LB3:ssa ei ole mukana yhtään Anthropicin mallia.
+
 ### 6.6 Williamsin vuorotteluasetelma, protokollan läpinäkyvyys ja nolla kirsikanpoimintaa
 - **Tasapainotettu järjestys:** Agenttien suoritusjärjestys seuraa **Williamsin asetelmaa** (*Williams design*), joka tasapainottaa sijainnin ja välittömän edeltäjän vaikutusta (esim. koneen lämpökuormaa). LB2 käyttää asetelman kahdestatoista rivistä kolmea ensimmäistä, joten tasapaino on osittainen. Jokainen asiakas saa jokaisella kierroksella tuoreen verkkokortittoman VM:n, ja kielimalli ladataan muistiin puhtaasti vuoron alussa (`--cache-reset client`), jotta edellisen agentin kehotevälimuisti ei koskaan auta seuraavaa.
 - **Kaikki yritykset jäävät näkyviin:** Aika-, kutsu-, token- tai muistirajaan pysähtyneet ajot ovat virallisia epäonnistumisia (*Limit*). Jos alusta tai sensori häiriintyy (esim. yksikin pudonnut telemetriakehys), skriptin `judge()`-funktio — ei ihminen — merkitsee yrityksen epäkelvoksi, toistaa sen korkeintaan kahdesti uudella tunnisteella ja **jättää myös epäkelvon yrityksen julkaistuun dataan**.
@@ -163,4 +165,22 @@ Projektin kymmenes turvainvariantti ([SECURITY.md](../../SECURITY.md)) kieltää
 
 ---
 
-*Analyysin ja menetelmäselonteon tuotti projektin lähdekoodin, ADR-päätösten ja yksikkötestatun tuomariarkkitehtuurin pohjalta **Gemini 4 Carbon** (`high`-ajattelutasolla) ja korjasi **Claude Opus 5.6 (max-tasolla)**, 23.12.2026. Korjaukset koskevat kohtia 4 (`S6b`, `S9`), 6.2, 6.3, 6.4 ja 6.6.*
+## 7. Mitä LB2 kertoi, ja mitä LB3 kysyy?
+
+LB2 ajettiin 24.12.2026: 11 agenttia, sama malli, 396 ajoa, eikä yksikään ollut epäkelpo. Kaikki luvut ovat [tutkimuksessa](../results/lb2-study-2026-12-24.md) ja jokainen ajo [tulossivulla](https://git.viest.in/lb2/).
+
+| Kysymys | LB2:n vastaus |
+|---|---|
+| Kuka on nopea ja varma? | **Pi**: 28/30 ratkaistu, 24,6 minuuttia koko sarjaan ja vähiten tokeneita |
+| Kuka tarvitsee vähiten muistia? | **Codex CLI**: enintään 59 MiB tehtävissä `S1`–`S8` |
+| Kuka ratkaisi eniten? | **Claude Code `--bare`**: 30/30, mutta kaksi kertaa Pi:n ajassa. Johto voi olla sattumaa. |
+| Mitä kannattaa välttää? | OpenCode, Mistral Vibe ja Cline 512 MiB:n kontissa, jossa ajetaan myös projektin testit |
+| Kuka on kallis? | Qwen Code, Hermes ja Claude Code normaalitilassa: yli kaksi kertaa Pi:n aika, mutta ei enempää ratkaistuja tehtäviä |
+
+**Mitä teimme väärin, ja mitä muutimme:**
+
+- Agenttien koodi poistui virtuaalikoneiden mukana. Nyt jokaisen ajon koodi säilyy.
+- Sääntö selvälle erolle hälytti liian herkästi. Vaikka kaikki agentit olisivat yhtä hyviä, 65 %:ssa sarjoista jokin 66 parista näyttäisi selvästi paremmalta. LB3:ssa vertaillaan vain 28 ennalta valittua paria, ja väärän hälytyksen riski on 28 %.
+- Kymmenen tehtävää ei riitä taidon vertailuun. Vaikeita tehtäviä tarvitaan lisää (M3.37).
+
+**LB3** kysyy, mikä paikallinen malli saa samalla agentilla eniten aikaan, ja mitä pidempi ajattelu maksaa. Mukana ovat Inkling 2 Mini, Qwen3.8-27B, Qwen4-35B-A3B kahtena eri tiedostona, Swift Qwen4, Muse Glimmer 1.5 ja Mistral 5 Nano. Niistä syntyy ajattelutasoineen 22 yhdistelmää eli kolmella kierroksella 660 ajoa. Vastauksen pituutta ei rajata: se voi täyttää koko 262 144 tokenin ikkunan ja kestää tunnin, ja yksi tehtävä voi kestää kuusi tuntia. Sarja vie arviolta 14–32 tuntia. [Suunnitelma](../results/lb3-study-plan-2026-12-27.md) kertoo ennen ajoa, mitä odotamme ja mikä kumoaisi odotukset, ja [ajo-ohje](QUICKSTART-LIVE.md#7-mittaussarja-lb3) sisältää komennot.

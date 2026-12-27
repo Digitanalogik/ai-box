@@ -2,11 +2,11 @@
 
 Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [studies](results/README.md). Every row that was closed up to `v1.2.0`, with its evidence, is in the [roadmap of that version](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md).
 
-**Where we are (2026-12-27, `v1.4.0`, series tag `benchmark-v2.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). Both benchmarks are published: LB1, and LB2 with its [study](results/lb2-study-2026-12-24.md) and [all attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1). A series can now compare several local models, each with its own thinking levels and sampling, and it keeps what the agent wrote. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
+**Where we are (2026-12-28, `v1.4.0`, series tag `benchmark-v3.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). Both benchmarks are published: LB1, and LB2 with its [study](results/lb2-study-2026-12-24.md) and [all attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1). A series can now compare several local models, each with its own thinking levels and sampling, and it keeps what the agent wrote. LB3 will do that first. It is planned, piloted and audited, and has not run yet. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
 
 **The two largest gaps**
 
-1. **The newest part of the gateway has had no independent attack** (M3.8). Tatu decided on 2026-12-23 that it waits until the results of LB2 are in. They are, so it can start. [Earlier reviews](results/codex-responses-2026-12-21.md#2-security-audit-findings-closed-before-the-pilot) found ways around the secret scan, and they were closed. The Messages route and the scan over whole conversations came later.
+1. **The secret scan of the gateway has known gaps** (M3.8). The [audit](results/audit-review-2026-12-27.md) split a secret over two fields in four ways, and the scan missed them all. A client has to do that on purpose. LB3 runs made-up tasks on local models, so Tatu decided to close the gaps after it.
 2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. LB3 runs the same ten tasks with different models (M3.34). To compare the skill of clients we need more hard tasks (M3.37).
 
 ## Waiting for Tatu
@@ -15,8 +15,6 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 
 | Question | Recommendation |
 |---|---|
-| When does LB3 start (M3.34)? Its [study plan](results/lb3-study-plan-2026-12-27.md) is written, and the pilots have passed with every model. | After a review by another model and your approval of the plan. Then the tag `benchmark-v3.0.0`. For 14 to 23 hours nothing else may use the graphics card, and the browser has to stay closed, because Mistral needs the memory. |
-| Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings, and a person signs off. Two rounds, then stop. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
 | Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
@@ -27,7 +25,7 @@ One old question can be closed: the 12 held Claude Code results cannot be approv
 
 ## Open work
 
-Size: **S** one sitting, **M** one slice, **L** several slices. The order inside each group is the priority.
+Size: **S** one sitting, **M** one slice, **L** several slices. The order inside each group is the priority. Fixes wait until LB3 is done (owner decision, 2026-12-28).
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
@@ -35,7 +33,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |
-| M3.8 | Now | Independent attack on the newest parts of the gateway: the Messages route, and the secret scan over whole conversations on all three routes | A model that did not write the code, or a person, has tried to get a planted secret, a platform key and a call after a stop past it. Each success is a failing test first, then a fix. Tatu signs off. | M | SECURITY |
+| M3.8 | Now | Close the four gaps that the [audit](results/audit-review-2026-12-27.md) found in the secret scan of the gateway, and attack what it left out: interrupted streams on the Messages route | Each gap is a failing test first, then a fix. A model that did not write the code, or a person, has tried again to get a planted secret, a platform key and a call after a stop past it. Tatu signs off. | M | M3.34, SECURITY |
 | M3.23 | Next | One record per client | Name, image, binary, arguments, API and tool names stand in one place. A test fails if another list appears. | S | M3.24 |
 | M3.26 | Next | Give the host relay its own file and name | `tools/relay.py` holds only what live runs use. The finished M2 experiments are gone from `tools/` and `lab/vm0/`, as [rehearsed](results/project-review-2026-12-22.md#not-in-the-scope-of-p25). | M | P2.5 |
 | M3.32 | Next | A linter and a complexity limit in CI | CI fails on an unused import or name, and on a function that is more complex than its recorded limit. Recorded limits only go down, and new functions stay at 20 decision points or below. | S | [Review](results/project-review-2026-12-22.md#3-what-is-hard-to-read) |

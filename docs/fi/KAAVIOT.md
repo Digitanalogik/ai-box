@@ -1,39 +1,43 @@
 # Visuaaliset arkkitehtuuri- ja prosessimallit (Eri abstraktiotasot)
 
 Tämä dokumentti mallintaa *AI Agent Sandbox ("The Invisible Box")* -järjestelmän viidellä toisiaan täydentävällä abstraktiotasolla:
-1. **Taso 1 — Kokeiden eteneminen ja näytön rajat** (Aikajana)
-2. **Taso 2 — Pi, Gateway ja isännän Qwen4** (Luottamusrajat)
+1. **Taso 1 — Kokeiden eteneminen** (Aikajana)
+2. **Taso 2 — Agentti, yhdyskäytävä ja työaseman malli** (Luottamusrajat)
 3. **Taso 3 — Todistesulku (*Evidence Barrier*) ennen mallikutsua** (Sekvenssikaavio)
 4. **Taso 4 — Ulostulevan koodin karanteeni (*Export Gate*) ja tyypitellyt `HOLD`-polut** (Prosessikaavio)
 5. **Taso 5 — Ajon, budjetin ja julkaisuluvan tilakone** (Tilakaavio)
 
 ---
 
-## Taso 1 · Kokeiden eteneminen ja näytön rajat
+## Taso 1 · Kokeiden eteneminen
 
 ```mermaid
 flowchart TD
-    A["P0 · Incus KVM ja referenssiagentti<br/>7/7 verkon tarkistusta ja 6/6 Docker-testiä"]
-    B["M2 · erillinen gVisor-koe<br/>runsc ja seccheck valittiin jatkoon"]
-    C["P1 ja Step 4 · Pi ja VM:n Qwen3<br/>runc · S1–S3 läpi kahdesti, S4 pidossa"]
-    D["P2.1 · Pi ja työaseman Qwen4<br/>runsc ja seccheck · neljä S1–S4-sarjaa läpi"]
-    E["Tuotokset odottavat ihmisen hyväksyntää"]
-    A --> B --> C --> D --> E
+    A["Virtuaalikone ja testiohjelma · 15.12.2026<br/>verkon esto ja Docker-testit toimivat"]
+    B["Ensimmäiset Pi-ajot · 16.–18.12.2026<br/>oikea agentti, paikallinen malli, gVisor ja anturi"]
+    C["LB1 · 20.12.2026<br/>8 agenttia, 720 ajoa, kaikki läpi"]
+    D["Codex CLI, Claude Code ja Antigravity · 21.–23.12.2026<br/>kolme uutta rajapintaa, 285 ajoa, kaikki läpi"]
+    E["LB2 · 24.12.2026<br/>11 agenttia, 396 ajoa<br/>kulut eroavat selvästi, taito ei"]
+    F["Auditointi · 27.12.2026<br/>neljä aukkoa salaisuushaussa, korjaus LB3:n jälkeen"]
+    G["LB3 · seuraavaksi<br/>Pi ja 7 paikallista mallia, 660 ajoa"]
+    A --> B --> C --> D --> E --> F --> G
 ```
 
-[Alkuperäinen arkkitehtuurikuva](../images/04-ylatason-arkkitehtuuri-fi.svg) ja [P0-vaiheen suunnitelma](../images/05-kerroseristys-ja-eteneminen-fi.svg) kuvaavat aiempia tavoitteita. Niiden vaihemerkinnät ja viivearviot ovat historiallisia. Katso [P2.1:n mittausraportti](../results/p21-study.md) ja toteutunut yhteys alla.
+Yhdessäkään vaiheessa tuotoksia ei ole vapautettu tuotantoon: `runtime_verified=false` ja `release_gate_opened=false`. Luvut ja linkit ovat [esittelyssä](ESITTELY.md#2-mitä-on-mitattu).
+
+[Alkuperäinen arkkitehtuurikuva](../images/04-ylatason-arkkitehtuuri-fi.svg) ja [P0-vaiheen suunnitelma](../images/05-kerroseristys-ja-eteneminen-fi.svg) kuvaavat aiempia tavoitteita. Niiden vaihemerkinnät ja viivearviot ovat historiallisia.
 
 ---
 
-## Taso 2 · Pi, Gateway ja isännän Qwen4
+## Taso 2 · Agentti, yhdyskäytävä ja työaseman malli
 
-P2.1-kokeessa Pi käytti vain VM:n sisäisen Docker-verkon yhdyskäytävää. Isäntä käynnisti välitysistunnon. Mallipyynnön sisältö kulki isännälle, vaikka VM:n ulkoinen verkkoliitäntä oli alhaalla.
+Agentti näkee vain virtuaalikoneen sisäisen yhdyskäytävän. Koneessa ei ole verkkokorttia, joten isäntä avaa jokaista ajoa varten istunnon, jonka läpi mallipyyntöjen sisältö kulkee työasemalle.
 
 ```mermaid
 flowchart LR
-    subgraph VM["Incus KVM · ulkoinen verkkoliitäntä alhaalla"]
+    subgraph VM["Incus KVM · ei verkkokorttia"]
         subgraph BOX["Agenttikontti · runsc"]
-            PI["Pi · UID 10001"]
+            PI["Koodausagentti · UID 10001"]
             WS["/workspace"]
             PI -->|muokkaa| WS
         end
@@ -45,30 +49,30 @@ flowchart LR
         WS -->|jäädytetty kopio| EX["Vientiportti ja todentaja"]
     end
     subgraph HOST["Työasema"]
-        CL["Isännän asiakas"] <-->|POST ja vastaus| LLM["Radiance · qwen4"]
+        CL["Isännän asiakas"] <-->|POST ja vastaus| LLM["Radiance · paikallinen malli"]
         KEY["Oikea API-avain"] --> CL
     end
     AD <-->|incus exec -T · stdout ja stdin| CL
 ```
 
-Unix-pistoke on agenttikontin liitosten ulkopuolella. Isännän asiakas valitsee osoitteen ja lisää tunnistautumisen. Kokeessa sama käyttäjä hallitsi Incusia ja teki mallikutsut. [Tekninen kuvaus ja jatkosuunnitelma](../architecture.md#host-inference-for-an-offline-pi-run).
+Unix-pistoke on agenttikontin liitosten ulkopuolella. Isännän asiakas valitsee osoitteen ja lisää tunnistautumisen. Sama käyttäjä hallitsee Incusia ja tekee mallikutsut. [Tekninen kuvaus](../architecture.md#host-inference-for-an-offline-pi-run).
 
 ---
 
 ## Taso 3 · Todistesulku ennen mallikutsua
 
-Sekä JSON- että SSE-pyynnöille tehdään sama valmiustarkistus. Alla on yhden kutsun kulku. Kaavion virhehaarat kuvaavat toteutuksen toimintaa. Pi:n Qwen4-ajoissa ei kirjattu sääntöestoja.
+Sekä JSON- että SSE-pyynnöille tehdään sama valmiustarkistus. Alla on yhden kutsun kulku. Virhehaarat kuvaavat toteutuksen toimintaa. DLP estää vain tunnistamansa salaisuudet, ja [neljä aukkoa](TIETOTURVA-YHTEENVETO.md#41-neljä-aukkoa-salaisuushaussa-m38) on vielä auki.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant P as Pi
+    participant P as Agentti
     participant G as VM:n Gateway
     participant C as Kerääjä
     participant V as VM:n välittäjä
     participant H as Isännän asiakas
     participant L as Radiance
-    P->>G: POST /v1/chat/completions
+    P->>G: POST, yksi neljästä rajapinnasta
     G->>G: Tarkista avain, rakenne ja sisältö
     alt DLP estää pyynnön
         G-->>P: 403 dlp_blocked
@@ -96,13 +100,13 @@ sequenceDiagram
     Note over G,H: Ajon lopuksi täsmäytetään lähetetyt kutsut ja tokenit
 ```
 
-Kerääjä seuraa vastaanottimen jonon etenemistä. Tuottajan mahdollinen viive jää avoimeksi. [Viimeisessä S1–S4-sarjassa](../results/p21-study.md) todistesulun mediaani oli 20 ms ja Gatewayn aika ensimmäiseen tokeniin 240 ms (24 kutsua). Kumpikaan luku ei mittaa karanteenin nopeutta. Pysäytyksen varmentamiseen tarvitaan erillinen toimenpidekuitti.
+Kerääjä seuraa vastaanottimen jonon etenemistä. Tuottajan mahdollinen viive jää avoimeksi. [Pi:n ensimmäisissä Qwen4-ajoissa](../results/p21-study.md) todistesulun mediaani oli 20 ms ja Gatewayn aika ensimmäiseen tokeniin 240 ms (24 kutsua). Kumpikaan luku ei mittaa karanteenin nopeutta. Pysäytyksen varmentamiseen tarvitaan erillinen toimenpidekuitti.
 
 ---
 
 ## Taso 4 · Ulostulevan koodin karanteeni (*Export Gate*) ja tyypitellyt `HOLD`-polut
 
-Kaavio kuvaa tuotoksen vientipäätöstä. Mallille lähetettävä sisältö kulkee erikseen tason 3 kautta. Todentaja ajaa vertailutestit omassa kontissaan. Arviointiin voi yhä vaikuttaa samassa tulkissa suoritettava työtilan Python-koodi (P2.7).
+Kaavio kuvaa tuotoksen vientipäätöstä. Mallille lähetettävä sisältö kulkee erikseen tason 3 kautta. Todentaja ajaa vertailutestit omassa kontissaan. Benchmark-tehtävien tuomio annetaan sen ulkopuolella. Omilla testeillä (`--verifier-baseline-tests`) työtilan koodi voi yhä vaikuttaa arviointiin, koska se ajetaan samassa tulkissa.
 
 ```mermaid
 flowchart TD
@@ -135,7 +139,7 @@ flowchart TD
 
 ## Taso 5 · Hyväksynnän, toimituksen ja token-varauksen tilakoneet
 
-Vientiluvan ja budjetin tilat käsitellään erikseen. Qwen4-kokeessa kaikki vientiluvat jäivät tilaan `PENDING`.
+Vientiluvan ja budjetin tilat käsitellään erikseen.
 
 ```mermaid
 stateDiagram-v2
