@@ -888,11 +888,11 @@ class HostRelayTests(unittest.TestCase):
 
     PART = b'data: {"choices":[{"index":0,"delta":{"content":"7"}}]}\n\n'
 
-    def guest_waits_for_a_stream(self, harness, read1):
+    def guest_waits_for_a_stream(self, harness, read1, max_tokens=64):
         """One request from the guest, which then only listens. read1 plays the model service."""
         task = runner._scenario_task_id("relay-test", harness, "S1")
         body = json.dumps({"model": "qwen4", "messages": [{"role": "user", "content": "3 + 4"}],
-                           "max_tokens": 64, "stream": True}).encode()
+                           "max_tokens": max_tokens, "stream": True}).encode()
         (self.dir / "incus").write_text('#!/bin/sh\nd=$(dirname "$0")\n[ "$1" = query ] && exec cat "$d/vm.json"\n'
                                         'exec 3>&1\ncat "$d/frame"\nexec cat >/dev/null\n')
         (self.dir / "vm.json").write_text(json.dumps(self.VM))
@@ -900,6 +900,18 @@ class HostRelayTests(unittest.TestCase):
         self.http.side_effect = None
         self.http.return_value.getresponse.return_value = mock.Mock(
             status=200, getheader=mock.Mock(return_value="text/event-stream"), read1=mock.Mock(side_effect=read1))
+
+    def test_the_host_holds_every_client_to_its_own_output_limit(self):
+        """The gateway in the VM has one limit for all clients. A guest that got past it gets no more here either."""
+        from tools import m2_d1_spike as spike
+        for harness, limit in (("vibe", 64_000), ("pi", 262_144)):
+            for asked, error in ((limit, "IncompleteRead"), (limit + 1, f"between 1 and {limit}")):
+                self.http.reset_mock()
+                self.guest_waits_for_a_stream(harness, [http.client.IncompleteRead(b"")], asked)
+                with (self.subTest(harness=harness, asked=asked), mock.patch.object(spike, "_radiance", return_value=None),
+                      mock.patch.object(spike.time, "sleep"), self.assertRaisesRegex(spike.SessionAborted, error)):
+                    spike.run_pi("relay-test", False, "local:ib-test", harness)
+                self.assertEqual(self.http.called, asked == limit)
 
     def test_pi_may_take_an_hour_for_one_reply_and_every_other_client_ten_minutes(self):
         from tools import m2_d1_spike as spike

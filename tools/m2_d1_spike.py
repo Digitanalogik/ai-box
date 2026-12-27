@@ -565,7 +565,8 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
     selected = parse_scenarios(scenarios) if scenarios else None
     scenarios = selected or (("S1", "S2", "S3", "S4") if suite else ("S1",))
     tasks = {_scenario_task_id(run_id, harness, s): s for s in scenarios}
-    limits, response_s = load_config()["limits"] | RELAY_LIMITS, OWN_REPLY.get(harness, REPLY)["response_s"]
+    own = OWN_REPLY.get(harness, REPLY)
+    limits, response_s = load_config()["limits"] | RELAY_LIMITS | dict(max_tokens_cap=own["output"]), own["response_s"]
     key = os.environ.get("AIZEN_API_KEY")
     if not key:
         raise ValueError("missing host key")
