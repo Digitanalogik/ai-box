@@ -703,8 +703,13 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(self.run_series([fine] * 3, *models), 0)  # the same command runs what is missing
         self.assertEqual((series.report(folder)["problems"], len(self.ran)), ([], 6))
         shutil.rmtree(self.root / "out")
-        self.assertEqual(self.run_series([], "--models", "qwen4:low,high,xhigh", "swift-qwen4-df2", refused="qwen4 swift-qwen4-df2"), 2)
-        self.assertEqual(len(self.ran), 6)
+        # Six of its tasks stand in a row here, and the series still goes on. Three different models in a row stop it.
+        self.assertEqual(self.run_series([fine] * 2, "--models", "qwen4:low", "mistral-5-nano", "--rounds", "2", refused="mistral-5-nano"), 2)
+        self.assertEqual(self.ran[6:], ["t-r1-hermes-s1-qwen4-lowa", "t-r2-hermes-s1-qwen4-lowa"])
+        shutil.rmtree(self.root / "out")
+        others = ["inkling:low", "mistral-5-nano:low", "muse15:low"]
+        self.assertEqual(self.run_series([], "--models", *others, "qwen4:low", refused="inkling mistral-5-nano muse15"), 2)
+        self.assertEqual(len(self.ran), 8)
 
     def run_series(self, outcomes, *options, refused=""):
         """outcomes: one change to the recorded cell per expected session. refused: models that do not load. Returns main()'s exit status."""

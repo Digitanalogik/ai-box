@@ -52,7 +52,7 @@ PILOT_LIMITS = {**dict.fromkeys(fixtures.SCENARIO_IDS, dict(budget=200_000, max_
                 "S5": dict(budget=2_000_000, max_calls=100, timeout=1800)}  # p1 and p2, before ADR-0007
 ATTEMPTS = "abc"
 MIN_TASKS = 6  # below this, even a client that wins every task could do so by chance (2 in 64)
-GIVE_UP = 3  # tasks in a row without a valid attempt: then something is wrong with the setup, not with one client
+GIVE_UP = 3  # tasks without a valid attempt, or models that do not load, in a row: then the setup is wrong, not one client
 GUEST = "/root/p21"
 MAX_PACKAGE = 320 * 2**20  # bytes. The packager takes 250 MB of files, and tar adds a little to each
 # Tool names the pinned clients offer. Any other name the model proposes is counted as "other".
@@ -666,14 +666,14 @@ def run_series(args):
         plan_file.write_text(json.dumps(plan, indent=1) + "\n")
     elif json.loads(plan_file.read_text()) != json.loads(json.dumps(plan)):
         raise Stop(f"{args.series} was started with another plan or commit; choose a new series name")
-    vm, owner, loads, failures, unloaded = f"ab-bench-{args.series}", None, None, 0, 0
+    vm, owner, loads, failures, unloaded = f"ab-bench-{args.series}", None, None, set(), 0
     with contextlib.ExitStack() as vms:
         for number, harness, scenario, model, level in cells:
             base = cell_name(args.series, number, harness, scenario, model, level)
             done = [json.loads(p.read_text()) for p in sorted(out.glob(f"{base}?.json"))]
             if any(c["status"] != "invalid" for c in done) or len(done) >= len(ATTEMPTS):
                 continue  # finished, or given up: the report lists it as missing
-            skipped = f"no valid attempt in {len(ATTEMPTS)}"
+            skipped, failed = f"no valid attempt in {len(ATTEMPTS)}", base
             for letter in ATTEMPTS[len(done):]:
                 if owner != (number, harness):
                     vms.close()  # deletes the VM of the previous client
@@ -682,7 +682,7 @@ def run_series(args):
                 try:
                     reset = cold_load(model, key) if args.cache_reset == "task" else keep_load(model, key, loads)
                 except NotLoaded as exc:  # the other models can go on, and there is no attempt that would count
-                    skipped, unloaded = str(exc), unloaded + 1
+                    skipped, failed, unloaded = str(exc), model, unloaded + 1
                     break
                 loads, run_id, started = reset["loads_total"], base + letter, time.time()
                 cell = dict(run_id=run_id, round=number, harness=harness, scenario=scenario, model=model,
@@ -698,13 +698,13 @@ def run_series(args):
                     if "KeyboardInterrupt" in (cell["host"].get("error") or ""):
                         raise Stop("interrupted; the same command resumes")
                 if cell["status"] != "invalid":
-                    failures, skipped = 0, None
+                    failures, skipped = set(), None
                     break
             if skipped:
-                failures += 1
+                failures.add(failed)  # a model counts once, however many of its tasks stand in a row
                 print(f"{base}: {skipped}, skipped", flush=True)
-                if failures >= GIVE_UP:
-                    raise Stop(f"{failures} tasks in a row without a valid attempt")
+                if len(failures) >= GIVE_UP:
+                    raise Stop(f"{len(failures)} in a row without a valid attempt: {', '.join(sorted(failures))}")
     if unloaded:
         raise Stop(f"tasks missing because their model did not load: {unloaded}. The same command runs them")
 

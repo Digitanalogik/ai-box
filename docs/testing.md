@@ -319,7 +319,7 @@ python3 -B tools/bench_series.py report out/bench/lb3 > out/bench/lb3-report.jso
 python3 -B tools/bench_export.py out/csv out/bench/lb3 && python3 -B tools/bench_chance.py out/csv/attempts.csv lb3
 ```
 
-- **A model that does not load** costs its own tasks only. The series goes on, says at the end how many are missing, and the same command runs them. Look at the output after five minutes: by then every model has had its first task.
+- **A model that does not load** costs its own tasks only. The series goes on, says at the end how many are missing, and the same command runs them. Only three different models in a row stop it. Look at the output after five minutes: by then every model has had its first task.
 - **Limits.** `limits_reached` in the report lists every attempt that a limit ended. None of them is solved. In `calls.csv`, a reply that the host cut has the finish `cut` and the tokens that the model service counted for it.
 - **Models and levels.** With several of them, `report` compares them under `comparison.pairwise`, for each client: `levels` has every two combinations, `models` every two models with the same levels. The CSV files get the columns `model` and `level`, and `bench_chance.py` treats each combination as a client of its own.
 
