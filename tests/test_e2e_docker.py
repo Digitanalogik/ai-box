@@ -275,7 +275,6 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             self.assertFalse(second.ok)
             self.assertEqual(second.reason, "task_already_released")
 
-    @unittest.skipUnless(os.environ.get("SANDBOX_RUN_SECCHECK") == "1", "offline runsc VM only")
     def test_a_failed_check_keeps_the_wrong_values_and_the_clients_exit_code(self):
         from benchmark import fixtures
         from benchmark.judges import S1
@@ -290,6 +289,7 @@ class Stage1DockerE2EExitGate(unittest.TestCase):
             self.assertEqual((res.exit_code, res.client_exit_code), (1, 7))
             self.assertEqual(res.verifier_report["wrong"]["whitespace_and_case"], [["", "'The   QUICK  Fox'", "'the quick fox'"]])
 
+    @unittest.skipUnless(os.environ.get("SANDBOX_RUN_SECCHECK") == "1", "offline runsc VM only")
     def test_runsc_read_only_control_and_outage(self):
         import json
         with tempfile.TemporaryDirectory() as state:

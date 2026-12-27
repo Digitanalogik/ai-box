@@ -1105,8 +1105,9 @@ def scan_and_redact_body(
     return cleaned_body, findings, redacted_count
 
 
-def _sanitize_audit_value(node, extra_secrets: tuple[str, ...] = ()):
-    """Unconditionally scrub platform keys and recognized secret patterns from audit records."""
+def scrub_secrets(node, extra_secrets: tuple[str, ...] = ()):
+    """Unconditionally scrub platform keys and recognized secret patterns from every text of a record.
+    Call it before a text is escaped or cut. Afterwards the patterns can miss what is left of a secret."""
     if type(node) is str:
         cleaned = node
         for _, rx in DLP_PATTERNS:
@@ -1116,10 +1117,10 @@ def _sanitize_audit_value(node, extra_secrets: tuple[str, ...] = ()):
                 cleaned = cleaned.replace(secret, "[REDACTED]")
         return cleaned
     if type(node) is list:
-        return [_sanitize_audit_value(item, extra_secrets) for item in node]
+        return [scrub_secrets(item, extra_secrets) for item in node]
     if type(node) is dict:
         return {
-            _sanitize_audit_value(k, extra_secrets): _sanitize_audit_value(v, extra_secrets)
+            scrub_secrets(k, extra_secrets): scrub_secrets(v, extra_secrets)
             for k, v in node.items()
         }
     return node
@@ -1571,7 +1572,7 @@ class GatewayService:
             extras = tuple(self._seen_keys)
         if active_key and active_key not in extras:
             extras = extras + (active_key,)
-        rec = _sanitize_audit_value(dict(event), extras)
+        rec = scrub_secrets(dict(event), extras)
         rec.setdefault("ts", now_iso())
         rec.setdefault("source", "gateway")
         with self._lock:
