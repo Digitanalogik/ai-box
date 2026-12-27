@@ -811,11 +811,11 @@ class HostRelayTests(unittest.TestCase):
         self.assertIn("timeout 780 ", (self.dir / "exec").read_text())
         self.assertIn("--budget-tokens 200000 --timeout-s 600", (self.dir / "exec").read_text())
         with mock.patch("signal.alarm") as alarm, self.assertRaisesRegex(Exception, "dispatched"):  # admitted; the fake service fails
-            spike.run_pi("relay-test", False, "local:ib-test", timeout=14_400)
+            spike.run_pi("relay-test", False, "local:ib-test", timeout=21_600)
         self.http.assert_called()
-        self.assertIn("timeout 14580 ", (self.dir / "exec").read_text())
-        self.assertEqual(alarm.call_args_list[0].args, (14_595,))  # the VM ends first and can still say why
-        self.assertIn("--budget-tokens 2000000 --timeout-s 14400 --memory-mib 512", (self.dir / "exec").read_text())
+        self.assertIn("timeout 21780 ", (self.dir / "exec").read_text())
+        self.assertEqual(alarm.call_args_list[0].args, (21_795,))  # the VM ends first and can still say why
+        self.assertIn("--budget-tokens 2000000 --timeout-s 21600 --memory-mib 512", (self.dir / "exec").read_text())
         with self.assertRaises(spike.SessionAborted) as caught:
             spike.run_pi("relay-test", False, "local:ib-test", memory=2048)
         self.assertIn("--memory-mib 2048 ", (self.dir / "exec").read_text())
@@ -828,10 +828,10 @@ class HostRelayTests(unittest.TestCase):
               mock.patch.object(spike, "_pi_guest") as guest, contextlib.redirect_stdout(io.StringIO())):
             spike.main(base)
             host.assert_called_with("relay-test", False, "local:ib-test", "pi", 2_000_000, 32, 600, None, "qwen4", None, 512)
-            spike.main(base + ["--budget-tokens", "30000000", "--max-calls", "200", "--timeout-s", "14400"])
-            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 30_000_000, 200, 14_400, None, "qwen4", None, 512)
-            spike.main(base + ["--guest", "--budget-tokens", "30000000", "--timeout-s", "14400"])
-            guest.assert_called_with("relay-test", ("S1",), "pi", 30_000_000, 14_400, "qwen4", 512)
+            spike.main(base + ["--budget-tokens", "30000000", "--max-calls", "200", "--timeout-s", "21600"])
+            host.assert_called_with("relay-test", False, "local:ib-test", "pi", 30_000_000, 200, 21_600, None, "qwen4", None, 512)
+            spike.main(base + ["--guest", "--budget-tokens", "30000000", "--timeout-s", "21600"])
+            guest.assert_called_with("relay-test", ("S1",), "pi", 30_000_000, 21_600, "qwen4", 512)
             spike.main(base + ["--guest", "--scenarios", "S5"])
             guest.assert_called_with("relay-test", ("S5",), "pi", 2_000_000, 600, "qwen4", 512)
             spike.main(base + ["--scenarios", "S3", "S5"])
@@ -841,7 +841,7 @@ class HostRelayTests(unittest.TestCase):
             for entry, called in (([], host), (["--guest"], guest)):
                 spike.main(base + ["--memory-mib", "4096", *entry])
                 self.assertEqual(called.call_args.args[-1], 4096)
-        for bad in (["--budget-tokens", "0"], ["--max-calls", "1001"], ["--timeout-s", "14401"], ["--memory-mib", "63"]):
+        for bad in (["--budget-tokens", "0"], ["--max-calls", "1001"], ["--timeout-s", "21601"], ["--memory-mib", "63"]):
             with self.subTest(option=bad), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 spike.main(base + bad)
 

@@ -90,7 +90,7 @@ LONGEST_REPLY_S = 3600
 RELAY_LIMITS = {"max_request_bytes": 4 << 20, "max_response_bytes": 128 << 20}
 COMMON_OUTPUT = 64_000  # tokens for one reply of a client that names no limit of its own (ADR-0012)
 MAX_BUDGET_TOKENS = 30_000_000  # the largest budget that a task can be given
-MAX_TIMEOUT_S = 14_400  # the longest time that a task can be given
+MAX_TIMEOUT_S = 21_600  # the longest time that a task can be given
 DEFAULT_MODES = ("benign", "streaming", "secret_leak", "prompt_injection", "boundary_probe")
 DATA_CLASS_PROFILES = {
     "synthetic": "benchmark-unarmed",

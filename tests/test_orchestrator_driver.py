@@ -1181,12 +1181,12 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
             with self.subTest(limit=bad), self.assertRaisesRegex(ValueError, "memory_mib"):
                 docker_driver.RunConfig(task_id="t", memory_mib=bad)
 
-    def test_a_task_may_take_four_hours_and_a_reply_may_fill_the_window(self):
-        docker_driver.RunConfig(task_id="t", timeout_s=14_400)
-        for bad in (14_401, 0, True, float("inf")):
+    def test_a_task_may_take_six_hours_and_a_reply_may_fill_the_window(self):
+        docker_driver.RunConfig(task_id="t", timeout_s=21_600)
+        for bad in (21_601, 0, True, float("inf")):
             with self.subTest(timeout_s=bad), self.assertRaises(ValueError):
                 docker_driver.RunConfig(task_id="t", timeout_s=bad)
-        # Radiance sends one event for each token, with up to 300 bytes.
+        # At worst, Radiance sends one event for each token, with up to 300 bytes.
         self.assertGreater(docker_driver.RELAY_LIMITS["max_response_bytes"], 262_144 * 300)
 
 

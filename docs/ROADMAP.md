@@ -50,7 +50,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | P2.4 | Later | Scan what the model answers | A secret in a reply is blocked or reported, on all three routes. | M | I6 |
 | C3 | Later | Keep the provider key away from other programs of the operator | The client that holds the key has its own user and no Incus rights. | M | I1 |
 | C6 | Later | Sensor evidence for `AS-011`, `AS-012` and `AS-022` | Each rule fires in a live run on an action that the test caused. | L | I10 |
-| C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it, up to four hours. | S | I9 |
+| C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it, up to six hours. | S | I9 |
 | M4.3 | Parked | Stage 2 on Kubernetes, and the [ideas parked with it](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md#54-p3--parked--frozen-future-vision-0-effort-until-unlock-triggers-met) | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: the three series ran in 33 fresh VMs without a repeated task. | L | Frozen |
 
 **Outside our control.** `qwen38` refuses the prompts that Codex sends (HTTP 400 from its chat template). Try again after a Radiance update.

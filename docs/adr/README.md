@@ -18,6 +18,6 @@ What Tatu decided, and why. Each page has 40 lines at most and is not rewritten:
 | [0012](0012-lb2-hard-tasks-and-cache-per-client.md) | LB2: hard tasks, one model, and the cache emptied once per client | Accepted with `benchmark-v2.0.0`. The sampling is in 0013, the limits of new series in 0015. |
 | [0013](0013-sampling-per-model.md) | Every model runs with its own levels and its own sampling | Accepted when merged |
 | [0014](0014-keep-what-the-agent-wrote.md) | A series keeps the agent's work, every wrong value and the client's exit code | Accepted when merged |
-| [0015](0015-whole-window-for-pi.md) | Pi may use its whole window for one reply, and a task gets four hours | Accepted when merged |
+| [0015](0015-whole-window-for-pi.md) | Pi may use its whole window for one reply, and a task gets six hours | Accepted when merged |
 
 A new decision gets the next number. It names what was decided, why, and what follows from it.

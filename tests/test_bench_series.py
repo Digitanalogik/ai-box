@@ -26,8 +26,8 @@ RESULTS = Path(__file__).resolve().parent.parent / "docs" / "results"
 LB2_SETUP = dict(context=262_144, output=64_000, response_s=600, sampling=dict(
     temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, frequency_penalty=0.0, repeat_penalty=1.0))
 # What Pi gets in a new series, and what S1 to S5 may take in it with any other client (ADR-0015).
-PI_SETUP = dict(context=262_144, timeout_s=14_400, output=262_144, response_s=3600)
-NEW_LIMITS = dict(budget_tokens=30_000_000, max_calls=100, timeout_s=14_400, response_s=600)
+PI_SETUP = dict(context=262_144, timeout_s=21_600, output=262_144, response_s=3600)
+NEW_LIMITS = dict(budget_tokens=30_000_000, max_calls=100, timeout_s=21_600, response_s=600)
 
 
 def own_setup(model):
@@ -80,7 +80,7 @@ class ScheduleTests(unittest.TestCase):
                                               if series.registry.HARNESS_PROTOCOLS[h] == "chat"})
         self.assertLessEqual({"codex", "claude-bare", "claude-normal"}, set(series.spike.RELAY_HARNESSES) - set(series.ROSTER))
         self.assertEqual(series.registry.HARNESS_PROTOCOLS["codex"], "responses")
-        for table, budget, timeout in ((series.OLD_LIMITS, 2_000_000, 3600), (series.LIMITS, 30_000_000, 14_400)):
+        for table, budget, timeout in ((series.OLD_LIMITS, 2_000_000, 3600), (series.LIMITS, 30_000_000, 21_600)):
             for name in fixtures.ALL_SCENARIO_IDS:
                 hard = name in fixtures.HARD_SCENARIO_IDS
                 self.assertEqual(table[name], dict(budget=30_000_000 if hard else budget, max_calls=400 if hard else 100, timeout=timeout))
@@ -364,12 +364,12 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.judged(lambda c: (slow(c), c["host"]["provider"].update(state_after="cold")))[0], "invalid")
         # The end of the task's own time also cuts the reply that is on its way. LB1 and LB2 gave an hour, a new setup says how long.
         for new, session_s, expected in ((False, 3599.0, "response limit"), (False, 3600.5, "time limit"),
-                                         (True, 3600.5, "response limit"), (True, 14_400.5, "time limit")):
+                                         (True, 14_400.5, "response limit"), (True, 21_600.5, "time limit")):
             def late(cell):
                 slow(cell)
                 cell["host"]["session_s"] = session_s
                 if new:
-                    cell["setup"] = dict(series.OLD_SETUP, timeout_s=14_400, response_s=600)
+                    cell["setup"] = dict(series.OLD_SETUP, timeout_s=21_600, response_s=600)
                     cell["host"]["limits"].update(NEW_LIMITS)
             with self.subTest(new=new, session_s=session_s):
                 self.assertEqual(self.judged(late), ("limit", [expected]))
