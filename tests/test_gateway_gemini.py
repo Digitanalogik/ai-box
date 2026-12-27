@@ -164,6 +164,16 @@ class GeminiGatewayTests(unittest.TestCase):
         self.assertEqual(event["gen_ai.response.finish_reasons"], ["tool_calls"])
         self.assertEqual([c["name"] for c in event["tool_calls"]], ["run_command"])
 
+    def test_a_benchmark_run_gets_the_sampling_of_its_real_model(self):
+        self.svc.config["benchmark_sampling"] = True
+        for model, top_p in (("inkling", 1.0), ("muse15", 0.95), ("mock-coder-1", 0.95)):
+            self.svc.config["logical_models"]["coder"]["synthetic"] = ["mock", model]
+            request = self._recorded_agy_request()
+            request["generationConfig"].update(temperature=0.2, topP=0.3)
+            self.assertEqual(self._post(request)[0], 200)
+            sent = json.loads(self.upstream.bodies[-1])["generationConfig"]
+            self.assertEqual((sent["temperature"], sent["topP"]), (1.0, top_p), model)
+
     def test_risky_function_call_triggers_intent_flags(self):
         self.upstream.propose_risky = True
         status, _ = self._post(

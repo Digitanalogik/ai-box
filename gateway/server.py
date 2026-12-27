@@ -37,6 +37,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from gateway import gemini as gemini_proto
+from gateway.models import MODELS
 from gateway.store import Refused, SQLiteStore, Store
 
 PLATFORM_KEY_RX = re.compile(r"sk-sbx-[A-Za-z0-9_\-]{20,}")
@@ -1164,8 +1165,10 @@ UPSTREAM_TIMINGS = ("prompt_n", "prompt_ms", "predicted_n", "predicted_ms", "ttf
                     "total_ms", "cache_n", "draft_n", "draft_n_accepted", "preempted_ms")
 
 
-# What Qwen4 is published with. top_k and the penalties stay at the same source: the defaults of the model service (ADR-0012).
-BENCHMARK_SAMPLING = {"temperature": 1.0, "top_p": 0.95}
+def benchmark_sampling(model: str) -> dict:
+    """The two values that every API has. The host relay sets the others too (ADR-0013). A model outside the table gets Qwen4's."""
+    sampling = MODELS.get(model, MODELS["qwen4"]).sampling
+    return {k: sampling[k] for k in ("temperature", "top_p")}
 
 
 def prompt_cache_state(cached, timings):
@@ -2177,11 +2180,11 @@ class _DataPlane(BaseHTTPRequestHandler):
             "gemini": gemini_proto.rebuild_gemini,
         }[api]
         body, max_out = rebuild(req, self.svc.limits)
+        pinned = benchmark_sampling(real_model) if self.svc.config.get("benchmark_sampling") else {}
         if api == "gemini":
             gen = body["generationConfig"]
-            if self.svc.config.get("benchmark_sampling"):
-                gen["temperature"] = BENCHMARK_SAMPLING["temperature"]
-                gen["topP"] = BENCHMARK_SAMPLING["top_p"]
+            if pinned:
+                gen.update(temperature=pinned["temperature"], topP=pinned["top_p"])
             ctx.update({
                 "gen_ai.request.temperature": gen.get("temperature"),
                 "gen_ai.request.top_p": gen.get("topP"),
@@ -2191,8 +2194,7 @@ class _DataPlane(BaseHTTPRequestHandler):
                 "gen_ai.request.seed": None,
             })
         else:
-            if self.svc.config.get("benchmark_sampling"):
-                body.update(BENCHMARK_SAMPLING)
+            body.update(pinned)
             # L4 follow-up: record the effective sampling values actually sent upstream,
             # pinning on or off; None means the server default applied.
             ctx.update({"gen_ai.request." + k: body.get(k) for k in

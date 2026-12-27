@@ -51,8 +51,6 @@ class GeminiBridgeTests(unittest.TestCase):
         chat = json.loads(encoded)
         self.assertEqual(chat["model"], "qwen4")
         self.assertEqual(chat["max_tokens"], 64000)
-        self.assertEqual(chat["temperature"], 1.0)
-        self.assertEqual(chat["top_p"], 0.95)
         self.assertEqual(chat["reasoning_effort"], "low")
         self.assertEqual(chat["stream_options"], {"include_usage": True})
         self.assertEqual(chat["tool_choice"], "auto")
@@ -158,7 +156,7 @@ class GeminiBridgeTests(unittest.TestCase):
 
                 def do_POST(self):
                     raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                    chat_body, _, _ = gemini_request_to_chat(raw, limits, model="mock-coder-1")
+                    chat_body, _, _ = gemini_request_to_chat(raw, limits)
                     conn = http.client.HTTPConnection(mh, mp, timeout=5.0)
                     try:
                         conn.request("POST", "/v1/chat/completions", body=chat_body,

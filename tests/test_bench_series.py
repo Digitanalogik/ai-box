@@ -18,6 +18,13 @@ from tools import bench_chance, bench_export
 from tools import bench_series as series
 
 RESULTS = Path(__file__).resolve().parent.parent / "docs" / "results"
+# As every plan and attempt of LB2 recorded it. The gateway and the host set the first two values, the model service the others.
+LB2_SETUP = dict(series.SETUP, sampling=dict(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0,
+                                             frequency_penalty=0.0, repeat_penalty=1.0))
+
+
+def own_setup(model):
+    return dict(series.SETUP, sampling=series.MODELS[model].sampling)
 
 
 def recorded_cell():
@@ -42,7 +49,7 @@ class ScheduleTests(unittest.TestCase):
             self.assertEqual((set(positions.values()), set(pairs.values())), ({times}, {times}))
             self.assertEqual((len(positions), len(pairs)), (n * n, n * (n - 1)))
 
-    def test_full_matrix_alternates_models_and_moves_the_start_each_round(self):
+    def test_the_default_is_lb1s_matrix_which_alternates_models_and_moves_the_start_each_round(self):
         pairs = series.conditions(series.DEFAULT_MODELS)
         self.assertEqual(pairs, [["qwen4", "low"], ["qwen38", "low"], ["qwen4", "high"], ["qwen38", "medium"],
                                  ["qwen4", "xhigh"], ["qwen38", "xhigh"]])
@@ -63,12 +70,17 @@ class ScheduleTests(unittest.TestCase):
 
     def test_models_and_levels_are_lists(self):
         self.assertEqual(series.conditions(["qwen38:medium"]), [["qwen38", "medium"]])
+        self.assertEqual(series.conditions(["swift-qwen4-df2", "qwen4:high", "mistral-5-nano"]),  # a name alone: all its levels
+                         [["swift-qwen4-df2", "xhigh"], ["qwen4", "high"], ["mistral-5-nano", "low"], ["mistral-5-nano", "high"],
+                          ["mistral-5-nano", "max"]])
+        everything = series.schedule(["pi"], fixtures.ALL_SCENARIO_IDS, 3, series.conditions(series.MODELS))
+        self.assertTrue(all(len(series.cell_name("lb3", *row)) < 40 for row in everything))
         self.assertEqual(series.conditions(["qwen4:high", "qwen38:low,medium,xhigh"]),
                          [["qwen4", "high"], ["qwen38", "low"], ["qwen38", "medium"], ["qwen38", "xhigh"]])
         self.assertEqual(series.conditions(["qwen4:low,high", "qwen38:low,xhigh"]),
                          [["qwen4", "low"], ["qwen38", "low"], ["qwen4", "high"], ["qwen38", "xhigh"]])
-        for bad in (["qwen5:low"], ["qwen4"], ["qwen4:"], ["qwen4:medium"], ["qwen38:none"], ["qwen4:low,low"],
-                    ["qwen4:low", "qwen4:high"]):
+        for bad in (["qwen5:low"], ["qwen5"], ["qwen4:"], ["qwen4:medium"], ["qwen38:none"], ["qwen4:low,low"],
+                    ["qwen4:low", "qwen4:high"], ["qwen4", "qwen4:high"], ["swift-qwen4-df2:high"]):
             with self.subTest(models=bad), self.assertRaises(series.Stop):
                 series.conditions(bad)
 
@@ -97,8 +109,8 @@ class ResetTests(unittest.TestCase):
         self.assertIn("not loaded exactly once", self.load("qwen4", [model, other, model], [4.0, 4.0])[0])
 
     def test_another_model_in_memory_is_never_evicted(self):
-        result, asked = self.load("qwen4", [{"swift-qwen4-df2": "resident"}], [])
-        self.assertIn("GPU is in use: swift-qwen4-df2", result)
+        result, asked = self.load("qwen4", [{"qwen4-df2": "resident"}], [])
+        self.assertIn("GPU is in use: qwen4-df2", result)
         self.assertEqual(asked, [])
 
     def test_two_models_in_memory_or_a_refused_load_stop_the_series(self):
@@ -113,12 +125,43 @@ class ResetTests(unittest.TestCase):
 
 
 class RehearsalTests(unittest.TestCase):
+    def service(self):
+        return runpy.run_path(str(series.ROOT / "reviews/live-benchmark/rehearse.py"))["Service"]
+
+    def test_the_probe_tries_each_chosen_level_and_finds_a_service_that_allows_less(self):
+        """muse15 was configured to cut every reply at 16,384 tokens. Radiance does so without a word."""
+        def probe(*models, unreadable=(), **allows):
+            service, out = self.service(), io.StringIO()
+            for name, value in allows.items():
+                setattr(service, name, value)
+            pages = series.spike._radiance
+            with (mock.patch("http.client.HTTPConnection", service), mock.patch.dict("os.environ", AIZEN_API_KEY="sk-test-not-real"),
+                  mock.patch.object(series.spike, "_radiance", lambda path, key: None if path.startswith(unreadable) else pages(path, key)),
+                  contextlib.redirect_stdout(out)):
+                code = series.main(["probe", "--models", *models])
+            return code, json.loads(out.getvalue())
+        code, seen = probe("inkling", "muse15:low")
+        self.assertEqual((code, {name: list(part["levels"]) for name, part in seen.items()}),
+                         (0, dict(inkling=["None", "none", *series.MODELS["inkling"].levels], muse15=["None", "none", "low"])))
+        self.assertEqual(seen["muse15"]["sampling"], series.MODELS["muse15"].sampling)
+        for allows, expected in ((dict(cap=16_384), 1), (dict(cap=64_000), 0), (dict(window=131_072), 1),
+                                 (dict(unreadable=("/server_info",)), 1), (dict(unreadable=("/v1/models/",)), 1)):
+            with self.subTest(allows=allows):
+                code, seen = probe("muse15:low", **allows)
+                self.assertEqual((code, seen["muse15"]["full_window_and_output"]), (expected, not expected))
+
+    def test_the_scripted_service_refuses_the_sampling_of_another_model(self):
+        service = self.service()()
+        for sampling, refused in ((series.MODELS["qwen4"].sampling, True), ({}, True), (series.MODELS["inkling"].sampling, False)):
+            body = json.dumps(dict(sampling, model="inkling", messages=[]))
+            with self.assertRaisesRegex(RuntimeError, "another sampling") if refused else contextlib.nullcontext():
+                service.request("POST", "/v1/chat/completions", body)
+
     def test_codex_s1_replays_each_shell_result_before_the_final_message(self):
         from gateway.server import StreamSniffer
-        rehearsal = runpy.run_path(str(series.ROOT / "reviews/live-benchmark/rehearse.py"))
-        service = rehearsal["Service"]()
-        service.request("POST", "/v1/chat/completions", json.dumps(dict(model="qwen4", messages=[])))
-        body = dict(model="qwen4", stream=True, store=False, reasoning=dict(effort="low"), max_output_tokens=64000,
+        service, sampling = self.service()(), series.MODELS["qwen4"].sampling
+        service.request("POST", "/v1/chat/completions", json.dumps(dict(sampling, model="qwen4", messages=[])))
+        body = dict(sampling, model="qwen4", stream=True, store=False, reasoning=dict(effort="low"), max_output_tokens=64000,
                     tools=[dict(type="function", name="exec_command")], input=[])
         for step, marker in enumerate(["Definition of done", "SOURCE-FIXED", "TESTS-EXIT-0", None]):
             service.request("POST", "/v1/responses", json.dumps(body))
@@ -570,15 +613,15 @@ class SeriesTests(unittest.TestCase):
         def sh(*cmd, **kw):
             return self.incus(*cmd, **kw) if cmd[0] == "incus" else {"status": b"", "rev-parse": b"c\n", "tag": self.tags}[cmd[1]]
 
-        def session(_vm, run_id, _harness, _scenario, _model, level, memory_limit):
+        def session(_vm, run_id, _harness, _scenario, model, level, memory_limit):
             self.ran.append(run_id)
             self.assertEqual(self.incus.names, {"x", "ab-bench-t"})
             cell = recorded_cell()
             cell["host"]["limits"].update(memory_limit_mib=memory_limit, response_s=600)
             cell["memory"][0]["memory.max"] = memory_limit * 2**20
-            cell["host"]["provider"]["defaults"] = dict(series.SAMPLING)
+            cell["host"]["model"] = cell["card"]["records"][0]["model"] = model
             for row in cell["host"]["requests"]:
-                row["req"].update(reasoning_effort=level, temperature=1.0, top_p=0.95, max_tokens=64_000)
+                row["req"].update(series.MODELS[model].sampling, reasoning_effort=level, max_tokens=64_000)
             outcomes.pop(0)(cell)
             return {k: cell[k] for k in ("host", "card", "memory", "facts")}
         with (mock.patch.multiple(series, ROOT=self.root, _sh=sh, run_cell=session,
@@ -600,6 +643,24 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual((out["problems"], len(out["invalid"])), ([], 1))
         self.assertEqual(out["plan"]["memory_limit_mib"], 512)
         self.assertEqual(self.run_series([], "--memory-mib", "1024"), 2)  # one series, one limit
+
+    def test_every_model_of_a_series_runs_with_its_own_sampling_and_the_report_checks_it(self):
+        self.assertEqual(self.run_series([lambda _c: None] * 2, "--models", "qwen4:low", "mistral-5-nano:low"), 0)
+        folder = self.root / "out" / "bench" / "t"
+        out = series.report(folder)
+        self.assertEqual((out["problems"], list(out["by_model"])), ([], ["qwen4-low", "mistral-5-nano-low"]))
+        own = {name: series.MODELS[name].sampling for name in ("qwen4", "mistral-5-nano")}
+        self.assertEqual(out["plan"]["setup"], dict(series.SETUP, sampling=own))
+        file = folder / "t-r1-hermes-s1-mistral-5-nano-lowa.json"
+        cell = json.loads(file.read_text())
+        self.assertEqual(cell["setup"], own_setup("mistral-5-nano"))
+        # An attempt with the sampling of the other model is valid evidence of something else, so it is listed and left out.
+        cell["setup"] = own_setup("qwen4")
+        for row in cell["host"]["requests"]:
+            row["req"].update(own["qwen4"])
+        file.write_text(json.dumps(cell))
+        self.assertEqual(series.report(folder)["problems"], [
+            f"{file.stem}: another setup", "missing: round 1 hermes S1 mistral-5-nano-low"])
 
     def test_lost_results_are_saved_as_an_attempt_and_repeated(self):
         self.assertEqual(self.run_series([lambda c: c.update(card=None, facts=None), lambda _c: None]), 0)
@@ -674,20 +735,44 @@ class MeterTests(unittest.TestCase):
             with self.subTest(harness=harness, limit=limit, after=after):
                 self.assertEqual(series._output_limit_ok(row, following, harness), expected)
 
-    def test_the_sampling_of_the_series_is_proven_and_old_attempts_keep_theirs(self):
-        def cell(request=None, **defaults):
-            out = dict(recorded_cell(), setup=series.SETUP)
-            out["host"]["provider"]["defaults"] = dict(series.SAMPLING, **defaults)
-            out["host"]["limits"]["response_s"] = 600
-            for row in out["host"]["requests"]:
-                row["req"].update(dict(temperature=1.0, top_p=0.95, max_tokens=64_000), **(request or {}))
-            return out
-        self.assertEqual(series.judge(cell()), ("passed", []))
-        for bad in (cell(dict(temperature=0)), cell(dict(max_tokens=32_000)), cell(dict(top_k=5)), cell(dict(presence_penalty=1.5)), cell(dict(seed=1)),
-                    cell(top_k=40), cell(repeat_penalty=1.1)):
-            self.assertEqual(series.judge(bad), ("invalid", ["request settings differ from the common ones"]))
-        for mixed in (dict(cell(), setup=None), dict(recorded_cell(), setup=series.SETUP)):
+    def sampled(self, setup, request, **defaults):
+        """The recorded attempt, as if it had run with this setup, these values in every request and these defaults."""
+        out = dict(recorded_cell(), setup=setup)
+        out["host"]["provider"]["defaults"] = defaults
+        out["host"]["limits"]["response_s"] = 600
+        for row in out["host"]["requests"]:
+            row["req"].update(dict(max_tokens=64_000), **request)
+        return out
+
+    def test_every_request_has_to_carry_the_sampling_of_its_model(self):
+        wrong = ("invalid", ["request settings differ from the common ones"])
+        for model in ("qwen4", "mistral-5-nano"):
+            setup, own = own_setup(model), series.MODELS[model].sampling
+            self.assertEqual(series.judge(self.sampled(setup, own, top_k=40)), ("passed", []))  # the defaults do not matter
+            for name, value in dict(own, max_tokens=64_000, seed=None).items():
+                for other in (None if value is not None else 1, (value or 0) + 0.5):
+                    with self.subTest(model=model, name=name, value=other):
+                        self.assertEqual(series.judge(self.sampled(setup, dict(own, **{name: other}))), wrong)
+            missing = self.sampled(setup, own)
+            del missing["host"]["requests"][-1]["req"]["min_p"]
+            self.assertEqual(series.judge(missing)[0], "invalid")
+        self.assertEqual(series.judge(self.sampled(own_setup("mistral-5-nano"), series.MODELS["inkling"].sampling)), wrong)
+
+    def test_attempts_of_lb2_and_lb1_are_judged_by_the_sampling_of_their_time(self):
+        sent, served = dict(temperature=1.0, top_p=0.95), {k: v for k, v in LB2_SETUP["sampling"].items() if k not in ("temperature", "top_p")}
+        self.assertEqual(series.judge(self.sampled(LB2_SETUP, sent, **served)), ("passed", []))
+        for request, defaults in ((dict(sent, temperature=0), served), (dict(sent, max_tokens=32_000), served), (dict(sent, top_k=5), served),
+                                  (dict(sent, presence_penalty=1.5), served), (dict(sent, seed=1), served),
+                                  (sent, dict(served, top_k=40)), (sent, dict(served, repeat_penalty=1.1)), (sent, {})):
+            with self.subTest(request=request, defaults=defaults):
+                self.assertEqual(series.judge(self.sampled(LB2_SETUP, request, **defaults)),
+                                 ("invalid", ["request settings differ from the common ones"]))
+        self.assertEqual(series.judge(recorded_cell()), ("passed", []))  # LB1: temperature 0 and top_p 1, no setup
+        for mixed in (dict(self.sampled(LB2_SETUP, sent, **served), setup=None), dict(recorded_cell(), setup=LB2_SETUP),
+                      dict(self.sampled(LB2_SETUP, sent, **served), setup=own_setup("qwen4"))):
             self.assertEqual(series.judge(mixed)[0], "invalid")
+        plan = dict(setup=LB2_SETUP)
+        self.assertEqual((series.planned_setup(plan, "qwen4"), series.planned_setup({}, "qwen4")), (LB2_SETUP, series.OLD_SETUP))
 
     def test_cline_alone_has_its_own_output_limit(self):
         for harness, limit, expected in (("cline", 32_000, True), ("cline", 64_000, False), ("pi", 32_000, False), ("pi", 64_000, True)):
@@ -914,7 +999,9 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((low, high), (-1, 0.5))
 
     def test_attempts_with_another_setup_or_cache_rule_are_listed_and_not_averaged(self):
-        for more, problem in ((dict(setup=series.SETUP), "another setup"), (dict(cache_reset="task"), "another cache reset"), ({}, None)):
+        planned = dict(series.SETUP, sampling=dict(qwen4=series.MODELS["qwen4"].sampling))
+        for more, problem in ((dict(setup=planned), "another setup"), (dict(setup=LB2_SETUP), "another setup"),
+                              (dict(cache_reset="task"), "another cache reset"), ({}, None)):
             cell = recorded_cell()
             if problem == "another cache reset":
                 cell["reset"]["fresh"] = False
@@ -929,7 +1016,7 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(bool(out["by_model"]["qwen4-low"]["totals"]), problem is None)
 
     def test_a_client_killed_before_its_first_call_hit_the_memory_limit(self):
-        cell = dict(recorded_cell(), setup=series.SETUP)
+        cell = dict(recorded_cell(), setup=own_setup("qwen4"))
         cell["host"].update(requests=[], matched=False, provider=None, error="RuntimeError: guest closed or invalid frame")
         cell["host"]["limits"]["response_s"] = series.SETUP["response_s"]
         cell["memory"][0]["oom_kill"] = 1

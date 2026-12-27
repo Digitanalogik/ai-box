@@ -47,10 +47,34 @@ class P1LiveRunnerTests(unittest.TestCase):
             body = json.loads(_qwen_body(json.dumps({**fixture, **opts}).encode(), limits)[0])
             self.assertEqual((body["temperature"], body["top_p"]), (1.0, 0.95))
         for override in ({"temperature": -1}, {"top_p": 0}, {"model": "other"}, {"max_tokens": 0}, {"headers": {}},
+                         {"top_k": 5}, {"min_p": 0.5}, {"repetition_penalty": 2.0}, {"repeat_penalty": 2.0},
                          {"messages": [{"role": "user", "content": "AKIA" + "IOSFODNN7EXAMPLE"}]}):
             with self.assertRaises((ValueError, gw_server.Refused)):
                 _qwen_body(json.dumps({**fixture, **override}).encode(), limits)
 
+    def test_every_model_gets_its_own_sampling_and_level_on_every_route(self):
+        """ADR-0013: the relay sets every value, also where the client sent its own, and records what it sent."""
+        from gateway.models import MODELS, NEUTRAL
+        from tools.m2_d1_spike import WIRES
+        limits, own = gw_server.load_config()["limits"], dict(temperature=0.2, top_p=0.3)
+        text, turn = "3 + 4", dict(role="user", content="3 + 4")
+        clients = {
+            "chat": dict(messages=[turn], max_tokens=64, reasoning_effort="low", frequency_penalty=0.5, presence_penalty=0.5, **own),
+            "responses": dict(input=[dict(type="message", role="user", content=[dict(type="input_text", text=text)])], **own),
+            "messages": dict(messages=[turn], max_tokens=64, top_k=7, **own),
+            "gemini": dict(contents=[dict(role="user", parts=[dict(text=text)])], generationConfig=dict(temperature=0.2, topP=0.3))}
+        self.assertEqual(clients.keys(), WIRES.keys())
+        for name, model in MODELS.items():
+            self.assertEqual(model.sampling.keys(), NEUTRAL.keys(), name)  # a value left out would be the service's choice
+            self.assertFalse({"none", "off"} & set(model.levels), name)
+            for (protocol, request), level in ((item, level) for item in clients.items() for level in model.levels):
+                with self.subTest(model=name, protocol=protocol, level=level):
+                    asked = request if protocol == "gemini" else dict(request, model=name)  # Gemini names it in the path
+                    body = WIRES[protocol].body(json.dumps(asked).encode(), limits, name, level)[0]
+                    expected = dict(model.sampling, seed=None)
+                    self.assertEqual({k: json.loads(body).get(k) for k in expected}, expected)
+                    meta = WIRES[protocol].meta(body)
+                    self.assertEqual({k: meta[k] for k in (*expected, "reasoning_effort")}, dict(expected, reasoning_effort=level))
 
     def test_host_responses_body_pins_route_and_checks_the_request_again(self):
         """M3.6: the Codex relay rebuilds /v1/responses with the same limits as the Chat route."""
@@ -208,8 +232,8 @@ class P1LiveRunnerTests(unittest.TestCase):
         self.assertIsInstance(host["nic_devices"], list)
         body = json.dumps({"messages": [{}, {}], "max_tokens": 9, "stream": True, "temperature": 0}).encode()
         self.assertEqual(spike._request_meta(body), dict(bytes=len(body), messages=2, tools=0, max_tokens=9,
-                         stream=True, temperature=0, top_p=None, seed=None, reasoning_effort=None,
-                         frequency_penalty=None, presence_penalty=None, top_k=None))
+                         stream=True, temperature=0, top_p=None, seed=None, reasoning_effort=None, min_p=None,
+                         frequency_penalty=None, presence_penalty=None, repetition_penalty=None, top_k=None))
         engine = ('vllm:prompt_tokens_total{{model_name="qwen4",engine="0"}} {}\n'
                   'vllm:prompt_tokens_total{{model_name="x",engine="0"}} 9\nvllm:num_requests_running'
                   '{{model_name="qwen4",engine="0"}} 1\nvllm:request_success_total{{model_name="qwen4",'
@@ -220,13 +244,13 @@ class P1LiveRunnerTests(unittest.TestCase):
                       b'radiance_fleet_loads_total{model="qwen4"} 1\nradiance_fleet_vram_bytes{model="qwen4"} 7\n',
                       b'{"models":{"qwen4":"resident"}}', b'{"root":"/srv/m/q.rad","max_model_len":8}',
                       b'{"model_path":"/srv/m/q.rad","total_slots":1,"default_generation_settings":'
-                      b'{"n_ctx":8,"params":{"temperature":1.0}}}'])
+                      b'{"n_ctx":8,"params":{"temperature":1.0}}}', b'{"server":{"max_tokens_cap":16384}}'])
         with mock.patch.object(spike, "_radiance", side_effect=lambda *_a, **_k: next(pages)):
             before = spike._fleet("k")
             self.assertEqual(before, {"loads_total": 0.0, "prompt_tokens_total": 100.0, "requests_stop_total": 1.0,
                                       "state": "cold"})
             seen = spike._provider("k", before)
-        self.assertEqual((seen["model_file"], seen["n_ctx"], seen["after"]["vram_bytes"]), ("q.rad", 8, 7.0))
+        self.assertEqual((seen["model_file"], seen["n_ctx"], seen["max_tokens_cap"], seen["after"]["vram_bytes"]), ("q.rad", 8, 16384, 7.0))
         self.assertEqual(seen["delta"], {"loads_total": 1.0, "prompt_tokens_total": 37.0, "requests_stop_total": 1.0})
         self.assertEqual((seen["state_before"], seen["state_after"], seen["defaults"]["temperature"]),
                          ("cold", "resident", 1.0))
@@ -252,11 +276,13 @@ class P1LiveRunnerTests(unittest.TestCase):
             cfg["upstreams"]["mock"]["base_url"] = f"http://{mh}:{mp}/v1"
             sent = {"temperature": 0.7, "top_p": 0.9, "frequency_penalty": 0.5,
                     "presence_penalty": -0.25, "seed": 42}
-            for pinning, expect in ((False, {"temperature": 0.7, "top_p": 0.9}),
-                                    (True, {"temperature": 1.0, "top_p": 0.95})):
-                st = SQLiteStore(os.path.join(tmp, f"gw{pinning}.db"))
+            for pinning, model, expect in ((False, "inkling", {"temperature": 0.7, "top_p": 0.9}),
+                                           (True, "inkling", {"temperature": 1.0, "top_p": 1.0}),
+                                           (True, "mock-coder-1", {"temperature": 1.0, "top_p": 0.95})):  # not in the table
+                st = SQLiteStore(os.path.join(tmp, f"gw{pinning}{model}.db"))
                 self.addCleanup(st.close)
                 cfg["benchmark_sampling"] = pinning
+                cfg["logical_models"]["coder"]["synthetic"] = ["mock", model]
                 gw = gw_server.GatewayService(config=cfg, store=st, barrier_enabled=False)
                 gh, gp = gw.start(host="127.0.0.1", port=0, poll_interval=0.005)
                 self.addCleanup(gw.stop)

@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 
 from gateway.gemini import rebuild_gemini
-from gateway.server import BENCHMARK_SAMPLING, scan_and_redact_body, strict_json_loads
+from gateway.models import MODELS
+from gateway.server import scan_and_redact_body, strict_json_loads
 from gateway.store import Refused
 
 _GEMINI_TYPES = {
@@ -152,7 +153,7 @@ def gemini_request_to_chat(
         "max_tokens": cap,
         "stream": True,
         "stream_options": {"include_usage": True},
-        **BENCHMARK_SAMPLING,
+        **MODELS[model].sampling,
     }
     if rebuilt.get("tools"):
         chat["tools"] = _translate_tools(rebuilt["tools"])
