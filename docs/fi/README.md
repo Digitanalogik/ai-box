@@ -12,6 +12,7 @@ Tämä kansio kokoaa yhteen ajantasaiset suomenkieliset yleisesittelyt, live-ajo
 | **[QUICKSTART-LIVE.md](QUICKSTART-LIVE.md)** | Operaattori | Docker ja Incus KVM, Pi ja VM:n Qwen3 (§5) tai isännän Qwen4 (§6) |
 | **[KAAVIOT.md](KAAVIOT.md)** | Arkkitehdit & katselmoijat | Viisi Mermaid-kaaviota kokeista, vastuurajoista, todistesulusta, viennistä ja tilakoneista |
 | **[TIETOTURVA-YHTEENVETO.md](TIETOTURVA-YHTEENVETO.md)** | Tietoturva & johto | Koonti 7 auditointiraportista, `I10`-todistetaulukko, P1:n tulokset, P2.1:n käyttörajat ja 8 Stage 2 -porttia |
+| **[AUDITOINTI-2026-12-27.md](AUDITOINTI-2026-12-27.md)** | Omistaja, tietoturva & kehittäjät | Perusteellinen tilannekatsaus ja auditointikatselmus (`v1.4.0` / `feat/lb3-plan`): `I1`–`I10`, 4 vahvistettua yhdyskäytävän DLP-ohitusta (`M3.8`) ja LB3-valmius |
 | **[HARNESS-BENCHMARK.md](HARNESS-BENCHMARK.md)** | Asiantuntijat & tutkijat | Benchmark-tehtävät `S1`–`S9` (”S1–S10”), mittausarkkitehtuuri ja menetelmälliset suojat *benchmaxingia* vastaan |
 | **[AI-JOHTAMINEN.md](AI-JOHTAMINEN.md)** | AI Lead & tiiminvetäjät | Case study: 1 ihminen + 4 erikoistunutta kielimallia sekä *Reality Reset* -suojakaiteet |
 
