@@ -24,5 +24,5 @@ MODELS = {
     "inkling": Model(("minimal", "low", "medium", "high", "xhigh"), NEUTRAL),  # "max" gives the same prompt as "xhigh"
     "muse15": Model(("low", "medium", "high", "xhigh"), dict(NEUTRAL, top_p=0.95, top_k=64)),
     "mistral-5-nano": Model(("low", "high", "max"), dict(NEUTRAL, min_p=0.005)),
-    "qwen4-df2-1215": Model(("low", "high", "xhigh"), _QWEN),  # a later release. Its file has the same prompt template and sampling.
+    "qwen4-df2-1215": Model(("low", "high", "xhigh"), _QWEN),  # the model of "qwen4" in a newer file, so all of this is the same
 }
