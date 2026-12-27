@@ -1,7 +1,7 @@
 # ADR-0013 — Every model runs with its own levels and its own sampling
 
 - **Date** 2026-12-27
-- **Status** The models, their levels and their sampling are requested by Tatu. Points marked † are Claude's additions. Merging it accepts them. It replaces the model list of [ADR-0007](0007-models-and-reasoning-levels.md) and the sampling in point 2 of [ADR-0012](0012-lb2-hard-tasks-and-cache-per-client.md).
+- **Status** The models, their levels and their sampling are requested by Tatu. Points marked † are Claude's additions. Accepted with the merge on 2026-12-27. It replaces the model list of [ADR-0007](0007-models-and-reasoning-levels.md) and the sampling in point 2 of [ADR-0012](0012-lb2-hard-tasks-and-cache-per-client.md).
 
 ## Why
 

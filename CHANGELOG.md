@@ -2,7 +2,7 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
-## Unreleased · The results of LB2
+## v1.4.0 · 2026-12-27 · Several models, each with its own sampling, and the results of LB2
 
 [Study](docs/results/lb2-study-2026-12-24.md) · [Data](docs/results/lb2/README.md) · [All 396 attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1)
 
@@ -19,6 +19,8 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 - `--models` takes a name alone for all levels of that model.
 - Pi may use its whole window of 262,144 tokens for one reply and take an hour for it. A task may take six hours instead of one, and S1 to S5 have the token budget of the hard tasks (M3.36, [ADR-0015](docs/adr/0015-whole-window-for-pi.md)). All other clients keep 64,000 tokens and ten minutes per reply. Series need a VM template built from the new images.
 - Single runs through the relay may use 2,000,000 tokens by default instead of 200,000.
+
+**Not tried yet:** a real reply of an hour, or a real task of six hours. The next series, LB3, will show whether these limits are right.
 
 ## benchmark-v2.0.0 · 2026-12-23 · LB2, a benchmark that can tell the clients apart
 

@@ -1,7 +1,7 @@
 # ADR-0014 — A series keeps what the agent wrote
 
 - **Date** 2026-12-27
-- **Status** Requested by Tatu (M3.33). Points marked † are Claude's additions. Merging it accepts them.
+- **Status** Requested by Tatu (M3.33). Points marked † are Claude's additions. Accepted with the merge on 2026-12-27.
 
 ## Why
 

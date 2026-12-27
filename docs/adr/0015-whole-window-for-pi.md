@@ -1,7 +1,7 @@
 # ADR-0015 — Pi may use its whole window for one reply, and a task gets six hours
 
 - **Date** 2026-12-27
-- **Status** Requested by Tatu: the whole window and 60 minutes per reply for Pi, and six hours for the whole task. Points marked † are Claude's additions. Merging it accepts them. For new series it replaces the reply limits of Pi in point 4 and the limits in point 6 of [ADR-0012](0012-lb2-hard-tasks-and-cache-per-client.md), and the 64,000 tokens in point 6 of [ADR-0013](0013-sampling-per-model.md).
+- **Status** Requested by Tatu: the whole window and 60 minutes per reply for Pi, and six hours for the whole task. Points marked † are Claude's additions. Accepted with the merge on 2026-12-27. For new series it replaces the reply limits of Pi in point 4 and the limits in point 6 of [ADR-0012](0012-lb2-hard-tasks-and-cache-per-client.md), and the 64,000 tokens in point 6 of [ADR-0013](0013-sampling-per-model.md).
 
 ## Why
 
