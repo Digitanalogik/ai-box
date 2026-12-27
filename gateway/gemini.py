@@ -39,8 +39,9 @@ _DECL_KEYS = frozenset({"name", "description", "parameters", "parametersJsonSche
 _FORBIDDEN_TOOLS = frozenset({"googleSearch", "codeExecution", "urlContext", "googleMaps", "googleSearchRetrieval"})
 
 # Antigravity CLI 1.6.2 hardcodes maxOutputTokens=65536 with no documented CLI
-# or settings key to lower it (Step 1 recording). Pin to max_tokens_cap (64000,
-# ADR-0005) while still rejecting every other out-of-range value fail-closed (I5).
+# or settings key to lower it (Step 1 recording). Lower it to the default, which a
+# benchmark sets to the common limit (64000, ADR-0012), while still rejecting every
+# other out-of-range value fail-closed (I5).
 AGY_FIXED_MAX_OUTPUT_TOKENS = 65536
 MAX_TOOLS = 32
 MAX_DECLS_PER_TOOL = 64
@@ -269,13 +270,12 @@ def _rebuild_thinking_config(tc, cap: int) -> dict:
 
 def _validate_max_output(want, limits: dict) -> int:
     cap = limits["max_tokens_cap"]
+    default = min(int(limits.get("gemini_default_max_tokens", cap)), cap)
     if want is None:
-        return min(int(limits.get("gemini_default_max_tokens", cap)), cap)
-    if type(want) is not int:
-        raise Refused(400, "invalid_max_tokens", f"maxOutputTokens must be an integer between 1 and {cap}")
-    if want == AGY_FIXED_MAX_OUTPUT_TOKENS:
-        return cap
-    if not 1 <= want <= cap:
+        return default
+    if type(want) is int and want == AGY_FIXED_MAX_OUTPUT_TOKENS:
+        return min(want, default)
+    if type(want) is not int or not 1 <= want <= cap:
         raise Refused(400, "invalid_max_tokens", f"maxOutputTokens must be an integer between 1 and {cap}")
     return want
 

@@ -11,6 +11,9 @@ its prompt cache on a swap. It refuses a request without the sampling of its mod
 the harness's own shell tool and read every tool reply, so an error shown to the model ends the session. Usage and
 timings are invented. Never compare them.
 REHEARSE_SLOW_S=N stretches the last reply of every task over N seconds, to find clients that give up on slow models.
+REHEARSE_EACH_S=N does the same with every reply before it.
+REHEARSE_TOKENS=N makes the last reply N tokens long for Chat clients, with one event for each token, as Radiance sends them. It is cut
+where the limit of the request ends it, so a very large N shows a reply that fills the window.
 REHEARSE_LEAVE_OUT=chronicle_engine/fees.py leaves out one repair. S6a then passes its visible tests and fails the hidden ones,
 which shows what the series keeps of a wrong solution.
 """
@@ -88,8 +91,8 @@ def call(tools, command):
     return dict(name=tool["name"], arguments=dict(args, commands=[command]) if "commands" in props else dict(args, command=command))
 
 
-SLOW_S = float(os.environ.get("REHEARSE_SLOW_S", 0))
-TOTALS, REASONS = ("prompt_tokens", "generation_tokens", "prefix_cache_hits"), ("tool_calls", "stop")
+SLOW_S, EACH_S, TOKENS = (int(os.environ.get("REHEARSE_" + name, 0)) for name in ("SLOW_S", "EACH_S", "TOKENS"))
+TOTALS, REASONS = ("prompt_tokens", "generation_tokens", "prefix_cache_hits"), ("tool_calls", "stop", "length")
 
 
 class Service:
@@ -98,7 +101,7 @@ class Service:
     window, cap = bench_series.SETUP["context"], None  # what the service allows for each model. None: no cap on the output
 
     def __init__(self, *_args, **_kwargs):
-        self.status, self.slow, self.mime = 200, False, "application/json"
+        self.status, self.seconds, self.mime = 200, 0, "application/json"
 
     def request(self, method, path, body=None, headers=None):
         cls = type(self)
@@ -126,7 +129,9 @@ class Service:
             data = self.messages(json.loads(body))
         else:
             data = "{}"
-        self.data = io.BytesIO(data if isinstance(data, bytes) else data.encode())
+        data = data if isinstance(data, bytes) else data.encode()
+        self.data, self.due = io.BytesIO(data), time.monotonic()
+        self.pause = self.seconds / (data.count(b"\n\n") or 1)  # seconds before each event
 
     def responses(self, body):
         """Codex replays the full history with each result keyed to the preceding shell call."""
@@ -198,6 +203,8 @@ class Service:
                      prompt_tokens_details=dict(cached_tokens=cached), completion_tokens_details=dict(reasoning_tokens=0))
         if body.get("stream"):
             self.mime = "text/event-stream"
+            if TOKENS and output > 30:
+                return self.long_reply(model, output, "length" if output == body["max_tokens"] else "stop", usage)
             data = b"".join(chunk for chunk, _ in _openai_sse(reply, model, prompt, output))
             old = json.dumps(dict(prompt_tokens=prompt, completion_tokens=output, total_tokens=prompt + output))
             data = data.replace(old.encode(), json.dumps(usage).encode())
@@ -205,19 +212,33 @@ class Service:
             data = json.dumps(dict(_openai_json(reply, model, prompt, output), usage=usage)).encode()
         return data.replace(b"call_0", b"call_0-%d" % len(replies))
 
+    def long_reply(self, model, tokens, finish, usage):
+        """All thinking but for the last token, in events of the size that Radiance's have."""
+        def event(**fields):
+            head = dict(id="chatcmpl-" + "0" * 32, object="chat.completion.chunk", created=1766860000, model=model, system_fingerprint="scripted")
+            return b"data: " + json.dumps(dict(head, **fields), separators=(",", ":")).encode() + b"\n\n"
+
+        def delta(finish=None, **content):
+            return event(choices=[dict(index=0, delta=content, finish_reason=finish)])
+        return (delta(role="assistant", content="") + delta(reasoning_content=" again") * (tokens - 1) + delta(content="Done.")
+                + delta(finish) + event(choices=[], usage=usage) + b"data: [DONE]\n\n")
+
     def account(self, body, items, chosen, text, step):
         cls, own = type(self), bench_series.MODELS[body["model"]].sampling
         if {k: body.get(k) for k in own} != own:
             raise RuntimeError("another sampling than the model's own")
         history = json.dumps(items[:2])[:4000]
+        last = bool(body.get("tools")) and step == len(PLAN)
         prompt, output = len(json.dumps(body)) // 4, 30
+        if last and not chosen and TOKENS and "max_tokens" in body:
+            output = min(TOKENS, body["max_tokens"])
         cached = min(cls.cached.get(history, 0), prompt) // 2048 * 2048 if "messages" in body else 0
         cls.cached[history] = prompt
         for name, value in (("prompt_tokens", prompt), ("generation_tokens", output), ("prefix_cache_hits", cached),
-                            ("tool_calls" if chosen else "stop", 1)):
+                            ("tool_calls" if chosen else "length" if output == body.get("max_tokens") else "stop", 1)):
             cls.counters[name] += value
-        self.slow = SLOW_S > 0 and bool(body.get("tools")) and step == len(PLAN)
-        reply = dict(text="Checking. " * 60 if self.slow else text, chunk_size=10 if self.slow else 4096, tools=chosen)
+        self.seconds = SLOW_S if last else EACH_S if body.get("tools") else 0
+        reply = dict(text="Checking. " * 60 if self.seconds else text, chunk_size=10 if self.seconds else 4096, tools=chosen)
         return prompt, output, cached, reply
 
     def getresponse(self):
@@ -230,12 +251,13 @@ class Service:
         return self.data.read(size)
 
     def read1(self, size=-1):
-        if self.slow:  # one event at a time, and the end of the stream right after the last one
+        if self.pause:  # one event at a time, and the end of the stream right after the last one
             event = line = self.data.readline()
             while line.strip():  # two or three lines, up to the empty one
                 line = self.data.readline()
                 event += line
-            time.sleep(SLOW_S / 60 if event else 0)
+            self.due += self.pause if event else 0
+            time.sleep(max(0, self.due - time.monotonic()))  # by the clock: thousands of short pauses add up to more
             return event
         return self.read(size)
 

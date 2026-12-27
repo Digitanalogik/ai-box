@@ -50,7 +50,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | P2.4 | Later | Scan what the model answers | A secret in a reply is blocked or reported, on all three routes. | M | I6 |
 | C3 | Later | Keep the provider key away from other programs of the operator | The client that holds the key has its own user and no Incus rights. | M | I1 |
 | C6 | Later | Sensor evidence for `AS-011`, `AS-012` and `AS-022` | Each rule fires in a live run on an action that the test caused. | L | I10 |
-| C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it. | S | I9 |
+| C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it, up to four hours. | S | I9 |
 | M4.3 | Parked | Stage 2 on Kubernetes, and the [ideas parked with it](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md#54-p3--parked--frozen-future-vision-0-effort-until-unlock-triggers-met) | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: the three series ran in 33 fresh VMs without a repeated task. | L | Frozen |
 
 **Outside our control.** `qwen38` refuses the prompts that Codex sends (HTTP 400 from its chat template). Try again after a Radiance update.
@@ -60,7 +60,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 1. **At most five rows under Now.** To add one, finish or move one.
 2. **One row, one result.** "Done when" names something that can be seen or run. Numbers and the story go into the study.
 3. **Finished means gone.** Delete the row, add a line to the [changelog](../CHANGELOG.md), link the study, and put anything the next slice needs into the [lessons](LESSONS.md).
-4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 36. Count it up here when you take it.
+4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 37. Count it up here when you take it.
 5. **One writer at a time** for the parts that every client shares: `images/harnesses/{registry,launcher}.py`, `benchmark/runner.py`, `gateway/server.py` and `tools/m2_d1_spike.py`.
 6. **Attack first, then restructure.** M3.8 comes before M3.25, so that every attack becomes a test that protects the change.
 7. **Tatu tags.** A measured series runs only from a published tag. A tag is never moved, and a fix needs a new tag and a new series.

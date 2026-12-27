@@ -9,6 +9,7 @@ import random
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from gateway import gemini as gemini_proto
@@ -143,8 +144,19 @@ class GeminiGatewayTests(unittest.TestCase):
         req.update(overrides)
         return req
 
+    def test_the_fixed_output_limit_of_agy_is_never_raised(self):
+        """agy always asks for 65536. Without a default of the platform it gets that, and never the larger cap. Others are kept."""
+        for want, limits, expected in ((65_536, {}, 65_536), (65_536, dict(gemini_default_max_tokens=100_000), 65_536),
+                                       (65_536, dict(max_tokens_cap=4096), 4096), (1000, dict(gemini_default_max_tokens=500), 1000)):
+            with self.subTest(want=want, limits=limits), mock.patch.dict(self.svc.limits, limits):
+                self.assertEqual(self._post(self._recorded_agy_request(generationConfig={"maxOutputTokens": want}))[0], 200)
+                self.assertEqual(json.loads(self.upstream.bodies[-1])["generationConfig"]["maxOutputTokens"], expected)
+        status, answer = self._post(self._recorded_agy_request(generationConfig={"maxOutputTokens": 65_536.0}))
+        self.assertEqual((status, json.loads(answer)["error"]["type"]), (400, "invalid_max_tokens"))
+
     def test_recorded_agy_request_passes_and_clamps_output_cap(self):
         """Step 1 recorded agy 1.6.2 shape passes, clamps 65536 -> 64000, and settles SSE usage."""
+        self.svc.limits["gemini_default_max_tokens"] = 64_000  # as the driver sets it
         status, raw = self._post(
             self._recorded_agy_request(),
             path="/v1beta/models/coder:streamGenerateContent?alt=sse",
@@ -229,8 +241,7 @@ class GeminiGatewayTests(unittest.TestCase):
             {"generationConfig": {"maxOutputTokens": -5}},
             {"generationConfig": {"maxOutputTokens": True}},
             {"generationConfig": {"maxOutputTokens": 12.5}},
-            {"generationConfig": {"maxOutputTokens": 64001}},
-            {"generationConfig": {"maxOutputTokens": 65537}},
+            {"generationConfig": {"maxOutputTokens": 262145}},
             {"generationConfig": {"maxOutputTokens": None}},
             {"generationConfig": {"candidateCount": 2}},
             {"generationConfig": {"topK": 40}},

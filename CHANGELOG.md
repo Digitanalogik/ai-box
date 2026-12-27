@@ -17,6 +17,8 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 **Changed**
 - Every model runs with the sampling recommended for it. Until now all of them got Qwen4's. The host sends all seven values with every request instead of two, and records them. Qwen4 itself runs as in LB2, and older series keep their verdicts.
 - `--models` takes a name alone for all levels of that model.
+- Pi may use its whole window of 262,144 tokens for one reply and take an hour for it. A task may take four hours instead of one, and S1 to S5 have the token budget of the hard tasks (M3.36, [ADR-0015](docs/adr/0015-whole-window-for-pi.md)). All other clients keep 64,000 tokens and ten minutes per reply. Series need a VM template built from the new images.
+- Single runs through the relay may use 2,000,000 tokens by default instead of 200,000.
 
 ## benchmark-v2.0.0 · 2026-12-23 · LB2, a benchmark that can tell the clients apart
 

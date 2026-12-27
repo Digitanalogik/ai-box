@@ -91,11 +91,11 @@ Follow [M3](ROADMAP.md#56-tagged-harness-benchmark) and the [study protocol](har
 
 Use the [M3.19 implementation map](adr/0005-common-chat-output-limit.md#implementation-map) for all eight clients. Record the revision, image digest, CLI version and run ID for each test. Keep earlier 2,048-token pilots and the M3.5 calibration as historical evidence.
 
-1. Run `python3 -B -m unittest -v tests.test_harness_wrappers tests.test_benchmark_runner tests.test_p1_live_runner` and `make check`. Verify every wrapper declares 64,000 and the internal profile admits 64,000 and refuses 64,001. A runner argument alone cannot configure a third-party CLI.
+1. Run `python3 -B -m unittest -v tests.test_harness_wrappers tests.test_benchmark_runner tests.test_p1_live_runner` and `make check`. Verify every wrapper declares 64,000 (Pi: 262,144) and the internal profile admits 262,144 and refuses 262,145. A runner argument alone cannot configure a third-party CLI.
 2. Rebuild changed images offline. Run `SANDBOX_RUN_SECCHECK=1 make test-docker` in the prepared VM. Start with a scripted S1 for each client in a fresh NIC-less copy. Follow the [Cline replay](results/cl-s1-18.md#reproduction) with each client's own tool schema. Scripted replies require no GPU. The host `pi --harness` command below uses live inference.
-3. Require at least one dispatched call. Match request references and usage, check the client limit at gateway input and verify `req.max_tokens == 64000` (Cline: 32,000) after rebuilding on every call, including retries and auxiliary calls. Record only bounded metadata. Require successful attestation, exit 0, one changed file, independent tests passed and `READY_FOR_REVIEW`. An empty matching ledger cannot pass.
+3. Require at least one dispatched call. Match request references and usage, check the client limit at gateway input and verify `req.max_tokens == 64000` (Cline: 32,000, Pi: [what its window has left](adr/0015-whole-window-for-pi.md)) after rebuilding on every call, including retries and auxiliary calls. Record only bounded metadata. Require successful attestation, exit 0, one changed file, independent tests passed and `READY_FOR_REVIEW`. An empty matching ledger cannot pass.
 4. With an exclusive GPU window, repeat live S1 under common limits, including Pi and Hermes. Require `matched=true` and `usage_check.settled=true` before S1–S4. Report reasoning, finish reasons and truncations. Keep scripted usage separate from Radiance counters and all pilots separate from tagged measurements.
-5. Before tagging, measure long responses against the relay's 600 s limit and 16 MiB response cap, including SSE framing. Check the larger reservation against remaining task tokens and the 262,144-token context, especially Vibe's 198,144 summary threshold. A short S1 cannot establish that a full 64,000-token reply fits. Report the first limiting factor or mark it unmeasured. Keep existing limits until Tatu decides on any change.
+5. Before tagging, measure long responses against the relay's limits, 128 MiB and 600 s (Pi: 3,600 s), including SSE framing. `REHEARSE_TOKENS=250000` in front of a [rehearsal](#live-series) sends a Chat client such a reply without a GPU, and `REHEARSE_SLOW_S` stretches it. Check the larger reservation against remaining task tokens and the 262,144-token context, especially Vibe's 198,144 summary threshold. A short S1 cannot establish that a full 64,000-token reply fits. Report the first limiting factor or mark it unmeasured. Keep existing limits until Tatu decides on any change.
 
 #### Responses route (M3.6, M3.7)
 
@@ -112,8 +112,8 @@ run was refused outright on the first of them until this was corrected. Inside
 `client_metadata`, id-shaped entries are bounded at 256 characters while the
 serialized `x-codex-turn-metadata` gets its own 8,192-byte allowance (742 bytes
 observed), because a single flat limit refused the real eight-entry shape. Codex sends no
-output limit of its own, so the compiled benchmark profile supplies
-`responses_default_max_tokens` (64,000 for `dev-strict`, always clamped by
+output limit of its own, so the driver supplies the common one as
+`responses_default_max_tokens` (64,000, always clamped by
 `max_tokens_cap`) before anything is reserved, while the Chat route keeps
 `default_max_tokens`; an explicit `max_output_tokens` is still validated, never
 overridden.
@@ -261,7 +261,7 @@ python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.jso
 ```
 
 - **Choosing runs.** `--models qwen4:low qwen38:low,medium` picks models and levels, and a name alone stands for all levels of that model: `--models inkling muse15`. The default is LB1's `qwen4` and `qwen38`. `--harnesses`, `--scenarios` and `--rounds` pick the rest. `--memory-mib` sets the memory limit of every client's container ([ADR-0009](adr/0009-configurable-memory-limit.md)). An attempt counts only if the kernel enforced that limit. A task that the kernel ends at the limit counts as failed, with the reason `memory limit`. `plan` takes the same options and prints the order and each model's sampling. A series keeps the plan it started with.
-- **Checking the models.** `probe` with the `--models` of the series exits 0 only if a fresh load empties the cache, every level is accepted with the sampling of its model, and the service allows the whole window and 64,000 output tokens (`full_window_and_output`). A model with a lower `max-tokens-cap` in the configuration of Radiance fails here. In a series its replies would only end early.
+- **Checking the models.** `probe` with the `--models` of the series exits 0 only if a fresh load empties the cache, every level is accepted with the sampling of its model, and the service allows the whole window, for one reply too (`full_window_and_output`). A model with a `max-tokens-cap` below that in the configuration of Radiance fails here. In a series its replies would only end early.
 - **GPU.** The models of a series take turns, so nearly every task loads its model first. The series stops if it finds a model in memory between tasks that is not in [gateway/models.py](../gateway/models.py). Starting one during a task evicts the model in use, which invalidates that attempt.
 - **Own checkout.** The series reads the committed files again for every VM. An edit or commit in its checkout stops it. Let no other benchmark, rehearsal or heavy job run meanwhile, since it would slow the clients down.
 - **Stopping.** Press Ctrl+C. The series deletes its VM, `ab-bench-SERIES`, and the same command resumes after the last finished task. If the tool itself was killed, the VM stays. The next start then refuses and prints the command that deletes it. No tool here deletes a VM that it did not create.
@@ -271,7 +271,7 @@ python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.jso
 
 #### LB2
 
-[ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md) and the [study plan](results/lb2-study-plan-2026-12-23.md) fix what is measured. The template is `agent-sandbox-lb2-04`: stopped, without a network device, with all eleven images. Run both series from the published tag in their own checkout, one after the other, and let nothing else use the graphics card.
+[ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md) and the [study plan](results/lb2-study-plan-2026-12-23.md) fix what is measured. The template is `agent-sandbox-lb2-04`: stopped, without a network device, with all eleven images. Pi's wrapper has changed since then ([ADR-0015](adr/0015-whole-window-for-pi.md)), so newer commits need `agent-sandbox-lb3-01`. Run both series from the published tag in their own checkout, one after the other, and let nothing else use the graphics card.
 
 ```bash
 ALL="pi hermes opencode deepseek goose vibe qwen-code cline codex claude-bare claude-normal antigravity"

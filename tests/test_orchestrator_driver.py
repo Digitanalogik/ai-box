@@ -1101,31 +1101,31 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
     """C3: Codex CLI 0.179 sends no output limit of its own.
 
     Its request struct has no ``max_output_tokens`` field, so the gateway used to
-    reserve the shared 1,024 default while the benchmark requires 64,000. The
-    compiled profile now supplies the agreed ceiling for the Responses route only.
+    reserve the shared 1,024 default while the benchmark requires 64,000. The driver
+    now supplies the common limit for the Responses route, and for Antigravity CLI,
+    which always asks for the same amount. Only a client that names a limit gets more.
     """
 
     def _config(self, profile):
         return docker_driver.DockerOrchestrator()._build_gateway_config(
             profile, mock_url=None, upstream_url="http://127.0.0.1:9/v1", upstream_model="qwen4")
 
-    def test_profile_ceiling_applies_to_the_responses_route_only(self):
+    def test_a_client_without_a_limit_of_its_own_gets_the_common_one(self):
         from gateway.server import rebuild_responses
         profiles = json.loads((Path(__file__).resolve().parents[1] / "policy/profiles/profiles.json").read_text())
         cfg = self._config(dict(profiles["dev-strict"]))
         limits = cfg["limits"]
-        self.assertEqual(limits["responses_default_max_tokens"], 64_000)
-        self.assertLessEqual(limits["responses_default_max_tokens"], limits["max_tokens_cap"])
+        self.assertEqual((limits["max_tokens_cap"], limits["responses_default_max_tokens"], limits["gemini_default_max_tokens"]),
+                         (262_144, 64_000, 64_000))
         self.assertEqual(limits["default_max_tokens"], 1024)  # the Chat route is unchanged
         request = {"model": "coder", "input": [{"type": "message", "role": "user",
                                                 "content": [{"type": "input_text", "text": "hi"}]}]}
         _body, cap = rebuild_responses(request, limits)
         self.assertEqual(cap, 64_000)  # what the guest reserves and the host relay preserves
-        # A stricter profile stays stricter; the cap always clamps.
-        self.assertEqual(self._config(dict(profiles["dev-strict"], max_tokens=4096))
-                         ["limits"]["responses_default_max_tokens"], 4096)
-        clamped = self._config(dict(profiles["dev-strict"], max_tokens=1 << 20))
-        self.assertEqual(clamped["limits"]["responses_default_max_tokens"], clamped["limits"]["max_tokens_cap"])
+        # A stricter profile stays stricter, and a looser one does not get past the gateway's own cap.
+        for tokens, expected in ((4096, (4096, 4096, 4096)), (1 << 20, (262_144, 64_000, 64_000))):
+            strict = self._config(dict(profiles["dev-strict"], max_tokens=tokens))["limits"]
+            self.assertEqual((strict["max_tokens_cap"], strict["responses_default_max_tokens"], strict["gemini_default_max_tokens"]), expected)
 
     def test_held_container_process_limits_stay_paired_and_common(self):
         """L2 / M3.7: nproc=64 stays paired with --pids-limit 256 so runsc absorbs a burst without AS-090."""
@@ -1180,6 +1180,14 @@ class BenchmarkResponsesLimitTests(unittest.TestCase):
         for bad in (0, 63, 65_537, 512.0, "512", True, None):
             with self.subTest(limit=bad), self.assertRaisesRegex(ValueError, "memory_mib"):
                 docker_driver.RunConfig(task_id="t", memory_mib=bad)
+
+    def test_a_task_may_take_four_hours_and_a_reply_may_fill_the_window(self):
+        docker_driver.RunConfig(task_id="t", timeout_s=14_400)
+        for bad in (14_401, 0, True, float("inf")):
+            with self.subTest(timeout_s=bad), self.assertRaises(ValueError):
+                docker_driver.RunConfig(task_id="t", timeout_s=bad)
+        # Radiance sends one event for each token, with up to 300 bytes.
+        self.assertGreater(docker_driver.RELAY_LIMITS["max_response_bytes"], 262_144 * 300)
 
 
 if __name__ == "__main__":

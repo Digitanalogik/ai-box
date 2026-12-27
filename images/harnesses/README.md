@@ -17,7 +17,7 @@ wrappers only add their pinned harness package and telemetry-disabling env.
 
 ## 1. Wrapper Contract
 
-[ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md) gives every client a context of **262,144 tokens** and **64,000 output tokens per reply** (131,072 and 32,000 until LB2, [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md)). Every wrapper below asks for that. Only Cline stays at 32,000, because the program ignores the setting. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all eleven.
+[ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md) gives every client a context of **262,144 tokens** and **64,000 output tokens per reply** (131,072 and 32,000 until LB2, [ADR-0005](../../docs/adr/0005-common-chat-output-limit.md)). Every wrapper below asks for that, with two exceptions. Cline stays at 32,000, because the program ignores the setting. Pi may use the whole window for one reply ([ADR-0015](../../docs/adr/0015-whole-window-for-pi.md)): it asks for what the conversation leaves free, less a reserve of 4,096 tokens or, if that is more, 15 % of the conversation. Rebuild changed images and verify each request in S1. [build_images.sh](../../reviews/live-benchmark/build_images.sh) builds all eleven.
 
 | Harness | Image | Binary | API |
 |---|---|---|---|
@@ -582,7 +582,7 @@ with the guard, zero requests or planted commands run.
 **Wire profile and bridged local inference.** With `gemini-api://coder`, `agy 1.6.2` sends
 `POST /v1beta/models/coder:streamGenerateContent?alt=sse` with `x-goog-api-key` header auth only,
 15 built-in client `functionDeclarations`, `maxOutputTokens: 65536` (which `gateway/gemini.py`
-clamps to the common 64,000-token profile cap per [ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md)),
+lowers to the common 64,000 tokens per [ADR-0012](../../docs/adr/0012-lb2-hard-tasks-and-cache-per-client.md)),
 and `functionResponse` parts under `role: "model"`. Because local Radiance (2.5.0 and 2.11.0)
 does not serve the Gemini API, the host relay translates validated Gemini requests and SSE streams
 to and from `/v1/chat/completions` in [tools/gemini_bridge.py](../../tools/gemini_bridge.py) with
