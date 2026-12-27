@@ -2,6 +2,12 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
+## Unreleased
+
+**Added**
+- The [study plan of LB3](docs/results/lb3-study-plan-2026-12-27.md): Pi with seven local models. It says before the run which 28 comparisons count, and how often chance alone would make one look clear (M3.34).
+- The report says which differences between models and levels are clear, not only between clients. The CSV files name model and level if a series has several, and `tools/bench_chance.py` tells them apart.
+
 ## v1.4.0 · 2026-12-27 · Several models, each with its own sampling, and the results of LB2
 
 [Study](docs/results/lb2-study-2026-12-24.md) · [Data](docs/results/lb2/README.md) · [All 396 attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1)

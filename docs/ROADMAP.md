@@ -15,7 +15,7 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 
 | Question | Recommendation |
 |---|---|
-| When does LB3 start (M3.34)? Its code is merged. | After two things: a study plan that fixes when two models count as clearly different, and a pilot of S1 with every model. Then the tag `benchmark-v3.0.0`, and a graphics card that nothing else uses until the series is done. |
+| When does LB3 start (M3.34)? Its code is merged and its [study plan](results/lb3-study-plan-2026-12-27.md) is written. | After you approve the plan and a pilot of S1 has passed with every model. Then the tag `benchmark-v3.0.0`, and a graphics card that nothing else uses until the series is done. |
 | Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings, and a person signs off. Two rounds, then stop. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
@@ -31,7 +31,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
-| M3.34 | Now | LB3, `benchmark-v3.0.0`: Pi with seven local models and their thinking levels, 22 combinations, S1 to S9 in three rounds, 660 tasks | Every task has a valid attempt or is listed as missing. The study says what each model and level solves and costs, how long their replies get, and whether the two files of Qwen4 differ. Study, report and data are published. | L | [ADR-0013](adr/0013-sampling-per-model.md), [ADR-0015](adr/0015-whole-window-for-pi.md) |
+| M3.34 | Now | LB3, `benchmark-v3.0.0`: Pi with seven local models and their thinking levels, 22 combinations, S1 to S9 in three rounds, 660 tasks | Every task has a valid attempt or is listed as missing. The study says what each model and level solves and costs, how long their replies get, and whether the two files of Qwen4 differ. Study, report and data are published. | L | [Commands](testing.md#lb3) |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | M3.21 | Now | One verdict per attempt in the series report | Status, reasons and averages use the same verdict, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |

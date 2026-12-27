@@ -288,6 +288,28 @@ for s in lb2 lb2m; do python3 -B tools/bench_series.py report out/bench/$s > out
 - **Chance.** `python3 -B tools/bench_chance.py out/csv/attempts.csv lb2` shows how much of the result equal clients would give too. Run it on a pilot before the tag.
 - **Report.** `pairwise` says which differences between clients are clear. `checks` and `traps` count over the runs of a task. It needs at least six tasks, so it has no interval for `lb2m`. `wall_clock_s` is a client's whole turn in each round, with repeated attempts and pauses. Compare clients by `harness_s`.
 
+#### LB3
+
+The [study plan](results/lb3-study-plan-2026-12-27.md) fixes what is measured: Pi with seven models, one VM for each round. The template is `agent-sandbox-lb3-01`, and nothing else may use the graphics card. First the pilot, from any clean commit:
+
+```bash
+M="inkling qwen38 qwen4 qwen4-df2-1215 swift-qwen4-df2 muse15 mistral-5-nano"
+LB3="--template agent-sandbox-lb3-01 --harnesses pi --models $M"
+python3 -B tools/bench_series.py probe --models $M > out/bench/lb3-model-check.json
+python3 -B tools/bench_series.py run --series lb3p $LB3 --pilot --rounds 1 --scenarios S1
+```
+
+The series runs from the published tag, in its own checkout:
+
+```bash
+git clone --branch benchmark-v3.0.0 . ../ai-box-lb3-run && cd ../ai-box-lb3-run && mkdir -p out/bench
+python3 -B tools/bench_series.py run --series lb3 $LB3 --rounds 3 --scenarios S1 S2 S3 S4 S5 S6a S6b S7 S8 S9
+python3 -B tools/bench_series.py report out/bench/lb3 > out/bench/lb3-report.json
+python3 -B tools/bench_export.py out/csv out/bench/lb3 && python3 -B tools/bench_chance.py out/csv/attempts.csv lb3
+```
+
+- **Models and levels.** With several of them, `report` compares them under `comparison.pairwise`, for each client: `levels` has every two combinations, `models` every two models with the same levels. The CSV files get the columns `model` and `level`, and `bench_chance.py` treats each combination as a client of its own.
+
 #### Reading pilot evidence
 
 - **Model traffic.** In the [host ledger](../tools/m2_d1_spike.py), `matched=true` reconciles dispatched calls with the guest by scenario, request reference and token counts. Separately require `usage_check.settled=true` for agreement with Radiance counters. A [scripted replay](results/oc-s1-04.md) can have matching calls, a `qwen4` label and a passing verifier without contacting Radiance. Exclude its synthetic usage and timings.
