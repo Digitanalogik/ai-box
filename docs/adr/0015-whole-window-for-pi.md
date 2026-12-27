@@ -10,12 +10,12 @@ LB3 measures how much each model writes with Pi before it is done. A limit on th
 ## Decision
 
 1. **Pi may write up to 262,144 tokens in one reply**, as many as its window holds. The limit differs from call to call: Pi asks for what the conversation leaves free, less a reserve of 4,096 tokens or, if that is more, 15 % of the conversation.
-2. **One reply of Pi may take 60 minutes.** To fill the whole window in that time, a model has to write 73 tokens per second.
+2. **One reply of Pi may take 60 minutes.** To fill the whole window in that time, a model has to write 73 tokens per second. Pi 1.10.0 has no limit of its own for a whole reply. It gives up after five minutes without a single token.
 3. **A task may take four hours**†, with every client. That is room for almost four replies of maximum length. Tatu asked for more than the one hour, and the number is Claude's.
 4. **S1 to S5 get 30,000,000 tokens like the hard tasks**†, because the budget counts the whole conversation again with every call. With the 2,000,000 they had, a model that writes 5,000 tokens in every reply would have been stopped after 20 calls. The limits of 100 and 400 calls stay.
 5. **All other clients stay at 64,000 tokens and ten minutes per reply**†, Cline at 32,000. None of them was tried with longer replies, and Claude Code gives up by itself after 15 minutes. A series that compares Pi with other clients needs the same limits for all of them first.
 6. **What carries it has grown with it**†. The relay takes 128 MiB for one reply (16 before): Radiance sends an event of 250 to 300 bytes for each token, up to 73 MiB for a whole window. The gateway and the profile `dev-strict` allow 262,144 tokens per reply. The other profiles stay at 64,000.
-7. **After the client's time is up, the VM has three minutes for the rest**† (one before). If the agent's program hangs, the verifier alone waits 75 s for it.
+7. **After the client's time is up, the VM has three minutes for the rest**† (one before). If the agent's program hangs, the verifier waits for it too. With one minute, such an attempt was invalid and would have been repeated.
 8. **Every request is checked**†. An attempt counts only if Pi asked for as much as point 1 says, so an old image shows at the first call. `probe` fails if the model service has a cap below the whole window.
 
 ## Consequences
