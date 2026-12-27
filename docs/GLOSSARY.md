@@ -12,7 +12,7 @@ The words and IDs you meet in the code, the tests and the studies.
 | **Gateway** | The only way from the sandbox to a model. It rebuilds each request, looks for secrets and counts tokens. |
 | **Relay** | The program on the host that carries requests between a VM without a network and the model service. It holds the real key. Today it is `tools/m2_d1_spike.py pi`, for every client. |
 | **Radiance** | The model service on the workstation, at port 8000. It runs one model at a time and keeps the token counters that we compare with. |
-| **`qwen4`, `qwen38`, `inkling` …** | The local models we measure with, by their names at Radiance. [ADR-0013](adr/0013-sampling-per-model.md) lists all six with their thinking levels and their sampling. |
+| **`qwen4`, `qwen38`, `inkling` …** | The local models we measure with, by their names at Radiance. [ADR-0013](adr/0013-sampling-per-model.md) lists all of them with their thinking levels and their sampling. |
 | **LibreChat** | A chat program in Docker on the same workstation, at port 3080. It is not part of AI Box. It is the reason why Radiance listens on all interfaces. |
 | **Evidence Barrier** | The gateway sends a call on only if the collector confirms that monitoring works and nothing has been stopped. |
 | **Attestation** | The check from outside that the container is isolated as planned. It comes before the key is issued. |
