@@ -170,6 +170,12 @@ def keep_load(model, key, loads):
     return dict(model=model, requests=[], loads_total=loads, seconds=0.0, fresh=False)
 
 
+def _has_room(provider):
+    """The model service has the window that every client declares, and no cap that cuts a reply before it is full."""
+    cap = provider.get("max_tokens_cap", "unknown")
+    return (provider.get("max_model_len") or 0) >= SETUP["context"] and (cap is None or type(cap) is int and cap >= SETUP["context"])
+
+
 def probe(key, pairs):
     """For every model: does a fresh load empty the cache, does the service accept its levels and its sampling, and does it
     allow the window and the output that the clients count on?"""
@@ -185,13 +191,11 @@ def probe(key, pairs):
         cached = [c["cached"] for c in calls]
         levels = {str(level): _chat(model, key, puzzle, 8000, level) for level in (None, "none", *chosen)}
         seen = spike._provider(key, spike._fleet(key, model), model)
-        cap = seen.get("max_tokens_cap", "unknown")
         out[model] = dict({k: seen.get(k) for k in ("model_file", "max_model_len", "n_ctx", "max_tokens_cap", "total_slots", "defaults")},
                           sampling=MODELS[model].sampling, loads=loads, same_prompt=calls, levels=levels,
                           fresh_load_empties_cache=cached[0] == 0 == cached[2] and bool(cached[1]) and bool(cached[3]),
                           levels_and_sampling_accepted=all(levels[x]["status"] == 200 for x in chosen),
-                          full_window_and_output=(seen.get("max_model_len") or 0) >= SETUP["context"]
-                          and (cap is None or type(cap) is int and cap >= SETUP["context"]))
+                          full_window_and_output=_has_room(seen))
     return out
 
 
@@ -547,9 +551,11 @@ def _judge(cell):
         bad.append("no proof that the kernel enforced the planned memory limit")
     provider = host["provider"] or {}
     delta = provider.get("delta") or {}
-    if ((provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0)
-            and (rows or not killed)):
-        bad.append("the model may have been reloaded during the task")
+    if rows or not killed:
+        if (provider.get("state_before"), provider.get("state_after"), delta.get("loads_total")) != ("resident", "resident", 0):
+            bad.append("the model may have been reloaded during the task")
+        if "timeout_s" in setup(cell) and not _has_room(provider):  # somebody may have restarted it with another cap since the probe
+            bad.append("the model service had a smaller window or a cap on the output")
     check = spike._usage_check(rows, delta)
     if not host["matched"]:
         if _other_client(check["unaccounted"], host.get("inflight")):

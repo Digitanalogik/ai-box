@@ -16,7 +16,7 @@ LB3 measures how much each model writes with Pi before it is done. A limit on th
 5. **All other clients stay at 64,000 tokens and ten minutes per reply**†, Cline at 32,000. None of them was tried with longer replies, and Claude Code gives up by itself after 15 minutes. A series that compares Pi with other clients needs the same limits for all of them first.
 6. **What carries it has grown with it**†. The relay takes 128 MiB for one reply (16 before): Radiance sends an event of 250 to 300 bytes for every one to four tokens, so up to 73 MiB for a whole window. The gateway and the profile `dev-strict` allow 262,144 tokens per reply. The other profiles stay at 64,000.
 7. **After the client's time is up, the VM has three minutes for the rest**† (one before). If the agent's program hangs, the verifier waits for it too. With one minute, such an attempt was invalid and would have been repeated.
-8. **Every request is checked**†. An attempt counts only if Pi asked for as much as point 1 says, so an old image shows at the first call. `probe` fails if the model service has a cap below the whole window.
+8. **Every request is checked**†. An attempt counts only if Pi asked for as much as point 1 says, so an old image shows at the first call, and only if the model service had the whole window and no cap below it. `probe` checks the service before a series.
 
 ## Consequences
 

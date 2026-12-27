@@ -43,9 +43,10 @@ def pi_limit(counted):
 
 
 def recorded_cell():
-    """A live Hermes S1 whose first call was cold, with today's output limit, reply limit and thinking level."""
+    """A live Hermes S1 whose first call was cold, with today's output limit, reply limit, thinking level and record of the service."""
     host, card = (json.loads((RESULTS / f"hc-q4-hermes-s1-01{suffix}.json").read_text()) for suffix in ("-host", ""))
     host["limits"] = dict(budget_tokens=2_000_000, max_calls=100, timeout_s=3600, response_s=300)
+    host["provider"].update(max_model_len=262_144, max_tokens_cap=None)
     for row in host["requests"]:
         row["req"].update(max_tokens=32_000, reasoning_effort="low")
     return dict(run_id="t-r1-hermes-s1-qwen4-lowa", round=1, harness="hermes", scenario="S1", model="qwen4",
@@ -900,6 +901,21 @@ class MeterTests(unittest.TestCase):
             del missing["host"]["requests"][-1]["req"]["min_p"]
             self.assertEqual(series.judge(missing)[0], "invalid")
         self.assertEqual(series.judge(self.sampled(own_setup("mistral-5-nano"), series.MODELS["inkling"].sampling)), wrong)
+
+    def test_an_attempt_does_not_count_if_the_service_cuts_replies_or_the_window(self):
+        """Somebody may restart the service with another setting in the middle of a series. The probe ran before that."""
+        def judged(setup, **allows):
+            cell = self.sampled(setup, series.MODELS["qwen4"].sampling)
+            cell["host"]["provider"].update(allows)
+            return series.judge(cell)
+        for allows in (dict(), dict(max_tokens_cap=262_144), dict(max_model_len=524_288)):
+            self.assertEqual(judged(own_setup("qwen4"), **allows), ("passed", []))
+        for allows in (dict(max_tokens_cap=262_143), dict(max_tokens_cap=16_384), dict(max_tokens_cap="unknown"),
+                       dict(max_model_len=131_072), dict(max_model_len=None)):
+            with self.subTest(allows=allows):
+                self.assertEqual(judged(own_setup("qwen4"), **allows), ("invalid", ["the model service had a smaller window or a cap on the output"]))
+        before = {k: v for k, v in own_setup("qwen4").items() if k != "timeout_s"}  # older attempts did not all record the cap
+        self.assertEqual(judged(before, max_tokens_cap="unknown"), ("passed", []))
 
     def test_attempts_of_lb2_and_lb1_are_judged_by_the_sampling_of_their_time(self):
         sent, served = dict(temperature=1.0, top_p=0.95), {k: v for k, v in LB2_SETUP["sampling"].items() if k not in ("temperature", "top_p")}

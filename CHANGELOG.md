@@ -12,7 +12,7 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 - `tools/bench_export.py` turns a finished series into CSV files, and `tools/bench_chance.py` shows how much of its result chance alone would give.
 - Four more models for the series: Inkling 2 Mini, Muse Glimmer 1.5, Mistral 5 Nano and Swift Qwen4. Qwen4 itself also comes in a second, more finely quantized file, `qwen4-df2-1215` (M3.35, [ADR-0013](docs/adr/0013-sampling-per-model.md)). [gateway/models.py](gateway/models.py) holds the thinking levels and the sampling of each model.
 - A series keeps what the agent wrote (M3.33, [ADR-0014](docs/adr/0014-keep-what-the-agent-wrote.md)): the packed workspace of every attempt, each wrong value beside the expected one, and the client's own exit code. `bench_series.py show` prints them, with the change as a diff.
-- `probe` takes `--models`, like `plan` and `run`, and finds a model service that cuts replies or the context below what the clients count on.
+- `probe` takes `--models`, like `plan` and `run`, and finds a model service that cuts replies or the context below what the clients count on. Attempts under such a service do not count.
 
 **Changed**
 - Every model runs with the sampling recommended for it. Until now all of them got Qwen4's. The host sends all seven values with every request instead of two, and records them. Qwen4 itself runs as in LB2, and older series keep their verdicts.
