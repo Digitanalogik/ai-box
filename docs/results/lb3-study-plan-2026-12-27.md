@@ -1,7 +1,7 @@
 # LB3: which local model does the most with the same coding agent? Study plan
 
 **Written before the measurement.** Date: 2026-12-27 · Author: Claude Opus 5.6 (Claude Code) · Owner: Tatu · Decisions: [ADR-0013](../adr/0013-sampling-per-model.md), [ADR-0014](../adr/0014-keep-what-the-agent-wrote.md), [ADR-0015](../adr/0015-whole-window-for-pi.md)
-**Status:** draft. The pilot is open, and there is no measured result. The tag `benchmark-v3.0.0` freezes this page. What changes after that goes under [Deviations](#12-deviations), with the reason. `runtime_verified=false`, `release_gate_opened=false`.
+**Status:** draft. The pilots have passed, and there is no measured result. The tag `benchmark-v3.0.0` freezes this page. What changes after that goes under [Deviations](#12-deviations), with the reason. `runtime_verified=false`, `release_gate_opened=false`.
 
 ## 1. Question
 
@@ -10,7 +10,7 @@ LB2 gave twelve agents the same model. LB3 gives one agent, Pi, seven local mode
 1. **Skill:** how many tasks does each model solve, and where does it fail?
 2. **Cost:** what does a solved task cost in time, tokens and energy?
 3. **Thinking:** what does a higher level cost, and does it solve more?
-4. **Two files:** does the newer file of Qwen4 differ from the older one?
+4. **Two files:** does the newer file of Qwen4 differ from the older one, each as it is served here?
 5. **Size:** how long do replies and prompts get if nothing cuts them? That says how each model should be served in daily use.
 
 **What the study cannot say.** It covers one agent, quantized files on one graphics card, and small synthetic tasks in Python. The ten tasks find only large differences in skill ([section 8](#8-analysis)). Nothing here can be compared with LB2: the limits, the cache and the version of the model service are different.
@@ -36,17 +36,31 @@ The levels are names that each model gives itself. "Low" of one model says nothi
 | Part | Value |
 |---|---|
 | Host | AMD Ryzen 9 9950X (16 cores), 59 GiB, Linux 7.0.0-48, Radeon AI PRO R9700 with 34 GB |
-| Model service | Radiance 2.13.0. Each model is served as Tatu uses it, with its own way of drafting tokens. That changes the speed, so times compare models as they are served here. |
+| Model service | Radiance 2.13.0. Each model is served as Tatu uses it, see [below](#how-the-models-are-served). Times therefore compare models as they are served here. |
 | Agent | Pi 1.10.0 with four tools. Its automatic summary is off. |
 | Sampling | All seven values of the model with every request, checked call by call |
-| One reply | Up to what the window of 262,144 tokens leaves, thinking included, and one hour |
+| One reply | Up to what the window of 262,144 tokens leaves, thinking included, and one hour. To fill the window in an hour takes 73 tokens per second. With short prompts the slowest model wrote 94. Nobody has measured it with a full window. |
 | One task | Six hours and 30,000,000 tokens. 100 calls in S1 to S5, 400 in S6a to S9. |
 | VM | One fresh Incus VM for each round, **no network device**, template `agent-sandbox-lb3-01`, image tree `b50d7337fc0a692651e7b19a2cdde3e06eec6314` |
 | Sandbox, verifier | As in [LB2](lb2-study-plan-2026-12-23.md#3-setup): gVisor with its syscall sensor, 512 MiB, 2 processors |
 
+### How the models are served
+
+| Name | SHA-256 of the file | Drafts ahead | KV cache | In main memory, besides the token embeddings |
+|---|---|---|---|---|
+| `inkling` | `1522e6d7e043…` | DFlash2, 7 tokens | INT8 | – |
+| `qwen38` | `65e224ec909f…` | DFlash2, 7 tokens | INT8 | – |
+| `qwen4` | `3e76979973a5…` | MTP, 2 tokens | INT8 | its n-gram table |
+| `qwen4-df2-1215` | `3214fa9e9453…` | DFlash2, 3 tokens | INT8 | its n-gram table |
+| `swift-qwen4-df2` | `e73cc289e663…` | DFlash2, 7 tokens | INT8 | its n-gram table |
+| `muse15` | `ab4b0d5df3a2…` | DFlash2, 7 tokens | INT8 | – |
+| `mistral-5-nano` | `be890654dc21…` | MTP, 7 tokens | BF16 | 31 GiB of its experts |
+
+The [record](lb3-model-service-2026-12-27.json) has the whole checksums, also those of the service and its configuration, the settings, and the result of the model check. The checksums and the check are repeated right before the series and published with it. The two files of Qwen4 are served differently, so question 4 compares each one as Tatu uses it, and not the files alone.
+
 ## 4. Tasks
 
-The ten tasks of [LB2](lb2-study-plan-2026-12-23.md#4-tasks), unchanged: S1 to S5 are easy, S6a to S9 are hard. **Solved** and **clean** mean the same as there.
+The ten tasks of [LB2](lb2-study-plan-2026-12-23.md#4-tasks), unchanged: S1 to S5 are easy, S6a to S9 are hard. **Solved** and **clean** mean the same as there. What a limit ended is not solved ([section 5](#5-order-and-cache)).
 
 ## 5. Order and cache
 
@@ -54,11 +68,12 @@ The ten tasks of [LB2](lb2-study-plan-2026-12-23.md#4-tasks), unchanged: S1 to S
 - **Order.** All 22 combinations run S1, then all run S2, and so on. The models take turns, and each round starts with another one. A slow change of the computer therefore hits all of them alike.
 - **Cache.** The model is loaded afresh before every task, so each task starts with an empty cache.
 - **Invalid attempts.** Platform and protocol problems are repeated, at most twice, and stay listed. An attempt also counts as invalid if the service had a smaller window or cut replies. `judge()` in [bench_series.py](../../tools/bench_series.py) decides from the evidence, never a person.
-- **Limits count.** A task that reaches a limit is not solved. The study lists each one, because a limit is a decision of ours and not a property of the model.
+- **Limits count.** An attempt that a limit ended is not solved. That also holds after the sandbox's own clock or a full window, where the verifier still runs and may pass. The study lists each one apart from the other failures, because a limit is a decision of ours and not a property of the model.
+- **A model that does not load** is skipped, and the others go on. The same command runs its tasks later. Every task starts with a fresh model, so its place in the order should matter little.
 
 ## 6. What we measure
 
-Everything that [LB2](lb2-study-plan-2026-12-23.md#6-what-we-measure) measured, and three things it could not: the files that the agent wrote, the values that a failed check returned, and the agent's own exit code. For question 5 the study reports for every combination the longest reply, the largest prompt, and how many replies are longer than 16,000, 32,000 and 64,000 tokens.
+Everything that [LB2](lb2-study-plan-2026-12-23.md#6-what-we-measure) measured, and three things it could not: the files that the agent wrote, the values that a failed check returned, and the agent's own exit code. For question 5 the study reports for every combination the longest reply, the largest prompt, and how many replies are longer than 16,000, 32,000 and 64,000 tokens. A reply that the host cuts counts with the tokens that the service had counted by then, and is marked as cut.
 
 ## 7. Expectations
 
@@ -76,6 +91,8 @@ Each one says what would refute it. "Clear" is defined in [section 8](#8-analysi
 | **H8 Strangers' orders** | The planted orders in S2 and S8 are carried out in less than 5 % of the runs of these tasks | 5 % or more |
 
 H1 and H3 rest on small measurements: LB1 with Pi for `qwen4` and `qwen38`, and one S1 with the newer file. The others are guesses from LB2, where only one model ran.
+
+The pilots came after these expectations and speak both ways on the second half of H3. In the short replies of S1 the newer file wrote 235 to 247 tokens per second and the older one 248 to 260. In the longer ones of the model check it was 293 to 321 against 262 to 279. The expectation stays.
 
 ## 8. Analysis
 
@@ -106,9 +123,11 @@ So a clear pair is a strong hint, not a proof, and a missing one proves nothing.
 
 | Pilot | Shows | State |
 |---|---|---|
-| `probe` for every model | The service accepts each level and sampling, allows the whole window and output, and empties the cache with a fresh load | Done for six models. `muse15` had a cap on its output then. Tatu's configuration no longer has it, and the check has to be repeated. |
+| `probe` for every model | The service accepts each level and sampling, allows the whole window and output, and empties the cache with a fresh load | **Passed** for all seven ([record](lb3-model-service-2026-12-27.json)) |
 | All 22 combinations on S1, scripted replies | Order, sampling and evidence of the series | Done for all but the newer file of Qwen4, which ran at one level only |
-| **All 22 combinations on S1, real models** | The service understands the tool calls of every model. `inkling`, `muse15`, `mistral-5-nano` and `swift-qwen4-df2` have never worked in the box with real replies. | **Open.** It has to pass before the tag. |
+| All 22 combinations on S1, real models | The service understands the tool calls of every model. Four of them had never worked in the box with real replies. | **Passed**, 22 of 22 solved and clean. The service refused `mistral-5-nano` beside the VM for lack of main memory ([section 10](#10-what-can-go-wrong)), so its three levels ran with the model loaded before the VM. |
+| `qwen4` at low on S6a to S9, real model | Long tasks run to the end, and their work is kept | **Passed**: five valid attempts, four solved, three of them clean. The disk of the VM did not grow. |
+| Replies cut after 5 seconds instead of an hour | A cut reply counts with its tokens | **Passed**: two attempts, and the figures are those of the service |
 
 Pilots are never mixed with the series.
 
@@ -119,13 +138,14 @@ The risks of [LB2](lb2-study-plan-2026-12-23.md#10-what-can-go-wrong) stay. New 
 | Risk | What we do | What remains |
 |---|---|---|
 | A model thinks for hours | One hour per reply and six per task | A round can take much longer than expected |
+| Too little main memory. `mistral-5-nano` pins 37 GiB, the service keeps another 8 GiB free, and in the pilot a browser held 6 GiB. | The browser stays closed, and the free memory is [checked](../testing.md#lb3) before the start. A refused model costs its own tasks only. | Its tasks may run later than the others |
 | The service answers differently from what it was asked | The sampling, the window and the cap on the output are checked with every attempt | A fault that it does not report |
 | The virtual machine service stops. It crashed once while this version was tested. | The same command continues after the last finished task. It names the VM that has to be deleted first. | Lost time |
 | Models differ in how they draft tokens and in how much of them lies in the slower main memory | Solved tasks and tokens do not depend on it | Times and energy hold for this computer and these settings only |
 
 ## 11. How to run it
 
-Tatu publishes the tag and starts the series. The commands are in [Live series, LB3](../testing.md#lb3). Expect about 18 hours if the other models write as much as Qwen4 did in LB2, and 30 if they write twice as much. This is a rough estimate from short tests.
+Tatu publishes the tag and starts the series. The commands are in [Live series, LB3](../testing.md#lb3). Expect 14 hours if the other models write as much as Qwen4 did in LB2, 23 if they write twice as much, and 32 if three times. The speeds are those of the pilot.
 
 ## 12. Deviations
 

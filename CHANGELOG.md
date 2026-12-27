@@ -7,6 +7,15 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 **Added**
 - The [study plan of LB3](docs/results/lb3-study-plan-2026-12-27.md): Pi with seven local models. It says before the run which 28 comparisons count, and how often chance alone would make one look clear (M3.34).
 - The report says which differences between models and levels are clear, not only between clients. The CSV files name model and level if a series has several, and `tools/bench_chance.py` tells them apart.
+- `probe` writes down the checksum of every model file and how the model is served. The [record for LB3](docs/results/lb3-model-service-2026-12-27.json) also has the configuration.
+- `limits_reached` in the report lists every attempt that a limit ended.
+
+**Changed**
+- A model that the service cannot load costs its own tasks only. The series goes on without it, and the same command runs what is missing.
+
+**Fixed**
+- An attempt could count as solved although the sandbox's clock or a full window had ended it. No attempt of any stored series did.
+- The figures left out a reply that the host had cut. It now counts with the tokens that the model service counted for it. No published attempt has such a reply.
 
 ## v1.4.0 · 2026-12-27 · Several models, each with its own sampling, and the results of LB2
 

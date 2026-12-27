@@ -15,7 +15,7 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 
 | Question | Recommendation |
 |---|---|
-| When does LB3 start (M3.34)? Its code is merged and its [study plan](results/lb3-study-plan-2026-12-27.md) is written. | After you approve the plan and a pilot of S1 has passed with every model. Then the tag `benchmark-v3.0.0`, and a graphics card that nothing else uses until the series is done. |
+| When does LB3 start (M3.34)? Its [study plan](results/lb3-study-plan-2026-12-27.md) is written, and the pilots have passed with every model. | After a review by another model and your approval of the plan. Then the tag `benchmark-v3.0.0`. For 14 to 23 hours nothing else may use the graphics card, and the browser has to stay closed, because Mistral needs the memory. |
 | Who attacks the gateway (M3.8)? Claude wrote the newest part, and Astra could not search for ways around it. | Gemini attacks, Astra judges the findings, and a person signs off. Two rounds, then stop. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |

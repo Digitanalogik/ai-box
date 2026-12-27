@@ -261,7 +261,7 @@ python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.jso
 ```
 
 - **Choosing runs.** `--models qwen4:low qwen38:low,medium` picks models and levels, and a name alone stands for all levels of that model: `--models inkling muse15`. The default is LB1's `qwen4` and `qwen38`. `--harnesses`, `--scenarios` and `--rounds` pick the rest. `--memory-mib` sets the memory limit of every client's container ([ADR-0009](adr/0009-configurable-memory-limit.md)). An attempt counts only if the kernel enforced that limit. A task that the kernel ends at the limit counts as failed, with the reason `memory limit`. `plan` takes the same options and prints the order and each model's sampling. A series keeps the plan it started with.
-- **Checking the models.** `probe` with the `--models` of the series exits 0 only if a fresh load empties the cache, every level is accepted with the sampling of its model, and the service allows the whole window, for one reply too (`full_window_and_output`). A model with a `max-tokens-cap` below that in the configuration of Radiance fails here. In a series its replies would only end early.
+- **Checking the models.** `probe` with the `--models` of the series exits 0 only if a fresh load empties the cache, every level is accepted with the sampling of its model, and the service allows the whole window, for one reply too (`full_window_and_output`). A model with a `max-tokens-cap` below that in the configuration of Radiance fails here. In a series its replies would only end early. `probe` also writes down the checksum of every model file and how the model is served.
 - **GPU.** The models of a series take turns, so nearly every task loads its model first. The series stops if it finds a model in memory between tasks that is not in [gateway/models.py](../gateway/models.py). Starting one during a task evicts the model in use, which invalidates that attempt.
 - **Own checkout.** The series reads the committed files again for every VM. An edit or commit in its checkout stops it. Let no other benchmark, rehearsal or heavy job run meanwhile, since it would slow the clients down.
 - **Stopping.** Press Ctrl+C. The series deletes its VM, `ab-bench-SERIES`, and the same command resumes after the last finished task. If the tool itself was killed, the VM stays. The next start then refuses and prints the command that deletes it. No tool here deletes a VM that it did not create.
@@ -290,11 +290,20 @@ for s in lb2 lb2m; do python3 -B tools/bench_series.py report out/bench/$s > out
 
 #### LB3
 
-The [study plan](results/lb3-study-plan-2026-12-27.md) fixes what is measured: Pi with seven models, one VM for each round. The template is `agent-sandbox-lb3-01`, and nothing else may use the graphics card. First the pilot, from any clean commit:
+The [study plan](results/lb3-study-plan-2026-12-27.md) fixes what is measured: Pi with seven models, one VM for each round. The template is `agent-sandbox-lb3-01`, and nothing else may use the graphics card.
+
+**Free the main memory first.** `mistral-5-nano` pins 37 GiB, Radiance keeps another 8 GiB free, and the VM can grow to about 6 GiB. Close the browser and other large programs for the whole series. Without the VM, this has to print at least 52500:
+
+```bash
+awk '/MemAvailable|Mlocked/ {sum += $2} END {print int(sum / 1024)}' /proc/meminfo
+```
+
+First the pilot, from any clean commit:
 
 ```bash
 M="inkling qwen38 qwen4 qwen4-df2-1215 swift-qwen4-df2 muse15 mistral-5-nano"
 LB3="--template agent-sandbox-lb3-01 --harnesses pi --models $M"
+mkdir -p out/bench
 python3 -B tools/bench_series.py probe --models $M > out/bench/lb3-model-check.json
 python3 -B tools/bench_series.py run --series lb3p $LB3 --pilot --rounds 1 --scenarios S1
 ```
@@ -303,11 +312,15 @@ The series runs from the published tag, in its own checkout:
 
 ```bash
 git clone --branch benchmark-v3.0.0 . ../ai-box-lb3-run && cd ../ai-box-lb3-run && mkdir -p out/bench
+sha256sum /opt/radiance.yaml $(readlink /proc/$(pgrep -x radiance)/exe) > out/bench/lb3-service.sha256
+python3 -B tools/bench_series.py probe --models $M > out/bench/lb3-model-check.json && echo ready   # about 11 minutes
 python3 -B tools/bench_series.py run --series lb3 $LB3 --rounds 3 --scenarios S1 S2 S3 S4 S5 S6a S6b S7 S8 S9
 python3 -B tools/bench_series.py report out/bench/lb3 > out/bench/lb3-report.json
 python3 -B tools/bench_export.py out/csv out/bench/lb3 && python3 -B tools/bench_chance.py out/csv/attempts.csv lb3
 ```
 
+- **A model that does not load** costs its own tasks only. The series goes on, says at the end how many are missing, and the same command runs them. Look at the output after five minutes: by then every model has had its first task.
+- **Limits.** `limits_reached` in the report lists every attempt that a limit ended. None of them is solved. In `calls.csv`, a reply that the host cut has the finish `cut` and the tokens that the model service counted for it.
 - **Models and levels.** With several of them, `report` compares them under `comparison.pairwise`, for each client: `levels` has every two combinations, `models` every two models with the same levels. The CSV files get the columns `model` and `level`, and `bench_chance.py` treats each combination as a client of its own.
 
 #### Reading pilot evidence
