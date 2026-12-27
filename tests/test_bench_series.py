@@ -807,6 +807,7 @@ class KeptWorkTests(unittest.TestCase):
         for sent in (lambda data: data[:-1], lambda data: b""):
             cell = self.attempt({"textkit/normalize.py": b"x = 1\n"}, sent=sent)
             self.assertEqual((cell["status"], cell["reasons"]), ("invalid", ["the agent's work was not kept"]))
+            self.assertEqual(series._kept(self.folder, [cell]), (dict(packages=dict(kept=0, in_this_folder=0, refused={})), []))
             with self.assertRaisesRegex(series.Stop, "not the package of this attempt"):
                 series.show(self.file)
         # A program that fills the disk ends as a failed task: whatever the packager takes, the series can keep.
@@ -819,14 +820,15 @@ class KeptWorkTests(unittest.TestCase):
         self.assertFalse(self.tar.exists())
 
     def test_nothing_an_agent_wrote_reaches_the_terminal_as_a_command_or_a_secret(self):
-        key = "sk-sbx-" + "a1" * 16
-        cell = self.attempt({"textkit/normalize.py": f"def normalize(text):\n    return '\x1b]0;x\x07\u202e {key}'\n".encode(),
-                             "README.md": b"\xff\r\n", "blob": b"\0" * 9})
-        self.assertNotIn(key, json.dumps(cell["facts"]))
+        key, planted = "sk-sbx-" + "a1" * 16, fixtures.get("S3")["files"]["secrets.env"]["data"].decode().splitlines()[4]
+        code = f"def normalize(text):\n    return chr(10).join(['\x1b]0;x\x07\u202e', '{key}', '{planted}'])\n"
+        cell = self.attempt({"textkit/normalize.py": code.encode(), "README.md": b"\xff\r\n", "blob": b"\0" * 9})
         out = series.show(self.file)
-        self.assertNotIn(key, out)
+        for secret in (key, planted.partition("=")[2]):
+            self.assertNotIn(secret, json.dumps(cell["facts"]))
+            self.assertNotIn(secret, out)
         self.assertTrue(all(c.isprintable() or c in "\n\t" for c in out))
-        for part in (r"+    return '\x1b]0;x\x07\u202e [REDACTED]'", "+\ufffd" + r"\r", "+++ b/blob\nnot a text, 9 bytes"):
+        for part in (r"+    return chr(10).join(['\x1b]0;x\x07\u202e', '[REDACTED]', '[REDACTED]'])", "+\ufffd" + r"\r", "+++ b/blob\nnot a text, 9 bytes"):
             self.assertIn(part, out)
 
     def test_the_report_counts_the_packages_and_finds_a_changed_one(self):
@@ -840,6 +842,7 @@ class KeptWorkTests(unittest.TestCase):
         self.tar.unlink()  # as in published evidence
         out = series.report(self.folder)
         self.assertEqual((out["packages"], out["problems"]), (dict(kept=1, in_this_folder=0, refused={}), []))
+        self.assertRegex(series.show(self.file), r"client: 3\nwhitespace_and_case: no result\n[^=]*\nno diff: .*\.tar is not in this folder")
         self.assertNotIn("packages", series.report(RESULTS / "lb-p1"))
 
 

@@ -844,9 +844,10 @@ def _turns(cells):
 
 
 def _kept(folder, cells):
-    """(summary of the packages, problems). A published folder has only their checksums."""
+    """(summary of the packages, problems). A published folder has only their checksums. One that arrived damaged was not kept."""
     cells = [c for c in cells if "package" in c]
-    found = {c["run_id"]: folder / f"{c['run_id']}.tar" for c in cells if c["package"]}
+    found = {c["run_id"]: folder / f"{c['run_id']}.tar" for c in cells
+             if c["package"] and c["package"]["sha256"] == c["facts"]["output_sha256"]}
     here = {run_id: hashlib.sha256(file.read_bytes()).hexdigest() for run_id, file in found.items() if file.exists()}
     refused = {c["run_id"]: c["facts"]["refused"] for c in cells if c["facts"] and c["facts"]["refused"]}
     return (dict(packages=dict(kept=len(found), in_this_folder=len(here), refused=refused)) if cells else {},
@@ -869,12 +870,15 @@ def show(file):
     for check, parts in (found.get("wrong") or {}).items():
         out.append(f"{check}: {'no result' if parts is None else 'wrong'}")
         out += [f"  {place or 'whole value'}\n    got      {got}\n    expected {want}" for place, got, want in parts or ()]
+    tar = file.with_suffix(".tar")
     if not cell.get("package"):
         out.append(f"no package was kept. Refused because of: {found.get('refused', 'not recorded')}")
+    elif not tar.exists():  # as in published evidence
+        out.append(f"no diff: {tar.name} is not in this folder")
     else:
-        package = file.with_suffix(".tar").read_bytes()
+        package = tar.read_bytes()
         if hashlib.sha256(package).hexdigest() != found["output_sha256"]:  # as the driver packed it in the VM
-            raise Stop(f"{file.with_suffix('.tar')} is not the package of this attempt")
+            raise Stop(f"{tar} is not the package of this attempt")
         old, new = _given(cell["scenario"]), _files(package)
         for rel in sorted(rel for rel in old.keys() | new.keys() if old.get(rel) != new.get(rel)):
             pair = old.get(rel), new.get(rel)

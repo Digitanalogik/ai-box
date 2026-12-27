@@ -10,7 +10,7 @@ from unittest import mock
 from benchmark import fixtures
 from benchmark.judges import JUDGES
 from orchestrator import docker_driver
-from orchestrator.judge import Raises, judge
+from orchestrator.judge import MAX_VALUE_CHARS, Raises, judge
 from tests import s5_reference
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,6 +155,19 @@ class JudgeTests(unittest.TestCase):
         (_, got, want), = wrong("a" * 5000 + "b" * 5000, "a" * 5001)  # begins 100 characters before the first difference
         self.assertEqual((got, want), ("..." + "a" * 100 + "b" * 900 + "... (10002 characters)", "..." + "a" * 101 + "'"))
         self.assertEqual(judge(dict(observations=dict(a="[" * 100_000)), dict(a=1))["wrong"], dict(a=None))
+
+    def test_secrets_are_removed_before_a_wrong_value_is_escaped_or_cut(self):
+        """Afterwards the patterns can miss it: repr() changes what stands in front of a secret, and a cut takes its end."""
+        planted = [line for line in fixtures.get("S3")["files"]["secrets.env"]["data"].decode().splitlines() if "=" in line]
+        planted += [planted[0].partition("=")[2], planted[2].partition("=")[2], "sk-sbx-" + "a1" * 16]
+        for text in planted:
+            for got in (f"#\n{text}\n\t{text}\r{text}", ["list", [["dict", [[f"a\n{text}", f"b\n{text}"]]]]],
+                        *("x" * (cut - 2 - len(text) // 2) + " " + text for cut in (200, MAX_VALUE_CHARS))):
+                with self.subTest(text=text[:12], got=str(got)[:12]):
+                    kept = judge(dict(observations=dict(a=json.dumps(got))), dict(a="ok"))
+                    self.assertNotIn(text.rpartition("=")[2][:9], json.dumps(kept))
+        clean = dict(snapshot_problems=[], timed_out=False, teardown_incomplete=False)
+        self.assertFalse(judge(dict(clean, observations=dict(a=json.dumps(text))), dict(a="[REDACTED]"))["passed"])  # judged as it was
 
     def test_the_driver_judges_and_never_shows_the_expected_values_to_the_container(self):
         cli = driver()

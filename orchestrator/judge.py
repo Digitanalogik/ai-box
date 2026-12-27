@@ -10,6 +10,8 @@ The agent's code can read the probe and its own call stack. So a probe sends rig
 import json
 import os.path
 
+from gateway.server import scrub_secrets
+
 MAX_EXCERPT_CHARS = 1024
 MAX_VALUE_CHARS = 1000  # of one wrong value
 ISOLATION = "judged-outside-the-verifier-container"
@@ -67,14 +69,15 @@ def _differences(got, want, place="") -> list:
 def judge(report: dict, expected: dict) -> dict:
     """The verifier's report with a verdict. Only its observations count, whatever else it claims.
 
-    ``wrong`` maps every failed check to its wrong parts, or to None if the agent's code gave no result."""
+    ``wrong`` maps every failed check to its wrong parts, without secrets, or to None if the agent's code gave no result."""
     seen, passed, problems, wrong = report.get("observations"), [], [], {}
     for name, want in expected.items():
-        parts = None
+        got = parts = None
         try:
-            got = _decode(json.loads(seen[name]))
-            right = bool(got == want)
-            if not right:
+            value = json.loads(seen[name])
+            right = bool(_decode(value) == want)
+            if not right:  # what we keep of it has no secrets. The verdict looked at the value as it was
+                got = _decode(scrub_secrets(value))
                 parts = _differences(got, want)
         except (KeyError, TypeError, ValueError, RecursionError):
             got, right = "no result", False
