@@ -703,13 +703,15 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(self.run_series([fine] * 3, *models), 0)  # the same command runs what is missing
         self.assertEqual((series.report(folder)["problems"], len(self.ran)), ([], 6))
         shutil.rmtree(self.root / "out")
-        # Six of its tasks stand in a row here, and the series still goes on. Three different models in a row stop it.
+        # Six of its tasks stand in a row here, and the series still goes on.
         self.assertEqual(self.run_series([fine] * 2, "--models", "qwen4:low", "mistral-5-nano", "--rounds", "2", refused="mistral-5-nano"), 2)
         self.assertEqual(self.ran[6:], ["t-r1-hermes-s1-qwen4-lowa", "t-r2-hermes-s1-qwen4-lowa"])
-        shutil.rmtree(self.root / "out")
-        others = ["inkling:low", "mistral-5-nano:low", "muse15:low"]
-        self.assertEqual(self.run_series([], "--models", *others, "qwen4:low", refused="inkling mistral-5-nano muse15"), 2)
-        self.assertEqual(len(self.ran), 8)
+        # Three different models stop it, but only in a row: a valid attempt after the first one starts the count again.
+        for order, ran in ("inkling:low qwen4:low mistral-5-nano:low muse15:low swift-qwen4-df2", 2), ("inkling:low mistral-5-nano:low muse15:low qwen4:low", 0):
+            shutil.rmtree(self.root / "out")
+            self.ran.clear()
+            self.assertEqual(self.run_series([fine] * ran, "--models", *order.split(), refused="inkling mistral-5-nano muse15"), 2)
+            self.assertEqual(len(self.ran), ran)
 
     def run_series(self, outcomes, *options, refused=""):
         """outcomes: one change to the recorded cell per expected session. refused: models that do not load. Returns main()'s exit status."""
