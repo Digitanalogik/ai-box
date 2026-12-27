@@ -809,7 +809,8 @@ def _solved(cells):
 
 
 def _pairwise(solved, harnesses):
-    """Solved tasks of every two clients, compared cell by cell (same task, level and round). Keys go from client to round.
+    """Solved tasks of every two clients, compared cell by cell (same task, level and round). Keys go from client to round,
+    and `_by_model` puts a model in the place of the client.
 
     `clear` follows the rule fixed in the LB2 study plan: the 95 % interval of the difference, taken over whole tasks
     because runs of one task resemble each other, excludes zero, there are at least six tasks and three rounds, and no
@@ -830,6 +831,19 @@ def _pairwise(solved, harnesses):
         out[f"{a} - {b}"] = dict(cells=len(shared), difference=round(total / len(shared), 3), interval=[round(low, 3), round(high, 3)] if enough else None,
                                  clear=(low > 0 or high < 0) and len(by_round) >= 3 and all(d * total >= 0 for d in by_round.values()))
     return out
+
+
+def _by_model(solved, pairs):
+    """The same comparison for one client with several models. Keys go from task to round.
+
+    `levels` has every two combinations of model and level. `models` has every two models with the same levels, over all of
+    them: a level is only a name, and "low" of one model says nothing about "low" of another."""
+    alike = {}
+    for model in dict.fromkeys(m for m, _ in pairs):
+        alike.setdefault(frozenset(x for m, x in pairs if m == model), []).append(model)
+    whole = {(m, s, x, n): v for (s, m, x, n), v in solved.items()}
+    return dict(levels=_pairwise({(label(m, x), s, n): v for (s, m, x, n), v in solved.items()}, [label(*p) for p in pairs]),
+                models={k: v for group in alike.values() for k, v in _pairwise(whole, group).items()})
 
 
 def _turns(cells):
@@ -910,7 +924,7 @@ def report(folder):
         problems += [f"{c['run_id']}: another {what}" for what in strange]
         if c["status"] != "invalid" and not strange:
             valid.append(c)
-    planned = schedule(plan["harnesses"], plan["scenarios"], plan["rounds"], pairs)
+    planned, solved = schedule(plan["harnesses"], plan["scenarios"], plan["rounds"], pairs), _solved(valid)
     found = [(c["round"], c["harness"], c["scenario"], *condition(c)) for c in valid]
     problems += [f"missing: round {r} {h} {s} {label(m, x)}" for r, h, s, m, x in planned if (r, h, s, m, x) not in found]
     problems += [f"duplicate or unplanned: {key}" for key in set(found) if found.count(key) > 1 or key not in planned]
@@ -948,12 +962,13 @@ def report(folder):
     out = dict(plan=plan, images=cells[0]["images"] if cells else None, attempts=len(cells),
                invalid=[f"{c['run_id']}: {'; '.join(c['reasons'])}" for c in cells if c["status"] == "invalid"],
                reset_s=_span([c["reset"]["seconds"] for c in cells if c["reset"].get("fresh", True)]), **packages,
-               pairwise=_pairwise(_solved(valid), plan["harnesses"]), wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
+               pairwise=_pairwise(solved, plan["harnesses"]), wall_clock_s=_turns([c for c in cells if c["host"].get("session_s")]), by_model=by_model, problems=problems,
                protocols={h: registry.HARNESS_PROTOCOLS[h] for h in plan["harnesses"]})
     if len(pairs) > 1:
         # Token counts are left out: two models can split the same text differently.
         out["comparison"] = dict(
             order_by_protocol=order,
+            pairwise={h: _by_model({k[1:]: v for k, v in solved.items() if k[0] == h}, pairs) for h in plan["harnesses"]},
             tasks={f"{h} {s}": {name: {k: (v := part["by_scenario"][f"{h} {s}"][k]) and (v if type(v) is int else v["median"])
                                        for k in ("tests_passed", "runs", "calls", "harness_s", "model_s", "slowest_reply_s")}
                                 for name, part in by_model.items() if f"{h} {s}" in part["by_scenario"]}

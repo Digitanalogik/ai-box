@@ -1082,11 +1082,14 @@ class ReportTests(unittest.TestCase):
             plan = dict(series="t", commit="c", harnesses=["hermes", "codex"], scenarios=["S1"], rounds=1,
                         models=[["qwen4", "low"], ["qwen38", "low"]])
             Path(tmp, "plan.json").write_text(json.dumps(plan))
+            cells[3]["card"]["records"][0]["independent_tests_passed"] = False  # only codex fails with qwen38
             for c in cells:
                 c["status"], c["reasons"] = series.judge(c)
                 Path(tmp, c["run_id"] + ".json").write_text(json.dumps(c))
             out = series.report(Path(tmp))
         self.assertEqual(out["problems"], [])
+        self.assertEqual({client: found["levels"]["qwen4-low - qwen38-low"]["difference"] for client, found in out["comparison"]["pairwise"].items()},
+                         {"hermes": 0, "codex": 1})
         self.assertEqual(out["protocols"], {"hermes": "chat", "codex": "responses"})
         for model in ("qwen4-low", "qwen38-low"):
             self.assertEqual(out["comparison"]["order_by_protocol"][model],
@@ -1103,15 +1106,22 @@ class ReportTests(unittest.TestCase):
                         tables[file.stem] = list(csv.DictReader(stream))
             self.assertEqual(tables.keys(), {"attempts", "calls", "checks", "clients", "memory", "pairwise"})
             self.assertEqual({row["series"] for table in ("attempts", "clients", "pairwise") for row in tables[table]}, {report["plan"]["series"]})
-            totals = [part["totals"] for part in report["by_model"].values()]
+            totals = {model: part["totals"] for model, part in report["by_model"].items()}
             self.assertEqual(len(tables["attempts"]), report["attempts"] - len(report["invalid"]))
-            self.assertEqual(len(tables["calls"]), sum(t["calls"] for part in totals for t in part.values()))
-            for row in tables["clients"]:
-                mine = [part[row["harness"]] for part in totals if row["harness"] in part]
+            self.assertEqual(len(tables["calls"]), sum(t["calls"] for part in totals.values() for t in part.values()))
+            self.assertEqual(len(tables["clients"]), sum(map(len, totals.values())))
+            for row in tables["clients"]:  # one for each model and level. A series with only one of them does not name it
+                self.assertEqual("model" in row, len(totals) > 1)
+                mine = totals[series.label(row["model"], row["level"]) if len(totals) > 1 else "qwen4"][row["harness"]]
                 self.assertEqual([int(row[k]) for k in ("attempts", "solved", "clean", "completion")],
-                                 [sum(t[k] for t in mine) for k in ("runs", "tests_passed", "passed", "completion")])
+                                 [mine[k] for k in ("runs", "tests_passed", "passed", "completion")])
                 self.assertEqual(int(row["solved_easy"]) + int(row["solved_hard"]), int(row["solved"]))
                 self.assertEqual(row["solved_hard"], "0")  # these two series had S1 to S5 only
+            for table in ("attempts", "calls", "memory", "checks") if len(totals) > 1 else ():
+                self.assertTrue(all(f"-{row['model']}-{row['level']}" in row["run_id"] for row in tables[table]), table)
+            named = [(row["harness"], row["compared"], row["pair"]) for row in tables["pairwise"] if row.get("compared")]
+            self.assertEqual(named, [(harness, kind, pair) for harness, found in report.get("comparison", {}).get("pairwise", {}).items()
+                                     for kind in ("levels", "models") for pair in found[kind]])
 
     def exported(self, damage):
         """The attempts in the export of a real pilot, after `damage` has changed the file of its first one."""
@@ -1166,6 +1176,12 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(bench_chance.skill(cells, 1, random.Random(1))["clear_pairs"], sum(pair["clear"] for pair in pairs))
         self.assertEqual(len(bench_chance.load(RESULTS / "lb2/attempts.csv", "lb2", ["S9"])), 324)
 
+    def test_chance_tells_the_models_and_levels_of_one_client_apart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bench_export.main([tmp, str(RESULTS / "cdx-q4")])
+            cells = bench_chance.load(Path(tmp, "attempts.csv"), "cdxq4")
+        self.assertEqual((len(cells), {key[0] for key in cells}), (45, {"codex qwen4 low", "codex qwen4 high", "codex qwen4 xhigh"}))
+
     def test_committed_pilot_without_model_fields_still_reports(self):
         out = series.report(RESULTS / "lb-p1")
         self.assertEqual((out["problems"], out["attempts"], list(out["by_model"])), ([], 16, ["qwen4"]))
@@ -1186,6 +1202,16 @@ class ReportTests(unittest.TestCase):
                          dict(cells=3, interval=None, clear=False))
         one_round = [c for c in cells(lambda t, r: True) if c["round"] == 1]
         self.assertFalse(series._pairwise(series._solved(one_round), ["a", "b"])["a - b"]["clear"])
+
+    def test_models_and_levels_of_one_client_follow_the_same_rule(self):
+        pairs = [["x", "low"], ["y", "low"], ["z", "low"], ["x", "high"], ["y", "high"]]
+        solved = {(task, model, level, number): model == "y" and level == "high" for model, level in pairs for task in "12345678" for number in (1, 2, 3)}
+        found = series._by_model(solved, pairs)
+        self.assertEqual(len(found["levels"]), 10)
+        self.assertEqual({name: pair["difference"] for name, pair in found["levels"].items() if pair["clear"]},
+                         {"x-low - y-high": -1, "y-low - y-high": -1, "z-low - y-high": -1, "x-high - y-high": -1})
+        self.assertEqual({name: (pair["cells"], pair["difference"], pair["clear"]) for name, pair in found["models"].items()},
+                         {"x - y": (48, -0.5, True)})  # z does not have the same levels
 
     def test_with_ten_tasks_four_have_to_differ_whatever_their_order(self):
         for wins, clear in ((3, False), (4, True)):

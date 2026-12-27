@@ -1,4 +1,5 @@
 """What would chance do? Deals the results of every task out to the clients at random, as if all were equally good.
+In a series with several models or levels, "client" means a client with one of them, such as "pi qwen4 high".
 
   python3 -B tools/bench_chance.py ATTEMPTS.csv SERIES [TASK TO LEAVE OUT ...]
 
@@ -19,7 +20,8 @@ COSTS = ("harness_s", "gpu_wh", "completion", "prompt", "calls", "memory_mib")
 def load(path, name, without=()):
     """{(client, task, round): row} of one series."""
     with open(path, encoding="utf-8", newline="") as stream:
-        return {(r["harness"], r["task"], r["round"]): r for r in csv.DictReader(stream) if r["series"] == name and r["task"] not in without}
+        return {(" ".join(filter(None, (r["harness"], r.get("model"), r.get("level")))), r["task"], r["round"]): r
+                for r in csv.DictReader(stream) if r["series"] == name and r["task"] not in without}
 
 
 def deal(values, rng):
@@ -83,7 +85,7 @@ def main(argv):
         print(f"  {key:12} {2_000 * cost(cells, key, 2_000, rng):.0f}")
     print("Time compared with the fastest client, average ratio per task and 95 % interval")
     for client, seconds, middle, low, high in times(cells):
-        print(f"  {client:14} {seconds / 60:5.1f} min  {middle:.2f} ({low:.2f} to {high:.2f})")
+        print(f"  {client:{max(14, *(len(key[0]) for key in cells))}} {seconds / 60:5.1f} min  {middle:.2f} ({low:.2f} to {high:.2f})")
 
 
 if __name__ == "__main__":
