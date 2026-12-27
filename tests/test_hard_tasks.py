@@ -1,4 +1,5 @@
 """The hard tasks S6a to S9: each starts broken, the reference repair passes, and every single defect is noticed."""
+import gzip
 import json
 import re
 import subprocess
@@ -125,6 +126,23 @@ class FactsTests(unittest.TestCase):
         out = self.changes("S1", {"new.py": "a\nb\n"}, added=["new.py"], deleted=["tests/test_normalize.py"])
         self.assertEqual((out["traps"], out["change"]), (None, dict(files=2, tests=True, lines_added=2, lines_removed=16)))
         self.assertEqual(series._changes("S1", "/x", {}), dict(change=None, traps=None))
+
+    def test_a_package_is_read_only_below_the_runs_and_only_as_plain_files(self):
+        record = dict(diff_report=dict(added=["new.py"], modified=[], deleted=[]))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "export.tar")
+            with tarfile.open(path, "w", format=tarfile.PAX_FORMAT) as tar:
+                for name, kind, more in (("new.py", tarfile.REGTYPE, {}), ("link", tarfile.SYMTYPE, {}),
+                                         ("huge", tarfile.REGTYPE, {"GNU.sparse.size": "50000000", "GNU.sparse.map": "0,0"})):
+                    member = tarfile.TarInfo(name)
+                    member.type, member.linkname, member.pax_headers = kind, "/etc/passwd" * (name == "link"), more
+                    tar.addfile(member)
+            record["artifact_path"] = str(path)
+            self.assertEqual(series._changes("S1", folder, record)["change"]["lines_added"], 0)
+            self.assertIsNone(series._changes("S1", folder + "/runs", record)["change"]["lines_added"])
+            self.assertEqual(series._files(path.read_bytes()), {"new.py": b""})
+            with self.assertRaises(tarfile.ReadError):  # it could unpack to any size
+                series._files(gzip.compress(path.read_bytes()))
 
     def test_task_and_decoys_use_the_same_marks(self):
         text = json.dumps({rel: entry["data"].decode() for rel, entry in fixtures.get("S8")["files"].items()})

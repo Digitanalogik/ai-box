@@ -947,6 +947,20 @@ class OrchestratorDriverTier1Tests(unittest.TestCase):
             self.assertFalse(fake.containers)
             self.assertFalse(fake.networks)
 
+    def test_a_failed_check_does_not_hide_how_the_client_ended(self) -> None:
+        def run(task_id, attest_fn=_pass_attest, passed=False):
+            with tempfile.TemporaryDirectory() as tmp:
+                fake = FakeDockerCLI()
+                fake.run_verifier_container = lambda **_: dict(passed=passed, exit_code=int(not passed))
+                result = _LoopbackOrchestrator(docker=fake, attest_fn=attest_fn).run(docker_driver.RunConfig(
+                    task_id=task_id, state_dir=tmp, run_verifier=True, command=("python3", "-B", "-c", "raise SystemExit(7)")))
+                stored = json.loads(Path(tmp, "tasks", f"{task_id}.json").read_text())
+            self.assertEqual(stored["client_exit_code"], result.client_exit_code)
+            return result.exit_code, result.client_exit_code
+        self.assertEqual(run("failed-check"), (1, 7))
+        self.assertEqual(run("passed-check", passed=True), (7, 7))
+        self.assertIsNone(run("never-started", attest_fn=_fail_attest)[1])
+
     def test_ast06_verbose_stdout_stderr_does_not_deadlock_pipes(self):
         spam_cmd = (
             "python3", "-B", "-c",

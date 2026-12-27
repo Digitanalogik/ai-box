@@ -10,7 +10,8 @@ Which function does what, in the order in which it happens. A test checks that e
 | 2 | `tools/bench_series.py::run_vm` | Copies the VM template, starts the copy and installs the committed files |
 | 3 | `tools/m2_d1_spike.py::run_pi` | The relay, for every client. Checks the VM with `_admit_run_vm`, then carries each request from the VM to the model service, with the real key and the level and sampling of the model (`gateway/models.py`). For Gemini clients, `tools/gemini_bridge.py::gemini_request_to_chat` and `tools/gemini_bridge.py::ChatToGeminiStream` bridge to Chat Completions. |
 | 4 | `tools/m2_d1_spike.py::_usage_check` | Compares the used tokens with the model service's own counters |
-| 5 | `tools/bench_series.py::judge` | Decides whether the attempt counts. `report` decides again from the stored evidence. |
+| 5 | `tools/bench_series.py::run_cell` | Runs around steps 3 and 4. Samples the client's memory meanwhile, and then fetches the scorecard, the facts and the packed workspace from the VM. |
+| 6 | `tools/bench_series.py::judge` | Decides whether the attempt counts. `report` decides again from the stored evidence, and `show` prints what the agent wrote. |
 
 In the VM, `tools/m2_d1_spike.py::_pi_guest` starts `benchmark/runner.py::run_benchmark`. It prepares the task (`stage_scenario`, the hard ones from `benchmark/hard/s6.py` to `benchmark/hard/s9.py`), picks the client (`resolve_harness`), starts the sandbox and builds the scorecard (`benchmark/scorecard.py::build`).
 

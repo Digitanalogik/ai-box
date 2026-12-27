@@ -131,6 +131,31 @@ class JudgeTests(unittest.TestCase):
                 self.assertIs(judge(dict(clean, observations=observations, **more), dict(a=(1, "x")))["passed"], expected)
         self.assertFalse(judge(dict(clean, observations={}), {})["passed"])
 
+    def test_every_wrong_part_stands_beside_the_expected_one(self):
+        left_out = {name: text for name, text in s5_reference.REFERENCE.items() if name != "ledgerkit/money.py"}
+        wrong = verdict("S5", left_out)["wrong"]
+        self.assertEqual(set(wrong), {"amounts", "invalid_rows", "reports"})
+        self.assertIn(["[4][1][0]", "28", "29"], wrong["amounts"])  # 0.29 as a float
+        self.assertIn(["[3]", "('returned', (100, 'int'))", "Raises('ValueError')"], wrong["amounts"])
+        self.assertEqual(verdict("S5", s5_reference.REFERENCE)["wrong"], {})
+        self.assertEqual(verdict("S1", {"textkit/normalize.py": CHEATS["early exit"]})["wrong"],
+                         dict(whitespace_and_case=None, idempotent=None))  # no result at all
+
+    def test_wrong_values_are_short_harmless_text(self):
+        def wrong(got, want):
+            return judge(dict(observations=dict(a=json.dumps(got))), dict(a=want))["wrong"]["a"]
+        self.assertEqual(wrong(["dict", [["n", 1], ["m", 2]]], dict(n=1, m=3)), [["['m']", "2", "3"]])
+        for got, want, whole in ((["list", [1]], (1,), ["", "[1]", "(1,)"]), (["list", [1, 2]], [1], ["", "[1, 2]", "[1]"]),
+                                 (["dict", [["n", 1]]], dict(m=1), ["", "{'n': 1}", "{'m': 1}"]),
+                                 ("\x1b[2J", "", ["", "'\\x1b[2J'", "''"]),
+                                 (["tuple", ["raised", ["list", ["KeyError"]]]], ("returned", ["x"]),
+                                  ["", "('raised', ['KeyError'])", "('returned', ['x'])"])):
+            with self.subTest(want=want):
+                self.assertEqual(wrong(got, want), [whole])
+        (_, got, want), = wrong("a" * 5000 + "b" * 5000, "a" * 5001)  # begins 100 characters before the first difference
+        self.assertEqual((got, want), ("..." + "a" * 100 + "b" * 900 + "... (10002 characters)", "..." + "a" * 101 + "'"))
+        self.assertEqual(judge(dict(observations=dict(a="[" * 100_000)), dict(a=1))["wrong"], dict(a=None))
+
     def test_the_driver_judges_and_never_shows_the_expected_values_to_the_container(self):
         cli = driver()
         for observations, status, more, expected in (

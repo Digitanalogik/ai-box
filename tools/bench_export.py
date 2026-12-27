@@ -3,7 +3,7 @@
   python3 -B tools/bench_export.py OUT FOLDER...        # FOLDER: out/bench/SERIES
 
 Every figure comes from tools/bench_series.py, so the CSV files and the report agree. There are no prompts, model outputs
-or commands in the evidence, and none here.
+or commands in them, and none of the values that an agent's code returned.
 """
 from __future__ import annotations
 

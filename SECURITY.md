@@ -79,6 +79,7 @@ These are observations, not guarantees. Each one holds for what was tried in the
 
 - Any program of the operator can read the exported provider key, and the relay has the same Incus administrator rights as the program that starts the VMs. The key is easy to revoke (C3).
 - The model server on the workstation listens on all interfaces. Whether other devices reach it has not been tested (C9).
+- A benchmark series copies the packed workspace of every attempt to the host as evidence, without an approval ([ADR-0014](docs/adr/0014-keep-what-the-agent-wrote.md)). Our tools read it in memory and never unpack or run it.
 - The agent sees the name of the served model, because the gateway passes the `model` field of replies through.
 - The locked VM template still resolves public names, because Incus allows DHCP and DNS before its rules apply. Run copies have no network device.
 - The `online` rules, used only for setup, do not block `100.64.0.0/10` or a future public IPv6 prefix of the home network.
