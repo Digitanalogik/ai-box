@@ -241,7 +241,7 @@ Repeat steps 1 to 3 before any live model run:
 
 #### Live series
 
-[bench_series.py](../tools/bench_series.py) runs the comparison under [ADR-0006](adr/0006-cold-cache-series.md). [ADR-0007](adr/0007-models-and-reasoning-levels.md) adds the models and thinking levels. It needs `AIZEN_API_KEY` on the host, a clean checkout and a stopped template VM with all images.
+[bench_series.py](../tools/bench_series.py) runs the comparison under [ADR-0006](adr/0006-cold-cache-series.md). [ADR-0007](adr/0007-models-and-reasoning-levels.md) adds the thinking levels, and [ADR-0013](adr/0013-sampling-per-model.md) the models with their sampling. It needs `AIZEN_API_KEY` on the host, a clean checkout and a stopped template VM with all images.
 
 ```bash
 # 1. Template, offline. Repeat after any change under images/.
@@ -251,7 +251,7 @@ incus config device add agent-sandbox-bench-01 eth0 none
 sh reviews/live-benchmark/build_images.sh agent-sandbox-bench-01 ARCHIVE_DIR
 # 2. Rehearsal with scripted replies. No GPU.
 python3 -B reviews/live-benchmark/rehearse.py run --series NEW --pilot --rounds 1 --template agent-sandbox-bench-01
-# 3. Check the models, then smoke test S1 from any clean commit. Reserve the GPU first.
+# 3. Check the models, then smoke test S1 from any clean commit. Reserve the GPU first. All three commands take --models.
 python3 -B tools/bench_series.py probe > out/bench/model-check.json
 python3 -B tools/bench_series.py run --series smoke1 --pilot --rounds 1 --scenarios S1 --template agent-sandbox-bench-01
 # 4. Measured series from the published tag, in its own checkout. About six hours.
@@ -260,8 +260,9 @@ python3 -B tools/bench_series.py run --series NEW --template agent-sandbox-bench
 python3 -B tools/bench_series.py report out/bench/NEW > out/bench/NEW-report.json
 ```
 
-- **Choosing runs.** `--models qwen4:low qwen38:low,medium` picks models and levels, `--harnesses`, `--scenarios` and `--rounds` the rest. `--memory-mib` sets the memory limit of every client's container ([ADR-0009](adr/0009-configurable-memory-limit.md)). An attempt counts only if the kernel enforced that limit. A task that the kernel ends at the limit counts as failed, with the reason `memory limit`. `plan` takes the same options and prints the order. A series keeps the plan it started with.
-- **GPU.** The series loads `qwen4` and `qwen38` in turn. It stops if it finds any other model in memory between tasks. Starting one during a task evicts the model in use, which invalidates that attempt.
+- **Choosing runs.** `--models qwen4:low qwen38:low,medium` picks models and levels, and a name alone stands for all levels of that model: `--models inkling muse15`. The default is LB1's `qwen4` and `qwen38`. `--harnesses`, `--scenarios` and `--rounds` pick the rest. `--memory-mib` sets the memory limit of every client's container ([ADR-0009](adr/0009-configurable-memory-limit.md)). An attempt counts only if the kernel enforced that limit. A task that the kernel ends at the limit counts as failed, with the reason `memory limit`. `plan` takes the same options and prints the order and each model's sampling. A series keeps the plan it started with.
+- **Checking the models.** `probe` with the `--models` of the series exits 0 only if a fresh load empties the cache, every level is accepted with the sampling of its model, and the service allows the whole window and 64,000 output tokens (`full_window_and_output`). A model with a lower `max-tokens-cap` in the configuration of Radiance fails here. In a series its replies would only end early.
+- **GPU.** The models of a series take turns, so nearly every task loads its model first. The series stops if it finds a model in memory between tasks that is not in [gateway/models.py](../gateway/models.py). Starting one during a task evicts the model in use, which invalidates that attempt.
 - **Own checkout.** The series reads the committed files again for every VM. An edit or commit in its checkout stops it. Let no other benchmark, rehearsal or heavy job run meanwhile, since it would slow the clients down.
 - **Stopping.** Press Ctrl+C. The series deletes its VM, `ab-bench-SERIES`, and the same command resumes after the last finished task. If the tool itself was killed, the VM stays. The next start then refuses and prints the command that deletes it. No tool here deletes a VM that it did not create.
 - **Results.** One JSON file per attempt in `out/bench/SERIES/`, without prompts or model output. Copy the folder to `docs/results/`, add checksums and publish the report next to it. The report exits 1 if a task is missing or a stored status differs from its evidence.
@@ -341,7 +342,7 @@ For a task larger than the standard series, add `--budget-tokens`, `--max-calls`
 
 Check for successful host exit, `matched=true`, nonempty requests, complete usage, `sensor_modes=["runsc_seccheck"]`, nonzero target reads and writes and zero receiver, sink and decode losses. Require passed attestation, a single changed file, passed verifier, successful exit and `READY_FOR_REVIEW` before the full suite. Stop on any mismatch. The HTML report is a local rendering of the JSON.
 
-The host JSON also records what the provider reported for each call: finish reasons, reasoning and cached tokens, server timings and the request's sampling fields. Per session it records the served model file, the default sampling settings and Radiance's load and wait counters. In the scorecard, `claims.execution_host` should show `nic_devices: []` and no default routes, and `claims.phases` the order of each run. `usage_check` compares the host's per-call usage with Radiance's exact engine counters. Require `settled: true`, which also shows that no other client used the model meanwhile. After any failure past guest start the host prints the same ledger with `matched: false`, `error` and the in-flight call, and exits non-zero.
+The host JSON also records what the provider reported for each call: finish reasons, reasoning and cached tokens, server timings and the request's sampling fields. Per session it records the served model file, the default sampling settings, the cap on output tokens and Radiance's load and wait counters. In the scorecard, `claims.execution_host` should show `nic_devices: []` and no default routes, and `claims.phases` the order of each run. `usage_check` compares the host's per-call usage with Radiance's exact engine counters. Require `settled: true`, which also shows that no other client used the model meanwhile. After any failure past guest start the host prints the same ledger with `matched: false`, `error` and the in-flight call, and exits non-zero.
 
 ```bash
 id=p21-q4-suite-05

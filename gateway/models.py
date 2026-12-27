@@ -1,4 +1,4 @@
-"""The models we measure: the thinking levels each one accepts, and the sampling its publisher recommends (ADR-0013).
+"""The models we measure: the thinking levels each one runs at, and the sampling recommended for it (ADR-0013).
 
 To compare another model, add it here. The gateway, the host relay and the series tool read this table.
 """
@@ -19,7 +19,7 @@ _QWEN = dict(NEUTRAL, top_p=0.95, top_k=20)
 MODELS = {
     "qwen4": Model(("low", "high", "xhigh"), _QWEN),
     "qwen38": Model(("low", "medium", "xhigh"), _QWEN),
-    "swift-qwen4-df2": Model(("xhigh",), _QWEN),  # trained for this level. Tatu leaves the others out.
+    "swift-qwen4-df2": Model(("xhigh",), _QWEN),  # made for this level. Tatu leaves the others out.
     "inkling": Model(("minimal", "low", "medium", "high", "xhigh"), NEUTRAL),  # "max" gives the same prompt as "xhigh"
     "muse15": Model(("low", "medium", "high", "xhigh"), dict(NEUTRAL, top_p=0.95, top_k=64)),
     "mistral-5-nano": Model(("low", "high", "max"), dict(NEUTRAL, min_p=0.005)),
