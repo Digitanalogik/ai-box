@@ -1,6 +1,6 @@
 # AI Box Harness Benchmark (S1–S9 / ”S1–S10”): Testitapaukset, mittausarkkitehtuuri ja suoja benchmaxingia vastaan
 
-> **Tila:** 28.12.2026, `v1.4.0`. LB1 ja LB2 on julkaistu ([git.viest.in](https://git.viest.in/)). LB3 on suunniteltu, pilotoitu ja auditoitu, mutta sitä ei ole vielä ajettu.
+> **Tila:** 28.12.2026, `v1.4.1`. LB1 ja LB2 on julkaistu ([git.viest.in](https://git.viest.in/)). LB3 on suunniteltu, pilotoitu ja auditoitu, mutta sitä ei ole vielä ajettu.
 > **Tekijät:** analyysin laati **Gemini 4 Carbon** (`high`-ajattelutaso), ja sen korjasi ja päivitti **Claude Opus 5.6** (max-taso).
 > **Tekniset lähteet:** [harness-benchmark.md](../harness-benchmark.md) · [LB2-tutkimus](../results/lb2-study-2026-12-24.md) · [LB3-suunnitelma](../results/lb3-study-plan-2026-12-27.md) · [ADR-0012](../adr/0012-lb2-hard-tasks-and-cache-per-client.md) · [fixtures.py](../../benchmark/fixtures.py) · [benchmark/hard/](../../benchmark/hard/__init__.py) · [judge.py](../../orchestrator/judge.py)
 > **Todennustila (`I10`):** `runtime_verified=false`, `release_gate_opened=false`.

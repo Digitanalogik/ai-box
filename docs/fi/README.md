@@ -13,6 +13,7 @@ Tämä kansio kokoaa yhteen ajantasaiset suomenkieliset yleisesittelyt, live-ajo
 | **[KAAVIOT.md](KAAVIOT.md)** | Arkkitehdit & katselmoijat | Viisi Mermaid-kaaviota: kokeet, luottamusrajat, todistesulku, vienti ja tilakoneet |
 | **[TIETOTURVA-YHTEENVETO.md](TIETOTURVA-YHTEENVETO.md)** | Tietoturva & johto | Käyttörajat, todisteet, suljetut viat, auki olevat aukot ja 8 Stage 2 -porttia |
 | **[AUDITOINTI-2026-12-27.md](AUDITOINTI-2026-12-27.md)** | Omistaja, tietoturva & kehittäjät | Perusteellinen tilannekatsaus ja auditointikatselmus (`v1.4.0` / `feat/lb3-plan`): `I1`–`I10`, 4 vahvistettua yhdyskäytävän DLP-ohitusta (`M3.8`) ja LB3-valmius |
+| **[Astran auditointi 27.12.2026](../results/audit-review-2026-12-27-astra.md)** | Omistaja, tutkijat & kehittäjät | LB2:n lukujen toistettavuus ja LB3:n mittausvalmius. Ei kriittisiä löydöksiä, seitsemän havaintoa. |
 | **[HARNESS-BENCHMARK.md](HARNESS-BENCHMARK.md)** | Asiantuntijat & tutkijat | Benchmark-tehtävät `S1`–`S9`, suoja *benchmaxingia* vastaan, LB2:n tulokset ja LB3:n kysymykset |
 | **[AI-JOHTAMINEN.md](AI-JOHTAMINEN.md)** | AI Lead & tiiminvetäjät | Case study: 1 ihminen + 4 erikoistunutta kielimallia sekä *Reality Reset* -suojakaiteet |
 

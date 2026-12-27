@@ -346,7 +346,7 @@ Ohje ajettiin kokonaan [valvotulla live-kierroksella 18.12.2026](../results/live
 
 ## 7. Mittaussarja LB3
 
-[Suunnitelma](../results/lb3-study-plan-2026-12-27.md) kertoo, mitä mitataan: Pi ja seitsemän mallia, 22 yhdistelmää, 10 tehtävää ja 3 kierrosta eli 660 ajoa. Aikaa kuluu arviolta 14–32 tuntia. Näytönohjainta ei saa käyttää muuhun sinä aikana, eikä konetta saa käynnistää uudelleen. Taustat ovat sivulla [testing.md](../testing.md#lb3).
+[Suunnitelma](../results/lb3-study-plan-2026-12-27.md) kertoo, mitä mitataan: Pi ja seitsemän mallia, 22 yhdistelmää, 10 tehtävää ja 3 kierrosta eli 660 ajoa. Aikaa kuluu arviolta 14–32 tuntia. Näytönohjainta ei saa käyttää muuhun sinä aikana, eikä konetta saa käynnistää uudelleen. Verkkoa ei tarvita sen jälkeen, kun tagi on haettu omaan repositorioon. Taustat ovat sivulla [testing.md](../testing.md#lb3).
 
 **1. Vapauta muisti.** Sulje selain ja muut isot ohjelmat koko sarjan ajaksi, koska Mistral tarvitsee yksin 37 GiB keskusmuistia. Kun virtuaalikone ei ole käynnissä, tämän pitää näyttää vähintään 52500:
 
@@ -363,7 +363,7 @@ screen -S lb3
 Aja sitten nämä. Mallien tarkistus kestää noin 11 minuuttia. Jatka vasta, kun näet sanan `ready`.
 
 ```bash
-git pull --ff-only --tags
+git pull --ff-only --tags   # vaatii verkon, muut komennot eivät
 M="inkling qwen38 qwen4 qwen4-df2-1215 swift-qwen4-df2 muse15 mistral-5-nano"
 LB3="--template agent-sandbox-lb3-01 --harnesses pi --models $M"
 git clone --branch benchmark-v3.0.0 . ../ai-box-lb3-run && cd ../ai-box-lb3-run && mkdir -p out/bench

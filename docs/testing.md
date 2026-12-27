@@ -292,6 +292,8 @@ for s in lb2 lb2m; do python3 -B tools/bench_series.py report out/bench/$s > out
 
 The [study plan](results/lb3-study-plan-2026-12-27.md) fixes what is measured: Pi with seven models, one VM for each round. The template is `agent-sandbox-lb3-01`, and nothing else may use the graphics card.
 
+**No network is needed** once the tag is in the local repository. On 2026-12-28 `probe`, `run`, `report` and the export contacted only the local Incus socket and `127.0.0.1:8000`.
+
 **Free the main memory first.** `mistral-5-nano` pins 37 GiB, Radiance keeps another 8 GiB free, and the VM can grow to about 6 GiB. Close the browser and other large programs for the whole series. Without the VM, this has to print at least 52500:
 
 ```bash

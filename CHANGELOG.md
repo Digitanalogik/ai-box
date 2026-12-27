@@ -2,6 +2,14 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
+## v1.4.1 · 2026-12-28 · A second audit before LB3
+
+Documents only. The code is that of `v1.4.0`, and LB3 still runs from `benchmark-v3.0.0`.
+
+- An [audit by ChatGPT 6.3 Astra](docs/results/audit-review-2026-12-27-astra.md), in Finnish. It reproduced the figures of LB2 and checked whether LB3 is ready. It found nothing critical.
+- The [plan of LB3](docs/results/lb3-study-plan-2026-12-27.md#12-deviations) now says how missing tasks count. Mistral loads beside the VM once the browser is closed.
+- **Known:** the report of a series takes some token counts from a stored copy, and does not check the settings of a cut reply. This is corrected before the report of LB3 (M3.21). The run itself is not affected.
+
 ## benchmark-v3.0.0 · 2026-12-28 · LB3, one agent with seven local models
 
 The version that the series runs from, the same commit as `v1.4.0`. It holds the plan, and no results yet.

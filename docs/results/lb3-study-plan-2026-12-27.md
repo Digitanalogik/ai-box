@@ -149,4 +149,8 @@ Tatu publishes the tag and starts the series. The commands are in [Live series, 
 
 ## 12. Deviations
 
-None yet.
+Before the start, on 2026-12-28:
+
+- **Missing tasks.** The tag does not say how they count, and [Astra's audit](audit-review-2026-12-27-astra.md) asked for a rule. The same command runs them again. If some still cannot be had, the study lists them. They count neither as solved nor as failed, and a pair is compared only on the tasks and rounds that both have.
+- **One more pilot.** With the browser closed, `mistral-5-nano` was loaded afresh for each task beside the VM, as in the series, and solved S1 at all three levels. That settles finding A2 of the audit.
+- **The report is corrected after the run** (M3.21, findings A4 to A6). It takes some token counts from a stored copy, does not check the settings of a cut reply, and does not mark the 28 planned pairs. Every attempt stores what is needed to compute all of this again.
