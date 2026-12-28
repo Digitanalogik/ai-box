@@ -7,7 +7,7 @@ Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [st
 **The two largest gaps**
 
 1. **The secret scan of the gateway has known gaps** (M3.8). The [audit](results/audit-review-2026-12-27.md) split a secret over two fields in four ways, and the scan missed them all. A client has to do that on purpose. LB3 runs made-up tasks on local models, so Tatu decided to close the gaps after it.
-2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. LB3 runs the same ten tasks with different models (M3.34). To compare the skill of clients we need more hard tasks (M3.37).
+2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. LB3 runs the same ten tasks with different models (M3.34). To compare the skill of clients we need about 40 hard tasks and a stricter rule for a clear difference (M3.37).
 
 ## Waiting for Tatu
 
@@ -52,18 +52,19 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | C6 | Later | Sensor evidence for `AS-011`, `AS-012` and `AS-022` | Each rule fires in a live run on an action that the test caused. | L | I10 |
 | C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it, up to six hours. | S | I9 |
 | M3.41 | Later | `make check` without a Docker socket | All tests pass, as the README promises. Today one stops. | S | [Study](results/cloud-models-study-2026-12-28.md#2-where-ai-box-stands) |
+| M3.42 | Later | Take the unused cloud route out of the gateway | Its configuration names no cloud service, and no code or test needs one. A local model that fails still ends the call (I6). | S | [ADR-0016](adr/0016-local-only.md), with M3.25 |
 | M4.3 | Parked | Stage 2 on Kubernetes, and the [ideas parked with it](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md#54-p3--parked--frozen-future-vision-0-effort-until-unlock-triggers-met) | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: the three series ran in 33 fresh VMs without a repeated task. | L | Frozen |
 
 **Outside our control.** `qwen38` refuses the prompts that Codex sends (HTTP 400 from its chat template). Try again after a Radiance update.
 
-**Kept for later.** AI Box runs local models only. What cloud models and the vendors' own clients would take is in a [study](results/cloud-models-study-2026-12-28.md). No row is reserved for them.
+**Not planned.** For now, AI Box is for local use only ([ADR-0016](adr/0016-local-only.md)). What cloud models and the vendors' own clients would take is in a [study](results/cloud-models-study-2026-12-28.md).
 
 ## How we use this page
 
 1. **At most five rows under Now.** To add one, finish or move one.
 2. **One row, one result.** "Done when" names something that can be seen or run. Numbers and the story go into the study.
 3. **Finished means gone.** Delete the row, add a line to the [changelog](../CHANGELOG.md), link the study, and put anything the next slice needs into the [lessons](LESSONS.md).
-4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 42. Count it up here when you take it.
+4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 43. Count it up here when you take it.
 5. **One writer at a time** for the parts that every client shares: `images/harnesses/{registry,launcher}.py`, `benchmark/runner.py`, `gateway/server.py` and `tools/m2_d1_spike.py`.
 6. **Attack first, then restructure.** M3.8 comes before M3.25, so that every attack becomes a test that protects the change.
 7. **Tatu tags.** A measured series runs only from a published tag. A tag is never moved, and a fix needs a new tag and a new series.

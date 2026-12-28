@@ -70,7 +70,7 @@ External coding harnesses derive directly from `agent-sandbox/base` and plug int
 | `/input/TASK.md` | Immutable read-only task specification bound by SHA-256 to approval. |
 | `OPENAI_BASE_URL` | Single logical inference endpoint (`http://llm-gateway:8080/v1` or local OpenAI-compatible server). |
 | `OPENAI_API_KEY` | Single-run revocable virtual key (`sk-sbx-...`) unconditionally redacted by the gateway (`I1`). |
-| `OPENAI_MODEL` | Logical model alias (`coder`); gateway maps data class to mock, local AI, or approved cloud backend. |
+| `OPENAI_MODEL` | Logical model alias (`coder`); gateway maps the data class to the mock or the local model. |
 | Network | Isolated `--internal` `/24` in Stage 1; default-deny `Cilium` in Stage 2. No direct internet or IMDS. |
 
 ### Deriving a Harness Image (`D10`, `D18`)

@@ -6,6 +6,7 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 
 **Added**
 - A [study of cloud models](docs/results/cloud-models-study-2026-12-28.md) and of the vendors' own clients, kept for later, with its [scripts](reviews/cloud-models/README.md). Nothing is implemented, and the tests used scripted stand-ins only, without Docker or a VM. It also says what harder tasks need (M3.37).
+- A decision that follows from it: for now, AI Box is for local use only, without cloud platforms or native clients ([ADR-0016](docs/adr/0016-local-only.md)).
 
 ## v1.4.1 · 2026-12-28 · A second audit before LB3
 
