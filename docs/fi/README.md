@@ -6,7 +6,7 @@ Tämä kansio kokoaa yhteen ajantasaiset suomenkieliset yleisesittelyt, live-ajo
 
 | Dokumentti | Kenelle | Sisältö |
 |---|---|---|
-| **[ESITTELY.md](ESITTELY.md)** | Kaikki | Mitä yhdelle tehtävälle tapahtuu, mitä on mitattu ja mikä on kesken |
+| **[ESITTELY.md](ESITTELY.md)** | Kaikki | Mihin AI Box on tarkoitettu, mitä yhdelle tehtävälle tapahtuu, mitä on mitattu ja mikä on kesken |
 | **[AI-BOX-Projektiesittely.pdf](AI-BOX-Projektiesittely.pdf)** | Päättäjät & verkosto | Kaksisivuinen PDF-esittely tilanteesta 18.12.2026, ennen mittaussarjoja |
 | **[Keskustelumuistio 17.12.2026](KESKUSTELUMUISTIO-2026-12-17.md)** | Omistaja ja kehittäjät | API-avainten eristys, Pi-kokeiden tulkinta ja ehdotus agenttien jatkokäytön arviointiin |
 | **[QUICKSTART-LIVE.md](QUICKSTART-LIVE.md)** | Operaattori | Kopioitavat komennot: Docker ja Incus KVM, ensimmäiset Pi-ajot (§5–6) ja mittaussarja LB3 (§7) |

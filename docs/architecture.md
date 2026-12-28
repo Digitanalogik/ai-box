@@ -4,7 +4,7 @@
 
 ![AI Agent Sandbox — The Invisible Box Architecture](images/01-invisible-box-architecture.jpg)
 
-*Design picture, AI-generated. It also shows parts that were never built or are frozen, such as PostgreSQL, the Kubernetes sidecar and OTel/SIEM, and two figures that were not measured: `0.4ms` for the check before the key and `<100ms` for revocation. Measured, the check takes about 1 ms with runc and about 45 ms with gVisor ([data](results/attest-latency-2026-12-17.md)).*
+*Design picture, AI-generated. It also shows parts that were never built or are frozen, such as PostgreSQL, the Kubernetes sidecar, a cloud API and OTel/SIEM, and two figures that were not measured: `0.4ms` for the check before the key and `<100ms` for revocation. Measured, the check takes about 1 ms with runc and about 45 ms with gVisor ([data](results/attest-latency-2026-12-17.md)).*
 
 ---
 
@@ -68,7 +68,7 @@ For live harness runs, the Stage 1 orchestrator (`orchestrator/docker_driver.py`
 The sole inference pipe out of the sandbox (`gateway/server.py`, `gateway/store.py`, `gateway/config.json`):
 - **Request validation.** The gateway serves `/v1/models` and rebuilds allowed Chat Completions, Responses, Messages and Gemini (`gateway/gemini.py`) requests. It rejects unknown fields, duplicate JSON keys, URL/file fetch blocks and provider-side tools/MCP.
 - **Budget and delivery.** The gateway rejects explicit `max_tokens` values outside the positive integer range allowed by the profile. It reserves `input_bound + max_out` atomically in [SQLiteStore](../gateway/store.py) (WAL, `BEGIN IMMEDIATE`) before the barrier. A failed send may have reached the provider. An unused reservation can be `released`, while an unresolved send stays charged as `ambiguous`. On success, the gateway audits and settles the call, then checks revocation again before sending JSON headers or the SSE terminator.
-- **Data-class routing:** Maps logical alias (`coder`) + `data_class` (`synthetic` → `mock`, `internal` → local OpenAI-compatible server on `127.0.0.1:8000` mapped to `local-coder`, `cloud` → approved cloud API) with **zero silent failover** (`I6`).
+- **Data-class routing:** Maps logical alias (`coder`) + `data_class` (`synthetic` → `mock`, `internal` → local OpenAI-compatible server on `127.0.0.1:8000` mapped to `local-coder`) with **zero silent failover** (`I6`). The configuration also names a class `cloud`. The driver refuses it. For now, AI Box is for local use only ([ADR-0016](adr/0016-local-only.md)), and M3.42 takes the class out.
 - **Blocking multi-part DLP + Tool-Intent Telemetry:** Defaults to `dlp_action: "block"`. Scans every text of a request, the parts of each message as one text (`P0.3` / `AUD-01`) and the texts of the whole conversation as one (with and without intervening thoughts/signatures), so a secret split over two messages, two tool results or the system prompt and the first message is found on all four routes. Catches cloud keys/PATs/private keys (`AKIA*`, `AWS_SECRET_ACCESS_KEY`, `ghp_*`, `github_pat_*`, `glpat-*`, `AIza*`, `hf_*`, `sk-*`, PEM blocks), unconditionally redacts `sk-sbx-...`, and logs tool-call intent flags (`AS-050`) without storing raw prompts. Allowed calls also record the upstream's finish reasons, reasoning and cached tokens, server timings and fingerprint, never content.
 
 #### Inference protocols in the offline VM

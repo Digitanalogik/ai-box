@@ -19,5 +19,6 @@ What Tatu decided, and why. Each page has 40 lines at most and is not rewritten:
 | [0013](0013-sampling-per-model.md) | Every model runs with its own levels and its own sampling | In force |
 | [0014](0014-keep-what-the-agent-wrote.md) | A series keeps the agent's work, every wrong value and the client's exit code | In force |
 | [0015](0015-whole-window-for-pi.md) | Pi may use its whole window for one reply, and a task gets six hours | In force |
+| [0016](0016-local-only.md) | For now, AI Box is for local use only: no cloud platform, no native client | In force |
 
 A new decision gets the next number. It names what was decided, why, and what follows from it.

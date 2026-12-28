@@ -161,7 +161,7 @@ LB3:ssa ei ole mukana yhtään Anthropicin mallia.
 - **Eri API-väylät erotellaan rehellisesti:** Koska OpenAI Chat Completions, OpenAI Responses (`codex`), Anthropic Messages (`claude-*`) ja sillattu Gemini (`antigravity`) muotoilevat työkalukutsut ja laskevat ajattelutokenit eri tavoin, API nimetään aina ja viralliset sijoitustaulukot pidetään erillään API-protokollittain.
 
 ### 6.7 Invariantti `I10`: Rehelliset rajat sille, mitä tutkimus todistaa ja mitä ei
-Projektin kymmenes turvainvariantti ([SECURITY.md](../../SECURITY.md)) kieltää yleistämästä mittaustuloksia yli sen, mitä on todella ajettu. Siksi jokainen raportti kertoo suoraan myös tutkimuksen rajat: mittaus kuvaa **yhtä kvantisoitua paikallista mallia yhdellä työasemalla** ilman verkkoa, lisäosia tai tarkentaviin kysymyksiin vastaavaa ihmistä. Oman malliperheensä pilvimallille rakennettu agentti voi suoriutua omalla mallillaan toisin — ja juuri siksi AI Box mittaa läpinäkyvästi sitä, **kuka saa eniten ja turvallisimmin irti samasta rajallisesta paikallisesta mallista**.
+Projektin kymmenes turvainvariantti ([SECURITY.md](../../SECURITY.md)) kieltää yleistämästä mittaustuloksia yli sen, mitä on todella ajettu. Siksi jokainen raportti kertoo suoraan myös tutkimuksen rajat: mittaus kuvaa **yhtä kvantisoitua paikallista mallia yhdellä työasemalla** ilman verkkoa, lisäosia tai tarkentaviin kysymyksiin vastaavaa ihmistä. Oman malliperheensä pilvimallille rakennettu agentti voi suoriutua omalla mallillaan toisin — ja juuri siksi AI Box mittaa läpinäkyvästi sitä, **kuka saa eniten ja turvallisimmin irti samasta rajallisesta paikallisesta mallista**. Pilvimalleja se ei toistaiseksi mittaa ([ADR-0016](../adr/0016-local-only.md)).
 
 ---
 
@@ -181,6 +181,6 @@ LB2 ajettiin 24.12.2026: 11 agenttia, sama malli, 396 ajoa, eikä yksikään oll
 
 - Agenttien koodi poistui virtuaalikoneiden mukana. Nyt jokaisen ajon koodi säilyy.
 - Sääntö selvälle erolle hälytti liian herkästi. Vaikka kaikki agentit olisivat yhtä hyviä, 65 %:ssa sarjoista jokin 66 parista näyttäisi selvästi paremmalta. LB3:ssa vertaillaan vain 28 ennalta valittua paria, ja väärän hälytyksen riski on 28 %.
-- Kymmenen tehtävää ei riitä taidon vertailuun. Vaikeita tehtäviä tarvitaan lisää (M3.37).
+- Kymmenen tehtävää ei riitä taidon vertailuun. Vaikeita tehtäviä tarvitaan noin 40. Sääntöäkin pitää vielä tiukentaa, sillä simulaatiossa neljästä yhtä hyvästä agentista jokin pari näytti eroavan selvästi joka viidennessä 40 tehtävän sarjassa ([laskelma](../results/cloud-models-study-2026-12-28.md#7-harder-tasks-m337), M3.37).
 
 **LB3** kysyy, mikä paikallinen malli saa samalla agentilla eniten aikaan, ja mitä pidempi ajattelu maksaa. Mukana ovat Inkling 2 Mini, Qwen3.8-27B, Qwen4-35B-A3B kahtena eri tiedostona, Swift Qwen4, Muse Glimmer 1.5 ja Mistral 5 Nano. Niistä syntyy ajattelutasoineen 22 yhdistelmää eli kolmella kierroksella 660 ajoa. Vastauksen pituutta ei rajata: se voi täyttää koko 262 144 tokenin ikkunan ja kestää tunnin, ja yksi tehtävä voi kestää kuusi tuntia. Sarja vie arviolta 14–32 tuntia. [Suunnitelma](../results/lb3-study-plan-2026-12-27.md) kertoo ennen ajoa, mitä odotamme ja mikä kumoaisi odotukset, ja [ajo-ohje](QUICKSTART-LIVE.md#7-mittaussarja-lb3) sisältää komennot.
