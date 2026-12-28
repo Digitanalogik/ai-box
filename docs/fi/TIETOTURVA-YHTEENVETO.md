@@ -1,6 +1,6 @@
 # Tietoturva- ja auditointiyhteenveto
 
-Missä AI Boxia saa käyttää, mitä on osoitettu ja mitkä aukot ovat auki. Tila 28.12.2026, `v1.4.1`. Virallinen sivu on [SECURITY.md](../../SECURITY.md) (englanniksi), ja viimeisin tarkastus on [auditointi 27.12.2026](AUDITOINTI-2026-12-27.md).
+Missä AI Boxia saa käyttää, mitä on osoitettu ja mitkä aukot ovat auki. Tila 29.12.2026, `v1.4.1`. Virallinen sivu on [SECURITY.md](../../SECURITY.md) (englanniksi), ja viimeisin tarkastus on [auditointi 27.12.2026](AUDITOINTI-2026-12-27.md).
 
 ## 1. Käyttörajat
 
@@ -64,7 +64,7 @@ Kaikissa tuloksissa on `runtime_verified=false` ja `release_gate_opened=false`.
 | `F-GW-03` | KRIITTINEN | Kahden työkalun kuvauksiin, kaikissa neljässä rajapinnassa |
 | `F-GW-04` | KORKEA | Objektin avaimeen ja arvoon tai työkalukutsun tunnisteeseen ja nimeen |
 
-Samat aukot ovat myös aiemmissa julkaisuissa. Ne korjataan LB3:n jälkeen (omistajan päätös 28.12.2026). LB3:n tehtävät ovat keksittyjä, salaisuudet testiavaimia ja mallit paikallisia. Auditointi ei kattanut katkaistuja suoratoistoja Messages-rajapinnassa.
+Samat aukot ovat myös aiemmissa julkaisuissa. Ne jätettiin auki LB3:n ajaksi (omistajan päätös 28.12.2026) ja ovat yhä auki. LB3:n tehtävät olivat keksittyjä, salaisuudet testiavaimia ja mallit paikallisia. Auditointi ei kattanut katkaistuja suoratoistoja Messages-rajapinnassa.
 
 ### 4.2 Muut rajat
 

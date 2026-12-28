@@ -2,12 +2,12 @@
 
 Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [studies](results/README.md). Every row that was closed up to `v1.2.0`, with its evidence, is in the [roadmap of that version](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md).
 
-**Where we are (2026-12-28, `v1.4.1`, series tag `benchmark-v3.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). Both benchmarks are published: LB1, and LB2 with its [study](results/lb2-study-2026-12-24.md) and [all attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1). A series can now compare several local models, each with its own thinking levels and sampling, and it keeps what the agent wrote. LB3 will do that first. It is planned, piloted and audited, and has not run yet. The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
+**Where we are (2026-12-29, `v1.4.1`, series tag `benchmark-v3.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). LB1 and LB2 are published, LB2 with its [study](results/lb2-study-2026-12-24.md) and [all attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1). LB3 (`benchmark-v3.0.0`, 660 tasks with Pi and seven local models) has now run: 591 of 660 solved, 580 clean, 20 h 09 min of task time, 5.649 kWh GPU energy, with three Finnish PDF summaries in [docs/fi/](fi/README.md); its English study and raw data publication are still open (M3.34). The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
 
 **The two largest gaps**
 
-1. **The secret scan of the gateway has known gaps** (M3.8). The [audit](results/audit-review-2026-12-27.md) split a secret over two fields in four ways, and the scan missed them all. A client has to do that on purpose. LB3 runs made-up tasks on local models, so Tatu decided to close the gaps after it.
-2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. LB3 runs the same ten tasks with different models (M3.34). To compare the skill of clients we need about 40 hard tasks and a stricter rule for a clear difference (M3.37).
+1. **The secret scan of the gateway has known gaps** (M3.8). The [audit](results/audit-review-2026-12-27.md) split a secret over two fields in four ways, and the scan missed them all. A client has to do that on purpose. LB3 ran made-up tasks on local models, so Tatu decided to close the gaps after it.
+2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. LB3 ran the same ten tasks with seven local models and 22 combinations (M3.34): time and energy differed clearly, while none of the 28 planned comparisons established a skill difference. To compare the skill of clients we need about 40 hard tasks and a stricter rule for a clear difference (M3.37).
 
 ## Waiting for Tatu
 
@@ -25,11 +25,11 @@ One old question can be closed: the 12 held Claude Code results cannot be approv
 
 ## Open work
 
-Size: **S** one sitting, **M** one slice, **L** several slices. The order inside each group is the priority. Fixes wait until LB3 is done (owner decision, 2026-12-28).
+Size: **S** one sitting, **M** one slice, **L** several slices. The order inside each group is the priority. Fixes were held until LB3 finished (owner decision, 2026-12-28).
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
-| M3.34 | Now | LB3, `benchmark-v3.0.0`: Pi with seven local models and their thinking levels, 22 combinations, S1 to S9 in three rounds, 660 tasks | Every task has a valid attempt or is listed as missing. The study says what each model and level solves and costs, how long their replies get, and whether the two files of Qwen4 differ. Study, report and data are published. | L | [Commands](testing.md#lb3) |
+| M3.34 | Now | LB3, `benchmark-v3.0.0`: publish the study, report and data for the completed 660-task run (Pi with seven local models, 22 combinations, S1 to S9 in three rounds) | Every task has a valid attempt or is listed as missing. The study says what each model and level solves and costs, how long their replies get, and whether the two files of Qwen4 differ. Study, report and data are published. | L | [Commands](testing.md#lb3) |
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
 | M3.21 | Now | One verdict and one count of the tokens for each attempt in the series report | Status, reasons, figures and averages come from the same recomputed evidence, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. It also checks the settings of a cut reply and marks the 28 planned pairs of LB3 ([audit](results/audit-review-2026-12-27-astra.md), A4 to A6). Done before the report of LB3. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |

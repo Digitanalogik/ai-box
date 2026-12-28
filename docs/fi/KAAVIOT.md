@@ -19,11 +19,11 @@ flowchart TD
     D["Codex CLI, Claude Code ja Antigravity · 21.–23.12.2026<br/>kolme uutta rajapintaa, 285 ajoa, kaikki läpi"]
     E["LB2 · 24.12.2026<br/>11 agenttia, 396 ajoa<br/>kulut eroavat selvästi, taito ei"]
     F["Auditointi · 27.12.2026<br/>neljä aukkoa salaisuushaussa, korjaus LB3:n jälkeen"]
-    G["LB3 · seuraavaksi<br/>Pi ja 7 paikallista mallia, 660 ajoa"]
+    G["LB3 · 28.12.2026<br/>Pi ja 7 paikallista mallia, 660 ajoa<br/>591/660 ratkaistu, 580 puhtaita"]
     A --> B --> C --> D --> E --> F --> G
 ```
 
-Yhdessäkään vaiheessa tuotoksia ei ole vapautettu tuotantoon: `runtime_verified=false` ja `release_gate_opened=false`. Luvut ja linkit ovat [esittelyssä](ESITTELY.md#2-mitä-on-mitattu).
+Yhdessäkään vaiheessa tuotoksia ei ole vapautettu tuotantoon: `runtime_verified=false` ja `release_gate_opened=false`. Luvut ja linkit ovat [esittelyssä](ESITTELY.md#2-mitä-on-mitattu) sekä LB3-raporteissa ([päätösmuistio](LB3-AI-Factory.pdf), [Carbon-esitys](AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) ja [Carbon-tarkistus](AI-BOX-LB3-Carbon-Audit.pdf)).
 
 [Alkuperäinen arkkitehtuurikuva](../images/04-ylatason-arkkitehtuuri-fi.svg) ja [P0-vaiheen suunnitelma](../images/05-kerroseristys-ja-eteneminen-fi.svg) kuvaavat aiempia tavoitteita. Niiden vaihemerkinnät ja viivearviot ovat historiallisia.
 

@@ -6,7 +6,7 @@ AI Box ajaa koodausagentteja kertakäyttöisissä virtuaalikoneissa paikallista 
 
 **AI Box on toistaiseksi vain paikalliseen käyttöön.** Se on eristysympäristö ja tutkimusalusta. Siihen ei liitetä pilvialustoja, eikä agentteja ajeta laatikon ulkopuolella valmistajan kirjautumisella ja mallilla. Näin AI Box pysyy yksinkertaisena. Asia arvioidaan uudestaan, jos olosuhteet tai tavoitteet muuttuvat ([ADR-0016](../adr/0016-local-only.md), [pilvimallien tutkimus](../results/cloud-models-study-2026-12-28.md)).
 
-Tulokset kuvina: [git.viest.in](https://git.viest.in/) · [Kaaviot](KAAVIOT.md) · [Benchmark](HARNESS-BENCHMARK.md) · [Tietoturva](TIETOTURVA-YHTEENVETO.md) · [Ajo-ohjeet](QUICKSTART-LIVE.md)
+Tulokset kuvina: [git.viest.in](https://git.viest.in/) · [LB3-muistio (PDF)](LB3-AI-Factory.pdf) · [LB3 / Carbon (PDF)](AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) · [LB3-tarkistus (PDF)](AI-BOX-LB3-Carbon-Audit.pdf) · [Kaaviot](KAAVIOT.md) · [Benchmark](HARNESS-BENCHMARK.md) · [Tietoturva](TIETOTURVA-YHTEENVETO.md) · [Ajo-ohjeet](QUICKSTART-LIVE.md)
 
 ## 1. Mitä yhdelle tehtävälle tapahtuu?
 
@@ -25,13 +25,13 @@ Tulokset kuvina: [git.viest.in](https://git.viest.in/) · [Kaaviot](KAAVIOT.md) 
 | **[LB1](https://git.viest.in/lb1/)**, 20.12.2026 | 8 agenttia, 5 pientä tehtävää, 720 ajoa | Kaikki läpi. Erot olivat ajassa, tokeneissa ja muistissa. |
 | **Kolme uutta rajapintaa**, 21.–23.12.2026 | [Codex CLI](../results/codex-responses-2026-12-21.md) 45, [Claude Code](../results/claude-code-study-2026-12-22.md) 180 ja [Antigravity](../results/antigravity-study-2026-12-22.md) 60 ajoa | Kaikki läpi |
 | **[LB2](https://git.viest.in/lb2/)**, 24.12.2026 | 11 agenttia, Claude Code kahdessa tilassa. 10 tehtävää, joista 5 vaikeaa. 396 ajoa. | Agentit ratkaisivat 24–30 tehtävää 30:stä, ja ero voi olla sattumaa. Aika ja energia eroavat 2,4-kertaisesti, syötetokenit 3,5-kertaisesti ja muisti 5,5-kertaisesti ([tutkimus](../results/lb2-study-2026-12-24.md)). |
-| **LB3**, seuraavaksi | Yksi agentti (Pi) ja 7 paikallista mallia ajattelutasoineen: 22 yhdistelmää, 660 ajoa | [Suunnitelma](../results/lb3-study-plan-2026-12-27.md) on lukittu ennen ajoa. Tuloksia ei vielä ole. |
+| **[LB3](LB3-AI-Factory.pdf)**, 28.12.2026 | Yksi agentti (Pi) ja 7 paikallista mallia päättelytasoineen: 22 asetusta, 660 ajoa | 591/660 ratkaistu (89,55 %), 580/660 puhtaita, 20 h 09 min tehtäväaikaa ja 5,649 kWh GPU-energiaa. Erot ajassa ja energiassa olivat selviä; yksikään 28 ennalta valitusta vertailusta ei täyttänyt erokriteeriä ([suunnitelma](../results/lb3-study-plan-2026-12-27.md), [päätösmuistio](LB3-AI-Factory.pdf), [Carbon-esitys](AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf), [Carbon-tarkistus](AI-BOX-LB3-Carbon-Audit.pdf)). |
 
-LB2:ssa Pi oli nopein ja ratkaisi 28 tehtävää. Codex CLI tarvitsi vähiten muistia. Claude Code ratkaisi `--bare`-tilassa kaikki 30, mutta käytti kaksi kertaa Pi:n ajan. Lisää tuloksista on [benchmark-sivulla](HARNESS-BENCHMARK.md#7-mitä-lb2-kertoi-ja-mitä-lb3-kysyy).
+LB2:ssa Pi oli nopein ja ratkaisi 28 tehtävää. Codex CLI tarvitsi vähiten muistia. Claude Code ratkaisi `--bare`-tilassa kaikki 30, mutta käytti kaksi kertaa Pi:n ajan. LB3:ssa vain Mistral 5 Nano `max`-tasolla ratkaisi kaikki 30 puhtaasti (120,3 min), ja Muse Glimmer 1.5 `medium`-tasolla ratkaisi 29/30 puhtaasti (25,3 min). Lisää tuloksista on [benchmark-sivulla](HARNESS-BENCHMARK.md#7-mitä-lb2-kertoi-ja-mitä-lb3-kysyy) sekä kolmessa LB3-raportissa ([päätösmuistio](LB3-AI-Factory.pdf), [Carbon-esitys](AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) ja [Carbon-tarkistus](AI-BOX-LB3-Carbon-Audit.pdf)).
 
 ## 3. Mikä on kesken?
 
-- **Salaisuushaussa on aukkoja.** [Auditointi 27.12.2026](AUDITOINTI-2026-12-27.md) löysi neljä tapaa, joilla kahteen osaan jaettu salaisuus pääsee yhdyskäytävän ohi. LB3 ajetaan samalla yhdyskäytävällä, joka auditoitiin, ja aukot korjataan sen jälkeen (M3.8).
+- **Salaisuushaussa on aukkoja.** [Auditointi 27.12.2026](AUDITOINTI-2026-12-27.md) löysi neljä tapaa, joilla kahteen osaan jaettu salaisuus pääsee yhdyskäytävän ohi. LB3 ajettiin samalla yhdyskäytävällä, joka auditoitiin, ja aukot korjataan seuraavaksi (M3.8).
 - **Taidon mittaaminen on vielä karkeaa.** Kymmenen tehtävää paljastaa vain suuret erot. Agenttien vertailuun tarvitaan noin 40 vaikeaa tehtävää ja tiukempi sääntö selvälle erolle (M3.37).
 - **Mallipalvelin kuuntelee kaikkia verkkoliitäntöjä.** Pääsyä lähiverkosta ei ole testattu (C9).
 - **Mitään ei ole vapautettu.** Jokaisessa tuloksessa on `runtime_verified=false` ja `release_gate_opened=false`. Kubernetes-osa (Stage 2) on jäädytetty, kunnes sille on oikea klusteri tai sponsori (M4.3).

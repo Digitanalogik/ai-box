@@ -346,7 +346,7 @@ Ohje ajettiin kokonaan [valvotulla live-kierroksella 18.12.2026](../results/live
 
 ## 7. Mittaussarja LB3
 
-[Suunnitelma](../results/lb3-study-plan-2026-12-27.md) kertoo, mitä mitataan: Pi ja seitsemän mallia, 22 yhdistelmää, 10 tehtävää ja 3 kierrosta eli 660 ajoa. Aikaa kuluu arviolta 14–32 tuntia. Näytönohjainta ei saa käyttää muuhun sinä aikana, eikä konetta saa käynnistää uudelleen. Verkkoa ei tarvita sen jälkeen, kun tagi on haettu omaan repositorioon. Taustat ovat sivulla [testing.md](../testing.md#lb3).
+[Suunnitelma](../results/lb3-study-plan-2026-12-27.md) kertoo, mitä mitataan: Pi ja seitsemän mallia, 22 yhdistelmää, 10 tehtävää ja 3 kierrosta eli 660 ajoa. Ajetun sarjan tulokset on koottu kolmeen PDF-raporttiin: [LB3-päätösmuistioon](LB3-AI-Factory.pdf), [Gemini 4 Carbonin LB3-esitykseen](AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) ja [Carbon-analyysin faktantarkistukseen](AI-BOX-LB3-Carbon-Audit.pdf). Aikaa kuluu arviolta 14–32 tuntia. Näytönohjainta ei saa käyttää muuhun sinä aikana, eikä konetta saa käynnistää uudelleen. Verkkoa ei tarvita sen jälkeen, kun tagi on haettu omaan repositorioon. Taustat ovat sivulla [testing.md](../testing.md#lb3).
 
 **1. Vapauta muisti.** Sulje selain ja muut isot ohjelmat koko sarjan ajaksi, koska Mistral tarvitsee yksin 37 GiB keskusmuistia. Kun virtuaalikone ei ole käynnissä, tämän pitää näyttää vähintään 52500:
 
