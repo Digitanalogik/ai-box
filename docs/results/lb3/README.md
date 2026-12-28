@@ -19,12 +19,12 @@ The pre-run model check ([lb3-model-check-2026-12-28.json](../lb3-model-check-20
 
 ## Four analyses of these figures
 
-| Analysis | Language | Written for | Notes |
+| Analysis | Written by | Written for | Notes |
 |---|---|---|---|
-| [Main study](../lb3-study-2026-12-28.md) | English | Full protocol evaluation (`M3.34`) | Answers all five research questions, tests H1–H8, classifies all 69 failures and audits 44 random solved workspaces |
-| [LB3-AI-Factory.pdf](../../fi/LB3-AI-Factory.pdf) | Finnish | AI Factory decision memo (7 pages) | Fixed-level cost/quality tables, S6b diagnosis, conditional retry post-hoc analysis and pilot proposal |
-| [AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf](../../fi/AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) | Finnish | Gemini 4 Carbon slide deck (8 slides) | Pareto frontier, overthinking paradox, task anatomy and two-stage routing recommendation. One claim goes too far, see below. |
-| [AI-BOX-LB3-Carbon-Audit.pdf](../../fi/AI-BOX-LB3-Carbon-Audit.pdf) | Finnish | Fact-check & audit of Carbon's deck (9 pages) | Audits Carbon's claims against raw data (e.g. 20 h 09 min task time vs 21 h 38 min elapsed, 609 s non-model time on a clean S9 run, pairing sensitivity) |
+| [Main study](../lb3-study-2026-12-28.md) | Gemini 4 Neon | Full protocol evaluation (`M3.34`), in English | Answers all five research questions, tests H1–H8, classifies all 69 failures and audits 44 random solved workspaces |
+| [LB3-AI-Factory.pdf](../../fi/LB3-AI-Factory.pdf) | ChatGPT 6.3 Astra | AI Factory decision memo, 7 pages in Finnish | Fixed-level cost/quality tables, S6b diagnosis, conditional retry post-hoc analysis and pilot proposal |
+| [AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf](../../fi/AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) | Gemini 4 Carbon | Slide deck, 8 slides in Finnish | Pareto frontier, overthinking paradox, task anatomy and two-stage routing recommendation. One claim goes too far, see below. |
+| [AI-BOX-LB3-Carbon-Audit.pdf](../../fi/AI-BOX-LB3-Carbon-Audit.pdf) | ChatGPT 6.3 Astra | Review of Carbon's deck and a continued synthesis, 9 pages in Finnish | Audits Carbon's claims against raw data (e.g. 20 h 09 min task time vs 21 h 38 min elapsed, 609 s non-model time on a clean S9 run, pairing sensitivity) |
 
 All four agree on the counts, the tokens and the energy. Know three things before you quote them:
 

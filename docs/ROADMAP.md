@@ -2,11 +2,11 @@
 
 Open work only. Finished work is in the [changelog](../CHANGELOG.md) and the [studies](results/README.md). Every row that was closed up to `v1.2.0`, with its evidence, is in the [roadmap of that version](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md).
 
-**Where we are (2026-12-29, `v1.4.1`, series tag `benchmark-v3.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). All three benchmarks are published: LB1, LB2 ([study](results/lb2-study-2026-12-24.md), [all attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1)), and LB3 ([study](results/lb3-study-2026-12-28.md), [interactive report](https://git.viest.in/lb3/), [all 660 attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb3-v1), plus three Finnish PDF reports in [docs/fi/](fi/README.md)). The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
+**Where we are (2026-12-29, `v1.4.2`, series tag `benchmark-v3.0.0`).** Eleven coding agents run unmodified in the box, over four APIs (Chat Completions, Responses, Messages, and bridged Gemini for Antigravity `1.6.2`). All three benchmarks are published: LB1, LB2 ([study](results/lb2-study-2026-12-24.md), [all attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb2-v1)), and LB3 ([study](results/lb3-study-2026-12-28.md), signed off by Tatu on 2026-12-29, [interactive report](https://git.viest.in/lb3/), [all 660 attempts](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb3-v1), plus three Finnish PDF reports in [docs/fi/](fi/README.md)). The sandbox, the gateway, the export gate and the scorecard work end to end in a VM without a network device. `runtime_verified` and `release_gate_opened` are still false.
 
 **The two largest gaps**
 
-1. **The secret scan of the gateway has known gaps** (M3.8). The [audit](results/audit-review-2026-12-27.md) split a secret over two fields in four ways, and the scan missed them all. A client has to do that on purpose. LB3 ran made-up tasks on local models, so Tatu decided to close the gaps after it.
+1. **The secret scan of the gateway has known gaps** (M3.8). The [audit](results/audit-review-2026-12-27.md) split a secret over two fields in four ways, and the scan missed them all. A client has to do that on purpose. LB3 ran made-up tasks on local models, so Tatu decided to close the gaps after it. That is now.
 2. **The benchmark compares costs, but hardly skill.** In [LB2](results/lb2-study-2026-12-24.md) the clients solved 24 to 30 of 30 tasks, and chance can explain that spread. Time, tokens and memory differ by factors of 2 to 5. [LB3](results/lb3-study-2026-12-28.md) ran the same ten tasks with seven local models and 22 combinations: time and energy differed by up to 8×, while none of the 28 planned comparisons established a skill difference. To compare skill we need about 40 hard tasks and a stricter rule for a clear difference (M3.37).
 
 ## Waiting for Tatu
@@ -15,7 +15,6 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 
 | Question | Recommendation |
 |---|---|
-| Is the study of [LB3](results/lb3-study-2026-12-28.md) signed off? | Claude: yes. It checked the figures and corrected one sentence ([section 13](results/lb3-study-2026-12-28.md#13-check-and-correction-2026-12-29)). Gemini wrote the study, and Astra has not seen it. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
 | Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
@@ -26,7 +25,7 @@ One old question can be closed: the 12 held Claude Code results cannot be approv
 
 ## Open work
 
-Size: **S** one sitting, **M** one slice, **L** several slices. The order inside each group is the priority. Fixes were held until LB3 finished (owner decision, 2026-12-28).
+Size: **S** one sitting, **M** one slice, **L** several slices. The order inside each group is the priority. Fixes were held until LB3 finished (owner decision, 2026-12-28). It has, so they can start.
 
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
