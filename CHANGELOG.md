@@ -2,7 +2,9 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
-## Unreleased
+## v1.4.2 · 2026-12-29 · The results of LB3
+
+Documents only. The code is that of `v1.4.0`, which LB3 ran from as `benchmark-v3.0.0`.
 
 **Added**
 - The [study of LB3](docs/results/lb3-study-2026-12-28.md), signed off by Tatu on 2026-12-29 (`benchmark-v3.0.0`, 660 tasks with Pi `1.10.0` across seven local models and 22 thinking-level settings, none invalid; 591 solved, 580 clean, 19 h 51 min of agent time, 5.649 kWh of GPU energy), its [recomputed report](docs/results/lb3-report.json), [CSV tables and data guide](docs/results/lb3/README.md), pre-run model check and service checksums, a 44-run random workspace audit, three Finnish PDF reports in [docs/fi/](docs/fi/README.md), two by ChatGPT 6.3 Astra and one by Gemini 4 Carbon, the [interactive report](https://git.viest.in/lb3/), and the [published raw dataset](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb3-v1) (M3.34).

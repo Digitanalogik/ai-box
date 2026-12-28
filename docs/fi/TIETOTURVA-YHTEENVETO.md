@@ -1,6 +1,6 @@
 # Tietoturva- ja auditointiyhteenveto
 
-Missä AI Boxia saa käyttää, mitä on osoitettu ja mitkä aukot ovat auki. Tila 29.12.2026, `v1.4.1`. Virallinen sivu on [SECURITY.md](../../SECURITY.md) (englanniksi), ja viimeisin tarkastus on [auditointi 27.12.2026](AUDITOINTI-2026-12-27.md).
+Missä AI Boxia saa käyttää, mitä on osoitettu ja mitkä aukot ovat auki. Tila 29.12.2026, `v1.4.2`. Virallinen sivu on [SECURITY.md](../../SECURITY.md) (englanniksi), ja viimeisin tarkastus on [auditointi 27.12.2026](AUDITOINTI-2026-12-27.md).
 
 ## 1. Käyttörajat
 
