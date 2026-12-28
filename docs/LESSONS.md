@@ -1,6 +1,6 @@
 # What we have learned
 
-The lessons that hold beyond one task, from all studies up to LB2. Each one cost us an error, a failed run or a review. The links lead to the evidence.
+The lessons that hold beyond one task, from all studies up to LB3. Each one cost us an error, a failed run or a review. The links lead to the evidence.
 
 **Use it like this.** Read the part that matches your change before you start. When a slice teaches something that the next one needs, add it here in two sentences, or sharpen the lesson that is already there. Leave out how we got to it.
 
@@ -52,7 +52,7 @@ The lessons that hold beyond one task, from all studies up to LB2. Each one cost
 32. **A rule that matches text raises false alarms.** `AS-050` cannot tell a command from a text that looks like one. It held 25 of 720 and 12 of 180 results, and the 12 cannot be explained for certain, because only the name of the rule was stored. [Study](results/claude-code-study-2026-12-22.md#63-the-12-results-on-hold)
 33. **Try a decision rule on equal clients before you trust it.** Ours finds a "clear" difference in 65 % of cases where there is none, because it looks at 66 pairs. Run `tools/bench_chance.py` on the pilot before the tag. More tasks do not cure it: with 40 hard ones and four equal clients it would still be 20 %. [LB2](results/lb2-study-2026-12-24.md#3-skill) · [Simulation](results/cloud-models-study-2026-12-28.md#7-harder-tasks-m337)
 34. **Keep what the agent wrote.** The code was deleted with the VMs, so nobody can say why a hard task failed. A series now keeps it ([ADR-0014](adr/0014-keep-what-the-agent-wrote.md)). [LB2](results/lb2-study-2026-12-24.md#what-we-got-wrong)
-35. **A client is fast if it makes the model write less.** The model's time follows its output tokens almost exactly, and the client's own time is under 10 %. [LB2](results/lb2-study-2026-12-24.md#4-time-turns-and-tokens)
+35. **Token economy beats raw speed.** A client is fast if it makes the model write less (LB2), and a model with half the tokens/s still wins total time and energy if it writes up to seven times fewer tokens (LB3). [LB2](results/lb2-study-2026-12-24.md#4-time-turns-and-tokens) · [LB3](results/lb3-study-2026-12-28.md#4-cost-time-turns-tokens-and-energy)
 36. **Size a container for the client and the project's tests together.** In 10 of 11 runs that ran out of memory, the repair was already right. [LB2](results/lb2-study-2026-12-24.md#5-memory-threads-and-processor)
 
 ## Working together
@@ -76,3 +76,4 @@ The lessons that hold beyond one task, from all studies up to LB2. Each one cost
 53. **Run a test suite in every mode it has.** A new test of ours went in between another test and its `skipUnless`, and took the condition over. It was then skipped on every normal computer, and the test for the sensor ran where there is no sensor. All our runs had the sensor, so only the review saw it. [test_e2e_docker](../tests/test_e2e_docker.py)
 54. **Pilot every combination on the computer as it will be in the series.** The scripted rehearsal and the model check had passed for all seven models. With the VM and a browser running, the service refused the largest one for lack of main memory, and our series would have stopped there in the first ten minutes. [Study plan](results/lb3-study-plan-2026-12-27.md#10-what-can-go-wrong)
 55. **A stand-in proves only the rules that somebody built into it.** Ours let Claude Code work as Opus 5.6 with sampling values that Anthropic's documentation refuses, until a reviewer noticed. Build the documented rules in first, and show that it refuses a wrong request. [Cloud models](results/cloud-models-study-2026-12-28.md#9-what-this-study-does-not-show)
+56. **The highest thinking level rarely pays for itself.** Across six local models, moving from the second-highest to the highest level added 58.9 % task time while reducing clean runs from 164 to 154 of 180 and causing all five memory kills. [LB3](results/lb3-study-2026-12-28.md#5-thinking-levels)

@@ -1,0 +1,2 @@
+f6a4d44a2b0897db0f3cb5449ed70296a28ad094470675c068c2e2d30e5ff89a  /opt/radiance.yaml
+c74832897d6acb48fecbaa7327e936a48c45c93f060807a617cfc2b38ca7fb6b  /opt/radiance/radiance-v2.13.0/bin/radiance
