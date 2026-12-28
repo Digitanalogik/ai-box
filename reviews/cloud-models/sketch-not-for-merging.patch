@@ -1,0 +1,292 @@
+diff --git a/gateway/models.py b/gateway/models.py
+index a6bd44e..9a05cef 100644
+--- a/gateway/models.py
++++ b/gateway/models.py
+@@ -8,9 +8,17 @@ from __future__ import annotations
+ from typing import NamedTuple
+
+
++class Cloud(NamedTuple):
++    slug: str  # its name at OpenRouter
++    provider: str  # the only provider that may answer
++    output: int  # tokens for one reply
++    price: tuple  # USD per million tokens, in and out: the most that we accept
++
++
+ class Model(NamedTuple):
+     levels: tuple  # from the lowest to the highest. Runs without thinking are left out (ADR-0007).
+     sampling: dict  # every value that the relay sends, by its name in the API of the model service
++    cloud: Cloud | None = None  # None: served by Radiance on this workstation
+
+
+ # Draws from what the model predicts, unchanged. top_k 0 and min_p 0 cut nothing off.
+@@ -25,4 +33,5 @@ MODELS = {
+     "muse15": Model(("low", "medium", "high", "xhigh"), dict(NEUTRAL, top_p=0.95, top_k=64)),
+     "mistral-5-nano": Model(("low", "high", "max"), dict(NEUTRAL, min_p=0.005)),
+     "qwen4-df2-1215": Model(("low", "high", "xhigh"), _QWEN),  # the model of "qwen4" in a newer file, so all of this is the same
++    "or-qwen4": Model(("low", "high", "xhigh"), _QWEN, Cloud("qwen/qwen4-35b-a3b", "deepinfra", 64_000, (0.06, 0.36))),
+ }
+diff --git a/tools/m2_d1_spike.py b/tools/m2_d1_spike.py
+index 887520b..784f35c 100644
+--- a/tools/m2_d1_spike.py
++++ b/tools/m2_d1_spike.py
+@@ -18,6 +18,7 @@ from lab.vm0.evidence import NUMBERS, classify_pair
+ from orchestrator.docker_driver import (
+     COMMON_OUTPUT, DEFAULT_MEMORY_MIB, LONGEST_REPLY_S, MAX_BUDGET_TOKENS, MAX_MEMORY_MIB, MAX_TIMEOUT_S, MIN_MEMORY_MIB, RELAY_LIMITS)
+ from sensor.gvisor.seccheck_receiver import SeccheckReceiver, parse_trace_list
++from tools import openrouter
+ from tools.gemini_bridge import ChatToGeminiStream, gemini_request_to_chat
+
+ SESSION_TPL, CONFIG_TPL, CANARY_C = (ROOT / p for p in (
+@@ -334,6 +335,8 @@ def _host_body(raw, limits, model, rebuild, settings):
+     body, findings, _ = scan_and_redact_body(body)
+     if findings:
+         raise ValueError("host content check failed")
++    if MODELS[model].cloud:
++        cap = openrouter.pin(body, MODELS[model].cloud)
+     encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
+     items = body["input"] if "input" in body else body["messages"]
+     return encoded, len(encoded) + 16 * len(items) + cap, bool(body.get("stream"))
+@@ -547,7 +550,7 @@ def _admit_run_vm(name, env):
+
+
+ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_CALLS, timeout=TIMEOUT_S,
+-           scenarios=None, model="qwen4", reasoning=None, memory=DEFAULT_MEMORY_MIB):
++           scenarios=None, model="qwen4", reasoning=None, memory=DEFAULT_MEMORY_MIB, max_usd=0.5):
+     """Host only. The operator names the VM; Incus must show a disposable, networkless guest.
+     No destinations, commands or provider headers come from the VM. `scenarios` overrides `suite`.
+     `reasoning` is the thinking level sent with every request. None leaves it to the client and the service.
+@@ -567,9 +570,14 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
+     tasks = {_scenario_task_id(run_id, harness, s): s for s in scenarios}
+     own = OWN_REPLY.get(harness, REPLY)
+     limits, response_s = load_config()["limits"] | RELAY_LIMITS | dict(max_tokens_cap=own["output"]), own["response_s"]
+-    key = os.environ.get("AIZEN_API_KEY")
++    cloud = MODELS[model].cloud
++    if cloud and wire is not WIRES["chat"]:
++        raise ValueError("cloud models speak Chat Completions only")
++    key = os.environ.get("OPENROUTER_API_KEY" if cloud else "AIZEN_API_KEY")
+     if not key:
+         raise ValueError("missing host key")
++    paid = openrouter.key_state(key) if cloud else None
++    usd_left = min(max_usd, paid["limit_remaining"]) if cloud else 0
+     env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG") if k in os.environ}
+     vm = vm.removeprefix("local:")
+     _admit_run_vm(vm, env)
+@@ -633,15 +641,23 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
+             body, reserve, stream = wire.body(raw, limits, model, reasoning)
+             if reserve > remaining[task]:
+                 raise ValueError("host token limit")
+-            if before is None:  # first admitted call: the service's state before any dispatch
++            if cloud and openrouter.usd(cloud, reserve - (cap := json.loads(body)["max_tokens"]), cap) > usd_left:
++                raise ValueError("host cost limit")
++            if before is None and not cloud:  # first admitted call: the service's state before any dispatch
+                 before = _fleet(key, model)
+             start = time.monotonic()
+             inflight = dict(scenario=tasks[task], request=hashlib.sha256(rid.encode()).hexdigest()[:16],
+                             relayed_bytes=0, ttft_ms=None, req=wire.meta(body), cache_state="unknown")
+-            conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=response_s)
++            refused, clean = [], openrouter.Stream() if cloud else None
++            if cloud:
++                conn, resp, refused = openrouter.send(wire.path, body, key, response_s)
++                inflight["refused"] = refused
++            else:
++                conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=response_s)
+             try:
+-                conn.request("POST", wire.path, body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+-                resp = conn.getresponse()
++                if not cloud:
++                    conn.request("POST", wire.path, body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
++                    resp = conn.getresponse()
+                 headers_ms = round(1000 * (time.monotonic() - start))
+                 mime = "text/event-stream" if stream else "application/json"
+                 if resp.status == 400 and b"context_length_exceeded" in resp.read(1 << 16):
+@@ -656,13 +672,14 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
+                     if (len(data) > limits["max_response_bytes"] or time.monotonic()-start > response_s
+                             or key.encode() in data[-len(part)-len(key):] or select.select([child.stdout], [], [], 0)[0]):
+                         raise RuntimeError("response aborted")
+-                    if stream:
+-                        sniff.feed(part)
+-                        if first is None and sniff.saw_first_token:
+-                            first = round(1000 * (time.monotonic()-start))
+-                    out_parts = translator.feed(part) if translator is not None else (part,)
+-                    for out_part in out_parts:
+-                        child.stdin.write(f"{len(out_part)}\n".encode() + out_part)
++                    for part in clean.feed(part) if clean else (part,):
++                        if stream:
++                            sniff.feed(part)
++                            if first is None and sniff.saw_first_token:
++                                first = round(1000 * (time.monotonic()-start))
++                        out_parts = translator.feed(part) if translator is not None else (part,)
++                        for out_part in out_parts:
++                            child.stdin.write(f"{len(out_part)}\n".encode() + out_part)
+                     child.stdin.flush()
+                     inflight.update(relayed_bytes=len(data), ttft_ms=first)
+                 if stream:
+@@ -679,6 +696,7 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
+                 if not all(type(t) is int and t >= 0 for t in tokens) or sum(tokens) > reserve:
+                     raise ValueError("invalid model usage")
+                 remaining[task] -= sum(tokens)
++                usd_left -= clean.cost if clean else 0
+                 seen.add(rid)
+                 rows.append(dict(scenario=inflight["scenario"], request=inflight["request"], tokens=tokens,
+                                  ttft_ms=first, elapsed_ms=round(1000*(time.monotonic()-start)),
+@@ -687,6 +705,8 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
+                                  finish=details.get("finish_reasons"), reasoning=details.get("reasoning_tokens"),
+                                  cached=details.get("cached_tokens"), server=details.get("timings"),
+                                  fingerprint=details.get("fingerprint")))
++                if clean:
++                    rows[-1]["cloud"] = dict(generation=clean.generation, provider=clean.provider, cost_usd=clean.cost, refused=refused)
+                 inflight = None
+                 child.stdin.write(b"0\n")
+                 child.stdin.flush()
+@@ -716,10 +736,12 @@ def run_pi(run_id, suite, vm, harness="pi", budget=BUDGET_TOKENS, max_calls=MAX_
+     if failure is not None and inflight is not None:
+         time.sleep(1)  # let the service count the dropped call before its counters are read
+     provider = _provider(key, before, model) if before is not None else None
++    receipt = openrouter.settle(rows, paid, key, cloud) if cloud else None
+     ledger = dict(run_id=run_id, harness=harness, model=model, reasoning=reasoning, matched=failure is None, requests=rows, gpu_samples=len(samples),
+                   limits=dict(budget_tokens=budget, max_calls=max_calls, timeout_s=timeout, response_s=response_s, memory_limit_mib=memory),
+                   provider=provider, gpu_sample_interval_ms=200,
+-                  usage_check=_usage_check(rows, provider["delta"]) if provider and "delta" in provider else None,
++                  usage_check=receipt if cloud else _usage_check(rows, provider["delta"]) if provider and "delta" in provider else None,
++                  cloud=cloud and cloud._asdict(),
+                   gpu_busy_mean_pct=round(statistics.mean(a for a, _ in samples), 2) if samples else None,
+                   vram_total_bytes=int((gpu / "mem_info_vram_total").read_text()) if gpu else None,
+                   gpu_busy_peak_pct=max((a for a, _ in samples), default=None),
+diff --git a/tools/openrouter.py b/tools/openrouter.py
+new file mode 100644
+index 0000000..2537d61
+--- /dev/null
++++ b/tools/openrouter.py
+@@ -0,0 +1,131 @@
++"""THROWAWAY SKETCH for a feasibility study, not for merging. The host relay's cloud upstream: OpenRouter, one pinned provider.
++
++The VM, the gateway and the sandbox do not change. Everything OpenRouter does differently from Radiance is undone here, before
++a byte reaches the guest, so that the client and the gateway see the stream they know.
++"""
++from __future__ import annotations
++
++import http.client
++import json
++import ssl
++import time
++
++HOST, BASE = "openrouter.ai", "/api"
++RETRY, RETRIES, LONGEST_WAIT_S = (408, 429, 502, 503), 3, 30  # only before the first byte, with the same body and provider
++
++
++class CloudError(RuntimeError):
++    """The cloud service failed. Nothing was sent to another provider or model."""
++
++
++def connect(timeout):
++    return http.client.HTTPSConnection(HOST, 443, timeout=timeout, context=ssl.create_default_context())
++
++
++def get(path, key, limit=1 << 20):
++    conn = connect(30)
++    try:
++        conn.request("GET", BASE + "/v1" + path, headers={"Authorization": "Bearer " + key})
++        resp = conn.getresponse()
++        data = resp.read(limit)
++        return json.loads(data)["data"] if resp.status == 200 else None
++    except (OSError, ValueError, KeyError, http.client.HTTPException):
++        return None
++    finally:
++        conn.close()
++
++
++def key_state(key):
++    """Refuse a key that could spend without a limit or manage other keys."""
++    state = get("/key", key)
++    if not state or state.get("limit") is None or state.get("is_management_key") is not False:
++        raise CloudError("the cloud key needs a spending limit and must not be a management key")
++    return dict(usage=float(state["usage"]), limit_remaining=float(state["limit_remaining"]))
++
++
++def pin(body, cloud):
++    """The operator's route: one provider, no fallback, no training or retention, a price ceiling, the prompt as it is."""
++    for message in body["messages"]:
++        if "reasoning_content" in message:
++            message["reasoning"] = message.pop("reasoning_content")
++    body.update(model=cloud.slug, max_tokens=min(body["max_tokens"], cloud.output), plugins=[dict(id="context-compression", enabled=False)],
++                provider=dict(only=[cloud.provider], allow_fallbacks=False, require_parameters=True, data_collection="deny", zdr=True,
++                              max_price=dict(prompt=cloud.price[0], completion=cloud.price[1])))
++    return body["max_tokens"]
++
++
++def usd(cloud, tokens_in, tokens_out):
++    return (tokens_in * cloud.price[0] + tokens_out * cloud.price[1]) / 1e6
++
++
++def send(path, body, key, timeout):
++    """The answer to one request, and the refusals before it. A refusal has produced no tokens, so repeating it hides no result."""
++    refused = []
++    while True:
++        conn = connect(timeout)
++        conn.request("POST", BASE + path, body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
++        resp = conn.getresponse()
++        if resp.status not in RETRY or len(refused) == RETRIES:
++            return conn, resp, refused
++        resp.read(1 << 16)
++        conn.close()
++        wait = min(float(resp.getheader("Retry-After") or 2 ** len(refused)), LONGEST_WAIT_S)
++        refused.append([resp.status, wait])
++        time.sleep(wait)
++
++
++class Stream:
++    """OpenRouter's stream as the stream of a plain Chat Completions service: `reasoning` is `reasoning_content`, one
++    finish_reason, no receipts for the guest. An error inside the stream raises, it never becomes a short answer."""
++
++    def __init__(self):
++        self.buf, self.generation, self.provider, self.cost = b"", None, None, None
++
++    def feed(self, chunk):
++        self.buf += chunk
++        *lines, self.buf = self.buf.split(b"\n")
++        out = []
++        for line in lines:
++            line = line.strip()
++            if not line.startswith(b"data:"):
++                continue  # comments and empty lines
++            payload = line[5:].strip()
++            out.append(b"data: " + (payload if payload == b"[DONE]" else self.event(json.loads(payload))) + b"\n\n")
++        return out
++
++    def event(self, ev):
++        self.generation, self.provider = ev.get("id") or self.generation, ev.get("provider") or self.provider
++        if ev.get("error"):
++            raise CloudError(f"provider failed inside the stream ({(ev['error'] or {}).get('code')})")
++        usage, choices = ev.get("usage"), []
++        for ch in () if usage else ev.get("choices") or ():  # the usage chunk only repeats the last choice
++            delta = ch.get("delta") or {}
++            clean = {k: delta[k] for k in ("role", "content", "tool_calls", "refusal") if delta.get(k) is not None}
++            if delta.get("reasoning"):
++                clean["reasoning_content"] = delta["reasoning"]
++            elif text := "".join(d.get("text") or d.get("summary") or "" for d in delta.get("reasoning_details") or ()):
++                clean["reasoning_content"] = text
++            choices.append(dict(index=ch.get("index", 0), delta=clean, finish_reason=ch.get("finish_reason")))
++        kept = {k: ev[k] for k in ("id", "object", "created", "model", "system_fingerprint") if k in ev}
++        if usage:
++            self.cost = usage.get("cost")
++            kept["usage"] = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens", "prompt_tokens_details",
++                                                   "completion_tokens_details") if k in usage}
++        return json.dumps(dict(kept, choices=choices)).encode()
++
++
++def settle(rows, before, key, cloud):
++    """Every call against OpenRouter's own record of it, and the sum against what the key was charged. The key is used by nobody else."""
++    problems, total = [], 0.0
++    for row in rows:
++        seen = get("/generation?id=" + row["cloud"]["generation"], key) or {}
++        tokens = [seen.get("native_tokens_prompt"), seen.get("native_tokens_completion")]
++        if tokens != row["tokens"]:
++            problems.append(f"{row['request']}: tokens {row['tokens']} against {tokens}")
++        if (seen.get("provider_name") or "").lower() != cloud.provider:
++            problems.append(f"{row['request']}: served by {seen.get('provider_name')}, not by {cloud.provider}")
++        total += seen.get("total_cost") or 0.0
++    charged = key_state(key)["usage"] - before["usage"]
++    if abs(charged - total) > 1e-6:
++        problems.append(f"the key was charged {charged:.6f} USD, the calls cost {total:.6f}")
++    return dict(settled=not problems, problems=problems, calls_usd=round(total, 6), charged_usd=round(charged, 6))

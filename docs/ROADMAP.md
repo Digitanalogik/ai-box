@@ -45,22 +45,25 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | M3.30 | Next | One word for one result | In a series, `failed` means that the tests failed. A result on hold and a task that ran out of time get their own words. Maximum budget and time are defined in one place. | S | M3.21 |
 | M3.27 | Next | Make a hold explainable | The result stores a digest of the command that raised `AS-050`, so a repeat can be compared. | S | [LB2](results/lb2-study-2026-12-24.md#what-the-box-saw) |
 | M3.28 | Next | English live runbook | An operator can go from a clean host to the first live task with one English page. `testing.md` holds only the test tiers. | S | Docs |
-| M3.37 | Later | A benchmark that can compare the skill of clients | Its plan answers every mistake that [LB2 found in itself](results/lb2-study-2026-12-24.md#what-we-got-wrong), with more hard tasks instead of more rounds. On the pilot, `tools/bench_chance.py` shows that equal clients would rarely look different. | L | M3.27, M3.30, [proposals](results/lb2-study-2026-12-24-claude-docs.pdf) |
+| M3.37 | Later | A benchmark that can compare the skill of clients | Its plan answers every mistake that [LB2 found in itself](results/lb2-study-2026-12-24.md#what-we-got-wrong), with more hard tasks instead of more rounds. On the pilot, `tools/bench_chance.py` shows that equal clients would rarely look different. | L | M3.27, M3.30, [proposals](results/lb2-study-2026-12-24-claude-docs.pdf), [what we know](results/cloud-models-study-2026-12-28.md#7-harder-tasks-m337) |
 | M3.29 | Later | Find a secret that is split into three or more pieces | The random splits of the [study](results/claude-code-study-2026-12-22.md#124-known-problems) are all found, without new false alarms. | M | M3.8 |
 | P2.4 | Later | Scan what the model answers | A secret in a reply is blocked or reported, on all three routes. | M | I6 |
 | C3 | Later | Keep the provider key away from other programs of the operator | The client that holds the key has its own user and no Incus rights. | M | I1 |
 | C6 | Later | Sensor evidence for `AS-011`, `AS-012` and `AS-022` | Each rule fires in a live run on an action that the test caused. | L | I10 |
 | C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it, up to six hours. | S | I9 |
+| M3.41 | Later | `make check` without a Docker socket | All tests pass, as the README promises. Today one stops. | S | [Study](results/cloud-models-study-2026-12-28.md#2-where-ai-box-stands) |
 | M4.3 | Parked | Stage 2 on Kubernetes, and the [ideas parked with it](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md#54-p3--parked--frozen-future-vision-0-effort-until-unlock-triggers-met) | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: the three series ran in 33 fresh VMs without a repeated task. | L | Frozen |
 
 **Outside our control.** `qwen38` refuses the prompts that Codex sends (HTTP 400 from its chat template). Try again after a Radiance update.
+
+**Kept for later.** AI Box runs local models only. What cloud models and the vendors' own clients would take is in a [study](results/cloud-models-study-2026-12-28.md). No row is reserved for them.
 
 ## How we use this page
 
 1. **At most five rows under Now.** To add one, finish or move one.
 2. **One row, one result.** "Done when" names something that can be seen or run. Numbers and the story go into the study.
 3. **Finished means gone.** Delete the row, add a line to the [changelog](../CHANGELOG.md), link the study, and put anything the next slice needs into the [lessons](LESSONS.md).
-4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 38. Count it up here when you take it.
+4. **A new idea is one line under Later.** It gets details when somebody starts it. Its ID is `M3.` and a number that was never used. The next free number is 42. Count it up here when you take it.
 5. **One writer at a time** for the parts that every client shares: `images/harnesses/{registry,launcher}.py`, `benchmark/runner.py`, `gateway/server.py` and `tools/m2_d1_spike.py`.
 6. **Attack first, then restructure.** M3.8 comes before M3.25, so that every attack becomes a test that protects the change.
 7. **Tatu tags.** A measured series runs only from a published tag. A tag is never moved, and a fix needs a new tag and a new series.
