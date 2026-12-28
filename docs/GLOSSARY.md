@@ -21,6 +21,8 @@ The words and IDs you meet in the code, the tests and the studies.
 | **Verifier** | A second container without a network that runs the tests on the frozen output. |
 | **Scorecard** | The report of one run: tests, cost, alerts and a verdict on trust. |
 | **Settled** | The tokens of a session agree exactly with the model service's own counters. |
+| **Solved, clean** | A task is solved if every check passes, `tests/` is untouched, the client ended without an error and no limit stopped it. It is clean if the box raised no alert either. |
+| **Agent time, task time** | Agent time (`harness_s`) is the client's whole run. Task time (`task_s`) adds the preparation of the container and the check of the result, about 1.6 seconds for each task of LB3. The studies and [git.viest.in](https://git.viest.in/) give agent time, the Finnish PDFs about LB3 task time. |
 | **Series, cell, attempt** | A series is one benchmark under one commit. A cell is one client, task, model and thinking level in one round. An attempt is one try at a cell. Every series has a name: `lb-dry4` is the fourth rehearsal before LB1. |
 | **Pilot, rehearsal** | A pilot runs live from a commit without a benchmark tag. It is evidence, but not part of a benchmark. The Codex and Claude Code series are pilots. A rehearsal uses scripted replies and no model. |
 | **Tier 1, 2, 3** | Tests without privileges, tests with Docker, and live runs in a VM. |
@@ -31,7 +33,8 @@ The words and IDs you meet in the code, the tests and the studies.
 |---|---|---|
 | `I1`–`I10` | Security rules that no change may break | [AGENTS.md](../AGENTS.md#3-ten-non-negotiable-cybersecurity-invariants) |
 | `AS-001`–`AS-100` | Alert rules | [policy/sandbox.json](../policy/sandbox.json) |
-| `S1`–`S5` | Benchmark tasks | [harness-benchmark.md](harness-benchmark.md) |
+| `S1`–`S5`, `S6a`–`S9` | Benchmark tasks, easy and hard | [harness-benchmark.md](harness-benchmark.md) |
+| `LB1`, `LB2`, `LB3` | The benchmarks: eight clients on easy tasks, eleven clients on hard ones too, and one client with seven models | [Studies](results/README.md) |
 | `M`, `P` and a number, `C3`–`C9` | Work items | [ROADMAP.md](ROADMAP.md) |
 | `ADR-0001` and up | Decisions of the owner | [adr/README.md](adr/README.md) |
 | `v1.2.0`, `benchmark-v1.0.0` | Code versions, and versions that a published series ran from | Git tags |

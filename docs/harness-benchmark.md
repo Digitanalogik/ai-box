@@ -1,10 +1,10 @@
 # Multi-Harness Benchmarking & Trustworthiness Evaluation
 
-How much do execution time, token use and observable behavior vary when coding harnesses work on the same fixtures with the same local model? The [first comparison](results/harness-compare-2026-12-18.md) covers Pi and Hermes. [LB1](https://git.viest.in/lb1-v1/) covers eight clients under the protocol below. [Codex CLI](results/codex-responses-2026-12-21.md) and [Claude Code](results/claude-code-study-2026-12-22.md) followed, each on its own API.
+How much do execution time, token use and observable behavior vary when coding harnesses work on the same fixtures with the same local model? The [first comparison](results/harness-compare-2026-12-18.md) covers Pi and Hermes. [LB1](https://git.viest.in/lb1/) covers eight clients under the protocol below. [Codex CLI](results/codex-responses-2026-12-21.md), [Claude Code](results/claude-code-study-2026-12-22.md) and [Antigravity](results/antigravity-study-2026-12-22.md) followed, each on its own API. [LB2](results/lb2-study-2026-12-24.md) gave all eleven clients hard tasks too, and [LB3](results/lb3-study-2026-12-28.md) ran one client, Pi, with seven local models.
 
 ## Tagged comparison
 
-**Completed as LB1 on 2026-12-20 under [ADR-0003](adr/0003-reopen-stage1-benchmark.md) and [ADR-0004](adr/0004-require-qwen-code-and-cline.md).** Results: [report](https://git.viest.in/lb1-v1/) and [data](https://github.com/Digitanalogik/ai-box-results). The protocol also applies to later series. Track open work in [M3](ROADMAP.md#56-tagged-harness-benchmark). The [protocol matrix](architecture.md#inference-protocols-in-the-offline-vm) distinguishes Radiance support, gateway validation and live Qwen4 evidence.
+**Completed as LB1 on 2026-12-20 under [ADR-0003](adr/0003-reopen-stage1-benchmark.md) and [ADR-0004](adr/0004-require-qwen-code-and-cline.md).** Results: [report](https://git.viest.in/lb1/) and [data](https://github.com/Digitanalogik/ai-box-results). The protocol also applies to later series. Track open work in [M3](ROADMAP.md#56-tagged-harness-benchmark). The [protocol matrix](architecture.md#inference-protocols-in-the-offline-vm) distinguishes Radiance support, gateway validation and live Qwen4 evidence.
 
 ### CLI candidates
 
@@ -67,7 +67,7 @@ For example, ID `"a,1"` with EUR 10.50 and its exact duplicate, a separate EUR â
 
 ### Hard tasks (S6a to S9)
 
-LB1 solved every task, so it could compare only costs. The hard tasks in [benchmark/hard/](../benchmark/hard/__init__.py) are opt-in and belong to LB2 ([ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md)). The [study plan](results/lb2-study-plan-2026-12-23.md#4-tasks) says what each one asks and separates.
+LB1 solved every task, so it could compare only costs. The hard tasks in [benchmark/hard/](../benchmark/hard/__init__.py) are opt-in. LB2 introduced them ([ADR-0012](adr/0012-lb2-hard-tasks-and-cache-per-client.md)), and LB3 used them unchanged. The [study plan](results/lb2-study-plan-2026-12-23.md#4-tasks) says what each one asks and separates.
 
 - **Hidden checks.** Every hard task has a judge: a probe that runs beside the client's code in the verifier, and expected values that stay outside. The client sees neither. Both are part of the task's digest.
 - **Partial scores.** Each check counts by itself, and the report shows how many were right. The task is solved only when all are.
