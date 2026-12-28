@@ -2,6 +2,11 @@
 
 What each version added, for people who use or change AI Box. Numbers and evidence are in the linked studies. Open work is in the [roadmap](docs/ROADMAP.md).
 
+## Unreleased
+
+**Added**
+- A [study of cloud models](docs/results/cloud-models-study-2026-12-28.md) and of the vendors' own clients, kept for later, with its [scripts](reviews/cloud-models/README.md). Nothing is implemented, and the tests used scripted stand-ins only, without Docker or a VM. It also says what harder tasks need (M3.37).
+
 ## v1.4.1 · 2026-12-28 · A second audit before LB3
 
 Documents only. The code is that of `v1.4.0`, and LB3 still runs from `benchmark-v3.0.0`.
