@@ -4,6 +4,8 @@ AI Box ajaa koodausagentteja kertakäyttöisissä virtuaalikoneissa paikallista 
 
 **Projekti on prototyyppi.** Tehtävät ovat keksittyjä, salaisuudet testiavaimia ja mallit omalla työasemalla. Tuotantokäyttöä tai automaattista julkaisua ei ole hyväksytty.
 
+**AI Box on toistaiseksi vain paikalliseen käyttöön.** Se on eristysympäristö ja tutkimusalusta. Siihen ei liitetä pilvialustoja, eikä agentteja ajeta laatikon ulkopuolella valmistajan kirjautumisella ja mallilla. Näin AI Box pysyy yksinkertaisena. Asia arvioidaan uudestaan, jos olosuhteet tai tavoitteet muuttuvat ([ADR-0016](../adr/0016-local-only.md), [pilvimallien tutkimus](../results/cloud-models-study-2026-12-28.md)).
+
 Tulokset kuvina: [git.viest.in](https://git.viest.in/) · [Kaaviot](KAAVIOT.md) · [Benchmark](HARNESS-BENCHMARK.md) · [Tietoturva](TIETOTURVA-YHTEENVETO.md) · [Ajo-ohjeet](QUICKSTART-LIVE.md)
 
 ## 1. Mitä yhdelle tehtävälle tapahtuu?
@@ -30,7 +32,7 @@ LB2:ssa Pi oli nopein ja ratkaisi 28 tehtävää. Codex CLI tarvitsi vähiten mu
 ## 3. Mikä on kesken?
 
 - **Salaisuushaussa on aukkoja.** [Auditointi 27.12.2026](AUDITOINTI-2026-12-27.md) löysi neljä tapaa, joilla kahteen osaan jaettu salaisuus pääsee yhdyskäytävän ohi. LB3 ajetaan samalla yhdyskäytävällä, joka auditoitiin, ja aukot korjataan sen jälkeen (M3.8).
-- **Taidon mittaaminen on vielä karkeaa.** Kymmenen tehtävää paljastaa vain suuret erot (M3.37).
+- **Taidon mittaaminen on vielä karkeaa.** Kymmenen tehtävää paljastaa vain suuret erot. Agenttien vertailuun tarvitaan noin 40 vaikeaa tehtävää ja tiukempi sääntö selvälle erolle (M3.37).
 - **Mallipalvelin kuuntelee kaikkia verkkoliitäntöjä.** Pääsyä lähiverkosta ei ole testattu (C9).
 - **Mitään ei ole vapautettu.** Jokaisessa tuloksessa on `runtime_verified=false` ja `release_gate_opened=false`. Kubernetes-osa (Stage 2) on jäädytetty, kunnes sille on oikea klusteri tai sponsori (M4.3).
 

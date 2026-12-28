@@ -9,6 +9,7 @@ Missä AI Boxia saa käyttää, mitä on osoitettu ja mitkä aukot ovat auki. Ti
 | Työaseman Docker | Vain vaarattomat testiohjelmat, kuten `reference`-asiakas | Paikallinen malli saa kuunnella vain osoitetta `127.0.0.1`. Ei koskaan oikeita agentteja tai epäluotettuja repositorioita. |
 | Incus KVM -virtuaalikone | Kaikki oikeat koodausagentit ja epäluotetut repositoriot | Kertakäyttöinen kopio ilman verkkokorttia, keksitty aineisto, ei oikeita avaimia virtuaalikoneessa |
 | Työaseman malli välittäjän kautta | Mittaussarjat ja yksittäiset ajot | Vain vaarattomat, keksityt tehtävät, koska kehotteet kulkevat työasemalle |
+| Pilvimallit ja valmistajien tilit | Ei mitään | AI Box on toistaiseksi vain paikalliseen käyttöön ([ADR-0016](../adr/0016-local-only.md)). Valmistajan agentti ajetaan vain virtuaalikoneessa, paikallisella mallilla ja ajokohtaisella avaimella. |
 | Tuotanto ja jaettu klusteri | Ei mitään | Stage 2 on jäädytetty, eikä sitä ole koskaan ajettu ([luku 5](#5-kahdeksan-ehdotonta-porttia-ennen-tulevaa-yritysklusteria-stage-2-veto-gates)). |
 
 ## 2. Mitä on osoitettu? (I10)

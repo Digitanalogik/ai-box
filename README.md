@@ -1,6 +1,6 @@
 # AI Box: the invisible sandbox for coding agents
 
-AI Box runs coding agents in disposable virtual machines against a local language model. It measures what they use and checks what they change. The question behind it: how much does the choice of the agent program change the time, the tokens and the system activity for the same repair?
+AI Box runs coding agents in disposable virtual machines against a local language model. It measures what they use and checks what they change. For now it is for local use only, without any cloud service ([ADR-0016](docs/adr/0016-local-only.md)). The question behind it: how much does the choice of the agent program change the time, the tokens and the system activity for the same repair?
 
 *Suomeksi: [esittely](docs/fi/ESITTELY.md) ja [kaikki suomenkieliset oppaat](docs/fi/README.md).*
 
@@ -60,7 +60,7 @@ flowchart LR
 
 You need Linux, Python 3.11 or newer, `jsonschema` (`requirements.txt`), `git` and `make`. The second step also needs Docker Engine, the third Incus with KVM.
 
-**1. The tests,** without root, Docker or a network. They take less than a minute.
+**1. The tests,** without root or a network. They take less than a minute. They start no container, but one of them still fails if the computer has no Docker socket ([M3.41](docs/ROADMAP.md#open-work)).
 
 ```bash
 make check
