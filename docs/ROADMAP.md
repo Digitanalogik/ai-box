@@ -15,7 +15,7 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 
 | Question | Recommendation |
 |---|---|
-| Is the study of [LB3](results/lb3-study-2026-12-28.md) signed off? | Claude: yes. It checked the figures and corrected one sentence ([section 13](results/lb3-study-2026-12-28.md#13-check-and-correction-2026-12-29)). Gemini wrote the study, and Astra has not seen it. |
+| Is the study of [LB3](results/lb3-study-2026-12-28.md) signed off? | Claude: yes. It checked the figures and corrected one sentence ([section 13](results/lb3-study-2026-12-28.md#13-check-and-correction-2026-12-29)). Gemini wrote the study, and Astra's own [analysis](fi/LB3-AI-Factory.pdf) of the same data has the same figures. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
 | Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
