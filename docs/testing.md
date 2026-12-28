@@ -290,7 +290,7 @@ for s in lb2 lb2m; do python3 -B tools/bench_series.py report out/bench/$s > out
 
 #### LB3
 
-The [study plan](results/lb3-study-plan-2026-12-27.md) fixes what is measured: Pi with seven models, one VM for each round. The template is `agent-sandbox-lb3-01`, and nothing else may use the graphics card.
+The [study plan](results/lb3-study-plan-2026-12-27.md) fixes what is measured: Pi with seven models, one VM for each round. The series ran on 28 December 2026 in 21 h 38 min, and the [study](results/lb3-study-2026-12-28.md) has its results. The template is `agent-sandbox-lb3-01`, and nothing else may use the graphics card.
 
 **No network is needed** once the tag is in the local repository. On 2026-12-28 `probe`, `run`, `report` and the export contacted only the local Incus socket and `127.0.0.1:8000`.
 

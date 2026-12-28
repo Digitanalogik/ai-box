@@ -5,9 +5,14 @@ What each version added, for people who use or change AI Box. Numbers and eviden
 ## Unreleased
 
 **Added**
-- The [study of LB3](docs/results/lb3-study-2026-12-28.md) (`benchmark-v3.0.0`, 660 tasks with Pi `1.10.0` across seven local models and 22 thinking-level settings, none invalid; 591 solved, 580 clean, 20 h 09 min task time, 5.649 kWh GPU energy), its [recomputed report](docs/results/lb3-report.json), [CSV tables and data guide](docs/results/lb3/README.md), pre-run model check and service checksums, a 44-run random workspace audit, three Finnish PDF reports in [docs/fi/](docs/fi/README.md), the [interactive report](https://git.viest.in/lb3/), and the [published raw dataset](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb3-v1) (M3.34).
+- The [study of LB3](docs/results/lb3-study-2026-12-28.md) (`benchmark-v3.0.0`, 660 tasks with Pi `1.10.0` across seven local models and 22 thinking-level settings, none invalid; 591 solved, 580 clean, 19 h 51 min of agent time, 5.649 kWh of GPU energy), its [recomputed report](docs/results/lb3-report.json), [CSV tables and data guide](docs/results/lb3/README.md), pre-run model check and service checksums, a 44-run random workspace audit, three Finnish PDF reports in [docs/fi/](docs/fi/README.md), the [interactive report](https://git.viest.in/lb3/), and the [published raw dataset](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb3-v1) (M3.34).
 - A [study of cloud models](docs/results/cloud-models-study-2026-12-28.md) and of the vendors' own clients, kept for later, with its [scripts](reviews/cloud-models/README.md). Nothing is implemented, and the tests used scripted stand-ins only, without Docker or a VM. It also says what harder tasks need (M3.37).
 - A decision that follows from it: for now, AI Box is for local use only, without cloud platforms or native clients ([ADR-0016](docs/adr/0016-local-only.md)).
+
+**Fixed**
+- The study of LB3 compared token counts with the wrong setting in one sentence. The correction is marked, and [section 13](docs/results/lb3-study-2026-12-28.md#13-check-and-correction-2026-12-29) says what a second model checked.
+- The report of LB3 came out before M3.21, which `v1.4.1` had announced for before it. A recount changed no verdict and no token count. M3.21 is still open.
+- The guides give the times of LB3 as agent time, like the studies. The [glossary](docs/GLOSSARY.md#words) explains agent time and task time.
 
 ## v1.4.1 · 2026-12-28 · A second audit before LB3
 
