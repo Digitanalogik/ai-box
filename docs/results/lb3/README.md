@@ -23,8 +23,14 @@ The pre-run model check ([lb3-model-check-2026-12-28.json](../lb3-model-check-20
 |---|---|---|---|
 | [Main study](../lb3-study-2026-12-28.md) | English | Full protocol evaluation (`M3.34`) | Answers all five research questions, tests H1–H8, classifies all 69 failures and audits 44 random solved workspaces |
 | [LB3-AI-Factory.pdf](../../fi/LB3-AI-Factory.pdf) | Finnish | AI Factory decision memo (7 pages) | Fixed-level cost/quality tables, S6b diagnosis, conditional retry post-hoc analysis and pilot proposal |
-| [AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf](../../fi/AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) | Finnish | Gemini 4 Carbon slide deck (8 slides) | Pareto frontier, overthinking paradox, task anatomy and two-stage routing recommendation |
+| [AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf](../../fi/AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) | Finnish | Gemini 4 Carbon slide deck (8 slides) | Pareto frontier, overthinking paradox, task anatomy and two-stage routing recommendation. One claim goes too far, see below. |
 | [AI-BOX-LB3-Carbon-Audit.pdf](../../fi/AI-BOX-LB3-Carbon-Audit.pdf) | Finnish | Fact-check & audit of Carbon's deck (9 pages) | Audits Carbon's claims against raw data (e.g. 20 h 09 min task time vs 21 h 38 min elapsed, 609 s non-model time on a clean S9 run, pairing sensitivity) |
+
+All four agree on the counts, the tokens and the energy. Know three things before you quote them:
+
+- **Two clocks.** The study gives agent time (`harness_s`). The three PDFs give task time (`task_s`), which adds the preparation of the container and the check of the result. For 30 tasks that is about 50 seconds more: 25.3 instead of 24.5 minutes for Muse Glimmer 1.5 `medium`.
+- **"Guaranteed" is not measured.** Page 6 of Carbon's deck calls 30 of 30 with one retry guaranteed ("takuuvarma"). No retry was run. The deck combines rounds of the same data, and for Muse Glimmer 1.5 `medium` one failed task is replaced by another round. Page 8 of the audit corrects or narrows this and five other statements. The deck itself says on its last page that a new series has to test the retry.
+- **Two ways to compare levels.** For H1 the study divides the tokens of all three rounds, the decision memo the medians of the rounds. Muse Glimmer 1.5 writes 2.6 or 2.8 times as much at its highest level. Five of six models pass the limit of 1.5 either way.
 
 ## Read this before you compare
 
@@ -45,4 +51,4 @@ The ten tasks are unchanged from [LB2](../lb2/README.md#tasks): S1 to S5 (easy) 
 All columns match [LB2](../lb2/README.md#columns), with two additions for multi-model series:
 
 - `model` and `level` identify the local model and thinking level in `clients.csv`, `attempts.csv`, `calls.csv`, `checks.csv` and `memory.csv`.
-- `pairwise.csv` includes `harness` (`pi`) and `compared` (`levels` for within-model level pairs, `models` for across-model pairs). Only the 28 pairs named in [section 8 of the plan](../lb3-study-plan-2026-12-27.md#8-analysis) were pre-registered; the remaining rows are descriptive.
+- `pairwise.csv` includes `harness` (`pi`) and `compared`: `levels` compares every two of the 22 combinations of model and level (231 rows), and `models` every two models with the same levels, which are only the two files of Qwen4 (1 row). Only the 28 pairs named in [section 8 of the plan](../lb3-study-plan-2026-12-27.md#8-analysis) were pre-registered; the remaining rows are descriptive.

@@ -15,6 +15,7 @@ Claude, Astra and Gemini recommend the same, except where names are given.
 
 | Question | Recommendation |
 |---|---|
+| Is the study of [LB3](results/lb3-study-2026-12-28.md) signed off? | Claude: yes. It checked the figures and corrected one sentence ([section 13](results/lb3-study-2026-12-28.md#13-check-and-correction-2026-12-29)). Gemini wrote the study, and Astra has not seen it. |
 | Which verdict counts for old series (M3.21)? | Today's rules in the whole report, with the stored verdict shown beside it. |
 | Legacy code: move it to `lab/` or delete it (P2.5)? | Delete it in small commits, after its useful tests have moved. The tag `v1.2.0` keeps the rest. |
 | Frozen Stage 2: keep it on `master`? | Not part of P2.5, and not urgent: nobody touches it before M3.8 is done. Claude and Gemini: right before M3.25, which rebuilds the gateway under it, give [five checks](results/project-review-2026-12-22.md#not-in-the-scope-of-p25) tests of their own, tag it `stage2-frozen` and delete it. Astra: keep it frozen for now, and decide on the removal separately. |
@@ -30,7 +31,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | ID | When | Task | Done when | Size | Refs |
 |---|---|---|---|---|---|
 | C9 | Now | Close the model server to the local network | Port 8000 (Radiance) answers only the host and LibreChat's Docker bridge, checked from a second device on the LAN. Port 3080 is closed, or open on purpose. | S | SECURITY |
-| M3.21 | Now | One verdict and one count of the tokens for each attempt in the series report | Status, reasons, figures and averages come from the same recomputed evidence, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. It also checks the settings of a cut reply and marks the 28 planned pairs of LB3 ([audit](results/audit-review-2026-12-27-astra.md), A4 to A6). LB3 itself had zero discrepancies and zero cut replies. | S | Decision |
+| M3.21 | Now | One verdict and one count of the tokens for each attempt in the series report | Status, reasons, figures and averages come from the same recomputed evidence, with a test. The report of `lb-dry4` no longer counts 40 passes that today's rules reject. It also checks the settings of a cut reply and marks the 28 planned pairs of LB3 ([audit](results/audit-review-2026-12-27-astra.md), A4 to A6). The published report of LB3 is older, but a recount changed no verdict and no token count, and no reply was cut. | S | Decision |
 | P2.5 | Now | Remove code that no run uses | The [scope](results/project-review-2026-12-22.md#the-scope-of-p25) is gone, one commit for each row of it. The tests named there have moved, and [`tools/covered.py`](../tools/covered.py) finds no line that has lost its last test. | M | Decision |
 | M3.8 | Now | Close the four gaps that the [audit](results/audit-review-2026-12-27.md) found in the secret scan of the gateway, and attack what it left out: interrupted streams on the Messages route | Each gap is a failing test first, then a fix. A model that did not write the code, or a person, has tried again to get a planted secret, a platform key and a call after a stop past it. Tatu signs off. | M | SECURITY |
 | M3.23 | Next | One record per client | Name, image, binary, arguments, API and tool names stand in one place. A test fails if another list appears. | S | M3.24 |
@@ -52,7 +53,7 @@ Size: **S** one sitting, **M** one slice, **L** several slices. The order inside
 | C8 | Later | A deadline for each exchange with the guest | A guest that announces more bytes than it sends loses its session within a minute. Today only the limit of the whole session ends it, up to six hours. | S | I9 |
 | M3.41 | Later | `make check` without a Docker socket | All tests pass, as the README promises. Today one stops. | S | [Study](results/cloud-models-study-2026-12-28.md#2-where-ai-box-stands) |
 | M3.42 | Later | Take the unused cloud route out of the gateway | Its configuration names no cloud service, and no code or test needs one. A local model that fails still ends the call (I6). | S | [ADR-0016](adr/0016-local-only.md), with M3.25 |
-| M4.3 | Parked | Stage 2 on Kubernetes, and the [ideas parked with it](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md#54-p3--parked--frozen-future-vision-0-effort-until-unlock-triggers-met) | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: the three series ran in 33 fresh VMs without a repeated task. | L | Frozen |
+| M4.3 | Parked | Stage 2 on Kubernetes, and the [ideas parked with it](https://github.com/Digitanalogik/ai-box/blob/v1.2.0/docs/ROADMAP.md#54-p3--parked--frozen-future-vision-0-effort-until-unlock-triggers-met) | Starts only with a real cluster or sponsor. The other condition, ten live VM runs in a row, is met: LB1, Codex and Claude Code ran in 33 fresh VMs without a repeated task. | L | Frozen |
 
 **Outside our control.** `qwen38` refuses the prompts that Codex sends (HTTP 400 from its chat template). Try again after a Radiance update.
 

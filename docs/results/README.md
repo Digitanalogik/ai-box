@@ -8,7 +8,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 
 1. [Claude Code in AI Box](claude-code-study-2026-12-22.md). The most complete one about a single client: results, failure controls, post-mortem and how to repeat it.
 2. [Supervised live round](live-round-2026-12-18.md). What the box costs per call, what the sensor sees and what it misses, and what happens when something fails.
-3. [LB2](lb2-study-2026-12-24.md). All clients on the same ten tasks: which one for what, every failure, and what we got wrong. Its predecessor [LB1](https://git.viest.in/lb1-v1/) compared eight clients on small tasks.
+3. [LB2](lb2-study-2026-12-24.md). All clients on the same ten tasks: which one for what, every failure, and what we got wrong. Its predecessor [LB1](https://git.viest.in/lb1/) compared eight clients on small tasks, and its successor [LB3](lb3-study-2026-12-28.md) seven local models with one client.
 
 ## By question
 
@@ -36,7 +36,7 @@ For the short version, read [what we have learned](../LESSONS.md).
 | What ends a large task too early? | [Large-context check](ctx-131072-2026-12-19.md) |
 | Does swapping the model empty the cache? | [Benchmark setup](lb-setup-2026-12-19.md) |
 | Do all eight clients work live, with both models? | [Pilot](lb-pilot-2026-12-19.md), [smoke test](lb-smoke-2026-12-19.md) |
-| **Which client should I use?** | |
+| **Which client and which model should I use?** | |
 | Seven local models with the same agent, Pi (22 settings, 660 tasks) | **[LB3](lb3-study-2026-12-28.md)** with its [data](lb3/README.md), [interactive report](https://git.viest.in/lb3/), [plan written before the run](lb3-study-plan-2026-12-27.md), [service record](lb3-model-service-2026-12-27.json) and [pre-run model check](lb3-model-check-2026-12-28.json). Three Finnish PDF analyses of the same attempts: [AI Factory decision memo](../fi/LB3-AI-Factory.pdf), [Gemini 4 Carbon slide deck](../fi/AI_Box_LB3_–_Data-Driven_Decisions_by_Gemini_4_Carbon.pdf) and [audit of Carbon's deck](../fi/AI-BOX-LB3-Carbon-Audit.pdf) |
 | All twelve subjects on ten tasks: skill, time, tokens, memory, and every failure | **[LB2](lb2-study-2026-12-24.md)** with its [data](lb2/README.md), and the [plan written before the run](lb2-study-plan-2026-12-23.md). Two more analyses of the same attempts: [by Gemini](lb2-study-2026-12-24-gemini.md), and a [PDF with charts](lb2-study-2026-12-24-claude-docs.pdf) |
 | **Could AI Box use cloud models?** | [A study kept for later](cloud-models-study-2026-12-28.md): OpenRouter, the vendors' own clients and subscriptions, tested against scripted stand-ins only. For now, AI Box is for local use only ([ADR-0016](../adr/0016-local-only.md)). The study also says where AI Box stands, and [what harder tasks need](cloud-models-study-2026-12-28.md#7-harder-tasks-m337) |
