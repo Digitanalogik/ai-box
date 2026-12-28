@@ -13,7 +13,7 @@ Figures of the [study](../lb3-study-2026-12-28.md) as tables. One coding agent, 
 | `calls.csv` | one call to the model, in order | 9,457 |
 | `memory.csv` | one second of one attempt: memory in use | 72,465 |
 
-`run_id` connects the files. `tools/bench_chance.py` repeats the shuffle tests of the study from `attempts.csv`. `calls.csv` and `memory.csv` are larger and only in [ai-box-results](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb3-v1), together with the 661 stored JSON files (`plan.json` and 660 attempts). `python3 -B tools/bench_export.py OUT out/bench/lb3` writes all six from these attempts, whose checksums are in [raw-files.txt](raw-files.txt).
+`run_id` connects the files. `tools/bench_chance.py` repeats the shuffle tests of the study from `attempts.csv`. `calls.csv` and `memory.csv` are larger and only in [ai-box-results](https://github.com/Digitanalogik/ai-box-results/tree/main/campaigns/lb3-v1), together with the 662 stored JSON files (`lb3-model-check.json`, `plan.json` and 660 attempts). `python3 -B tools/bench_export.py OUT out/bench/lb3` writes all six from these attempts, whose checksums are in [raw-files.txt](raw-files.txt).
 
 The pre-run model check ([lb3-model-check-2026-12-28.json](../lb3-model-check-2026-12-28.json)) and service checksums ([lb3-service-2026-12-28.txt](../lb3-service-2026-12-28.txt)) stand next to the [recomputed report](../lb3-report.json) and the [pre-run service record](../lb3-model-service-2026-12-27.json); all are covered by [lb3-evidence.sha256](../lb3-evidence.sha256).
 
